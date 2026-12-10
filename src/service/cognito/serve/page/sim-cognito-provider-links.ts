@@ -30,7 +30,7 @@ export function simCognitoProviderLinks(
       markup.link(
         simCognitoAuthorizePath,
         { ...parameters, identity_provider: provider.name },
-        `Sign in with ${provider.name}`,
+        `Sign in with ${provider.displayName}`,
       ),
     )
     .join("");

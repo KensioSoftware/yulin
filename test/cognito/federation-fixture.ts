@@ -39,6 +39,7 @@ import {
 } from "./trigger-fixture.js";
 import { SimAwsHttp } from "../../src/serve/http/sim-aws-http.js";
 import type { SimCognitoIdentityProvider } from "../../src/service/cognito/index.js";
+import { simCognitoAppleProviderDetails } from "./apple-provider-fixture.js";
 
 /**
  * The callback URL the app client in these tests registers.
@@ -98,6 +99,12 @@ export interface SimCognitoHostedSetUpOptions {
 
   /** How the Google provider's claims map onto pool attributes. */
   readonly attributeMapping?: Record<string, string>;
+
+  /**
+   * How a Sign in with Apple provider's claims map onto pool attributes. The
+   * pool gets that provider, before its app client, only when this is set.
+   */
+  readonly appleAttributeMapping?: Record<string, string>;
 
   /**
    * The attributes the pool verifies automatically, none by default. A pool
@@ -187,6 +194,18 @@ export async function simCognitoHosted(
       },
     }),
   );
+
+  if (options.appleAttributeMapping !== undefined) {
+    await cognito.createIdentityProvider(
+      new CreateIdentityProviderCommand({
+        UserPoolId: userPoolId,
+        ProviderName: "SignInWithApple",
+        ProviderType: "SignInWithApple",
+        ProviderDetails: simCognitoAppleProviderDetails,
+        AttributeMapping: options.appleAttributeMapping,
+      }),
+    );
+  }
 
   const client = await cognito.createUserPoolClient(
     new CreateUserPoolClientCommand({

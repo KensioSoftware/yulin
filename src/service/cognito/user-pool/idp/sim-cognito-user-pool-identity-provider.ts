@@ -47,6 +47,16 @@ export class SimCognitoUserPoolIdentityProvider {
     return this.settings.name;
   }
 
+  /**
+   * What managed login calls this provider on its buttons and pages.
+   *
+   * A social provider is shown by its brand, so a `SignInWithApple` provider
+   * reads as Apple, and any other by the name the pool gave it.
+   */
+  get displayName(): string {
+    return this.type.brandName ?? this.name;
+  }
+
   /** The kind of external directory this provider stands for. */
   get type(): SimCognitoProviderType {
     return this.settings.type;

@@ -76,7 +76,7 @@ export function simCognitoDefaultClaim(
 export function simCognitoDefaultSubject(
   provider: SimCognitoUserPoolIdentityProvider,
 ): string {
-  return `simulated-${provider.name.toLowerCase()}-subject`;
+  return `simulated-${provider.displayName.toLowerCase()}-subject`;
 }
 
 /**
