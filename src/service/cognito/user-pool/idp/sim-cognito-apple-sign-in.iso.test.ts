@@ -1,3 +1,4 @@
+import { CreateIdentityProviderCommand } from "@aws-sdk/client-cognito-identity-provider";
 import {
   assertArrayLength,
   assertIdentical,
@@ -18,7 +19,10 @@ import {
   type SimCognitoHostedSetUp,
   type SimCognitoHostedSetUpOptions,
 } from "../../../../../test/cognito/federation-fixture.js";
-import { simCognitoSignedInAtApple } from "../../../../../test/cognito/apple-provider-fixture.js";
+import {
+  simCognitoAppleProviderDetails,
+  simCognitoSignedInAtApple,
+} from "../../../../../test/cognito/apple-provider-fixture.js";
 import {
   simCognitoAuthorizeParameters,
   simCognitoGetPage,
@@ -144,6 +148,35 @@ describe("Sign in with Apple at a sim Cognito hosted domain", () => {
     // Then there is no Apple link, because the authorize request it would
     // make is one the endpoint refuses.
     assertStringNotIncludes(await response.text(), "Sign in with Apple");
+  });
+
+  it("names providers that share a brand by their own names", async () => {
+    // Given a pool with a second Apple provider under another name, offered
+    // beside the first.
+    const setUp = await appleHosted({
+      identityProviders: ["COGNITO", "SignInWithApple", "AppleWork"],
+    });
+    await setUp.cognito.createIdentityProvider(
+      new CreateIdentityProviderCommand({
+        UserPoolId: setUp.userPoolId,
+        ProviderName: "AppleWork",
+        ProviderType: "SignInWithApple",
+        ProviderDetails: { ...simCognitoAppleProviderDetails },
+      }),
+    );
+
+    // When the sign-in page is served.
+    const response = await simCognitoGetPage(
+      setUp,
+      "/oauth2/authorize",
+      simCognitoAuthorizeParameters(setUp),
+    );
+
+    // Then each link names its own provider, so the two read differently.
+    const page = await response.text();
+    assertStringIncludes(page, "Sign in with SignInWithApple");
+    assertStringIncludes(page, "Sign in with AppleWork");
+    assertStringNotIncludes(page, "Sign in with Apple<");
   });
 
   it("stands in for Apple and signs in the user the page is posted with", async () => {
