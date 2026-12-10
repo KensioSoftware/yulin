@@ -87,31 +87,31 @@ export class SimCfnCognitoResourceDeleter {
     return new Map([
       [
         "UserPool",
-        async (resource: SimCfnResource) => {
+        async (resource: SimCfnResource): Promise<void> => {
           await this.deleteUserPool(resource, options);
         },
       ],
       [
         "UserPoolClient",
-        async (resource: SimCfnResource) => {
+        async (resource: SimCfnResource): Promise<void> => {
           await this.deleteClient(resource, options);
         },
       ],
       [
         "UserPoolGroup",
-        async (resource: SimCfnResource) => {
+        async (resource: SimCfnResource): Promise<void> => {
           await this.deleteGroup(resource, options);
         },
       ],
       [
         "UserPoolDomain",
-        async (resource: SimCfnResource) => {
+        async (resource: SimCfnResource): Promise<void> => {
           await this.deleteDomain(resource, options);
         },
       ],
       [
         "UserPoolIdentityProvider",
-        async (resource: SimCfnResource) => {
+        async (resource: SimCfnResource): Promise<void> => {
           await this.deleteIdentityProvider(resource, options);
         },
       ],

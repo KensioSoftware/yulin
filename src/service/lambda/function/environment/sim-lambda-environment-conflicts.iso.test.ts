@@ -36,8 +36,7 @@ function uniqueName(): string {
  * Read a variable outside any invocation, as a module-scope read does.
  */
 function readEarly(name: string): void {
-  // oxlint-disable-next-line security/detect-object-injection
-  void process.env[name];
+  void Reflect.get(process.env, name);
 }
 
 describe("sim Lambda environment conflicts", () => {

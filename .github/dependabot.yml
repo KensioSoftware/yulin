@@ -37,6 +37,14 @@ updates:
       - dependency-name: "conventional-changelog-conventionalcommits"
         update-types:
           - "version-update:semver-major"
+      # eslint-plugin-jsdoc is pinned to 65.6.1. From 65.6.2 its
+      # no-undefined-types rule caches the names a file defines in a WeakMap
+      # keyed by the rule context. Oxlint hands its JS plugins one context for
+      # many files, so each file is checked against the names of a file linted
+      # before it. A {@link} to an imported or local symbol then fails as
+      # undefined. Take this out when a release of either package checks each
+      # file against its own names.
+      - dependency-name: "eslint-plugin-jsdoc"
     commit-message:
       prefix: "build"
       include: "scope"

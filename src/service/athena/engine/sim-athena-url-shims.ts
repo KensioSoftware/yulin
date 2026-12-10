@@ -14,12 +14,12 @@ const parts: ReadonlyMap<string, SimAthenaUrlPart> = new Map<
   string,
   SimAthenaUrlPart
 >([
-  ["url_extract_host", (url) => url.host],
-  ["url_extract_path", (url) => url.path],
-  ["url_extract_protocol", (url) => url.protocol],
-  ["url_extract_fragment", (url) => url.fragment],
-  ["url_extract_query", (url) => url.query],
-  ["url_extract_port", (url) => url.port],
+  ["url_extract_host", (url): string | number | null => url.host],
+  ["url_extract_path", (url): string | number | null => url.path],
+  ["url_extract_protocol", (url): string | number | null => url.protocol],
+  ["url_extract_fragment", (url): string | number | null => url.fragment],
+  ["url_extract_query", (url): string | number | null => url.query],
+  ["url_extract_port", (url): string | number | null => url.port],
 ]);
 
 /**

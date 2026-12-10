@@ -3,7 +3,8 @@
     "operations": {
       "ExportCertificate": "ExportCertificateRequest",
       "ImportCertificate": "ImportCertificateRequest",
-      "SearchCertificates": "SearchCertificatesRequest"
+      "SearchCertificates": "SearchCertificatesRequest",
+      "SearchInventory": "SearchInventoryInput"
     },
     "shapes": {
       "CertificateFilter": {
@@ -23,8 +24,24 @@
         "CertificateChain": "blob",
         "PrivateKey": "blob"
       },
+      "InventoryFilterPredicate": {
+        "NotAfter": "#InventoryTimeRange"
+      },
+      "InventoryFilterStatement": {
+        "And": "list:#InventoryFilterStatement",
+        "Filter": "#InventoryFilterPredicate",
+        "Not": "#InventoryFilterStatement",
+        "Or": "list:#InventoryFilterStatement"
+      },
+      "InventoryTimeRange": {
+        "After": "timestamp",
+        "Before": "timestamp"
+      },
       "SearchCertificatesRequest": {
         "FilterStatement": "#CertificateFilterStatement"
+      },
+      "SearchInventoryInput": {
+        "Filter": "#InventoryFilterStatement"
       },
       "TimestampRange": {
         "End": "timestamp",
@@ -203,6 +220,7 @@
   "Cognito Identity Provider": {
     "operations": {
       "CreateManagedLoginBranding": "CreateManagedLoginBrandingRequest",
+      "InitiatePointInTimeRecovery": "InitiatePointInTimeRecoveryRequest",
       "SetUICustomization": "SetUICustomizationRequest",
       "UpdateManagedLoginBranding": "UpdateManagedLoginBrandingRequest"
     },
@@ -212,6 +230,9 @@
       },
       "CreateManagedLoginBrandingRequest": {
         "Assets": "list:#AssetType"
+      },
+      "InitiatePointInTimeRecoveryRequest": {
+        "RestoreTimestamp": "timestamp"
       },
       "SetUICustomizationRequest": {
         "ImageFile": "blob"
@@ -780,8 +801,10 @@
   },
   "Kinesis": {
     "operations": {
+      "CreateQueue": "CreateQueueInput",
       "GetShardIterator": "GetShardIteratorInput",
       "ListChannels": "ListChannelsInput",
+      "ListQueues": "ListQueuesInput",
       "ListShards": "ListShardsInput",
       "ListStreamConsumers": "ListStreamConsumersInput",
       "PutRecord": "PutRecordInput",
@@ -789,11 +812,17 @@
       "SubscribeToShard": "SubscribeToShardInput"
     },
     "shapes": {
+      "CreateQueueInput": {
+        "StreamConfigurationList": "list:#QueueStreamConfiguration"
+      },
       "GetShardIteratorInput": {
         "Timestamp": "timestamp"
       },
       "ListChannelsInput": {
         "StreamFilter": "list:#StreamFilter"
+      },
+      "ListQueuesInput": {
+        "StreamFilter": "list:#QueueStreamFilter"
       },
       "ListShardsInput": {
         "ShardFilter": "#ShardFilter",
@@ -810,6 +839,15 @@
       },
       "PutRecordsRequestEntry": {
         "Data": "blob"
+      },
+      "QueueStartingPosition": {
+        "Timestamp": "timestamp"
+      },
+      "QueueStreamConfiguration": {
+        "StartingPosition": "#QueueStartingPosition"
+      },
+      "QueueStreamFilter": {
+        "StreamCreationTimestamp": "timestamp"
       },
       "ShardFilter": {
         "Timestamp": "timestamp"

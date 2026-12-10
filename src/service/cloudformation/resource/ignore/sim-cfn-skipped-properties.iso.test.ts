@@ -37,7 +37,7 @@ describe("constraints on a skipped CloudFormation property", () => {
         "Checked",
         {
           reason: "nothing here acts on it either",
-          constraint: (declared) => void declared,
+          constraint: () => undefined,
         },
       ],
     ]);

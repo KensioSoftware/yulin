@@ -131,7 +131,7 @@ export class SimLambdaInvocationTimers
     const handle = new SimLambdaTimerHandle(this);
     const timer: SimLambdaClockTimer = new SimLambdaClockTimer({
       background: this.#background,
-      run: () => {
+      run: (): void => {
         work(handle, timer);
       },
     });
