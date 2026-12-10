@@ -11,7 +11,7 @@ const shapes: ReadonlyMap<string, RegExp> = new Map([
 
 /** Whether the length of this text is one the encoding could have written. */
 const lengths: ReadonlyMap<string, (text: string) => boolean> = new Map([
-  ["hex", (text: string) => text.length % 2 === 0],
+  ["hex", (text: string): boolean => text.length % 2 === 0],
   ["base64", isBase64Length],
 ]);
 

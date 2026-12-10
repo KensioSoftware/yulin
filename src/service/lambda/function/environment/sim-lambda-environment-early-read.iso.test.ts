@@ -101,8 +101,7 @@ describe("sim Lambda warnings about an environment variable read early", () => {
     // Given a name read with no invocation running, as a handler module's
     // top level does when the test file imports it.
     const name = uniqueName();
-    // oxlint-disable-next-line security/detect-object-injection
-    void process.env[name];
+    void Reflect.get(process.env, name);
     const simLambda = new SimAws().lambda();
 
     // When two functions declaring different values for it are created and

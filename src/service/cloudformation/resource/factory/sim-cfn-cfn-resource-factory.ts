@@ -25,10 +25,8 @@ export class SimCfnCfnResourceFactory implements SimCfnServiceResourceFactory {
   async create(
     resourceTypeName: string,
     resource: SimCfnResource,
-    context: SimCloudFormationResourceCreateContext,
+    _context: SimCloudFormationResourceCreateContext,
   ): Promise<object | undefined> {
-    void context;
-
     await Promise.resolve();
 
     switch (resourceTypeName) {

@@ -192,8 +192,7 @@ describe("The process env an in-process handler run sees", () => {
     const name = uniqueName();
 
     // When code reads it with no run in progress, as module scope does.
-    // oxlint-disable-next-line security/detect-object-injection
-    void process.env[name];
+    void Reflect.get(process.env, name);
 
     // Then the read is on record.
     assertTrue(simProcessEnvironment.wasReadOutsideRun(name));
@@ -235,11 +234,10 @@ describe("The process env an in-process handler run sees", () => {
   it("records a read made straight after a copy", () => {
     // Given a copy of the environment that has just been taken.
     const name = uniqueName();
-    void { ...process.env };
+    void Object.assign({}, process.env);
 
     // When code then reads a name by itself.
-    // oxlint-disable-next-line security/detect-object-injection
-    void process.env[name];
+    void Reflect.get(process.env, name);
 
     // Then that read is on record.
     assertTrue(simProcessEnvironment.wasReadOutsideRun(name));
@@ -257,8 +255,7 @@ describe("The process env an in-process handler run sees", () => {
       // When code reads the first listed key by itself.
       const first = keys[0];
       assertDefined(first, "The first listed key");
-      // oxlint-disable-next-line security/detect-object-injection
-      void process.env[first];
+      void Reflect.get(process.env, first);
 
       // Then that read is on record.
       assertTrue(simProcessEnvironment.wasReadOutsideRun(first));
