@@ -38,19 +38,21 @@ export class SimCognitoIdToken {
   }
 
   /**
-   * Where a federated user came from, which real Cognito reports in the id
-   * token as an array rather than as the JSON string the user attribute holds.
+   * The external identities the user signs in with, which real Cognito
+   * reports in the id token as an array rather than as the JSON string the
+   * user attribute holds.
    *
-   * A user of the pool's own has no such claim at all.
+   * A user with none, a local user nothing was linked to, has no such claim
+   * at all.
    */
   private identityClaims(): SimCognitoTokenClaims {
-    const identity = this.properties.user.identity;
+    const claims = this.properties.user.identities.claims();
 
-    if (identity === undefined) {
+    if (claims.length === 0) {
       return {};
     }
 
-    return { identities: [identity.toClaim()] };
+    return { identities: claims };
   }
 
   /**

@@ -1,3 +1,4 @@
+import { SimCognitoAdminLinkProviderForUser } from "./idp/sim-cognito-admin-link-provider-for-user.js";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import type { SimIamInterServiceAuthZ } from "../../iam/authorize/sim-iam-inter-service-auth-z.js";
@@ -86,6 +87,7 @@ export class SimCognitoCommands {
   public readonly auth: SimCognitoAuthCommands;
   public readonly domains: SimCognitoDomainCommands;
   public readonly identityProviders: SimCognitoIdentityProviderCommands;
+  public readonly providerLinks: SimCognitoAdminLinkProviderForUser;
   public readonly hosted: SimCognitoHostedCommands;
 
   /**
@@ -236,6 +238,10 @@ export class SimCognitoCommands {
       accountRegionScope,
     });
     this.identityProviders = new SimCognitoIdentityProviderCommands({
+      resolver,
+      clock,
+    });
+    this.providerLinks = new SimCognitoAdminLinkProviderForUser({
       resolver,
       clock,
     });

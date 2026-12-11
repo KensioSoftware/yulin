@@ -830,7 +830,10 @@ resource, here or on real AWS.
 - Confirming a sign-up by following a link is refused, so a `CustomMessage` event carries no
   `linkParameter`, and the `CustomEmailSender` and `CustomSMSSender` triggers are refused because
   the AWS Encryption SDK envelope they decrypt is not simulated anywhere here.
-- Listings are in creation order and carry no filtering. `ListUsers` refuses a `Filter` rather than
-  dropping it, because a dropped filter answers with the wrong users rather than with an error.
+- Listings are in creation order. `ListUsers` takes a `Filter` of `=` or `^=` on one searchable
+  attribute (`SimCognitoUserFilter`), and refuses any other form by name.
+- `AdminLinkProviderForUser` records a linked identity on the destination user
+  (`SimCognitoUserIdentities`). A federated sign-in looks for a link before creating a user and again
+  after `PreSignUp`, so a handler that links the subject lands the sign-in on the existing user.
 
 The full list is in [docs/services/cognito](../../../docs/services/cognito/).

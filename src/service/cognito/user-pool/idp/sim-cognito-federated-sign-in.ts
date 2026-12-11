@@ -1,37 +1,20 @@
 import { requireSimCognitoEnabled } from "../auth/sim-cognito-sign-in.js";
-import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
-import type { SimCognitoUserPool } from "../sim-cognito-user-pool.js";
 import type { SimCognitoUserPoolTriggers } from "../trigger/sim-cognito-user-pool-triggers.js";
 import type { SimCognitoUser } from "../user/sim-cognito-user.js";
 import type { SimCognitoAttributeType } from "../user/sim-cognito-user-attributes.js";
 import type { SimCognitoUserFactory } from "../user/sim-cognito-user-factory.js";
-import {
-  requireSimCognitoUsername,
-  type SimCognitoUsername,
-} from "../user/sim-cognito-username.js";
-import type { SimCognitoExternalUser } from "./sim-cognito-external-user.js";
-import { SimCognitoFederatedIdentity } from "./sim-cognito-federated-identity.js";
+import { requireSimCognitoUsername } from "../user/sim-cognito-username.js";
 import { SimCognitoFederatedTriggers } from "./sim-cognito-federated-triggers.js";
+import {
+  SimCognitoFederatedSignUp,
+  type SimCognitoFederatedSignInRequest,
+} from "./sim-cognito-federated-sign-up.js";
+import { findSimCognitoLinkedUser } from "./sim-cognito-identity-holder.js";
 import { requireSimCognitoSameFederatedIdentity } from "./sim-cognito-same-federated-identity.js";
-import type { SimCognitoUserPoolIdentityProvider } from "./sim-cognito-user-pool-identity-provider.js";
 
 interface SimCognitoFederatedSignInProperties {
   readonly userFactory: SimCognitoUserFactory;
   readonly triggers: SimCognitoUserPoolTriggers;
-}
-
-interface SimCognitoFederatedSignInRequest {
-  readonly pool: SimCognitoUserPool;
-  readonly client: SimCognitoUserPoolClient;
-  readonly provider: SimCognitoUserPoolIdentityProvider;
-
-  /**
-   * Who the provider is signing in, which the caller settled before getting
-   * here: the user `signInAs` put at the provider, or the one the stand-in
-   * page for it posted back.
-   */
-  readonly externalUser: SimCognitoExternalUser;
-  readonly now: Date;
 }
 
 /**
@@ -55,15 +38,23 @@ interface SimCognitoFederatedSignInRequest {
  * and `PostAuthentication`. That is the split AWS documents for federated
  * users, and it means a handler creating a profile record on first sight of a
  * user runs once for a Google user rather than on every visit.
+ *
+ * A subject `AdminLinkProviderForUser` linked to a user signs in as that user,
+ * and no user of its own is created. The link is looked for before the
+ * sign-up and again after `PreSignUp`, because AWS documents that trigger as
+ * a place to make the link.
  */
 export class SimCognitoFederatedSignIn {
-  private readonly userFactory: SimCognitoUserFactory;
   private readonly triggers: SimCognitoFederatedTriggers;
+  private readonly signUp: SimCognitoFederatedSignUp;
 
   constructor(properties: SimCognitoFederatedSignInProperties) {
-    this.userFactory = properties.userFactory;
     this.triggers = new SimCognitoFederatedTriggers({
       triggers: properties.triggers,
+    });
+    this.signUp = new SimCognitoFederatedSignUp({
+      userFactory: properties.userFactory,
+      triggers: this.triggers,
     });
   }
 
@@ -82,11 +73,15 @@ export class SimCognitoFederatedSignIn {
 
     if (existing !== undefined) {
       requireSimCognitoSameFederatedIdentity(existing, provider, externalUser);
-
-      return this.returningUser(request, existing, attributes);
     }
 
-    return this.newUser(request, username, attributes);
+    const returning = existing ?? findSimCognitoLinkedUser(request);
+
+    if (returning !== undefined) {
+      return this.returningUser(request, returning, attributes);
+    }
+
+    return this.signUp.signUp(request, username, attributes);
   }
 
   /**
@@ -113,48 +108,6 @@ export class SimCognitoFederatedSignIn {
     user.updateAttributes(attributes);
 
     await this.triggers.afterSignIn({ pool, client, user });
-
-    return user;
-  }
-
-  /**
-   * Build and sign in the pool's user for a subject it has never seen.
-   *
-   * The order is the sign-up's order. `PreSignUp` runs on a user that is not
-   * in the pool yet, so a handler that throws leaves the pool without it, and
-   * `PostConfirmation` runs on the user the pool now holds.
-   *
-   * `autoConfirmUser` has nothing to do here. A federated user is created in
-   * `EXTERNAL_PROVIDER` and never passes through `UNCONFIRMED`, so there is no
-   * confirmation for a handler to skip. `autoVerifyEmail` and `autoVerifyPhone`
-   * are applied, as they are for a sign-up.
-   */
-  private async newUser(
-    request: SimCognitoFederatedSignInRequest,
-    username: SimCognitoUsername,
-    attributes: readonly SimCognitoAttributeType[],
-  ): Promise<SimCognitoUser> {
-    const { pool, client, provider, externalUser, now } = request;
-
-    const user = this.userFactory.federated({
-      username,
-      attributes,
-      schema: pool.settings.schema,
-      identity: new SimCognitoFederatedIdentity({
-        userId: externalUser.subject,
-        providerName: provider.name,
-        providerType: provider.type.value,
-        issuer: provider.issuer,
-        createdAt: now,
-      }),
-    });
-
-    const preSignUp = await this.triggers.beforeSignUp({ pool, client, user });
-
-    preSignUp.verifyAttributesOf(user);
-    pool.addUser(user);
-
-    await this.triggers.afterSignUp({ pool, client, user });
 
     return user;
   }

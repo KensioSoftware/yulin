@@ -1,13 +1,12 @@
-import type { SimCognitoAttributeType } from "../user/sim-cognito-user-attributes.js";
+import type { SimCognitoUserPoolIdentityProvider } from "./sim-cognito-user-pool-identity-provider.js";
 
 /**
  * One entry of a user's `identities`, in the shape an id token carries it.
  *
  * `issuer` is null for the social providers, which have one issuer each, and
- * names the issuer for a SAML or OIDC provider. `primary` says which identity
- * a linked user signs in as, and is always true here because a user linked to
- * more than one provider is what `AdminLinkProviderForUser` does, and that is
- * not simulated.
+ * names the issuer for a SAML or OIDC provider. `primary` is true for the
+ * identity a federated user was created for, and false for one
+ * `AdminLinkProviderForUser` linked to a user afterwards.
  */
 export interface SimCognitoIdentityClaim {
   readonly userId: string;
@@ -32,6 +31,12 @@ interface SimCognitoFederatedIdentityProperties {
   readonly providerType: string;
   readonly issuer: string | undefined;
   readonly createdAt: Date;
+
+  /**
+   * Whether the user was created for this identity. One linked to a user that
+   * already existed is not primary. Defaults to true.
+   */
+  readonly primary?: boolean;
 }
 
 /**
@@ -49,6 +54,7 @@ export class SimCognitoFederatedIdentity {
   public readonly providerType: string;
   public readonly issuer: string | null;
   public readonly dateCreated: number;
+  public readonly primary: boolean;
 
   constructor(properties: SimCognitoFederatedIdentityProperties) {
     this.userId = properties.userId;
@@ -56,6 +62,32 @@ export class SimCognitoFederatedIdentity {
     this.providerType = properties.providerType;
     this.issuer = properties.issuer ?? null;
     this.dateCreated = properties.createdAt.getTime();
+    this.primary = properties.primary ?? true;
+  }
+
+  /**
+   * The identity a provider signs a subject in as. It is primary unless it
+   * was linked to a user that already existed.
+   */
+  static of(
+    provider: SimCognitoUserPoolIdentityProvider,
+    userId: string,
+    createdAt: Date,
+    primary = true,
+  ): SimCognitoFederatedIdentity {
+    return new SimCognitoFederatedIdentity({
+      userId,
+      providerName: provider.name,
+      providerType: provider.type.value,
+      issuer: provider.issuer,
+      createdAt,
+      primary,
+    });
+  }
+
+  /** Whether this is the identity a provider names by this subject. */
+  isFor(providerName: string, userId: string): boolean {
+    return this.providerName === providerName && this.userId === userId;
   }
 
   /**
@@ -70,31 +102,8 @@ export class SimCognitoFederatedIdentity {
       providerName: this.providerName,
       providerType: this.providerType,
       issuer: this.issuer,
-      primary: "true",
+      primary: String(this.primary),
       dateCreated: String(this.dateCreated),
     };
-  }
-
-  /**
-   * This identity as the user's `identities` attribute holds it.
-   *
-   * The attribute is a JSON string, which is what a described user reports and
-   * what code reading `identities` from `AdminGetUser` has to parse. What it
-   * holds is what the token claim holds.
-   */
-  toAttributeValue(): string {
-    return JSON.stringify([this.toClaim()]);
-  }
-
-  /**
-   * The `identities` attribute a federated user reports, as the one entry a
-   * described user carries it in.
-   *
-   * A local user has no such attribute at all, so this is a list rather than a
-   * single attribute: the user spreads whichever it has into the attributes it
-   * reports.
-   */
-  attributes(): readonly SimCognitoAttributeType[] {
-    return [{ Name: "identities", Value: this.toAttributeValue() }];
   }
 }

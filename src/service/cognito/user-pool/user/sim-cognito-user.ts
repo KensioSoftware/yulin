@@ -1,5 +1,6 @@
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import type { SimCognitoFederatedIdentity } from "../idp/sim-cognito-federated-identity.js";
+import { SimCognitoUserIdentities } from "../idp/sim-cognito-user-identities.js";
 import { SimCognitoUserMfa } from "./mfa/sim-cognito-user-mfa.js";
 import { SimCognitoUserConfirmation } from "./sim-cognito-user-confirmation.js";
 import { SimCognitoUserPasswordReset } from "./sim-cognito-user-password-reset.js";
@@ -56,7 +57,7 @@ export class SimCognitoUser {
   private readonly userMfa: SimCognitoUserMfa;
   private readonly userWebAuthn: SimCognitoUserWebAuthn;
   private readonly reset: SimCognitoUserPasswordReset;
-  private readonly federatedIdentity: SimCognitoFederatedIdentity | undefined;
+  private readonly userIdentities: SimCognitoUserIdentities;
   private userStatus: SimCognitoUserStatus;
   private userPassword: SimCognitoUserPassword | undefined;
   private isEnabled = true;
@@ -67,7 +68,6 @@ export class SimCognitoUser {
     this.sub = properties.sub;
     this.userAttributes = properties.attributes;
     this.userPassword = properties.password;
-    this.federatedIdentity = properties.identity;
     this.userStatus =
       properties.status ?? SimCognitoUserStatus.forceChangePassword;
     this.confirmation = new SimCognitoUserConfirmation(this.userStatus);
@@ -85,6 +85,10 @@ export class SimCognitoUser {
       changed,
     });
     this.userWebAuthn = new SimCognitoUserWebAuthn({ changed });
+    this.userIdentities = new SimCognitoUserIdentities({
+      primary: properties.identity,
+      changed,
+    });
     this.reset = new SimCognitoUserPasswordReset({
       confirmation: this.confirmation,
       status: (): SimCognitoUserStatus => this.userStatus,
@@ -129,20 +133,17 @@ export class SimCognitoUser {
   get attributes(): readonly SimCognitoAttributeType[] {
     return [
       { Name: "sub", Value: this.sub },
-      ...(this.federatedIdentity?.attributes() ?? []),
+      ...this.userIdentities.attributes(),
       ...this.userAttributes.entries,
     ];
   }
 
   /**
-   * Where this user came from, for one the pool created for a federated
-   * sign-in.
-   *
-   * Cognito allocates this in the same way it allocates `sub`, and a request
-   * cannot set it, so it lives on the user rather than among its attributes.
+   * The external identities this user signs in with. A request cannot set
+   * them, so they live on the user rather than among its attributes.
    */
-  get identity(): SimCognitoFederatedIdentity | undefined {
-    return this.federatedIdentity;
+  get identities(): SimCognitoUserIdentities {
+    return this.userIdentities;
   }
 
   /**
