@@ -42,6 +42,10 @@ interface SimCognitoPageProperties {
 export class SimCognitoPage<TItem> {
   public readonly items: readonly TItem[];
   public readonly nextToken: string | undefined;
+  /** Where in the listed items this page starts. */
+  public readonly startIndex: number;
+  /** How many items this page holds at most. */
+  public readonly pageSize: number;
 
   constructor(listed: readonly TItem[], properties: SimCognitoPageProperties) {
     const maxResults = SimCognitoPage.maxResults(
@@ -56,6 +60,9 @@ export class SimCognitoPage<TItem> {
       properties.nextTokenField ?? "NextToken",
     );
     const nextIndex = startIndex + maxResults;
+
+    this.startIndex = startIndex;
+    this.pageSize = maxResults;
 
     this.items = listed.slice(startIndex, nextIndex);
     this.nextToken = SimCognitoPage.tokenFor(nextIndex, listed.length);

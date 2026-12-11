@@ -1,6 +1,7 @@
 import {
   AdminCreateUserCommand,
   AdminDisableUserCommand,
+  AdminEnableUserCommand,
   AdminSetUserPasswordCommand,
   CreateUserPoolCommand,
   ListUsersCommand,
@@ -198,6 +199,42 @@ describe("sim Cognito ListUsers Filter", () => {
         (user) => user.Username,
       ),
       ["alice", "carol"],
+    );
+    assertUndefined(second.PaginationToken);
+  });
+
+  it("returns no user twice when one starts matching between pages", async () => {
+    // Given alice disabled, so bob and carol are the enabled users.
+    const { cognito, userPoolId } = await simCognitoWithUsers();
+    await cognito.adminDisableUser(
+      new AdminDisableUserCommand({
+        UserPoolId: userPoolId,
+        Username: "alice",
+      }),
+    );
+    const enabledPage = async (paginationToken?: string) =>
+      await cognito.listUsers(
+        new ListUsersCommand({
+          UserPoolId: userPoolId,
+          Filter: 'status = "Enabled"',
+          Limit: 1,
+          PaginationToken: paginationToken,
+        }),
+      );
+    const first = await enabledPage();
+
+    // When alice is enabled before the next page is read.
+    await cognito.adminEnableUser(
+      new AdminEnableUserCommand({ UserPoolId: userPoolId, Username: "alice" }),
+    );
+    const second = await enabledPage(first.PaginationToken);
+
+    // Then the second page reads on to carol, past where alice sits.
+    assertArrayEquals(
+      [...(first.Users ?? []), ...(second.Users ?? [])].map(
+        (user) => user.Username,
+      ),
+      ["bob", "carol"],
     );
     assertUndefined(second.PaginationToken);
   });

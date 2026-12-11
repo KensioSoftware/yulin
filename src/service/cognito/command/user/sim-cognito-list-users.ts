@@ -4,6 +4,7 @@ import { SimCognitoUnsimulatedUserOptions } from "./sim-cognito-unsimulated-user
 import type { SimCognitoRequestResolver } from "../sim-cognito-request-resolver.js";
 import { SimCognitoUserFilter } from "./sim-cognito-user-filter.js";
 import { SimCognitoUserView } from "./sim-cognito-user-view.js";
+import type { SimCognitoUser } from "../../user-pool/user/sim-cognito-user.js";
 import type {
   SimListUsersCommand,
   SimListUsersCommandOutput,
@@ -60,22 +61,44 @@ export class SimCognitoListUsers {
     this.unsimulatedOptions.refuseInList(input);
 
     const filter = SimCognitoUserFilter.parse(input.Filter);
-    const matching = pool.users.filter((user) => filter?.matches(user) ?? true);
+    const matches = (user: SimCognitoUser): boolean =>
+      filter?.matches(user) ?? true;
+    const { users } = pool;
 
-    // A token is an offset into the matching users, so following it with the
-    // same filter reads on from where the last page stopped, as the API asks
-    // of a caller ("an additional API request with the same parameters").
-    const page = new SimCognitoPage(matching, {
+    // A token is a position in the pool's users, past the last one a page
+    // returned. A user that starts or stops matching between pages keeps its
+    // position, so following the tokens never returns a user twice.
+    const window = new SimCognitoPage(users, {
       maxResults: input.Limit ?? defaultLimit,
       nextToken: input.PaginationToken,
       maxResultsField: "Limit",
       nextTokenField: "PaginationToken",
     });
+    const listed: SimCognitoUser[] = [];
+    let index = window.startIndex;
+
+    for (const user of users.slice(window.startIndex)) {
+      if (listed.length >= window.pageSize) {
+        break;
+      }
+
+      index += 1;
+
+      if (matches(user)) {
+        listed.push(user);
+      }
+    }
+
+    let token: string | undefined;
+
+    if (users.slice(index).some(matches)) {
+      token = String(index);
+    }
 
     return {
       $metadata: {},
-      Users: page.items.map((user) => this.view.entry(user)),
-      PaginationToken: page.nextToken,
+      Users: listed.map((user) => this.view.entry(user)),
+      PaginationToken: token,
     };
   }
 }

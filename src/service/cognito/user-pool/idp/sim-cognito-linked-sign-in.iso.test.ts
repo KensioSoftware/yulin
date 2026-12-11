@@ -1,4 +1,5 @@
 import {
+  AdminCreateUserCommand,
   AdminDisableUserCommand,
   AdminGetUserCommand,
   AdminLinkProviderForUserCommand,
@@ -75,6 +76,30 @@ describe("A sim Cognito federated sign-in through a linked identity", () => {
       { userId: subject, providerName: "Google", primary: "false" },
     ]);
     assertArrayEquals(simCognitoUsernamesIn(setUp), ["alice"]);
+  });
+
+  it("follows the link past a user named like the subject", async () => {
+    // Given alice with a Google subject linked, and a pool user an admin
+    // created under the name Cognito generates for that subject.
+    const setUp = await simCognitoHosted();
+    await simCognitoLocalUser(setUp);
+    const subject = faker.string.numeric(21);
+    await setUp.cognito.adminCreateUser(
+      new AdminCreateUserCommand({
+        UserPoolId: setUp.userPoolId,
+        Username: `Google_${subject}`,
+      }),
+    );
+    await linkGoogleToAlice(setUp, subject);
+    simCognitoSignedInAtGoogle(setUp, subject, {
+      email: "alice@example.com",
+    });
+
+    // When that subject signs in through Google.
+    const claims = await simCognitoSignInThrough(setUp, "Google");
+
+    // Then it signs in as alice, the user the link names.
+    assertIdentical(claims["cognito:username"], "alice");
   });
 
   it("brings the mapped attributes up to date on the linked user", async () => {

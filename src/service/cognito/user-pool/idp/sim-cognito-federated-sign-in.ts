@@ -70,12 +70,15 @@ export class SimCognitoFederatedSignIn {
     );
     const attributes = provider.attributeMapping.attributesFor(externalUser);
     const existing = pool.findUser(username);
+    const linked = findSimCognitoLinkedUser(request);
 
-    if (existing !== undefined) {
+    // A link decides who the subject signs in as, even where a user of the
+    // generated name exists that the subject does not hold.
+    if (linked === undefined && existing !== undefined) {
       requireSimCognitoSameFederatedIdentity(existing, provider, externalUser);
     }
 
-    const returning = existing ?? findSimCognitoLinkedUser(request);
+    const returning = linked ?? existing;
 
     if (returning !== undefined) {
       return this.returningUser(request, returning, attributes);
