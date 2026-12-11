@@ -127,6 +127,17 @@ export abstract class SimCognitoFederation extends SimCognitoUserDirectory {
   }
 
   /**
+   * Handle an AdminLinkProviderForUser Command from the SDK.
+   */
+  async adminLinkProviderForUser(
+    command: simCognitoCommands.SimAdminLinkProviderForUserCommand,
+    options?: SimCognitoIdentityProviderRequestOptions,
+  ): Promise<simCognitoCommands.SimAdminLinkProviderForUserCommandOutput> {
+    await this.background.sequence();
+    return this.commands.providerLinks.handle(command, options);
+  }
+
+  /**
    * Handle a request to a pool's `/oauth2/authorize` endpoint.
    *
    * The answer is where the browser goes next, which for a request that signs

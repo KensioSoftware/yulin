@@ -131,26 +131,6 @@ describe("sim Cognito ListUsers", () => {
     assertStringIncludes(error.message, "PaginationToken");
   });
 
-  it("refuses a Filter rather than ignoring it", async () => {
-    // Given a pool with three users.
-    const { cognito, userPoolId } = await simCognitoWithUsers();
-
-    // When the listing is filtered by email.
-    const error = await assertThrowsErrorAsync(async () => {
-      await cognito.listUsers(
-        new ListUsersCommand({
-          UserPoolId: userPoolId,
-          Filter: 'email = "alice@example.com"',
-        }),
-      );
-    });
-
-    // Then it is refused, because a dropped filter answers with the wrong
-    // users rather than with an error.
-    assertInstanceOf(error, SimCognitoInvalidParameterException);
-    assertStringIncludes(error.message, "Filter is not simulated");
-  });
-
   it("refuses returning only some of each user's attributes", async () => {
     // Given a pool with three users.
     const { cognito, userPoolId } = await simCognitoWithUsers();

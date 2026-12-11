@@ -17,12 +17,9 @@ export function requireSimCognitoSameFederatedIdentity(
   provider: SimCognitoUserPoolIdentityProvider,
   externalUser: SimCognitoExternalUser,
 ): void {
-  const { identity } = existing;
+  const identity = existing.identities.primary;
 
-  if (
-    identity?.providerName !== provider.name ||
-    identity.userId !== externalUser.subject
-  ) {
+  if (identity?.isFor(provider.name, externalUser.subject) !== true) {
     throw new SimCognitoUsernameExistsException(
       `User ${existing.username} already exists in user pool ` +
         `${provider.userPoolId} and is not the ${provider.name} user this ` +

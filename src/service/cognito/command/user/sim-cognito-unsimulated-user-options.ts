@@ -69,16 +69,10 @@ export class SimCognitoUnsimulatedUserOptions {
   /**
    * Refuse a `ListUsers` request this simulation cannot honour.
    *
-   * A `Filter` is refused rather than ignored because a dropped filter answers
-   * with the wrong users rather than with an error, which is the kind of pass
-   * that turns into a failure in a deployment.
+   * `Filter` is simulated, by `SimCognitoUserFilter`. `AttributesToGet` is
+   * not: answering with every attribute would hand back more than AWS does.
    */
   refuseInList(input: SimListUsersCommandInput): void {
-    this.listing.refuse(
-      "Filter",
-      input.Filter,
-      "narrowing the listing to the users matching an attribute",
-    );
     this.listing.refuse(
       "AttributesToGet",
       input.AttributesToGet,

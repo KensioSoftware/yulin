@@ -1001,9 +1001,60 @@ const listed = await cognito.listUsers(
 console.log(listed.Users?.map((user) => user.Username)); // [ "alice", "bob" ]
 ```
 
-`Filter` is refused rather than ignored. A filter that was quietly dropped would answer with the
-wrong users and no error, and that is the kind of pass that turns into a failure in a deployment.
-List the users and filter them in the test instead.
+`Filter` takes one attribute in the form AWS documents. `attribute = "value"` matches exactly and
+`attribute ^= "value"` matches a prefix. The attribute name may be quoted, and a quotation mark in
+the value is escaped with a backslash. An empty filter lists every user. The searchable attributes
+are `username`, `email`, `phone_number`, `name`, `given_name`, `family_name`, `preferred_username`,
+`cognito:user_status`, `status` (`Enabled` or `Disabled`) and `sub`. Values compare with their case,
+except `cognito:user_status`.
+
+```typescript sim-cognito-list-users-filter
+/**
+ * Finding the users of a simulated user pool at one address.
+ */
+
+import {
+  AdminCreateUserCommand,
+  CreateUserPoolCommand,
+  ListUsersCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const cognito = simAws.cognitoIdentityProvider();
+
+const pool = await cognito.createUserPool(
+  new CreateUserPoolCommand({ PoolName: "myapp-users" }),
+);
+const userPoolId = pool.UserPool?.Id;
+
+for (const username of ["alice", "bob"]) {
+  await cognito.adminCreateUser(
+    new AdminCreateUserCommand({
+      UserPoolId: userPoolId,
+      Username: username,
+      UserAttributes: [{ Name: "email", Value: `${username}@example.com` }],
+    }),
+  );
+}
+
+const listed = await cognito.listUsers(
+  new ListUsersCommand({
+    UserPoolId: userPoolId,
+    Filter: 'email = "bob@example.com"',
+  }),
+);
+
+console.log(listed.Users?.map((user) => user.Username)); // [ "bob" ]
+```
+
+`Limit` and `PaginationToken` page through the matching users. A caller following each token with
+the same filter reads every match.
+
+A filter on any other attribute, a custom attribute included, is refused with
+`InvalidParameterException`. So is any other operator, an unquoted value, a filter naming two
+attributes and a filter longer than 256 characters. Real Cognito refuses these too.
 
 ## Groups
 
@@ -2042,8 +2093,9 @@ The page asks for the subject and for one field per claim the provider's `Attrib
 and every field arrives filled in, so the common case is pressing the button. The address it
 pre-fills is on `example.com`, which is reserved, so nothing left unedited reaches a real mailbox.
 Editing the address is what drives a federated sign-up against a pool that already holds one of its
-own users at the same address, which real Cognito keeps as two accounts until
-`AdminLinkProviderForUser` merges them. That operation is unsimulated.
+own users at the same address. The pool keeps the two as separate accounts unless
+`AdminLinkProviderForUser` has linked the provider's subject to the existing user (see
+[Linking a federated identity to a user](#linking-a-federated-identity-to-a-user)).
 
 Posting the page carries on into the sign-in the authorize endpoint already runs, ending in the same
 `<ProviderName>_<subject>` user and the same authorization code. Provider state is discarded after
@@ -2266,8 +2318,132 @@ The address is whatever the test chooses. A user who picks Hide My Email arrives
 `privaterelay.appleid.com`. That address differs from the one the same person uses with Google.
 
 A first sign-in runs `PreSignUp` with a `triggerSource` of `PreSignUp_ExternalProvider` and a
-`userName` of `SignInWithApple_<sub>`, as a first Google sign-in does. `AdminLinkProviderForUser`
-is unsimulated for every provider, Apple included.
+`userName` of `SignInWithApple_<sub>`, as a first Google sign-in does. A handler can link that
+subject to an existing user before the user is created (see
+[Linking a federated identity to a user](#linking-a-federated-identity-to-a-user)).
+
+### Linking a federated identity to a user
+
+`AdminLinkProviderForUser` links an external identity that has not signed in yet to a user the pool
+already holds. A later sign-in through that provider with that subject signs in as the user. The pool
+creates no user of its own for the subject.
+
+`DestinationUser` names a local user with `ProviderName: "Cognito"` and its username. It names a
+federated user with its own provider's name and its subject. `SourceUser` names the provider and the
+subject, with `ProviderAttributeName: "Cognito_Subject"`.
+
+```typescript sim-cognito-link-provider
+/**
+ * Linking a Google subject to a user of the pool's own, then signing in
+ * through Google as that user.
+ */
+
+import {
+  AdminCreateUserCommand,
+  AdminLinkProviderForUserCommand,
+  CreateIdentityProviderCommand,
+  CreateUserPoolClientCommand,
+  CreateUserPoolCommand,
+  CreateUserPoolDomainCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws({ defaultRegionName: "eu-west-2" });
+const cognito = simAws.cognitoIdentityProvider();
+
+const created = await cognito.createUserPool(
+  new CreateUserPoolCommand({ PoolName: "myapp-users" }),
+);
+const userPoolId = String(created.UserPool?.Id);
+
+await cognito.createIdentityProvider(
+  new CreateIdentityProviderCommand({
+    UserPoolId: userPoolId,
+    ProviderName: "Google",
+    ProviderType: "Google",
+    ProviderDetails: {
+      client_id: "google-client-id",
+      client_secret: "google-client-secret",
+      authorize_scopes: "openid email",
+    },
+    AttributeMapping: { email: "email" },
+  }),
+);
+const client = await cognito.createUserPoolClient(
+  new CreateUserPoolClientCommand({
+    UserPoolId: userPoolId,
+    ClientName: "web",
+    AllowedOAuthFlowsUserPoolClient: true,
+    AllowedOAuthFlows: ["code"],
+    AllowedOAuthScopes: ["openid", "email"],
+    CallbackURLs: ["https://www.example.com/callback"],
+    SupportedIdentityProviders: ["COGNITO", "Google"],
+  }),
+);
+await cognito.createUserPoolDomain(
+  new CreateUserPoolDomainCommand({ UserPoolId: userPoolId, Domain: "myapp" }),
+);
+await cognito.adminCreateUser(
+  new AdminCreateUserCommand({
+    UserPoolId: userPoolId,
+    Username: "alice",
+    UserAttributes: [{ Name: "email", Value: "alice@example.com" }],
+  }),
+);
+
+await cognito.adminLinkProviderForUser(
+  new AdminLinkProviderForUserCommand({
+    UserPoolId: userPoolId,
+    DestinationUser: {
+      ProviderName: "Cognito",
+      ProviderAttributeValue: "alice",
+    },
+    SourceUser: {
+      ProviderName: "Google",
+      ProviderAttributeName: "Cognito_Subject",
+      ProviderAttributeValue: "109876543210987654321",
+    },
+  }),
+);
+
+const pool = cognito.userPool(userPoolId);
+
+pool.auth.identityProviders.require("Google").signInAs({
+  Subject: "109876543210987654321",
+  Claims: { email: "alice@example.com" },
+});
+
+const redirect = await cognito.hostedAuthorize(pool, {
+  response_type: "code",
+  client_id: client.UserPoolClient?.ClientId,
+  redirect_uri: "https://www.example.com/callback",
+  identity_provider: "Google",
+});
+
+console.log(redirect.username); // "alice"
+```
+
+The linked identity appears in the user's `identities` attribute and in its id token's `identities`
+claim, with `primary` set to `"false"`. A sign-in through it maps the provider's claims onto the user,
+as any federated sign-in does, and runs `PreAuthentication` and `PostAuthentication`.
+
+A `PreSignUp` handler can make the link. On a first sign-in it receives a `triggerSource` of
+`PreSignUp_ExternalProvider` and the `userName` the pool would create (`Google_<subject>`). A handler
+that finds the existing account with `ListUsers` and a `Filter` on `email`, and links the subject to
+it, lands the same sign-in on that account. The pool checks for a link after the handler returns,
+and signs in as the linked user when it finds one. `PostConfirmation` is skipped for that sign-in. The handler's SDK calls run as the function's execution role, which needs
+`cognito-idp:ListUsers` and `cognito-idp:AdminLinkProviderForUser` on the pool.
+
+The link is refused in the cases AWS documents:
+
+- A destination the pool does not hold is a `UserNotFoundException`.
+- A source subject that has already signed in, and so has a user of its own, is an
+  `InvalidParameterException` saying merging is not supported. Delete that user first.
+- A source subject already linked to another user is an `InvalidParameterException`.
+- A second identity from a provider the user already has one from is an `InvalidParameterException`.
+- A sixth linked identity on one user is a `LimitExceededException`.
+- A `SourceUser` naming `Cognito`, or a provider the pool lacks, is refused.
 
 ### The browser's managed login session
 
@@ -4898,6 +5074,9 @@ Sim Cognito currently supports:
 - `CreateIdentityProviderCommand`, `DescribeIdentityProviderCommand`,
   `UpdateIdentityProviderCommand`, `DeleteIdentityProviderCommand` and
   `ListIdentityProvidersCommand`
+- `AdminLinkProviderForUserCommand`, with a linked subject signing in as the user it was linked to,
+  whether the link was made beforehand or by a `PreSignUp` handler during the sign-in
+- `ListUsersCommand` with a `Filter` of `=` or `^=` on the attributes AWS lets it search
 - The `/oauth2/authorize`, `/oauth2/token` and `/logout` endpoints of a pool's domain, served on the
   domain's own hostname, for an authorization code grant through an external identity provider,
   with PKCE and with a `refresh_token` grant
@@ -5088,8 +5267,11 @@ Current documented limitations:
   Its `ValidationData` and `ClientMetadata` are read, and reach the `PreSignUp` and `CustomMessage`
   triggers. `AdminUpdateUserAttributes` refuses `ClientMetadata`, because the message an attribute
   update would have sent is one this simulation never sends.
-- `ListUsers` refuses `Filter` and `AttributesToGet` outright, and lists users in creation order.
-  Real Cognito chooses its own order and promises none.
+- `ListUsers` refuses `AttributesToGet` outright, and lists users in creation order. Real Cognito
+  chooses its own order and promises none. AWS documents `username` and `status` filters as case
+  sensitive and `cognito:user_status` as case insensitive, and leaves the others unstated. They
+  compare with their case here. The listing is immediately consistent, where the real index behind
+  it can lag a new user by a second or two.
 - `ListUsers`, `ListGroups`, `AdminListGroupsForUser` and `ListUsersInGroup` refuse a `Limit` of
   zero, which the real operations accept without saying what they return. Refusing it is better than
   guessing between an empty page and a full one.
@@ -5321,11 +5503,16 @@ Current documented limitations:
 - A federated sign-in is refused with `UsernameExistsException` where the username it would take is
   already a user of the pool's own. A username may hold an underscore, so `Google_1234` can be a
   local user, and signing in as it would hand the application someone else's account.
-- `AdminLinkProviderForUser` is unimplemented, and a federated user is never linked to a user that
-  was already in the pool, and the `identities` it carries always names one provider.
-- The `PreAuthentication`, `PostAuthentication` and migrate user triggers do not fire on a sign-in
-  at the hosted domain, federated or local. `PreTokenGeneration` does, at the token endpoint where
-  the claims are settled.
+- `AdminLinkProviderForUser` links by `Cognito_Subject` only. Linking an OIDC or SAML identity by a
+  mapped attribute, which AWS allows, is refused as not simulated. `AdminDisableProviderForUser` is
+  unsimulated, and a link stays once made.
+- AWS leaves the error type undocumented for a second identity from one provider on one user, and
+  for a subject already linked to another user. Both are `InvalidParameterException` here.
+- A sign-in that a `PreSignUp` handler linked to an existing user runs no trigger after `PreSignUp`.
+  AWS documents none for it.
+- The migrate user trigger does not fire on a sign-in at the hosted domain, federated or local.
+  `PreAuthentication` and `PostAuthentication` do, and `PreTokenGeneration` fires at the token
+  endpoint where the claims are settled.
 - A domain reports no `S3Bucket` or `Version`, both of which name parts of the machinery real
   Cognito builds a domain out of. Its `Status` is `ACTIVE` as soon as it exists, where a real prefix
   domain takes a minute and a custom domain up to an hour.

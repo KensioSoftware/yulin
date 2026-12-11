@@ -120,6 +120,12 @@ export type {
   SimStartWebAuthnRegistrationCommandOutput,
 } from "./user/web-authn.command.js";
 export type {
+  SimAdminLinkProviderForUserCommand,
+  SimAdminLinkProviderForUserCommandInput,
+  SimAdminLinkProviderForUserCommandOutput,
+  SimCognitoProviderUserIdentifierType,
+} from "./idp/link-provider.command.js";
+export type {
   SimListUsersCommand,
   SimListUsersCommandInput,
   SimListUsersCommandOutput,

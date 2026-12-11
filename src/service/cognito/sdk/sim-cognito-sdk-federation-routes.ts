@@ -14,6 +14,7 @@ import type {
   SimListIdentityProvidersCommand,
   SimUpdateIdentityProviderCommand,
 } from "../command/idp/identity-provider.command.js";
+import type { SimAdminLinkProviderForUserCommand } from "../command/idp/link-provider.command.js";
 import type { SimCognitoIdentityProvider } from "../sim-cognito-identity-provider.js";
 
 /**
@@ -84,6 +85,14 @@ export function simCognitoSdkFederationRoutes(
       async (command, context): Promise<unknown> =>
         await simCognito.listIdentityProviders(
           command as SimListIdentityProvidersCommand,
+          simSdkCallerOptions(context),
+        ),
+    ],
+    [
+      "AdminLinkProviderForUserCommand",
+      async (command, context): Promise<unknown> =>
+        await simCognito.adminLinkProviderForUser(
+          command as SimAdminLinkProviderForUserCommand,
           simSdkCallerOptions(context),
         ),
     ],
