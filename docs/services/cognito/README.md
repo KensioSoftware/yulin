@@ -2193,6 +2193,82 @@ stylesheet is part of the page. Nothing else is fetched to render one. There is 
 them, and no close match to what real managed login looks like. Real managed login is built on
 Cloudscape and draws components these pages have no equivalent for.
 
+### Sign in with Apple
+
+A provider with a `ProviderType` of `SignInWithApple` is configured with five `ProviderDetails`.
+They are `client_id` (the Services ID), `team_id`, `key_id`, `private_key` and `authorize_scopes`.
+Cognito requires all five, and so does the simulation. The values are recorded and never used.
+`CreateIdentityProvider`, an `AWS::Cognito::UserPoolIdentityProvider` Resource and the CDK
+`UserPoolIdentityProviderApple` construct all create one. An app client offers it at managed login by
+listing `SignInWithApple` in `SupportedIdentityProviders`.
+
+Managed login shows the provider as Apple. The sign-in page links to it as "Sign in with Apple", and
+the page standing in for Apple's sign-in is titled "Simulated Apple sign-in". The pool's user for an
+Apple subject is `SignInWithApple_<sub>`. Apple's claims for the user's name are `firstName` and
+`lastName`.
+
+```typescript sim-cognito-apple-sign-in
+/**
+ * Signing a user in with Apple at a simulated hosted domain.
+ */
+
+import { CreateIdentityProviderCommand } from "@aws-sdk/client-cognito-identity-provider";
+
+import type { SimAws } from "@kensio/yulin";
+
+declare const simAws: SimAws;
+declare const userPoolId: string;
+// An app client listing SignInWithApple in SupportedIdentityProviders.
+declare const clientId: string;
+
+const cognito = simAws.cognitoIdentityProvider();
+
+await cognito.createIdentityProvider(
+  new CreateIdentityProviderCommand({
+    UserPoolId: userPoolId,
+    ProviderName: "SignInWithApple",
+    ProviderType: "SignInWithApple",
+    ProviderDetails: {
+      client_id: "com.example.myapp.signin",
+      team_id: "TEAMID1234",
+      key_id: "KEYID12345",
+      private_key: "-----BEGIN PRIVATE KEY-----...",
+      authorize_scopes: "email name",
+    },
+    AttributeMapping: { email: "email", given_name: "firstName" },
+  }),
+);
+
+// The first sign-in carries the name. A test picks the address, and a
+// Hide My Email address is as good as any other.
+const pool = cognito.userPool(userPoolId);
+pool.auth.identityProviders.require("SignInWithApple").signInAs({
+  Subject: "001234.abc123.1234",
+  Claims: { email: "sam@example.com", firstName: "Sam" },
+});
+
+const redirect = await cognito.hostedAuthorize(pool, {
+  response_type: "code",
+  client_id: clientId,
+  redirect_uri: "https://www.example.com/user/callback",
+  scope: "openid email",
+  identity_provider: "SignInWithApple",
+});
+
+console.log(redirect.username);
+// "SignInWithApple_001234.abc123.1234"
+```
+
+Apple sends the user's name on the first sign-in only. A sign-in maps the claims `signInAs` or the
+stand-in page gave it, and a mapped claim missing from a later sign-in leaves that attribute as the
+first sign-in set it. A test models a returning Apple user by signing in again without `firstName`.
+The address is whatever the test chooses. A user who picks Hide My Email arrives with an address at
+`privaterelay.appleid.com`. That address differs from the one the same person uses with Google.
+
+A first sign-in runs `PreSignUp` with a `triggerSource` of `PreSignUp_ExternalProvider` and a
+`userName` of `SignInWithApple_<sub>`, as a first Google sign-in does. `AdminLinkProviderForUser`
+is unsimulated for every provider, Apple included.
+
 ### The browser's managed login session
 
 A sign-in at the hosted domain starts a session for that browser. Real managed login keeps it in a

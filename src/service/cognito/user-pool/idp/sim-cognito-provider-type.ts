@@ -32,6 +32,20 @@ const requiredDetails = new Map<string, readonly string[]>([
 ]);
 
 /**
+ * What managed login calls each social provider on its buttons.
+ *
+ * A social provider's type is a fixed name rather than a word a person reads,
+ * so `SignInWithApple` is shown as Apple. OIDC and SAML providers have no
+ * entry, because they are shown by the name the pool gave them.
+ */
+const brandNames = new Map<string, string>([
+  ["Facebook", "Facebook"],
+  ["Google", "Google"],
+  ["LoginWithAmazon", "Amazon"],
+  ["SignInWithApple", "Apple"],
+]);
+
+/**
  * The kind of external directory an identity provider stands for.
  *
  * The type decides what a provider has to be configured with, and nothing
@@ -64,6 +78,14 @@ export class SimCognitoProviderType {
    */
   get isSaml(): boolean {
     return this.value === "SAML";
+  }
+
+  /**
+   * The name managed login shows a social provider of this type by, where the
+   * type is a social one.
+   */
+  get brandName(): string | undefined {
+    return brandNames.get(this.value);
   }
 
   /**

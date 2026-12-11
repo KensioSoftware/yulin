@@ -40,11 +40,12 @@ export class SimCognitoProviderPage {
     provider: SimCognitoUserPoolIdentityProvider,
     parameters: SimCognitoPageParameters,
   ): Response {
+    const name = provider.displayName;
     const body =
       this.markup.message(
-        `This is Yulin standing in for ${provider.name}. It is not ` +
-          `${provider.name}, nobody has signed in there, and nothing on this ` +
-          `page reaches it. Say who ${provider.name} would have said is ` +
+        `This is Yulin standing in for ${name}. It is not ` +
+          `${name}, nobody has signed in there, and nothing on this ` +
+          `page reaches it. Say who ${name} would have said is ` +
           `signing in, and the pool signs that user in.`,
       ) +
       this.markup.form(
@@ -52,18 +53,15 @@ export class SimCognitoProviderPage {
         this.markup.hidden(parameters) +
           this.markup.field(
             "subject",
-            `Subject, which ${provider.name} identifies the user by`,
+            `Subject, which ${name} identifies the user by`,
             "text",
             simCognitoDefaultSubject(provider),
           ) +
           this.claimFields(provider) +
-          this.markup.submit(
-            "continue",
-            `Continue as this ${provider.name} user`,
-          ),
+          this.markup.submit("continue", `Continue as this ${name} user`),
       );
 
-    return this.markup.page(`Simulated ${provider.name} sign-in`, body);
+    return this.markup.page(`Simulated ${name} sign-in`, body);
   }
 
   /**
