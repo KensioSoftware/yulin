@@ -135,6 +135,32 @@ describe("Trino's string functions on SQLite", () => {
     assertIdentical(await anAnsweredExpression("strpos('abc', NULL)"), null);
   });
 
+  it("says whether a value starts with a prefix", async () => {
+    // Given a path, prefixes it does and does not start with, and nulls.
+    // When starts_with reads each pair.
+    // Then it answers SQLite's true and false, and null where either
+    // argument is null, the way Trino answers any function over a null.
+    assertIdentical(
+      await anAnsweredExpression("starts_with('/_r/a', '/_r')"),
+      1,
+    );
+    assertIdentical(
+      await anAnsweredExpression("starts_with('/a/_r', '/_r')"),
+      0,
+    );
+    assertIdentical(await anAnsweredExpression("starts_with('/a', '')"), 1);
+    assertIdentical(
+      await anAnsweredExpression("starts_with('/A', '/a')"),
+      0,
+      "the comparison keeps case",
+    );
+    assertIdentical(await anAnsweredExpression("starts_with(NULL, '/')"), null);
+    assertIdentical(
+      await anAnsweredExpression("starts_with('/a', NULL)"),
+      null,
+    );
+  });
+
   it("cuts a value into an array of its parts", async () => {
     // Given a delimited value, an empty one, and a null.
     // When each is split.

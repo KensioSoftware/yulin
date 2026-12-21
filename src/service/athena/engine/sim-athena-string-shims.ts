@@ -32,6 +32,9 @@ export function simAthenaInstallStringShims(database: DatabaseSync): void {
   simAthenaScalarShim(database, "strpos", (value, search) =>
     position(shimText(value), shimText(search)),
   );
+  simAthenaScalarShim(database, "starts_with", (value, prefix) =>
+    startsWith(shimText(value), shimText(prefix)),
+  );
 }
 
 /**
@@ -92,4 +95,16 @@ function position(
   }
 
   return value.indexOf(search) + 1;
+}
+
+/** Trino answers a boolean, and null where either argument is null. */
+function startsWith(
+  value: string | undefined,
+  prefix: string | undefined,
+): number | null {
+  if (value === undefined || prefix === undefined) {
+    return null;
+  }
+
+  return value.startsWith(prefix) ? 1 : 0;
 }

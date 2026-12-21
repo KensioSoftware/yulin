@@ -13,6 +13,7 @@ import {
 import { simAthenaEngineResult } from "./sim-athena-engine-result.js";
 import type { SimAthenaSqlParser } from "./sim-athena-parser-module.js";
 import { SimAthenaShimRefusal } from "./sim-athena-shim-refusal.js";
+import { SimAthenaStatementFailure } from "./sim-athena-statement-failure.js";
 import { simAthenaSqliteDatabase } from "./sim-athena-sqlite-database.js";
 import type { SimAthenaSqliteModule } from "./sim-athena-sqlite-module.js";
 import { simAthenaLoadedTables } from "./sim-athena-loaded-tables.js";
@@ -46,9 +47,11 @@ export interface SimAthenaEngineRun {
  * Each of them carries a reason out, which a strict engine fails the query
  * with.
  *
- * A function shim refusing one of the statement's values is the exception. The
+ * A function shim refusing one of the statement's values is one exception. The
  * engine ran the statement and could not evaluate it, and the query fails
- * whether or not the engine is strict.
+ * whether or not the engine is strict. A call to a function the engine has no
+ * shim for, and an error SQLite raises while reading rows, fail it the same
+ * way.
  */
 export async function simAthenaEngineRun(
   run: SimAthenaEngineRun,
@@ -82,6 +85,10 @@ export async function simAthenaEngineRun(
   } catch (error) {
     if (error instanceof SimAthenaShimRefusal) {
       return simAthenaEngineRejected(simAthenaUnevaluable(error));
+    }
+
+    if (error instanceof SimAthenaStatementFailure) {
+      return simAthenaEngineRejected(error.message);
     }
 
     return simAthenaEngineTurnedDown(simAthenaRunFailure(error));

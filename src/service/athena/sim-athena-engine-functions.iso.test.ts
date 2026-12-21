@@ -96,20 +96,21 @@ describe("the Trino functions a query reaches for", () => {
     assertObjectEquals(answered.rows, [["2"]]);
   });
 
-  it("falls back where a function has no shim behind it", async () => {
+  it("filters and labels rows by a prefix", async () => {
     // Given the requests, with the engine on.
     const simulation = await aRequestSimulation();
 
-    // When a query reaches for a Trino function nobody has shimmed.
+    // When a query filters on starts_with and labels with it under CASE.
     const answered = await anAnsweredQuery(
       simulation,
-      "SELECT word_stem(url) AS stem FROM rainlytics.requests",
+      "SELECT CASE WHEN starts_with(url_extract_path(url), '/a') " +
+        "THEN 'a' ELSE 'other' END AS section FROM rainlytics.requests " +
+        "WHERE starts_with(url, 'https://rain.example/') ORDER BY at",
     );
 
-    // Then the declaration answers it. SQLite refuses a function it has never
-    // heard of, which is a refusal rather than a wrong answer.
-    assertIdentical(answered.answeredBy, "declaration");
-    assertObjectEquals(answered.rows, [["declared"]]);
+    // Then both requests pass the filter and each is labelled by its path.
+    assertIdentical(answered.answeredBy, "engine");
+    assertObjectEquals(answered.rows, [["a"], ["other"]]);
   });
 
   it("fails where a shim will not guess", async () => {

@@ -291,6 +291,12 @@ The engine turns a query down where the parser refuses the statement, where SQLi
 it, where a table declares a format it has no reader for, and where an object it needs cannot be
 opened. Every one of those ends the same way, with the declared result answering.
 
+A query calling a function the engine has no implementation for fails, strict or not. Athena fails
+a function it lacks with `FUNCTION_NOT_FOUND`, and the reason opens the same way and names the
+function. A query that SQLite fails while it reads rows (an `integer overflow` in a `sum`, say)
+fails too. A fallback there would answer with the default, usually no rows at all. A declaration
+written against the exact query text still answers either one.
+
 ### Failing a query the engine turns down
 
 A turn-down is quiet. The query succeeds, the declared rows come back, and a test meaning to
@@ -536,15 +542,15 @@ calls the flattening reaches, and any other expression under an `UNNEST` falls b
 ### The functions a statement can call
 
 SQLite carries a much smaller function library than Trino, and the engine fills the gap for the ones
-a test reaches for. SQLite refuses a function absent from this list, and the query then falls back to
-its declared result.
+a test reaches for. A query calling a function absent from this list fails with
+`FUNCTION_NOT_FOUND`, as Athena fails one calling a function it does not have.
 
 | Family        | Functions                                                                                                                                                                                             |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Date and time | `current_date`, `current_timestamp`, `date_add`, `date_diff`, `date_trunc`, `date_format`, `at_timezone`, `from_unixtime`, `to_unixtime`, `from_iso8601_timestamp`, `from_iso8601_date`, `to_iso8601` |
 | JSON          | `json_extract`, `json_extract_scalar`, `json_parse`, `json_size`                                                                                                                                      |
 | Array and map | `array_agg`, `cardinality`, `contains`, `element_at`, `array_join`, `slice`                                                                                                                           |
-| String        | `regexp_like`, `regexp_extract`, `regexp_replace`, `split`, `split_part`, `strpos`                                                                                                                    |
+| String        | `regexp_like`, `regexp_extract`, `regexp_replace`, `split`, `split_part`, `strpos`, `starts_with`                                                                                                     |
 | Binary        | `md5`, `sha1`, `sha256`, `sha512`, `xxhash64`, `murmur3`, `crc32`, `to_hex`, `from_hex`, `to_base64`, `from_base64`, `to_utf8`, `from_utf8`                                                           |
 | URL           | `url_extract_host`, `url_extract_path`, `url_extract_protocol`, `url_extract_port`, `url_extract_query`, `url_extract_fragment`, `url_extract_parameter`, `url_decode`, `url_encode`                  |
 | Approximate   | `approx_distinct`, `approx_percentile`                                                                                                                                                                |
@@ -1060,10 +1066,11 @@ Current documented limitations:
   a value is a collection, and a call to anything else falls back.
 - The Trino function library reaches as far as the table under
   [the functions a statement can call](#the-functions-a-statement-can-call). A query reaching for
-  anything else Trino has and SQLite lacks falls back.
+  anything else Trino has and SQLite lacks fails with `FUNCTION_NOT_FOUND`, which real Athena
+  would have answered. Declare that query's result through `results()`.
 - `filter` and the other functions taking a lambda are absent, and deliberately unshimmed. SQLite
   reads `->` as its own JSON operator. A name registered for one of them would leave the lambda to
-  be read as that operator and answer something, where an absent name fails and falls back.
+  be read as that operator and answer something, where an absent name fails the query.
 - `date_add` and `date_diff` count a calendar month by whether moving the first instant reached the
   second. That is how `java.time` counts and so how Trino does. The thirty-first of January to the
   twenty-eighth of February is a whole month.
