@@ -21,6 +21,9 @@ export interface SimAthenaEngineResultRun {
 
   /** The decimal places each result column was rounded to, by position. */
   readonly scales: ReadonlyMap<number, number>;
+
+  /** The positions of the result columns that answer a boolean. */
+  readonly booleans: ReadonlySet<number>;
 }
 
 /**
@@ -53,6 +56,7 @@ export function simAthenaEngineResult(
     rows,
     run.loaded,
     run.scales,
+    run.booleans,
   );
 
   return new SimAthenaResolvedResult({

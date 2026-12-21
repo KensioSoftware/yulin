@@ -137,6 +137,7 @@ export class SimAthenaQueryEngine {
           objects,
           sql: translated.sql,
           scales: translated.scales,
+          booleans: translated.booleans,
         });
   }
 }

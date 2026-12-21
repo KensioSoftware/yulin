@@ -355,6 +355,11 @@ free to answer with two columns of one name and an object would keep one of them
 traced back to a table, and that is what makes a boolean read as `true` and `false`. A computed
 column has no origin. Its type is read off the first value the column answered with.
 
+SQLite has no boolean, and a comparison or `starts_with` answers `1` or `0` there.
+`sim-athena-boolean-columns.ts` reads off the syntax tree which select items answer a boolean,
+alongside the scales `round` keeps, and those columns report `boolean`. Only the expression at the
+top of each item is read.
+
 An expression nobody named is called `_col0` upward, the way Athena calls one. SQLite names it after
 the expression text instead, and a name that could not have been written as an identifier is how
 that is told apart from an alias a statement chose.

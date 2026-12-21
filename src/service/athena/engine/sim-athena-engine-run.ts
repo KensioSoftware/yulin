@@ -32,6 +32,9 @@ export interface SimAthenaEngineRun {
 
   /** The decimal places each result column was rounded to, by position. */
   readonly scales: ReadonlyMap<number, number>;
+
+  /** The positions of the result columns that answer a boolean. */
+  readonly booleans: ReadonlySet<number>;
 }
 
 /**
@@ -77,6 +80,7 @@ export async function simAthenaEngineRun(
           sql: run.sql,
           loaded,
           scales: run.scales,
+          booleans: run.booleans,
         }),
       );
     } finally {

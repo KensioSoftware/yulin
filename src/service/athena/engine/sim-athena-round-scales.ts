@@ -16,7 +16,7 @@ export function simAthenaRoundScales(
 ): ReadonlyMap<number, number> {
   const scales = new Map<number, number>();
 
-  for (const [index, item] of selectItems(ast).entries()) {
+  for (const [index, item] of simAthenaSelectItems(ast).entries()) {
     const scale = roundScaleOf(item);
 
     if (scale !== undefined) {
@@ -41,7 +41,7 @@ export function simAthenaRoundedText(value: unknown, scale: number): string {
  * The select list of the statement, which is the first one where a query
  * carries several.
  */
-function selectItems(ast: unknown): readonly unknown[] {
+export function simAthenaSelectItems(ast: unknown): readonly unknown[] {
   const statement: unknown = Array.isArray(ast) ? ast[0] : ast;
   const columns = isRecord(statement) ? statement["columns"] : undefined;
 
@@ -55,7 +55,7 @@ function selectItems(ast: unknown): readonly unknown[] {
 function roundScaleOf(item: unknown): number | undefined {
   const expression = isRecord(item) ? item["expr"] : undefined;
 
-  if (!isRecord(expression) || functionNameOf(expression) !== "round") {
+  if (!isRecord(expression) || simAthenaFunctionName(expression) !== "round") {
     return undefined;
   }
 
@@ -68,7 +68,9 @@ function roundScaleOf(item: unknown): number | undefined {
  * The name a function call node carries, which the parser holds as a list of
  * the parts a qualified name would have.
  */
-function functionNameOf(expression: Record<string, unknown>): string {
+export function simAthenaFunctionName(
+  expression: Record<string, unknown>,
+): string {
   const name = isRecord(expression["name"])
     ? expression["name"]["name"]
     : undefined;

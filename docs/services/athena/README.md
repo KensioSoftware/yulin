@@ -496,7 +496,9 @@ ORC has no reader. A table declaring one falls back to its declared result.
 Column types come from the Glue schema, written the way Athena writes them, so Hive's `string`
 reports as `varchar` and its `int` as `integer`. A boolean column reads as `true` and `false`. A
 computed column has no schema entry behind it, and its type is read off the first value that is not
-null.
+null. The exception is a select item that answers a boolean (a comparison, `NOT`, `AND`, `OR`,
+`LIKE`, `IN`, `IS`, `BETWEEN`, a `TRUE` or `FALSE` literal, or a call to `starts_with`,
+`regexp_like` or `contains`). That column reports `boolean` and reads as `true` and `false`.
 
 Two rewrites keep an answer the same as Athena's. `PRAGMA case_sensitive_like` is set on the
 database, because SQLite matches `LIKE` without regard to case for ASCII and Athena matches it with.
@@ -1152,8 +1154,9 @@ Current documented limitations:
   statement touched. Real Athena bills a columnar read by the columns alone. A cutoff tuned
   against a real workload therefore refuses a query here that AWS would allow.
 - A null in a result row reads as an empty string. Real Athena leaves the value out of the row.
-- A computed boolean reads as `1` and `0`. The Glue column type is what makes a boolean column read
-  as `true` and `false`, and an expression has no column type behind it.
+- A computed boolean is typed from the expression at the top of its select item. A boolean under a
+  `CASE`, or from a function absent from the list under
+  [what it answers with](#what-it-answers-with), reads as `1` and `0` and reports `bigint`.
 - `round(x, 1)` keeps the one decimal place it was asked for, so `25` reads as `25.0` the way Trino
   renders it, and the column reports `double`. The scale is read off the statement, so a `round`
   whose scale is an expression rather than a number keeps none of it. Real Athena reports `decimal`

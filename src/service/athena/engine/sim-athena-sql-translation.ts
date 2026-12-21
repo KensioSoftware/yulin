@@ -11,6 +11,7 @@ import {
 } from "./sim-athena-turn-down.js";
 import { simAthenaRejectedStatement } from "./sim-athena-rejected-statement.js";
 import { simAthenaRewriteCasts } from "./sim-athena-cast-rewrite.js";
+import { simAthenaBooleanColumns } from "./sim-athena-boolean-columns.js";
 import { simAthenaRoundScales } from "./sim-athena-round-scales.js";
 import {
   simAthenaRejectedSql,
@@ -76,12 +77,15 @@ export function simAthenaSqliteSql(
     simAthenaRewriteCasts(ast, request.tables);
 
     // Read before the tree is written back out, since the rewrites above can
-    // move a select item and the scale travels by position.
+    // move a select item and the scale travels by position. The boolean
+    // columns travel the same way.
     const scales = simAthenaRoundScales(ast);
+    const booleans = simAthenaBooleanColumns(ast);
 
     return simAthenaTranslated(
       simAthenaSqlForSqlite(parser.sqlify(ast, { database: "sqlite" })),
       scales,
+      booleans,
     );
   } catch {
     return simAthenaTurnedDownSql(simAthenaUnwrittenStatement);
