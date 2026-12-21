@@ -178,9 +178,10 @@ in a format there is no reader for, an object the caller cannot open and a state
 run all end with no result and the declared result answering. `sim-athena-engine-run.ts` is where
 that catch sits.
 
-**A statement Athena refuses fails the query, strict or not.** This is one of two outcomes that skip
-the fallback, and `sim-athena-rejected-statement.ts` holds it. The other is a function shim refusing
-a value, below. A turn-down says the engine reached its limits, and a declaration is a fair answer
+**A statement Athena refuses fails the query, strict or not.** This is one of the outcomes that
+skip the fallback, and `sim-athena-rejected-statement.ts` holds it. The others are a function shim
+refusing a value, a call to a function the engine has no shim for, and an error SQLite raises while
+it reads rows (all below). A turn-down says the engine reached its limits, and a declaration is a fair answer
 to that. A rejection says the statement is SQL the service would have refused, and falling back
 would leave the test green on a query that fails against AWS. The engine has to be on for any of
 this, so a project that never enables it sees no change.
@@ -291,8 +292,15 @@ string where Trino answers with JSON, so that one is shadowed on purpose.
 
 **A function taking a lambda is left absent on purpose.** `filter` and its neighbours emit a `->`
 that SQLite reads as its own JSON operator. Registering the name would leave the lambda to be read
-as that operator and answer something. Leaving it absent makes SQLite refuse the statement, which
-is a refusal rather than a wrong answer.
+as that operator and answer something. Leaving it absent fails the query.
+
+**A function with no shim fails the query.** SQLite refuses a call to a function it has no
+definition for as the statement is prepared, with `no such function: <name>`.
+`sim-athena-statement-failure.ts` turns that one message into a `FUNCTION_NOT_FOUND` reason naming
+the function, the way Athena words it. Every other refusal at preparation (a missing column, say)
+still turns the query down. An error SQLite raises while stepping through rows fails the query as
+well. That statement was taken on and could not be evaluated. A missing function used to turn the
+query down, and in a report built from a `UNION ALL` it emptied every half without a word.
 
 `sim-athena-binary-shims.ts` holds the hashing functions and the encodings that carry bytes in and
 out of them. A `varbinary` lives in SQLite as a blob. A digest travels as bytes, and two rows
@@ -346,6 +354,11 @@ free to answer with two columns of one name and an object would keep one of them
 `sim-athena-result-columns.ts` types them. SQLite reports the origin table and column for anything
 traced back to a table, and that is what makes a boolean read as `true` and `false`. A computed
 column has no origin. Its type is read off the first value the column answered with.
+
+SQLite has no boolean, and a comparison or `starts_with` answers `1` or `0` there.
+`sim-athena-boolean-columns.ts` reads off the syntax tree which select items answer a boolean,
+alongside the scales `round` keeps, and those columns report `boolean`. Only the expression at the
+top of each item is read.
 
 An expression nobody named is called `_col0` upward, the way Athena calls one. SQLite names it after
 the expression text instead, and a name that could not have been written as an identifier is how

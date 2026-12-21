@@ -1,12 +1,16 @@
 // A result row is an array in the statement's own column order, so every
 // read of one is by a position worked out at run time.
 // oxlint-disable security/detect-object-injection
-import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 
 import type { SimAthenaDeclaredColumn } from "../result/sim-athena-declared-result.js";
 import { SimAthenaResolvedResult } from "../result/sim-athena-resolved-result.js";
 import { simAthenaResultColumns } from "./sim-athena-result-columns.js";
 import { simAthenaRoundedText } from "./sim-athena-round-scales.js";
+import {
+  simAthenaEvaluationFailure,
+  simAthenaPreparationFailure,
+} from "./sim-athena-statement-failure.js";
 import type { SimAthenaLoadedTable } from "./sim-athena-table-rows.js";
 
 /** What one statement is run and read back with. */
@@ -17,6 +21,9 @@ export interface SimAthenaEngineResultRun {
 
   /** The decimal places each result column was rounded to, by position. */
   readonly scales: ReadonlyMap<number, number>;
+
+  /** The positions of the result columns that answer a boolean. */
+  readonly booleans: ReadonlySet<number>;
 }
 
 /**
@@ -25,11 +32,15 @@ export interface SimAthenaEngineResultRun {
  * The rows come back as arrays rather than as objects, because a statement is
  * free to answer with two columns of one name and an object would keep one of
  * them.
+ *
+ * A call to a function SQLite has no definition for fails as the statement is
+ * prepared, and an error while stepping through the rows fails it too. Each
+ * comes out as a `SimAthenaStatementFailure`, which fails the query.
  */
 export function simAthenaEngineResult(
   run: SimAthenaEngineResultRun,
 ): SimAthenaResolvedResult {
-  const statement = run.database.prepare(run.sql);
+  const statement = prepared(run.database, run.sql);
 
   statement.setReturnArrays(true);
 
@@ -39,12 +50,13 @@ export function simAthenaEngineResult(
   // Every one of them renders the same either way.
   statement.setReadBigInts(true);
 
-  const rows = statement.all() as unknown as readonly SQLOutputValue[][];
+  const rows = allRows(statement);
   const columns = simAthenaResultColumns(
     statement.columns(),
     rows,
     run.loaded,
     run.scales,
+    run.booleans,
   );
 
   return new SimAthenaResolvedResult({
@@ -55,6 +67,22 @@ export function simAthenaEngineResult(
       ),
     ),
   });
+}
+
+function prepared(database: DatabaseSync, sql: string): StatementSync {
+  try {
+    return database.prepare(sql);
+  } catch (error) {
+    throw simAthenaPreparationFailure(error);
+  }
+}
+
+function allRows(statement: StatementSync): readonly SQLOutputValue[][] {
+  try {
+    return statement.all() as unknown as readonly SQLOutputValue[][];
+  } catch (error) {
+    throw simAthenaEvaluationFailure(error);
+  }
 }
 
 /**

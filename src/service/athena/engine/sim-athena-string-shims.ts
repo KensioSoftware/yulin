@@ -32,6 +32,15 @@ export function simAthenaInstallStringShims(database: DatabaseSync): void {
   simAthenaScalarShim(database, "strpos", (value, search) =>
     position(shimText(value), shimText(search)),
   );
+  simAthenaScalarShim(database, "starts_with", (...values) => {
+    if (values.length !== 2) {
+      throw new SimAthenaSetUpError(
+        "starts_with takes exactly two arguments, a value and a prefix",
+      );
+    }
+
+    return startsWith(shimText(values.at(0)), shimText(values.at(1)));
+  });
 }
 
 /**
@@ -92,4 +101,16 @@ function position(
   }
 
   return value.indexOf(search) + 1;
+}
+
+/** Trino answers a boolean, and null where either argument is null. */
+function startsWith(
+  value: string | undefined,
+  prefix: string | undefined,
+): number | null {
+  if (value === undefined || prefix === undefined) {
+    return null;
+  }
+
+  return value.startsWith(prefix) ? 1 : 0;
 }

@@ -32,6 +32,7 @@ export function simAthenaResultColumns(
   rows: readonly (readonly SQLOutputValue[])[],
   loaded: readonly SimAthenaLoadedTable[],
   scales: ReadonlyMap<number, number> = new Map(),
+  booleans: ReadonlySet<number> = new Set(),
 ): readonly SimAthenaDeclaredColumn[] {
   const types = glueColumnTypes(loaded);
 
@@ -41,7 +42,7 @@ export function simAthenaResultColumns(
     // happens to hold, since a whole number rounded to one place is still one.
     type: scales.has(index)
       ? "double"
-      : columnType({ column, rows, index, types }),
+      : columnType({ column, rows, index, types, booleans }),
   }));
 }
 
@@ -50,12 +51,22 @@ interface SimAthenaColumnTypeRead {
   readonly rows: readonly (readonly SQLOutputValue[])[];
   readonly index: number;
   readonly types: ReadonlyMap<string, string | undefined>;
+  readonly booleans: ReadonlySet<number>;
 }
 
+/**
+ * A column traced to a table takes its Glue type. A computed column the
+ * statement says answers a boolean is one, and any other is typed by its
+ * values.
+ */
 function columnType(read: SimAthenaColumnTypeRead): string {
-  return read.column.column === null
-    ? inferredType(read.rows, read.index)
-    : simAthenaResultType(read.types.get(originOf(read.column)));
+  if (read.column.column !== null) {
+    return simAthenaResultType(read.types.get(originOf(read.column)));
+  }
+
+  return read.booleans.has(read.index)
+    ? "boolean"
+    : inferredType(read.rows, read.index);
 }
 
 function nameOf(column: StatementColumnMetadata, index: number): string {

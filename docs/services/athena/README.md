@@ -291,6 +291,12 @@ The engine turns a query down where the parser refuses the statement, where SQLi
 it, where a table declares a format it has no reader for, and where an object it needs cannot be
 opened. Every one of those ends the same way, with the declared result answering.
 
+A query calling a function the engine has no implementation for fails, strict or not. Athena fails
+a function it lacks with `FUNCTION_NOT_FOUND`, and the reason opens the same way and names the
+function. A query that SQLite fails while it reads rows (an `integer overflow` in a `sum`, say)
+fails too. A fallback there would answer with the default, usually no rows at all. A declaration
+written against the exact query text still answers either one.
+
 ### Failing a query the engine turns down
 
 A turn-down is quiet. The query succeeds, the declared rows come back, and a test meaning to
@@ -490,7 +496,9 @@ ORC has no reader. A table declaring one falls back to its declared result.
 Column types come from the Glue schema, written the way Athena writes them, so Hive's `string`
 reports as `varchar` and its `int` as `integer`. A boolean column reads as `true` and `false`. A
 computed column has no schema entry behind it, and its type is read off the first value that is not
-null.
+null. The exception is a select item that answers a boolean (a comparison, `NOT`, `AND`, `OR`,
+`LIKE`, `IN`, `IS`, `BETWEEN`, a `TRUE` or `FALSE` literal, or a call to `starts_with`,
+`regexp_like` or `contains`). That column reports `boolean` and reads as `true` and `false`.
 
 Two rewrites keep an answer the same as Athena's. `PRAGMA case_sensitive_like` is set on the
 database, because SQLite matches `LIKE` without regard to case for ASCII and Athena matches it with.
@@ -536,15 +544,15 @@ calls the flattening reaches, and any other expression under an `UNNEST` falls b
 ### The functions a statement can call
 
 SQLite carries a much smaller function library than Trino, and the engine fills the gap for the ones
-a test reaches for. SQLite refuses a function absent from this list, and the query then falls back to
-its declared result.
+a test reaches for. A query calling a function absent from this list fails with
+`FUNCTION_NOT_FOUND`, as Athena fails one calling a function it does not have.
 
 | Family        | Functions                                                                                                                                                                                             |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Date and time | `current_date`, `current_timestamp`, `date_add`, `date_diff`, `date_trunc`, `date_format`, `at_timezone`, `from_unixtime`, `to_unixtime`, `from_iso8601_timestamp`, `from_iso8601_date`, `to_iso8601` |
 | JSON          | `json_extract`, `json_extract_scalar`, `json_parse`, `json_size`                                                                                                                                      |
 | Array and map | `array_agg`, `cardinality`, `contains`, `element_at`, `array_join`, `slice`                                                                                                                           |
-| String        | `regexp_like`, `regexp_extract`, `regexp_replace`, `split`, `split_part`, `strpos`                                                                                                                    |
+| String        | `regexp_like`, `regexp_extract`, `regexp_replace`, `split`, `split_part`, `strpos`, `starts_with`                                                                                                     |
 | Binary        | `md5`, `sha1`, `sha256`, `sha512`, `xxhash64`, `murmur3`, `crc32`, `to_hex`, `from_hex`, `to_base64`, `from_base64`, `to_utf8`, `from_utf8`                                                           |
 | URL           | `url_extract_host`, `url_extract_path`, `url_extract_protocol`, `url_extract_port`, `url_extract_query`, `url_extract_fragment`, `url_extract_parameter`, `url_decode`, `url_encode`                  |
 | Approximate   | `approx_distinct`, `approx_percentile`                                                                                                                                                                |
@@ -1060,10 +1068,11 @@ Current documented limitations:
   a value is a collection, and a call to anything else falls back.
 - The Trino function library reaches as far as the table under
   [the functions a statement can call](#the-functions-a-statement-can-call). A query reaching for
-  anything else Trino has and SQLite lacks falls back.
+  anything else Trino has and SQLite lacks fails with `FUNCTION_NOT_FOUND`, which real Athena
+  would have answered. Declare that query's result through `results()`.
 - `filter` and the other functions taking a lambda are absent, and deliberately unshimmed. SQLite
   reads `->` as its own JSON operator. A name registered for one of them would leave the lambda to
-  be read as that operator and answer something, where an absent name fails and falls back.
+  be read as that operator and answer something, where an absent name fails the query.
 - `date_add` and `date_diff` count a calendar month by whether moving the first instant reached the
   second. That is how `java.time` counts and so how Trino does. The thirty-first of January to the
   twenty-eighth of February is a whole month.
@@ -1145,8 +1154,9 @@ Current documented limitations:
   statement touched. Real Athena bills a columnar read by the columns alone. A cutoff tuned
   against a real workload therefore refuses a query here that AWS would allow.
 - A null in a result row reads as an empty string. Real Athena leaves the value out of the row.
-- A computed boolean reads as `1` and `0`. The Glue column type is what makes a boolean column read
-  as `true` and `false`, and an expression has no column type behind it.
+- A computed boolean is typed from the expression at the top of its select item. A boolean under a
+  `CASE`, or from a function absent from the list under
+  [what it answers with](#what-it-answers-with), reads as `1` and `0` and reports `bigint`.
 - `round(x, 1)` keeps the one decimal place it was asked for, so `25` reads as `25.0` the way Trino
   renders it, and the column reports `double`. The scale is read off the statement, so a `round`
   whose scale is an expression rather than a number keeps none of it. Real Athena reports `decimal`

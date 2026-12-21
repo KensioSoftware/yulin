@@ -96,20 +96,51 @@ describe("the Trino functions a query reaches for", () => {
     assertObjectEquals(answered.rows, [["2"]]);
   });
 
-  it("falls back where a function has no shim behind it", async () => {
+  it("filters and labels rows by a prefix", async () => {
     // Given the requests, with the engine on.
     const simulation = await aRequestSimulation();
 
-    // When a query reaches for a Trino function nobody has shimmed.
+    // When a query filters on starts_with and labels with it under CASE.
     const answered = await anAnsweredQuery(
       simulation,
-      "SELECT word_stem(url) AS stem FROM rainlytics.requests",
+      "SELECT CASE WHEN starts_with(url_extract_path(url), '/a') " +
+        "THEN 'a' ELSE 'other' END AS section FROM rainlytics.requests " +
+        "WHERE starts_with(url, 'https://rain.example/') ORDER BY at",
     );
 
-    // Then the declaration answers it. SQLite refuses a function it has never
-    // heard of, which is a refusal rather than a wrong answer.
-    assertIdentical(answered.answeredBy, "declaration");
-    assertObjectEquals(answered.rows, [["declared"]]);
+    // Then both requests pass the filter and each is labelled by its path.
+    assertIdentical(answered.answeredBy, "engine");
+    assertObjectEquals(answered.rows, [["a"], ["other"]]);
+  });
+
+  it("answers a boolean expression as a boolean column", async () => {
+    // Given the requests, with the engine on.
+    const simulation = await aRequestSimulation();
+
+    // When a query selects starts_with, a comparison, a negation, a literal
+    // and a CASE over one.
+    const answered = await anAnsweredQuery(
+      simulation,
+      "SELECT starts_with(url_extract_path(url), '/a') AS on_a, " +
+        "url_extract_path(url) = '/b' AS on_b, " +
+        "NOT starts_with(url, 'x') AS off_x, TRUE AS always, " +
+        "CASE WHEN starts_with(url, 'x') THEN 1 ELSE 0 END AS counted " +
+        "FROM rainlytics.requests ORDER BY at",
+    );
+
+    // Then all but the last are typed and written the way Athena writes a
+    // boolean. The CASE answers a number and stays one.
+    assertObjectEquals(answered.columns, [
+      "boolean",
+      "boolean",
+      "boolean",
+      "boolean",
+      "bigint",
+    ]);
+    assertObjectEquals(answered.rows, [
+      ["true", "false", "true", "true", "0"],
+      ["false", "true", "true", "true", "0"],
+    ]);
   });
 
   it("fails where a shim will not guess", async () => {
