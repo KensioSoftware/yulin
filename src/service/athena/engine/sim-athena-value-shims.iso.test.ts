@@ -212,6 +212,19 @@ describe("Trino's string functions on SQLite", () => {
       anAnsweredExpression("split('a.b', '.', 0)"),
     );
   });
+
+  it("refuses starts_with over anything but two arguments", async () => {
+    // Given a value.
+    // When starts_with is called with one argument and with three.
+    // Then the statement raises, and the engine fails the query. Trino
+    // takes exactly two, and a lenient shim would answer either call.
+    await assertThrowsErrorAsync(async () =>
+      anAnsweredExpression("starts_with('/a')"),
+    );
+    await assertThrowsErrorAsync(async () =>
+      anAnsweredExpression("starts_with('/a', '/', '/')"),
+    );
+  });
 });
 
 describe("Trino's approximate aggregates on SQLite", () => {

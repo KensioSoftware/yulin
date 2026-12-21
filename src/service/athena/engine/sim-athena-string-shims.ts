@@ -32,9 +32,15 @@ export function simAthenaInstallStringShims(database: DatabaseSync): void {
   simAthenaScalarShim(database, "strpos", (value, search) =>
     position(shimText(value), shimText(search)),
   );
-  simAthenaScalarShim(database, "starts_with", (value, prefix) =>
-    startsWith(shimText(value), shimText(prefix)),
-  );
+  simAthenaScalarShim(database, "starts_with", (...values) => {
+    if (values.length !== 2) {
+      throw new SimAthenaSetUpError(
+        "starts_with takes exactly two arguments, a value and a prefix",
+      );
+    }
+
+    return startsWith(shimText(values.at(0)), shimText(values.at(1)));
+  });
 }
 
 /**
