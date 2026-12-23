@@ -338,4 +338,39 @@ describe("AWS::S3::Bucket NotificationConfiguration", () => {
 
     assertArrayEmpty(output.LambdaFunctionConfigurations ?? []);
   });
+
+  it.each([
+    { enabled: true, events: 1 },
+    { enabled: "true", events: 1 },
+    { enabled: false, events: 0 },
+    { enabled: "false", events: 0 },
+  ])(
+    "sends $events events with EventBridgeEnabled as $enabled",
+    async ({ enabled, events }) => {
+      // Given a template stating whether the Bucket uses EventBridge.
+      const simAws = new SimAws();
+
+      // When it is deployed and an Object is stored.
+      const stack = await simAws.cloudFormation().deployTemplate({
+        stackName: "uploads-stack",
+        template: simCfnS3BucketNotificationTemplateFactory.make({
+          notificationConfiguration: {
+            EventBridgeConfiguration: { EventBridgeEnabled: enabled },
+          },
+        }),
+      });
+      await stack.waitForDeployComplete();
+      await simAws.s3().putObject(
+        new PutObjectCommand({
+          Bucket: "uploads",
+          Key: "cat.jpg",
+          Body: "cat picture",
+        }),
+      );
+      await simAws.backgroundTasksComplete();
+
+      // Then the default bus receives the event only where it is on.
+      assertArrayLength(simAws.eventBridge().eventsOn("default"), events);
+    },
+  );
 });

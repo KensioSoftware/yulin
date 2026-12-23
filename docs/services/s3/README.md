@@ -1147,9 +1147,8 @@ A delete on a versioned Bucket raises `s3:ObjectRemoved:DeleteMarkerCreated` rat
   "Disabled"` is taken, and any other value is refused with `InvalidArgument`.
 - A `versionId` in a `CopySource` is still refused with `NotImplemented`. A copy reads the current
   version.
-- `NoncurrentVersionTransitions` is stored and unread, because storage classes are left out. An
-  `Expiration` rule expires the current version behind a delete marker, as real S3 does, and raises
-  nothing. A `NoncurrentVersionExpiration` rule bounds the history, and `ExpiredObjectDeleteMarker`
+- An `Expiration` rule expires the current version behind a delete marker, as real S3 does, and
+  raises nothing. A `NoncurrentVersionExpiration` rule bounds the history, and `ExpiredObjectDeleteMarker`
   removes a marker left bare. See
   [Bounding the history a versioned Bucket keeps](#bounding-the-history-a-versioned-bucket-keeps).
 - The `?versioning` and `?versions` sub-resources are refused over the served S3 REST endpoint.
@@ -1318,8 +1317,8 @@ Bucket created around the property would report a default retention it never app
 
 ## Event notifications
 
-A simulated bucket can notify Lambda, SQS or SNS when an object is created or removed. Apply the
-configuration with
+A simulated bucket can notify Lambda, SQS, SNS or EventBridge when an object is created, removed or
+tagged. Apply the configuration with
 `PutBucketNotificationConfigurationCommand` and read back with
 `GetBucketNotificationConfigurationCommand`.
 
@@ -1406,9 +1405,13 @@ await simAws.s3().putObject(
 await simAws.backgroundTasksComplete();
 ```
 
-The event types a configuration can name are `s3:ObjectCreated:*`, `s3:ObjectCreated:Put`,
-`s3:ObjectRemoved:*` and `s3:ObjectRemoved:Delete`. Any other S3 event type is refused by name rather
-than stored and never raised.
+The event types a configuration can name are:
+
+- `s3:ObjectCreated:*`, and its `Put`, `Copy` and `CompleteMultipartUpload` members
+- `s3:ObjectRemoved:*`, and its `Delete` and `DeleteMarkerCreated` members
+- `s3:ObjectTagging:*`, and its `Put` and `Delete` members
+
+Any other S3 event type is refused by name.
 
 A CDK [`BucketDeployment`](https://yulinsim.dev/services/cloudformation/#cdk-s3-bucketdeployment) raises
 both. It copies its files in one Object at a time, so each file the deployment writes raises
@@ -1846,6 +1849,80 @@ The publish goes through the ordinary `Publish` path, and the topic's own subscr
 there. That means a topic destination reaches everything the topic reaches, and a subscribed queue is
 two hops from the Object that was written. One `backgroundTasksComplete()` covers both.
 
+### To EventBridge
+
+An `EventBridgeConfiguration` turns EventBridge on for the bucket. It has no settings. Every event
+goes to the default event bus of the bucket's own Account and Region, and the bus's
+[rules](https://yulinsim.dev/services/eventbridge/ "Simulated EventBridge usage docs") choose what
+happens to it. S3 needs no permission to put events there.
+
+```typescript sim-s3-event-bridge-notification
+/**
+ * Object events reaching a simulated EventBridge event bus.
+ */
+
+import { PutRuleCommand } from "@aws-sdk/client-eventbridge";
+import {
+  CreateBucketCommand,
+  PutBucketNotificationConfigurationCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+
+await simAws.s3().createBucket(new CreateBucketCommand({ Bucket: "uploads" }));
+await simAws.s3().putBucketNotificationConfiguration(
+  new PutBucketNotificationConfigurationCommand({
+    Bucket: "uploads",
+    NotificationConfiguration: { EventBridgeConfiguration: {} },
+  }),
+);
+
+await simAws.eventBridge().putRule(
+  new PutRuleCommand({
+    Name: "jpeg-uploads",
+    EventPattern: JSON.stringify({
+      source: ["aws.s3"],
+      "detail-type": ["Object Created"],
+      detail: {
+        bucket: { name: ["uploads"] },
+        object: { key: [{ suffix: ".jpg" }] },
+      },
+    }),
+  }),
+);
+
+await simAws.s3().putObject(
+  new PutObjectCommand({
+    Bucket: "uploads",
+    Key: "raw/red flower.jpg",
+    Body: "flower picture",
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+const [receipt] = simAws.eventBridge().receiptsOn("default");
+console.log(receipt?.event.detailType); // "Object Created"
+console.log(receipt?.matchedRuleNames); // ["jpeg-uploads"]
+```
+
+The events are:
+
+| `detail-type`         | `reason`                                             | `deletion-type`                                  |
+| --------------------- | ---------------------------------------------------- | ------------------------------------------------ |
+| `Object Created`      | `PutObject`, `CopyObject`, `CompleteMultipartUpload` |                                                  |
+| `Object Deleted`      | `DeleteObject`                                       | `Permanently Deleted` or `Delete Marker Created` |
+| `Object Tags Added`   |                                                      |                                                  |
+| `Object Tags Deleted` |                                                      |                                                  |
+
+`detail.object.key` is the key as it was written. A `Records` document form-URL-encodes it, and a
+handler moved from one to the other has to stop decoding.
+
+EventBridge can be on alongside the other destinations, and it takes no part in the rule against
+overlapping event types. The next `PutBucketNotificationConfigurationCommand` turns it off unless it
+states `EventBridgeConfiguration` again.
+
 ### From a CloudFormation template
 
 The `NotificationConfiguration` property of `AWS::S3::Bucket` deploys through the same
@@ -1857,6 +1934,9 @@ where the SDK takes an `Events` list, `Function` for `LambdaFunctionArn`, `Queue
 and `TopicConfigurations` are the names both spell the same way. Yulin reads the CloudFormation names
 and refuses the others, so a template using the SDK spelling fails the stack. An unfiltered
 configuration would deploy otherwise.
+
+`EventBridgeConfiguration` takes `EventBridgeEnabled` in a template. `true` turns EventBridge on, and
+`false` deploys the same as leaving the property out.
 
 ```typescript sim-s3-cfn-event-notification
 /**
@@ -1965,7 +2045,7 @@ reaches, and a configuration is validated the same way whichever it arrives by.
 `SqsDestination` and `SnsDestination` write their entry into the same resource, alongside the
 `AWS::SQS::QueuePolicy` or `AWS::SNS::TopicPolicy` that grants S3 access. Both of those deploy, as
 does the `AWS::SNS::Topic` beside them. A stack whose Bucket notifies a topic needs nothing set up
-by hand.
+by hand. `eventBridgeEnabled: true` on the Bucket goes into the same resource.
 
 Deploy into an Account and Region matching the ones the CDK app synthesized for. The `SourceAccount`
 on the permission CDK writes beside the notification is a synth-time literal. A stack deployed into
@@ -2014,6 +2094,7 @@ get a managed notification configuration.
 
 A function is invoked with the `Records` document real S3 sends. A queue gets the same document as
 one message body, and a topic gets it as the published `Message`. One event produces one record.
+EventBridge gets [an event of its own shape](#to-eventbridge).
 
 Creation records carry the Object's `size` and its `eTag`, the MD5 of the bytes as it is for an
 Object real S3 stored in one part. Removal records leave both out, because the Object they describe
@@ -2100,18 +2181,19 @@ error from `backgroundTasksComplete()` naming the Bucket.
 
 ### Limitations
 
-- A Lambda function, an SQS queue and an SNS topic are the destinations. EventBridge is refused by
-  name.
 - A destination goes where the group it was declared in says, and its ARN has no say. A queue ARN
   under `LambdaFunctionConfigurations` is refused for failing to be a function ARN, and never
   delivered to as a queue.
-- Six event types are raised: `s3:ObjectCreated:Put`, `s3:ObjectCreated:Copy`,
-  `s3:ObjectCreated:CompleteMultipartUpload`, `s3:ObjectRemoved:Delete`,
-  `s3:ObjectTagging:Put` and `s3:ObjectTagging:Delete`. `Post`, `DeleteMarkerCreated`, the
-  `ObjectRestore:*`, `Replication:*` and `LifecycleExpiration:*` families, `LifecycleTransition`,
-  `IntelligentTiering`, `ObjectAcl:Put` and `ReducedRedundancyLostObject` are refused by name.
-  `s3:ObjectCreated:*` expands to the three creations, `s3:ObjectRemoved:*` to the one removal and
-  `s3:ObjectTagging:*` to the two tagging events.
+- Seven event types are raised, and [Event notifications](#event-notifications) lists them.
+  `s3:ObjectCreated:Post`, the `ObjectRestore:*`, `Replication:*` and `LifecycleExpiration:*`
+  families, `LifecycleTransition`, `IntelligentTiering`, `ObjectAcl:Put`, `ObjectRetention:Put`,
+  `ReducedRedundancyLostObject` and the `MultipartUpload:*` and `ObjectAnnotation:*` families are
+  refused by name.
+- EventBridge gets the same seven events. Real S3 also sends it events for lifecycle expirations and
+  transitions, restores, ACL and retention changes, annotations, and the parts and aborts of a
+  multipart upload. A rule matching one of those is never triggered here.
+- An EventBridge event leaves out `bucket.aws-generated-tags`, which real S3 adds for a bucket
+  CloudFormation created. `request-id` is generated and matches nothing.
 - `userIdentity.principalId` carries the caller's ARN rather than the `AIDA...` unique id real S3
   puts there. Simulated IAM has no unique-id namespace to draw one from, and an ARN is what a test
   would assert on. `requestParameters.sourceIPAddress` is the loopback address, because the request
@@ -2125,10 +2207,7 @@ error from `backgroundTasksComplete()` naming the Bucket.
 - A notification cannot be configured on a standalone `SimS3`. It has no other simulated services to
   notify, and no shared background scheduler for `backgroundTasksComplete()` to drain. Reach
   simulated S3 through `SimAws` instead.
-- An `EventBridgeConfiguration` in an `AWS::S3::Bucket` `NotificationConfiguration` is refused by
-  name, as it is for an SDK caller.
-- `Managed: false` on a `Custom::S3BucketNotifications` resource is refused outright, and an
-  EventBridge destination in one is refused by name as it is for an SDK caller.
+- `Managed: false` on a `Custom::S3BucketNotifications` resource is refused outright.
 - A FIFO queue destination is refused by name, as real S3 refuses one. A FIFO topic destination is
   refused the same way, and simulated SNS has no FIFO topics.
 - The KMS key policy statement CDK's `SqsDestination` writes for an encrypted queue is ignored.
@@ -4117,8 +4196,7 @@ Sim S3 currently supports:
   endpoint, letting `aws s3 cp` and `aws s3 mv` move an Object between two served Buckets
 - `DeleteObjectCommand` and `DeleteObjectsCommand`, authorized per Object by sim IAM
 - `PutBucketNotificationConfigurationCommand` and `GetBucketNotificationConfigurationCommand`, with
-  Object events delivered to a simulated Lambda function, a simulated SQS queue or a simulated SNS
-  topic
+  Object events delivered to simulated Lambda, SQS, SNS and EventBridge
 - `PutBucketVersioningCommand`, `GetBucketVersioningCommand` and `ListObjectVersionsCommand`, with
   every write of a key kept, a delete writing a marker over it, and a named version readable and
   removable on its own

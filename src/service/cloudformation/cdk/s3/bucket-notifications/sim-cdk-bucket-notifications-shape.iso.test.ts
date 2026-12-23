@@ -199,18 +199,6 @@ describe("CDK Bucket notifications configuration shape", () => {
     assertStringIncludes(error.message, "is not a simulated SNS topic");
   });
 
-  it("refuses an EventBridge destination by name", async () => {
-    // Given the configuration CDK synthesizes for `eventBridgeEnabled: true`.
-    // When the template is deployed.
-    const error = await deployConfiguration({ EventBridgeConfiguration: {} });
-
-    // Then the Stack fails naming the destination.
-    assertStringIncludes(
-      error.message,
-      "Simulated S3 cannot notify a EventBridge",
-    );
-  });
-
   it("refuses an EventBridge configuration that is not an object", async () => {
     // Given a configuration whose EventBridgeConfiguration is a list.
     // When the template is deployed.

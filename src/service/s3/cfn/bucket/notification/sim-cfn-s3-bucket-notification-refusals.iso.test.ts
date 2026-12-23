@@ -239,19 +239,20 @@ describe("AWS::S3::Bucket NotificationConfiguration refusals", () => {
     );
   });
 
-  it("refuses an EventBridge destination", async () => {
-    // Given a template turning EventBridge notifications on.
+  it("refuses an EventBridge property CloudFormation does not have", async () => {
+    // Given a template turning EventBridge on under the wrong name.
     const simAws = new SimAws();
 
     // When the template is deployed.
     const error = await deployFailing(simAws, {
-      EventBridgeConfiguration: { EventBridgeEnabled: true },
+      EventBridgeConfiguration: { Enabled: true },
     });
 
-    // Then the Stack fails with the command's own refusal.
+    // Then the Stack fails naming the property.
     assertStringIncludes(
       error.message,
-      "Simulated S3 cannot notify a EventBridge",
+      "Enabled is not a EventBridgeConfiguration property this simulation " +
+        "reads",
     );
 
     // And no Bucket is left behind carrying a configuration it never got.
