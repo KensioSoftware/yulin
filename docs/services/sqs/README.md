@@ -378,8 +378,9 @@ moved messages where they went. `ListMessageMoveTasks` reports the latest task, 
 
 The source has to be another queue's dead-letter queue. The destination has to be a different queue
 of the same type (standard or FIFO). One task runs on a queue at a time. A task that meets a message
-it cannot place ends as `FAILED` with a `FailureReason`. A message sent straight to the dead-letter
-queue is one, because it has no source queue to go back to.
+it cannot place ends as `FAILED` with a `FailureReason`. In a task with no
+`DestinationArn`, a message sent straight to the dead-letter queue is one, because it has no source
+queue to go back to. Deleting either queue fails the task too.
 
 The caller needs `sqs:StartMessageMoveTask`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` and
 `sqs:GetQueueAttributes` on the dead-letter queue, and `sqs:SendMessage` on every queue the messages
@@ -1600,8 +1601,8 @@ Current documented limitations:
   leaves the queues already redriving to it as they are.
 - `CancelMessageMoveTask` stops a task at once, and the task never reports the `CANCELLING` status. The
   36 hour limit on one task and the limit of 100 running tasks in an account are absent.
-- A message move takes the messages that can be received when it starts. A message in flight on the
-  dead-letter queue stays there.
+- A message move task moves as many messages as could be received when it started. A message in flight
+  at that point is not counted. It can still be moved if it becomes visible while the task is running.
 - `GetQueueAttributes` reports the `Policy` string that was set. Real SQS re-serialises the document
   and adds an `Id` and a `Sid` to it, so what comes back there differs from what went in.
 - A request naming a `QueueOwnerAWSAccountId` other than the scope's own account is refused. A queue

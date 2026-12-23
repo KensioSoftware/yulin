@@ -292,6 +292,35 @@ describe("SQS message move tasks", () => {
     );
   });
 
+  it("stops moving messages once the dead-letter queue is deleted", async () => {
+    // Given a rate-limited task that has moved one message of two.
+    const { simAws, queueUrl, deadLetterQueueArn, deadLetterQueueUrl } =
+      await simAwsWithDeadLetterQueue(1);
+    simAws.clock().freeze();
+    await sendAndGiveUpOn(simAws, queueUrl, ["order-1", "order-2"]);
+    await simAws.sqs().startMessageMoveTask(
+      new StartMessageMoveTaskCommand({
+        SourceArn: deadLetterQueueArn,
+        MaxNumberOfMessagesPerSecond: 1,
+      }),
+    );
+    await simAws.backgroundTasksComplete();
+
+    // When the dead-letter queue is deleted and the next second comes.
+    await simAws
+      .sqs()
+      .deleteQueue(new DeleteQueueCommand({ QueueUrl: deadLetterQueueUrl }));
+    await simAws.clock().advanceBy({ seconds: 1 });
+
+    // Then the second message went with the queue.
+    const received = await receiveAll(simAws, queueUrl);
+
+    assertArrayEquals(
+      received.map(({ Body: body }) => body),
+      ["order-1"],
+    );
+  });
+
   it("keeps a FIFO message in its group", async () => {
     // Given a message of one group on a FIFO dead-letter queue.
     const simAws = new SimAws();

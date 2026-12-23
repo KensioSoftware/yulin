@@ -36,16 +36,18 @@ export function sentMessageBytes(sent: SimSqsSentMessage): number {
 
 /**
  * The bytes a message's attributes add to its size, which is the name, the
- * data type and the value of each.
+ * data type and the value of each. An attribute left undefined is not sent.
  */
 function sentAttributeBytes(sent: SimSqsSentMessage): number {
   return Object.entries(sent.MessageAttributes ?? {}).reduce(
     (total, [name, attribute]) =>
-      total +
-      Buffer.byteLength(name) +
-      Buffer.byteLength(attribute?.DataType ?? "") +
-      Buffer.byteLength(attribute?.StringValue ?? "") +
-      (attribute?.BinaryValue?.byteLength ?? 0),
+      attribute === undefined
+        ? total
+        : total +
+          Buffer.byteLength(name) +
+          Buffer.byteLength(attribute.DataType ?? "") +
+          Buffer.byteLength(attribute.StringValue ?? "") +
+          (attribute.BinaryValue?.byteLength ?? 0),
     0,
   );
 }

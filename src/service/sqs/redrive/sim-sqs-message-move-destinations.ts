@@ -12,6 +12,10 @@ interface SimSqsMessageMoveDestinationsProperties {
   readonly destinationArn: string | undefined;
 }
 
+const absentQueue = {
+  failureReason: "AWS.SimpleQueueService.NonExistentQueue",
+} as const;
+
 /**
  * Why a message move task stopped before it had moved everything.
  */
@@ -59,8 +63,16 @@ export class SimSqsMessageMoveDestinations {
 
   /**
    * The queue one message goes to, or why the task cannot send it anywhere.
+   * Deleting the dead-letter queue takes its messages with it.
    */
-  queueFor(message: SimSqsMessage): SimSqsQueue | SimSqsMessageMoveFailure {
+  queueFor(
+    message: SimSqsMessage,
+    deadLetterQueue: SimSqsQueue,
+  ): SimSqsQueue | SimSqsMessageMoveFailure {
+    if (this.queues.findByArn(deadLetterQueue.arn.value) !== deadLetterQueue) {
+      return absentQueue;
+    }
+
     const arn = this.destinationArn ?? message.deadLetterSourceArn;
 
     if (arn === undefined) {
@@ -70,9 +82,7 @@ export class SimSqsMessageMoveDestinations {
     const queue = this.queues.findByArn(arn);
 
     if (queue === undefined) {
-      return {
-        failureReason: "AWS.SimpleQueueService.NonExistentQueue",
-      };
+      return absentQueue;
     }
 
     try {

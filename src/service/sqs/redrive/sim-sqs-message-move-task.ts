@@ -134,7 +134,7 @@ export class SimSqsMessageMoveTask {
    * Move one message, or fail the task when it has nowhere to go.
    */
   private move(message: SimSqsMessage, now: Date): boolean {
-    const destination = this.destinations.queueFor(message);
+    const destination = this.destinations.queueFor(message, this.source);
 
     if ("failureReason" in destination) {
       this.status = "FAILED";

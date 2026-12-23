@@ -152,6 +152,28 @@ describe("SQS redrive allow policy", () => {
     );
   });
 
+  it("tells apart policies listing different queues when a queue is created again", async () => {
+    // Given a queue allowing one source queue, listed twice.
+    const simAws = new SimAws();
+    const allowing = (...sourceQueueArns: string[]): object => ({
+      redrivePermission: "byQueue",
+      sourceQueueArns,
+    });
+    const orders = "arn:aws:sqs:us-east-1:888888888888:orders";
+    const refunds = "arn:aws:sqs:us-east-1:888888888888:refunds";
+    const arn = await createDeadLetterQueue(simAws, allowing(orders, orders));
+
+    // When it is created again allowing the same queue, and then two queues.
+    const again = await createDeadLetterQueue(simAws, allowing(orders));
+    const error = await assertThrowsErrorAsync(async () => {
+      await createDeadLetterQueue(simAws, allowing(orders, refunds));
+    });
+
+    // Then only the second asks for a different queue.
+    assertIdentical(again, arn);
+    assertIdentical(error.name, "QueueNameExists");
+  });
+
   it("applies a policy declared in a template", async () => {
     // Given a template whose dead-letter queue denies every source queue.
     const simAws = new SimAws();

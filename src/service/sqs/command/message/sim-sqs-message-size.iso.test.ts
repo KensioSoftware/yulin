@@ -1,4 +1,5 @@
 import {
+  ReceiveMessageCommand,
   SendMessageBatchCommand,
   SendMessageCommand,
 } from "@aws-sdk/client-sqs";
@@ -6,6 +7,7 @@ import {
   assertArrayLength,
   assertIdentical,
   assertInstanceOf,
+  assertNonNullable,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -39,6 +41,15 @@ describe("SQS message size", () => {
     assertArrayLength(sent.Successful ?? [], 2);
     assertInstanceOf(error, SimSqsBatchRequestTooLong);
     assertIdentical(error.name, "BatchRequestTooLong");
+
+    const received = await simAws.sqs().receiveMessage(
+      new ReceiveMessageCommand({
+        QueueUrl: queueUrl,
+        MaxNumberOfMessages: 10,
+      }),
+    );
+
+    assertArrayLength(received.Messages ?? [], 2);
   });
 
   it("counts the message attributes towards the size", async () => {
@@ -66,5 +77,24 @@ describe("SQS message size", () => {
 
     // Then it is refused.
     assertInstanceOf(error, SimSqsInvalidParameterValue);
+  });
+
+  it("leaves an undefined message attribute out of the size", async () => {
+    // Given a queue taking messages of up to a kibibyte.
+    const { simAws, queueUrl } = await simAwsWithQueue({
+      MaximumMessageSize: "1024",
+    });
+
+    // When a body of exactly that size is sent beside an undefined attribute.
+    const sent = await simAws.sqs().sendMessage({
+      input: {
+        QueueUrl: queueUrl,
+        MessageBody: "x".repeat(1024),
+        MessageAttributes: { source: undefined },
+      },
+    });
+
+    // Then it is sent.
+    assertNonNullable(sent.MessageId);
   });
 });

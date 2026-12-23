@@ -120,10 +120,11 @@ export class SimSqsRedriveAllowPolicy {
    * repeated `CreateQueue` asks.
    */
   matches(other: SimSqsRedriveAllowPolicy): boolean {
+    const sources = new Set(this.sourceQueueArns);
+
     return (
       this.permission === other.permission &&
-      this.sourceQueueArns.length === other.sourceQueueArns.length &&
-      this.sourceQueueArns.every((arn) => other.sourceQueueArns.includes(arn))
+      sources.symmetricDifference(new Set(other.sourceQueueArns)).size === 0
     );
   }
 }

@@ -2,6 +2,7 @@ import { CreateUserCommand, PutUserPolicyCommand } from "@aws-sdk/client-iam";
 import {
   AddPermissionCommand,
   type AddPermissionCommandInput,
+  DeleteQueueCommand,
   GetQueueAttributesCommand,
   RemovePermissionCommand,
   SendMessageCommand,
@@ -25,7 +26,10 @@ import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 const partnerAccountId = "222222222222";
 
 describe("SQS AddPermission and RemovePermission", () => {
-  const partnerUser = async (simAws: SimAws): Promise<SimAwsCaller> => {
+  const partnerUser = async (
+    simAws: SimAws,
+    action = "sqs:SendMessage",
+  ): Promise<SimAwsCaller> => {
     const iam = simAws.account(partnerAccountId).iam();
     const created = await iam.createUser(
       new CreateUserCommand({ UserName: "buyer" }),
@@ -35,7 +39,7 @@ describe("SQS AddPermission and RemovePermission", () => {
         UserName: "buyer",
         PolicyName: "Send",
         PolicyDocument: simIamPolicyDocumentFactory.make({
-          Statement: { Action: "sqs:SendMessage", Resource: "*" },
+          Statement: { Action: action, Resource: "*" },
         }),
       }),
     );
@@ -147,6 +151,59 @@ describe("SQS AddPermission and RemovePermission", () => {
         ],
       }),
     );
+  });
+
+  it("keeps the queue owner's actions out of a permission for everything", async () => {
+    // Given a queue shared with a partner allowed every SQS action.
+    const { simAws, queueUrl } = await simAwsWithQueue();
+    await add(simAws, queueUrl, { Actions: ["*"] });
+    const buyer = await partnerUser(simAws, "sqs:*");
+
+    // When the partner sends a message and then deletes the queue.
+    const sent = await sendAsPartner(simAws, queueUrl, buyer);
+    const error = await assertThrowsErrorAsync(async () => {
+      await simAws
+        .sqs()
+        .deleteQueue(new DeleteQueueCommand({ QueueUrl: queueUrl }), {
+          caller: buyer,
+        });
+    });
+
+    // Then only the send is allowed.
+    assertNonNullable(sent);
+    assertInstanceOf(error, SimIamAccessDenied);
+    assertStringIncludes(error.message, "sqs:DeleteQueue");
+    assertNonNullable(simAws.sqs().findQueue("orders"));
+  });
+
+  it("refuses a permission the queue policy has no room for", async () => {
+    // Given one queue with twenty statements in its policy, and another with
+    // fifty principals.
+    const { simAws, queueUrl } = await simAwsWithQueue();
+    for (let label = 1; label <= 20; label += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each permission is added to the policy the last one left
+      await add(simAws, queueUrl, { Label: String(label) });
+    }
+
+    const accounts = Array.from({ length: 50 }, (_, index) =>
+      String(100_000_000_000 + index),
+    );
+    const other = await simAwsWithQueue();
+    await add(other.simAws, other.queueUrl, { AWSAccountIds: accounts });
+
+    // When each is given one more.
+    const statements = await assertThrowsErrorAsync(async () => {
+      await add(simAws, queueUrl, { Label: "21" });
+    });
+    const principals = await assertThrowsErrorAsync(async () => {
+      await add(other.simAws, other.queueUrl, { Label: "one-more" });
+    });
+
+    // Then both are over a limit.
+    assertIdentical(statements.name, "OverLimit");
+    assertStringIncludes(statements.message, "21 statements");
+    assertIdentical(principals.name, "OverLimit");
+    assertStringIncludes(principals.message, "51 principals");
   });
 
   it("refuses a label that is taken, malformed or missing", async () => {

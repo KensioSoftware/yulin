@@ -17,7 +17,8 @@ export class SimSqsBatchRequestTooLong extends SimSqsError {
 /**
  * Simulated SQS OverLimit error.
  *
- * Real SQS reports a policy statement naming more than seven actions this way.
+ * Real SQS reports a permission it has no room for this way. A policy takes 20
+ * statements, 50 principals and seven actions in each statement.
  */
 export class SimSqsOverLimit extends SimSqsError {
   public override readonly name = "OverLimit";
