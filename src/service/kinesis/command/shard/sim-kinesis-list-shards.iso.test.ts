@@ -155,23 +155,26 @@ describe("Listing the shards of a simulated Kinesis stream", () => {
     },
   );
 
-  it.each([0, 1.5, 10_001])("refuses a MaxResults of %s", async (MaxResults) => {
-    // Given a stream.
-    const simAws = new SimAws();
-    await simKinesisStreamFactory.make({}, simAws);
+  it.each([0, 1.5, 10_001])(
+    "refuses a MaxResults of %s",
+    async (MaxResults) => {
+      // Given a stream.
+      const simAws = new SimAws();
+      await simKinesisStreamFactory.make({}, simAws);
 
-    // When a page of a size Kinesis does not allow is asked for.
-    const error = await assertThrowsErrorAsync(async () =>
-      simAws
-        .kinesis()
-        .listShards(
-          new ListShardsCommand({ StreamName: "orders", MaxResults }),
-        ),
-    );
+      // When a page of a size Kinesis does not allow is asked for.
+      const error = await assertThrowsErrorAsync(async () =>
+        simAws
+          .kinesis()
+          .listShards(
+            new ListShardsCommand({ StreamName: "orders", MaxResults }),
+          ),
+      );
 
-    // Then the request is refused.
-    assertInstanceOf(error, SimKinesisInvalidArgumentException);
-  });
+      // Then the request is refused.
+      assertInstanceOf(error, SimKinesisInvalidArgumentException);
+    },
+  );
 
   it("tells a stream from an earlier one of the same name", async () => {
     // Given a stream.
