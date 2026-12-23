@@ -1,4 +1,5 @@
 import { simStatesFailureFrom } from "../execution/sim-states-failure.js";
+import { simStatesSizedOutcome } from "../execution/sim-states-sized-outcome.js";
 import type { SimStatesStateOutcome } from "../execution/sim-states-state-outcome.js";
 import type { SimStatesStateEntry } from "../execution/sim-states-walk.js";
 import type { SimStatesAttemptState } from "./sim-states-attempt-state.js";
@@ -22,7 +23,8 @@ interface SimStatesRecoveredProperties {
  *
  * A state whose type carries neither is left as it was, and its failure ends
  * the walk. A catcher whose `ResultPath` has nowhere to write fails the walk
- * the way any other data-flow field that cannot be applied does.
+ * the way any other data-flow field that cannot be applied does. So does one
+ * whose error takes the state's input over the size Step Functions carries.
  */
 export function simStatesRecovered(
   properties: SimStatesRecoveredProperties,
@@ -40,13 +42,16 @@ export function simStatesRecovered(
   }
 
   try {
-    return simStatesRecover({
-      handling,
-      input: entry.input,
-      failure: ran,
-      attempt,
-      now,
-    });
+    return simStatesSizedOutcome(
+      entry.name,
+      simStatesRecover({
+        handling,
+        input: entry.input,
+        failure: ran,
+        attempt,
+        now,
+      }),
+    );
   } catch (error) {
     return simStatesFailureFrom(error);
   }

@@ -111,12 +111,12 @@ const described = await simAws
 console.log(described.status); // SUCCEEDED
 console.log(described.stopDate); // 2026-07-26T09:00:06.000Z
 
-// {"student":"Wei","error":{"Error":"States.TaskFailed","Cause":"The function
-//  the Task state Check invoked raised Error: the enrolment service is down"}}
+// {"student":"Wei","error":{"Error":"Error","Cause":"{\"errorType\":\"Error\",
+//  \"errorMessage\":\"the enrolment service is down\",\"trace\":[...]}"}}
 console.log(described.output);
 
-// [ { stateName: 'Check', error: 'States.TaskFailed' },
-//   { stateName: 'Check', error: 'States.TaskFailed' },
-//   { stateName: 'Check', error: 'States.TaskFailed' },
+// [ { stateName: 'Check', error: 'Error' },
+//   { stateName: 'Check', error: 'Error' },
+//   { stateName: 'Check', error: 'Error' },
 //   { stateName: 'Compensate' } ]
 console.log(simAws.stepFunctions().inspection().attempts(started.executionArn));

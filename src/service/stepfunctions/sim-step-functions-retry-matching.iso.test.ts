@@ -80,7 +80,7 @@ describe("Which retrier takes a failing task", () => {
     // Then advancing the clock returned as it would for an execution that
     // succeeded, and the failure is read off the execution.
     assertIdentical(described.status, "FAILED");
-    assertIdentical(described.error, "States.TaskFailed");
+    assertIdentical(described.error, "Error");
     assertArrayLength(
       simAws.stepFunctions().inspection().attempts(executionArn),
       3,
@@ -105,7 +105,7 @@ describe("Which retrier takes a failing task", () => {
 
     // Then the task ran once and the execution ended there.
     assertIdentical(described.status, "FAILED");
-    assertIdentical(described.error, "States.TaskFailed");
+    assertIdentical(described.error, "Error");
     assertArrayLength(
       simAws.stepFunctions().inspection().attempts(executionArn),
       1,
@@ -143,8 +143,7 @@ describe("Which retrier takes a failing task", () => {
 
   it("counts a retrier's attempts against that retrier alone", async () => {
     // Given a task that fails one way and then another, each named by its own
-    // retrier. The function ARN form reports a handler's error type, so the
-    // two failures reach the retriers under different names.
+    // retrier under the handler's own error type.
     const simAws = new SimAws({
       clock: new SimFixedClock(new Date("2026-07-26T09:00:00.000Z")),
     });
