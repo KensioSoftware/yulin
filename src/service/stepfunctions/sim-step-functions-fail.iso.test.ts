@@ -89,6 +89,33 @@ describe("Simulated Step Functions Fail states", () => {
     assertStringIncludes(described.cause ?? "", "ErrorPath");
   });
 
+  it("fails with States.Runtime where a path selects nothing", async () => {
+    // Given a path reading a field the input leaves out.
+    // When an execution reaches the state.
+    const described = await runFail({ CausePath: "$.error.Cause" });
+
+    // Then the state could not run on the data it was given.
+    assertIdentical(described.error, "States.Runtime");
+    assertStringIncludes(described.cause ?? "", "CausePath");
+  });
+
+  it("refuses a malformed path as an invalid definition", () => {
+    // Given a Fail state whose path is not a Reference Path.
+    // When the definition is read.
+    const error = assertThrowsError(() =>
+      parseSimStatesDefinition(
+        JSON.stringify({
+          StartAt: "Stop",
+          States: { Stop: { Type: "Fail", ErrorPath: "$.a[*]" } },
+        }),
+      ),
+    );
+
+    // Then the refusal has the name AWS gives it, and says where the path is.
+    assertIdentical(error.name, "InvalidDefinition");
+    assertStringIncludes(error.message, "The Fail state Stop, ErrorPath");
+  });
+
   it("refuses a field it cannot read when the definition is read", () => {
     // Given Fail states written wrongly in four ways.
     // When each is read, each says what is wrong with it.

@@ -1,7 +1,6 @@
 import type { JSONValue } from "../../../util/type-guard/json.js";
-import { readSimStatesExpression } from "../data/sim-states-expression.js";
 import type { SimStatesFailState } from "../definition/sim-states-state.js";
-import { SimStatesRuntimeFailure } from "../error/sim-step-functions.error.js";
+import { readSimStatesFailPath } from "./sim-states-fail-path.js";
 import type {
   SimStatesStateContext,
   SimStatesStateOutcome,
@@ -26,41 +25,11 @@ export function runSimStatesFail(
   const read = (field: "ErrorPath" | "CausePath"): string | undefined =>
     // The field is one of the two named above.
     // oxlint-disable-next-line security/detect-object-injection
-    readPath(field, state[field], input, context);
+    readSimStatesFailPath(field, state[field], input, context);
 
   return {
     kind: "fail",
     error: state.Error ?? read("ErrorPath") ?? unnamedFailError,
     cause: state.Cause ?? read("CausePath"),
   };
-}
-
-/**
- * Read the string one of the two paths selects.
- */
-function readPath(
-  field: string,
-  path: string | undefined,
-  input: JSONValue,
-  context: SimStatesStateContext,
-): string | undefined {
-  if (path === undefined) {
-    return undefined;
-  }
-
-  const value = readSimStatesExpression(
-    field,
-    path,
-    input,
-    context.contextObject,
-  );
-
-  if (typeof value !== "string") {
-    throw new SimStatesRuntimeFailure(
-      `The Fail state ${context.stateName} has a ${field} of ${path}, which ` +
-        "selects something that is not a string.",
-    );
-  }
-
-  return value;
 }

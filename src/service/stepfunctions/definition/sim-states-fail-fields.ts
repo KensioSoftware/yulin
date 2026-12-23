@@ -3,6 +3,7 @@ import { parseSimStatesReadPath } from "../data/sim-states-context-path.js";
 import { isSimStatesIntrinsic } from "../data/sim-states-intrinsic-argument.js";
 import { parseSimStatesIntrinsic } from "../data/sim-states-intrinsic-parse.js";
 import { SimStatesInvalidDefinition } from "../error/sim-step-functions.error.js";
+import { simStatesNestedRefusal } from "./sim-states-nested-refusal.js";
 
 /**
  * Check the error and the cause a `Fail` state names.
@@ -50,9 +51,13 @@ function checkPath(name: string, field: string, written: JSONValue): void {
     );
   }
 
-  if (isSimStatesIntrinsic(written)) {
-    parseSimStatesIntrinsic(written);
-  } else {
-    parseSimStatesReadPath(written);
+  try {
+    if (isSimStatesIntrinsic(written)) {
+      parseSimStatesIntrinsic(written);
+    } else {
+      parseSimStatesReadPath(written);
+    }
+  } catch (error) {
+    throw simStatesNestedRefusal(`The Fail state ${name}, ${field}`, error);
   }
 }

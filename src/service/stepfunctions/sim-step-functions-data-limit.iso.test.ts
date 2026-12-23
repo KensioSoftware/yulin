@@ -73,6 +73,47 @@ describe("How much data an execution carries", () => {
     assertIdentical(described.status, "SUCCEEDED");
   });
 
+  it("fails a state whose caught error takes its input over the limit", async () => {
+    // Given an input that fills the limit, and a catcher adding the error.
+    const simAws = new SimAws();
+    const check = await statesTaskFunctionFactory.make(
+      {
+        handler: (): never => {
+          throw new Error("No places left");
+        },
+      },
+      simAws,
+    );
+    const wrapper = JSON.stringify({ student: "" }).length;
+    const executionArn = await statesExecutionFactory.make(
+      {
+        state: {
+          Type: "Task",
+          Resource: check.arn,
+          End: true,
+          Catch: [
+            {
+              ErrorEquals: ["States.ALL"],
+              ResultPath: "$.error",
+              Next: "Compensate",
+            },
+          ],
+        },
+        states: { Compensate: { Type: "Pass", End: true } },
+        input: JSON.stringify({ student: "x".repeat(limit - wrapper) }),
+      },
+      simAws,
+    );
+
+    // When the execution has run.
+    const described = await simAws
+      .stepFunctions()
+      .describeExecution({ input: { executionArn } });
+
+    // Then the execution ended where the error was caught.
+    assertIdentical(described.error, "States.DataLimitExceeded");
+  });
+
   it("fails a state that builds an output over the limit", async () => {
     // Given a Pass state doubling an input of over half the limit.
     const simAws = new SimAws();
