@@ -694,8 +694,8 @@ Two rules in there are worth knowing about:
   one notifier is shared across the commands of a scope and the sequence numbers and delivery ceiling
   see every event.
 - `SimS3ObjectEventBuilder` turns something that happened to an Object into a `SimS3ObjectEvent`,
-  which is destination-agnostic. `simS3EventRecordsDocument` is the separate serialisation into the
-  `Records` document, so a later SNS or EventBridge destination can shape it differently.
+  which is destination-agnostic. `simS3EventRecordsDocument` serialises one into the `Records`
+  document, and `simS3EventBridgeEntry` into the entry S3 puts on the default event bus.
 - `SimS3NotificationSchedule` consults the Bucket's configuration and schedules delivery on the
   background scheduler. The event is built only once something wants it, because building one hashes
   the Object's bytes.
