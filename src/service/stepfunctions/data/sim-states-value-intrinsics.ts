@@ -8,6 +8,11 @@ const minimumInteger = -2_147_483_648;
 const maximumInteger = 2_147_483_647;
 
 /**
+ * The widest range Node draws a random integer from.
+ */
+const widestRange = 2 ** 48;
+
+/**
  * The intrinsic functions that count, split and make values up.
  */
 export const simStatesValueIntrinsics: readonly (readonly [
@@ -59,6 +64,14 @@ function random(values: SimStatesIntrinsicValues): JSONValue {
 
   if (end <= start) {
     values.fail("needs an end greater than its start");
+  }
+
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    end - start >= widestRange
+  ) {
+    values.fail("was given a range too wide to draw from");
   }
 
   return values.count === 3

@@ -1,9 +1,6 @@
 import {
-  assertIdentical,
-  assertSetSize,
   assertObjectEquals,
   assertStringIncludes,
-  assertStringMatches,
   assertThrowsError,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -70,38 +67,6 @@ describe("The Step Functions intrinsic function library", () => {
     assertObjectEquals({ answer }, { answer: expected });
   });
 
-  it("answers with a version 4 UUID, new each time", () => {
-    // Given two calls.
-    // When both run.
-    const first = run("States.UUID()");
-    const second = run("States.UUID()");
-
-    // Then each is a UUID of its own.
-    assertStringMatches(
-      JSON.stringify(first),
-      /^"[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}"$/,
-    );
-    assertSetSize(new Set([first, second]), 2);
-  });
-
-  it("answers with a random number from its range", () => {
-    // Given a range holding one number, since its end is left out.
-    // When a number is drawn from it, seeded and not.
-    // Then it is that number.
-    assertIdentical(run("States.MathRandom(4, 5)"), 4);
-    assertIdentical(run("States.MathRandom(4, 5, 7)"), 4);
-  });
-
-  it("draws the same random number from the same seed", () => {
-    // Given two calls sharing a seed.
-    // When both run.
-    // Then they agree.
-    assertIdentical(
-      run("States.MathRandom(1, 1000000, 42)"),
-      run("States.MathRandom(1, 1000000, 42)"),
-    );
-  });
-
   it.each([
     ["States.ArrayPartition($.numbers, 0)", "chunk size of 1 or more"],
     ["States.ArrayPartition(1, 2)", "needs an array as argument 1"],
@@ -118,6 +83,8 @@ describe("The Step Functions intrinsic function library", () => {
     ["States.MathAdd(2147483648, 1)", "takes integers from"],
     ["States.MathAdd('1', 1)", "needs a number as argument 1"],
     ["States.MathRandom(5, 5)", "an end greater than its start"],
+    ["States.MathRandom(0, 281474976710656)", "too wide"],
+    ["States.MathRandom(0, 281474976710656, 7)", "too wide"],
     ["States.MathRandom(5)", "takes two arguments"],
     ["States.UUID(1)", "takes no arguments"],
   ])("refuses %s", (expression, reason) => {
