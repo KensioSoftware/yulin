@@ -34,6 +34,26 @@ async function deployFailing(
 }
 
 describe("AWS::S3::Bucket NotificationConfiguration refusals", () => {
+  it.each([
+    ["no EventBridgeEnabled", {}],
+    ["a number for EventBridgeEnabled", { EventBridgeEnabled: 0 }],
+  ])("refuses %s", async (_stated, eventBridgeConfiguration) => {
+    // Given a template turning EventBridge on without the boolean
+    // CloudFormation requires.
+    const simAws = new SimAws();
+
+    // When the template is deployed.
+    const error = await deployFailing(simAws, {
+      EventBridgeConfiguration: eventBridgeConfiguration,
+    });
+
+    // Then the Stack fails naming the property.
+    assertStringIncludes(
+      error.message,
+      "EventBridgeEnabled must be true or false",
+    );
+  });
+
   it("refuses a queue destination the command would refuse from an SDK caller", async () => {
     // Given a template naming a queue no stack ever created.
     const simAws = new SimAws();

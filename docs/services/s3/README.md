@@ -1935,8 +1935,8 @@ and `TopicConfigurations` are the names both spell the same way. Yulin reads the
 and refuses the others, so a template using the SDK spelling fails the stack. An unfiltered
 configuration would deploy otherwise.
 
-`EventBridgeConfiguration` takes `EventBridgeEnabled` in a template. `true` turns EventBridge on, and
-`false` deploys the same as leaving the property out.
+`EventBridgeConfiguration` requires `EventBridgeEnabled` in a template. `true` turns EventBridge on,
+and `false` deploys the same as omitting `EventBridgeConfiguration`.
 
 ```typescript sim-s3-cfn-event-notification
 /**
@@ -2192,6 +2192,8 @@ error from `backgroundTasksComplete()` naming the Bucket.
 - EventBridge gets the same seven events. Real S3 also sends it events for lifecycle expirations and
   transitions, restores, ACL and retention changes, annotations, and the parts and aborts of a
   multipart upload. A rule matching one of those is never triggered here.
+- A service control policy denying `events:PutEvents` in the bucket's Account stops the bucket's events
+  reaching EventBridge. Real S3 delivers them whatever the policy says.
 - An EventBridge event leaves out `bucket.aws-generated-tags`, which real S3 adds for a bucket
   CloudFormation created. `request-id` is generated and matches nothing.
 - `userIdentity.principalId` carries the caller's ARN rather than the `AIDA...` unique id real S3

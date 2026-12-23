@@ -100,7 +100,7 @@ describe("Serving a simulated S3 notification configuration", () => {
     assertArrayLength(read.TopicConfigurations ?? [], 1);
     const rules = read.TopicConfigurations?.[0]?.Filter?.Key?.FilterRules;
     assertObjectEquals(rules?.[0], {
-      Name: rules?.[0]?.Name,
+      Name: "prefix",
       Value: "raw/",
     });
   });
