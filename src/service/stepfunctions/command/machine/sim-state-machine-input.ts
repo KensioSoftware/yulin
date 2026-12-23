@@ -1,4 +1,5 @@
 import { parseSimStatesDefinition } from "../../definition/sim-states-definition-parse.js";
+import { checkSimStatesTypeRuns } from "../../definition/sim-states-express-check.js";
 import type { SimStatesDefinition } from "../../definition/sim-states-definition.js";
 import { SimStatesInvalidRequest } from "../../error/sim-step-functions.error.js";
 import type { SimStateMachineType } from "../../machine/sim-state-machine.js";
@@ -38,12 +39,17 @@ export function readSimStateMachineCreateInput(
     throw new SimStatesInvalidRequest("CreateStateMachine needs a roleArn.");
   }
 
+  const parsed = parseSimStatesDefinition(definition);
+  const machineType = readSimStateMachineType(type);
+
+  checkSimStatesTypeRuns(parsed, machineType);
+
   return {
     name: checkSimStatesName(name, "The state machine name"),
     definition,
-    parsed: parseSimStatesDefinition(definition),
+    parsed,
     roleArn,
-    type: readSimStateMachineType(type),
+    type: machineType,
     tags: SimStateMachineTags.fromInput(tags),
   };
 }

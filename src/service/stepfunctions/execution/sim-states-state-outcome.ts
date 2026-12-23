@@ -1,5 +1,7 @@
+import type { BackgroundScheduler } from "../../../util/background/background.js";
 import type { JSONObject, JSONValue } from "../../../util/type-guard/json.js";
 import type { SimStatesAttemptState } from "../retry/sim-states-attempt-state.js";
+import type { SimStatesTaskTokens } from "../task/hold/sim-states-task-tokens.js";
 import type { SimStatesTaskTargets } from "../task/sim-states-task-invocation.js";
 import type { SimStatesChildWalks } from "./sim-states-child-walk.js";
 import type { SimStatesRunRecord } from "./sim-states-run-record.js";
@@ -55,9 +57,9 @@ export interface SimStatesWaitOutcome {
  * A state that has suspended, and will say what it did later.
  *
  * A `Parallel` state whose branches are waiting on the clock is neither done
- * nor waiting for an instant of its own. The walk stops here, and the state
- * carries on through the `resume` it was given once its branches have
- * finished.
+ * nor waiting for an instant of its own, and neither is a task waiting for its
+ * token. The walk stops here, and the state carries on through the `resume` it
+ * was given once it has its answer.
  */
 export interface SimStatesPendingOutcome {
   readonly kind: "pending";
@@ -84,6 +86,16 @@ export interface SimStatesWalkContext {
    * Where a `Task` state does its work.
    */
   readonly tasks: SimStatesTaskTargets;
+
+  /**
+   * Where a task waiting for a token gets the one it sends.
+   */
+  readonly tokens: SimStatesTaskTokens;
+
+  /**
+   * The clock a task's timeouts run on.
+   */
+  readonly background: BackgroundScheduler;
 
   /**
    * The state machine's execution role, which a task assumes.

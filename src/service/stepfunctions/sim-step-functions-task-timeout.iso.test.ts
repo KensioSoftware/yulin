@@ -5,7 +5,6 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
-import { statesFlakyHandlerFactory } from "../../../test/stepfunctions/states-flaky-handler.factory.js";
 import { statesExecutionFactory } from "../../../test/stepfunctions/states-execution.factory.js";
 import { statesTaskFunctionFactory } from "../../../test/stepfunctions/states-task-function.factory.js";
 import { SimFixedClock } from "../../util/clock/sim-clock.js";
@@ -14,35 +13,46 @@ import { SimAws } from "../aws/sim-aws.js";
 import type { SimDescribeExecutionCommandOutput } from "./command/execution/execution.command.js";
 
 describe("How long a Task state waits", () => {
-  const startedAt = "2026-07-26T09:00:00.000Z";
-
   /**
-   * A simulation whose clock stands still, holding a function that raises a
-   * number of times before it answers.
+   * A simulation whose clock stands still, holding a function that keeps its
+   * task waiting for a token nothing sends back.
    */
-  async function givenAFlakyFunction(failures: number): Promise<SimAws> {
+  async function givenAFunctionNothingAnswersFor(): Promise<SimAws> {
     const simAws = new SimAws({
-      clock: new SimFixedClock(new Date(startedAt)),
+      clock: new SimFixedClock(new Date("2026-07-26T09:00:00.000Z")),
     });
 
-    await statesTaskFunctionFactory.make(
-      { handler: statesFlakyHandlerFactory.make({ failures }) },
-      simAws,
-    );
+    await statesTaskFunctionFactory.make({}, simAws);
 
     return simAws;
   }
 
-  /**
-   * Run a workflow of one task, then move the clock well past everything the
-   * task could be waiting for.
-   */
-  async function runPastTheDeadline(
-    failures: number,
-    state: JSONObject,
+  function waitForToken(fields: JSONObject): JSONObject {
+    return {
+      Type: "Task",
+      Resource: "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      Parameters: {
+        FunctionName: "check-enrolment",
+        Payload: { "token.$": "$$.Task.Token" },
+      },
+      ...fields,
+      End: true,
+    };
+  }
+
+  async function runFor(
+    simAws: SimAws,
+    fields: JSONObject,
+    input = "{}",
   ): Promise<SimDescribeExecutionCommandOutput> {
-    const simAws = await givenAFlakyFunction(failures);
-    const executionArn = await statesExecutionFactory.make({ state }, simAws);
+    const executionArn = await statesExecutionFactory.make(
+      {
+        state: waitForToken(fields),
+        states: { Compensate: { Type: "Pass", End: true } },
+        input,
+      },
+      simAws,
+    );
 
     await simAws.clock().advanceBy({ minutes: 5 });
 
@@ -51,121 +61,158 @@ describe("How long a Task state waits", () => {
       .describeExecution({ input: { executionArn } });
   }
 
-  /**
-   * The task the tests below run, retried often enough to outlast a deadline.
-   */
-  function invokeCheck(waiting: JSONObject): JSONObject {
-    return {
-      Type: "Task",
-      Resource: "arn:aws:states:::lambda:invoke",
-      Parameters: { FunctionName: "check-enrolment", "Payload.$": "$" },
-      Retry: [
-        { ErrorEquals: ["States.ALL"], IntervalSeconds: 10, BackoffRate: 1 },
-      ],
-      ...waiting,
-      End: true,
-    };
-  }
-
   it("gives up on a task that has run past its TimeoutSeconds", async () => {
-    // Given a task retried every ten seconds, allowed fifteen in all.
-    // When the clock passes that.
-    const described = await runPastTheDeadline(
-      10,
-      invokeCheck({
-        TimeoutSeconds: 15,
-      }),
-    );
+    // Given a task nothing answers, allowed fifteen seconds.
+    const simAws = await givenAFunctionNothingAnswersFor();
 
-    // Then the task gave up at the instant it said it would, rather than at
-    // the attempt due after it.
+    // When the clock passes that.
+    const described = await runFor(simAws, { TimeoutSeconds: 15 });
+
+    // Then the execution failed at the instant the time ran out.
     assertIdentical(described.status, "FAILED");
     assertIdentical(described.error, "States.Timeout");
+    assertStringIncludes(described.cause ?? "", "TimeoutSeconds");
     assertIdentical(
       described.stopDate?.toISOString(),
       "2026-07-26T09:00:15.000Z",
     );
-    assertStringIncludes(described.cause ?? "", "TimeoutSeconds");
   });
 
   it("gives up on a task nothing has sent a heartbeat for", async () => {
     // Given a task carrying both fields, the heartbeat being the shorter.
-    // When the clock passes that.
-    const described = await runPastTheDeadline(
-      10,
-      invokeCheck({
-        TimeoutSeconds: 60,
-        HeartbeatSeconds: 25,
-      }),
-    );
+    const simAws = await givenAFunctionNothingAnswersFor();
 
-    // Then it gave up at whichever of the two came first, and says which.
-    assertIdentical(described.error, "States.Timeout");
+    // When the clock passes that.
+    const described = await runFor(simAws, {
+      TimeoutSeconds: 60,
+      HeartbeatSeconds: 25,
+    });
+
+    // Then the failure is the one a missed heartbeat gives.
+    assertIdentical(described.error, "States.HeartbeatTimeout");
     assertIdentical(
       described.stopDate?.toISOString(),
       "2026-07-26T09:00:25.000Z",
     );
-    assertStringIncludes(described.cause ?? "", "HeartbeatSeconds");
   });
 
-  it("sends a timed out task to its Catch", async () => {
-    // Given a task that compensates for running long.
-    const simAws = await givenAFlakyFunction(10);
-    const executionArn = await statesExecutionFactory.make(
-      {
-        state: {
-          ...invokeCheck({ TimeoutSeconds: 15 }),
-          Catch: [
-            {
-              ErrorEquals: ["States.Timeout"],
-              Next: "Compensate",
-              ResultPath: "$.error",
-            },
-          ],
-        },
-        states: { Compensate: { Type: "Pass", End: true } },
-      },
+  it("reads both timeouts out of the input", async () => {
+    // Given a task whose input says how long it may take.
+    const simAws = await givenAFunctionNothingAnswersFor();
+
+    // When the clock passes the shorter of the two.
+    const described = await runFor(
       simAws,
+      {
+        TimeoutSecondsPath: "$.allowed",
+        HeartbeatSecondsPath: "$.quiet",
+      },
+      '{"allowed":40,"quiet":50}',
     );
 
-    // When the clock passes the deadline.
-    await simAws.clock().advanceBy({ minutes: 5 });
+    // Then the execution failed on the number the input held.
+    assertIdentical(described.error, "States.Timeout");
+    assertIdentical(
+      described.stopDate?.toISOString(),
+      "2026-07-26T09:00:40.000Z",
+    );
+  });
 
-    const described = await simAws
-      .stepFunctions()
-      .describeExecution({ input: { executionArn } });
+  it("fails a task whose path holds no timeout", async () => {
+    // Given an input holding something that is not a number of seconds.
+    const simAws = await givenAFunctionNothingAnswersFor();
 
-    // Then the catcher took it, and the retrier did not start the task again
-    // after the attempt that found the deadline behind it.
+    // When the task reads its timeout from it.
+    const described = await runFor(
+      simAws,
+      { TimeoutSecondsPath: "$.allowed" },
+      '{"allowed":"soon"}',
+    );
+
+    // Then the state fails, naming the field and what it found.
+    assertIdentical(described.error, "States.Runtime");
+    assertStringIncludes(described.cause ?? "", "TimeoutSecondsPath");
+    assertStringIncludes(described.cause ?? "", '"soon"');
+  });
+
+  it("gives every retried attempt its own time", async () => {
+    // Given a task that tries again once when it times out, and compensates
+    // after that.
+    const simAws = await givenAFunctionNothingAnswersFor();
+
+    // When the clock passes both attempts.
+    const described = await runFor(simAws, {
+      HeartbeatSeconds: 15,
+      Retry: [
+        {
+          ErrorEquals: ["States.Timeout"],
+          IntervalSeconds: 10,
+          MaxAttempts: 1,
+        },
+      ],
+      Catch: [
+        {
+          ErrorEquals: ["States.HeartbeatTimeout"],
+          Next: "Compensate",
+          ResultPath: "$.error",
+        },
+      ],
+    });
+
+    // Then the second attempt had fifteen seconds of its own, after the ten
+    // the retrier waited.
     assertIdentical(described.status, "SUCCEEDED");
-    assertStringIncludes(described.output ?? "", '"Error":"States.Timeout"');
+    assertIdentical(
+      described.stopDate?.toISOString(),
+      "2026-07-26T09:00:40.000Z",
+    );
     assertObjectEquals(
-      simAws.stepFunctions().inspection().attempts(executionArn),
+      simAws.stepFunctions().inspection().attempts(described.executionArn),
       [
-        { stateName: "Check", error: "States.TaskFailed" },
-        { stateName: "Check", error: "States.TaskFailed" },
-        { stateName: "Check", error: "States.Timeout" },
+        { stateName: "Check", error: "States.HeartbeatTimeout" },
+        { stateName: "Check", error: "States.HeartbeatTimeout" },
         { stateName: "Compensate" },
       ],
     );
   });
 
-  it("leaves a task that answers inside its deadline alone", async () => {
-    // Given a task that fails once and answers on the retry, well inside the
-    // minute it is allowed.
-    // When the clock passes that retry.
-    const described = await runPastTheDeadline(
-      1,
-      invokeCheck({
-        TimeoutSeconds: 60,
-      }),
+  it("gives up on a function that never answers", async () => {
+    // Given a function still running when its task's time is up, on a clock it
+    // moves on itself.
+    const simAws = new SimAws({
+      clock: new SimFixedClock(new Date("2026-07-26T09:00:00.000Z")),
+    });
+
+    await statesTaskFunctionFactory.make(
+      {
+        handler: async (): Promise<never> => {
+          await simAws.clock().advanceBy({ seconds: 30 });
+
+          return await Promise.withResolvers<never>().promise;
+        },
+      },
+      simAws,
     );
 
-    // Then the deadline had nothing to do with how the task ended.
-    assertIdentical(described.status, "SUCCEEDED");
-    assertIdentical(
-      described.stopDate?.toISOString(),
-      "2026-07-26T09:00:10.000Z",
+    // When a workflow runs it.
+    const executionArn = await statesExecutionFactory.make(
+      {
+        state: {
+          Type: "Task",
+          Resource: "arn:aws:states:::lambda:invoke",
+          Parameters: { FunctionName: "check-enrolment" },
+          TimeoutSeconds: 20,
+          End: true,
+        },
+      },
+      simAws,
     );
+
+    // Then the execution carried on without it.
+    const described = await simAws
+      .stepFunctions()
+      .describeExecution({ input: { executionArn } });
+
+    assertIdentical(described.error, "States.Timeout");
   });
 });

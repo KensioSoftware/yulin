@@ -1,4 +1,5 @@
 import type { JSONValue } from "../../../util/type-guard/json.js";
+import { SimStatesAbandonedWork } from "./sim-states-abandoned-work.js";
 import type {
   SimStatesChild,
   SimStatesChildKind,
@@ -41,7 +42,7 @@ export class SimStatesChildRun implements SimStatesRunRecord, SimStatesChild {
   #status: SimStatesChildStatus = "RUNNING";
   #failure: SimStatesFailOutcome | undefined;
   readonly #visited: string[] = [];
-  readonly #children: SimStatesChildRun[] = [];
+  readonly #underWay = new SimStatesAbandonedWork();
   readonly #parent: SimStatesRunRecord;
 
   constructor(properties: SimStatesChildRunProperties) {
@@ -98,12 +99,19 @@ export class SimStatesChildRun implements SimStatesRunRecord, SimStatesChild {
   }
 
   child(child: SimStatesChildRun): void {
-    this.#children.push(child);
+    this.whenAbandoned(() => {
+      child.abandon();
+    });
     this.#parent.child(child);
   }
 
+  whenAbandoned(listener: () => void): void {
+    this.#underWay.add(listener);
+  }
+
   /**
-   * Give up on this branch, because one of its siblings failed.
+   * Give up on this branch, because one of its siblings failed or because the
+   * execution was stopped.
    *
    * Whatever it had scheduled on the clock still runs, and finds a branch that
    * has stopped rather than one to carry on with. The branches this one was
@@ -116,8 +124,6 @@ export class SimStatesChildRun implements SimStatesRunRecord, SimStatesChild {
 
     this.#status = "ABANDONED";
 
-    this.#children.forEach((child) => {
-      child.abandon();
-    });
+    this.#underWay.abandon();
   }
 }

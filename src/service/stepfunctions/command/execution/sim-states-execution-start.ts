@@ -6,6 +6,7 @@ import type { SimStatesExecutionStore } from "../../execution/sim-states-executi
 import { simStatesWalks } from "../../execution/sim-states-walks.js";
 import { simStatesExecutionArn } from "../../machine/sim-state-machine-arn.js";
 import type { SimStateMachineStore } from "../../machine/sim-state-machine-store.js";
+import type { SimStatesTaskTokens } from "../../task/hold/sim-states-task-tokens.js";
 import type { SimStatesTaskTargets } from "../../task/sim-states-task-invocation.js";
 import { requireSimStateMachine } from "../machine/sim-state-machine-lookup.js";
 import type {
@@ -13,6 +14,7 @@ import type {
   SimStartExecutionCommandOutput,
 } from "./execution.command.js";
 import { chooseSimStatesExecutionName } from "./sim-states-execution-name.js";
+import { simStatesExecutionTimeout } from "./sim-states-execution-timeout.js";
 import { answerSimStatesRepeatedStart } from "./sim-states-execution-repeat.js";
 import { readSimStatesExecutionInput } from "./sim-states-execution-view.js";
 
@@ -22,6 +24,7 @@ interface SimStatesExecutionStartProperties {
   readonly accountRegionScope: SimAwsAccountRegionScope;
   readonly background: BackgroundScheduler;
   readonly tasks: SimStatesTaskTargets;
+  readonly tokens: SimStatesTaskTokens;
 }
 
 /**
@@ -33,6 +36,7 @@ export class SimStatesExecutionStart {
   readonly #accountRegionScope: SimAwsAccountRegionScope;
   readonly #background: BackgroundScheduler;
   readonly #tasks: SimStatesTaskTargets;
+  readonly #tokens: SimStatesTaskTokens;
 
   constructor(properties: SimStatesExecutionStartProperties) {
     this.#stateMachines = properties.stateMachines;
@@ -40,6 +44,7 @@ export class SimStatesExecutionStart {
     this.#accountRegionScope = properties.accountRegionScope;
     this.#background = properties.background;
     this.#tasks = properties.tasks;
+    this.#tokens = properties.tokens;
   }
 
   /**
@@ -94,14 +99,25 @@ export class SimStatesExecutionStart {
 
     this.#executions.add(execution);
 
+    const cancelTimeout = simStatesExecutionTimeout(
+      execution,
+      stateMachine.parsedDefinition.TimeoutSeconds,
+      this.#background,
+    );
+
     await simStatesWalks({
       background: this.#background,
       tasks: this.#tasks,
+      tokens: this.#tokens,
       roleArn: stateMachine.roleArn,
       stateMachineArn: stateMachine.arn,
     })({
       definition: stateMachine.parsedDefinition,
       record: execution,
+      onSettled: async (): Promise<void> => {
+        cancelTimeout?.();
+        await execution.ending.tell();
+      },
       contextObject: simStatesContextObject({
         executionArn: execution.arn,
         executionName: execution.name,

@@ -3,6 +3,7 @@ import { isRecord } from "../../../util/type-guard/record.js";
 import { SimStatesInvalidDefinition } from "../error/sim-step-functions.error.js";
 import type { SimStatesDefinition } from "./sim-states-definition.js";
 import type { SimStatesState } from "./sim-states-state.js";
+import { isSimStatesTimeout } from "../retry/sim-states-task-timeouts.js";
 import { parseSimStatesState } from "./sim-states-state-parse.js";
 import { checkSimStatesTransitions } from "./sim-states-transitions.js";
 
@@ -16,7 +17,27 @@ import { checkSimStatesTransitions } from "./sim-states-transitions.js";
 export function parseSimStatesDefinition(
   definition: string,
 ): SimStatesDefinition {
-  return parseSimStatesDefinitionDocument(readDocument(definition));
+  const document = readDocument(definition);
+  const timeout = readTimeout(document["TimeoutSeconds"]);
+
+  return {
+    ...parseSimStatesDefinitionDocument(document),
+    ...(timeout !== undefined && { TimeoutSeconds: timeout }),
+  };
+}
+
+/**
+ * Read how long a whole execution may run for.
+ */
+function readTimeout(written: JSONValue | undefined): number | undefined {
+  if (written === undefined || isSimStatesTimeout(written)) {
+    return written;
+  }
+
+  throw new SimStatesInvalidDefinition(
+    `The state machine has a TimeoutSeconds of ${JSON.stringify(written)}. ` +
+      "It is a whole number of seconds, 1 or more.",
+  );
 }
 
 /**

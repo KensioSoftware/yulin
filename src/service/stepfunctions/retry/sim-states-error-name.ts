@@ -1,12 +1,9 @@
+import { isSimStatesTimeoutNamed } from "./sim-states-timeout-error.js";
+
 /**
  * The name that matches whatever a state failed with.
  */
 export const simStatesAllErrors = "States.ALL";
-
-/**
- * The failure a task runs past its `TimeoutSeconds` or `HeartbeatSeconds` with.
- */
-export const simStatesTimeoutError = "States.Timeout";
 
 /**
  * The failure a state that could not run on the data it was given ends with.
@@ -38,6 +35,9 @@ export function simStatesErrorMatches(
   }
 
   return errorEquals.some(
-    (named) => named === simStatesAllErrors || named === error,
+    (named) =>
+      named === simStatesAllErrors ||
+      named === error ||
+      isSimStatesTimeoutNamed(named, error),
   );
 }

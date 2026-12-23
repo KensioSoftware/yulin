@@ -15,7 +15,8 @@ The data-flow fields `InputPath`, `Parameters`, `ResultSelector`, `ResultPath` a
 that order. They support Reference Paths and intrinsic functions.
 
 A `Task` state invokes a simulated Lambda function, calls an operation on any other simulated
-service, or starts another state machine. A `Resource` this simulator has no answer for is refused
+service, or starts another state machine. It can wait for a task token with `.waitForTaskToken`, and
+for a job to finish with `.sync`. A `Resource` this simulator has no answer for is refused
 when the state machine is created, naming what the definition asked for.
 
 A `Task` state's `Retry` and `Catch` both run, on the simulation's clock, along with the
@@ -457,10 +458,20 @@ untouched.
 
 ### How long a task waits
 
-`TimeoutSeconds` and `HeartbeatSeconds` say how long a `Task` state waits for its work. A task still
-going when simulated time reaches either one fails with `States.Timeout`, and the shorter of the two
-fires. The failure goes to the state's `Catch` like any other. The deadline covers the state with
-its retries in it, and a task that reaches the deadline gives up where it stands.
+`TimeoutSeconds` says how long one attempt at a `Task` state may take, in simulated time. An attempt
+that runs past it fails with `States.Timeout`. `HeartbeatSeconds` says how long an attempt may go
+without a heartbeat, and one that goes longer fails with `States.HeartbeatTimeout`. An entry naming
+`States.Timeout` matches both.
+
+Both failures go to the state's `Retry` and `Catch` like any other. A retried attempt gets the whole
+of its time again.
+
+`TimeoutSecondsPath` and `HeartbeatSecondsPath` read the number of seconds from the state's input. A
+path that selects anything other than a whole number from 1 to 99,999,999 fails the execution with
+`States.Runtime`.
+
+A state machine takes a `TimeoutSeconds` of its own, beside `StartAt`. An execution that runs past it
+ends as `TIMED_OUT`.
 
 ### Counting the attempts
 
@@ -479,19 +490,26 @@ names it, in lower case with nothing between the words (`dynamodb`, `sqs`, `even
 `secretsmanager`, `cloudwatchlogs`). Every simulated service answers one, and a service this
 simulation has no simulation of is refused when the state machine is created.
 
-Seven integrations are the ones Step Functions optimises, and each carries the request shape that
-integration defines.
+These integrations are ones Step Functions optimises, and each carries the request shape that
+integration defines. The last column gives the patterns a task can wait under.
 
-| `Resource`                               | Calls                           |
-| ---------------------------------------- | ------------------------------- |
-| `arn:aws:states:::dynamodb:putItem`      | DynamoDB `PutItem`              |
-| `arn:aws:states:::dynamodb:getItem`      | DynamoDB `GetItem`              |
-| `arn:aws:states:::dynamodb:updateItem`   | DynamoDB `UpdateItem`           |
-| `arn:aws:states:::dynamodb:deleteItem`   | DynamoDB `DeleteItem`           |
-| `arn:aws:states:::sns:publish`           | SNS `Publish`                   |
-| `arn:aws:states:::sqs:sendMessage`       | SQS `SendMessage`               |
-| `arn:aws:states:::events:putEvents`      | EventBridge `PutEvents`         |
-| `arn:aws:states:::states:startExecution` | Step Functions `StartExecution` |
+| `Resource`                                    | Calls                           | Waits with                              |
+| --------------------------------------------- | ------------------------------- | --------------------------------------- |
+| `arn:aws:states:::dynamodb:putItem`           | DynamoDB `PutItem`              |                                         |
+| `arn:aws:states:::dynamodb:getItem`           | DynamoDB `GetItem`              |                                         |
+| `arn:aws:states:::dynamodb:updateItem`        | DynamoDB `UpdateItem`           |                                         |
+| `arn:aws:states:::dynamodb:deleteItem`        | DynamoDB `DeleteItem`           |                                         |
+| `arn:aws:states:::sns:publish`                | SNS `Publish`                   | `.waitForTaskToken`                     |
+| `arn:aws:states:::sqs:sendMessage`            | SQS `SendMessage`               | `.waitForTaskToken`                     |
+| `arn:aws:states:::events:putEvents`           | EventBridge `PutEvents`         | `.waitForTaskToken`                     |
+| `arn:aws:states:::states:startExecution`      | Step Functions `StartExecution` | `.waitForTaskToken`, `.sync`, `.sync:2` |
+| `arn:aws:states:::ecs:runTask`                | ECS `RunTask`                   | `.waitForTaskToken`, `.sync`            |
+| `arn:aws:states:::athena:startQueryExecution` | Athena `StartQueryExecution`    | `.sync`                                 |
+| `arn:aws:states:::athena:stopQueryExecution`  | Athena `StopQueryExecution`     |                                         |
+| `arn:aws:states:::athena:getQueryExecution`   | Athena `GetQueryExecution`      |                                         |
+| `arn:aws:states:::athena:getQueryResults`     | Athena `GetQueryResults`        |                                         |
+
+`lambda:invoke` and every `aws-sdk` integration also take `.waitForTaskToken`.
 
 Four of them carry a message, and an optimized integration lets that message be written as JSON.
 `Message` on `sns:publish`, `MessageBody` on `sqs:sendMessage`, the `Detail` of each
@@ -646,10 +664,159 @@ machine is being created.
 
 ### What a Resource is refused for
 
-`.sync` and `.waitForTaskToken` are refused when the state machine is created, naming the pattern. A
-task here calls and answers, and both of those hold a state open until something else happens. An
-integration for a service this simulation has no simulation of is refused the same way, naming the
-service and the operation the definition asked for.
+An integration for a service this simulation has no simulation of is refused when the state machine is
+created, naming the service and the operation the definition asked for.
+
+A pattern Step Functions does not offer on that integration is refused the same way. An `EXPRESS`
+state machine takes neither `.sync` nor `.waitForTaskToken`, and creating one that uses either is
+refused with `InvalidDefinition`.
+
+## Waiting for a task token
+
+A `Resource` ending in `.waitForTaskToken` holds its state open until something sends the token back.
+`$$.Task.Token` is the token, and the state's `Parameters` have to pass it on. The response to the
+call itself is thrown away.
+
+```typescript sim-step-functions-task-token
+/**
+ * A workflow that waits for an approval sent back with a task token.
+ */
+
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import { CreateQueueCommand, ReceiveMessageCommand } from "@aws-sdk/client-sqs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+
+const queue = await simAws
+  .sqs()
+  .createQueue(new CreateQueueCommand({ QueueName: "approvals" }));
+
+const role = await simAws.iam().createRole(
+  new CreateRoleCommand({
+    RoleName: "WorkflowRole",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { Service: "states.amazonaws.com" },
+        Action: "sts:AssumeRole",
+      },
+    }),
+  }),
+);
+
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "WorkflowRole",
+    PolicyName: "AskForApproval",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: { Effect: "Allow", Action: "sqs:SendMessage", Resource: "*" },
+    }),
+  }),
+);
+
+const created = await simAws.stepFunctions().createStateMachine({
+  input: {
+    name: "Approval",
+    roleArn: role.Role.Arn,
+    definition: JSON.stringify({
+      StartAt: "Ask",
+      States: {
+        Ask: {
+          Type: "Task",
+          Resource: "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+          Parameters: {
+            QueueUrl: queue.QueueUrl,
+            MessageBody: {
+              "student.$": "$.student",
+              "token.$": "$$.Task.Token",
+            },
+          },
+          HeartbeatSeconds: 3600,
+          End: true,
+        },
+      },
+    }),
+  },
+});
+
+const { executionArn } = await simAws.stepFunctions().startExecution({
+  input: {
+    stateMachineArn: created.stateMachineArn,
+    input: JSON.stringify({ student: "Wei" }),
+  },
+});
+
+// The execution is RUNNING until the approver answers.
+const received = await simAws
+  .sqs()
+  .receiveMessage(new ReceiveMessageCommand({ QueueUrl: queue.QueueUrl }));
+const request = JSON.parse(received.Messages?.[0]?.Body ?? "{}") as {
+  token: string;
+};
+
+await simAws.stepFunctions().sendTaskSuccess({
+  input: {
+    taskToken: request.token,
+    output: JSON.stringify({ approved: true }),
+  },
+});
+
+const described = await simAws
+  .stepFunctions()
+  .describeExecution({ input: { executionArn } });
+
+console.log(described.status); // SUCCEEDED
+console.log(described.output); // {"approved":true}
+```
+
+`SendTaskSuccess` ends the task with a result and `SendTaskFailure` ends it with an error for `Retry`
+and `Catch` to match. The execution has run on as far as it can by the time either one answers.
+`SendTaskHeartbeat` starts `HeartbeatSeconds` again and leaves `TimeoutSeconds` running. All three
+work through an intercepted SDK client.
+
+Each command is authorized against the state machine the token belongs to, as
+`states:SendTaskSuccess`, `states:SendTaskFailure` or `states:SendTaskHeartbeat`. CDK's
+`grantTaskResponse` writes a policy for that resource.
+
+A token answers for one attempt, and a retry hands out another. Sending one back after its attempt has
+ended raises `TaskTimedOut`. A token this simulation never handed out raises `InvalidToken`.
+
+## Waiting for a job to finish
+
+A `Resource` ending in `.sync` starts a job and holds its state open until the job ends. The state's
+result describes the finished job, and a job that ended badly fails the state with
+`States.TaskFailed`. The `Cause` is then the same description as a JSON string.
+
+| `Resource`                        | The state's result                                    |
+| --------------------------------- | ----------------------------------------------------- |
+| `states:startExecution.sync`      | The execution, with `Output` as a JSON string         |
+| `states:startExecution.sync:2`    | The execution, with `Output` as the JSON value itself |
+| `ecs:runTask.sync`                | The stopped task                                      |
+| `athena:startQueryExecution.sync` | What `GetQueryExecution` answers for the query        |
+
+ECS tasks and Athena queries run as background work. Call `simAws.backgroundTasksComplete()` before
+reading an execution that waits for one.
+
+An ECS task succeeds when its essential container has exited and every exit code is 0. `RunTask`
+fields that simulated ECS has no use for (`NetworkConfiguration`, `PlatformVersion` and a container
+override's `Command` among them) are left out of the request.
+
+Stopping an execution stops the job it is waiting for, and so does the failure of a sibling branch.
+The execution role needs permission for that (`states:StopExecution`, `ecs:StopTask` or
+`athena:StopQueryExecution`), and without it the job carries on. A task that reaches its own
+`TimeoutSeconds` leaves its job running.
+
+## Stopping and listing executions
+
+`StopExecution` ends a running execution as `ABORTED`, with the `error` and `cause` the caller gives.
+An execution that had already ended stays as it was, and the command answers with the date it ended.
+
+`ListExecutions` lists the executions of one state machine, the latest first. It takes `statusFilter`,
+`maxResults` and `nextToken`.
 
 ## Branching on the input
 
@@ -1248,8 +1415,8 @@ intrinsic function's arguments.
 `State` is the state now running, and `RetryCount` counts the retries this entry to it has taken.
 `Map` is there inside a `Map` state's `ItemSelector` and inside the iteration it built.
 
-`$$.Task.Token` is unsimulated, along with the task tokens it belongs to. A path reading it selects
-nothing and fails the state that read it. A field that writes, such as `ResultPath`, takes a path
+`Task` is there in the `Parameters` of a task that waits for its token, holding `Token`. A path reading
+it anywhere else selects nothing and fails the state that read it. A field that writes, such as `ResultPath`, takes a path
 rooted at `$`, since the context object is read rather than written.
 
 ## Intrinsic functions
@@ -1297,15 +1464,12 @@ the creation. See [passing a Role to a service](https://yulinsim.dev/services/ia
   state machine is being created. The service itself is refused there.
 - **A failed task's `Cause` is the handler's message.** Real Step Functions writes the JSON error
   document Lambda answered with, holding `errorMessage`, `errorType` and a stack trace.
-- **A task's timeout covers the whole state.** Real Step Functions gives every attempt its own
-  `TimeoutSeconds`. An attempt here takes no simulated time by itself, and a per-attempt deadline
-  would never be reached. The deadline runs from the instant the execution entered the state, and a
-  task that reaches it goes to its `Catch` without another attempt.
-- **Nothing sends a heartbeat.** `HeartbeatSeconds` behaves as a second, shorter `TimeoutSeconds`.
-  Activities and task tokens are unsimulated, and there is no worker to send one from.
-- **`TimeoutSecondsPath` and `HeartbeatSecondsPath` are unsimulated.** The two literal fields say
-  the same thing in the definition. A `Task` state carrying either path is refused when the state
-  machine is created.
+- **A `.sync` task needs no permission to watch its job.** Real Step Functions polls with the
+  execution role (`states:DescribeExecution`, `ecs:DescribeTasks` or `athena:GetQueryExecution`) and
+  listens through an EventBridge rule it manages. A role missing those permissions can wait for
+  longer on AWS.
+- **A nested execution's description leaves out its billing fields.** The rest of what
+  `DescribeExecution` answers is there.
 - **A cycle in the states fails the execution** after 25,000 transitions, with `States.Runtime`. Real
   Step Functions stops one when it runs out of execution history events.
 - **A branch that failed on the data it was given keeps `States.Runtime`.** Every other branch
@@ -1345,5 +1509,7 @@ two and is what this follows.
 ## Limitations
 
 - Distributed Map, with `ItemReader`, `ResultWriter` and the `ToleratedFailure` fields.
-- The `.sync` pattern, task tokens and activities.
+- Activities, and `.sync` for the services Yulin does not simulate.
+- `Credentials` on a `Task` state.
+- `GetExecutionHistory` and `StartSyncExecution`.
 - JSONata as a query language, and the `Assign` variables that go with it.

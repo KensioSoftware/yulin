@@ -50,4 +50,11 @@ export interface SimStatesRunRecord {
    * reports.
    */
   child(child: SimStatesChildRun): void;
+
+  /**
+   * Say what to do if this run is given up on.
+   *
+   * A task waiting for something outside the state machine stops waiting here.
+   */
+  whenAbandoned(listener: () => void): void;
 }

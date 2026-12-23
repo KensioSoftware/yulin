@@ -46,30 +46,11 @@ export function simStatesRetryOutcome(
     return undefined;
   }
 
+  const delay = simStatesRetryDelaySeconds(retrier, taken);
+
   return {
     kind: "retry",
-    until: dueAt(retrier, taken, attempt, now),
+    until: new Date(now.getTime() + delay * millisecondsInASecond),
     attempt: simStatesRetryTaken(attempt, index),
   };
-}
-
-/**
- * When the next attempt runs.
- *
- * A wait running past the state's deadline is cut short at it. The task gives
- * up when it said it would, and not at the attempt it never made.
- */
-function dueAt(
-  retrier: SimStatesRetrier,
-  taken: number,
-  attempt: SimStatesAttemptState,
-  now: Date,
-): Date {
-  const delay = simStatesRetryDelaySeconds(retrier, taken);
-  const due = new Date(now.getTime() + delay * millisecondsInASecond);
-  const { deadline } = attempt;
-
-  return deadline !== undefined && deadline.at.getTime() < due.getTime()
-    ? deadline.at
-    : due;
 }
