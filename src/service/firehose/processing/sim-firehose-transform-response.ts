@@ -17,6 +17,8 @@ type SimFirehoseTransformOutcome =
   | SimFirehoseProcessingError
   | undefined;
 
+const keyValueTypes = new Set(["string", "number", "boolean"]);
+
 /**
  * What a transformation function answered with.
  *
@@ -105,8 +107,8 @@ function returnedRecords(
 /**
  * The partition keys a function gave a record.
  *
- * One given as null is left out, which is how a record with no value for the
- * key reads too.
+ * Only text, a number or a boolean is a value. Anything else is left out, and
+ * the record reads as one with no value for the key.
  */
 function partitionKeysOf(metadata: unknown): Readonly<Record<string, string>> {
   const keys = isRecord(metadata) ? metadata["partitionKeys"] : undefined;
@@ -114,7 +116,7 @@ function partitionKeysOf(metadata: unknown): Readonly<Record<string, string>> {
   return isRecord(keys)
     ? Object.fromEntries(
         Object.entries(keys)
-          .filter(([, value]) => value !== null)
+          .filter(([, value]) => keyValueTypes.has(typeof value))
           .map(([key, value]) => [key, String(value)]),
       )
     : {};

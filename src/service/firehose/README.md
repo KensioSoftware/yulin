@@ -108,7 +108,8 @@ Bucket.
 backed up source records are separate `SimFirehoseOutput`s, because they never share an Object.
 Dynamic partitioning gives the delivered records an output for each set of partition key values. An
 output reads its destination when a buffer is flushed, and records held across an `UpdateDestination`
-go to the new one.
+go to the new one. A partitioned output keeps the prefix its records were sorted under, because the
+new prefix can take keys that those records disagree on.
 
 `SimFirehoseBuffer` decides when its records leave. The size bound is checked as each record arrives.
 The interval bound is a task on `background.scheduleAt`, and advancing simulated time past the
@@ -134,6 +135,8 @@ expression Firehose would refuse is refused at that call.
 `ProcessingConfiguration`, with at most one `SimFirehoseLambdaTransform` and a delimiter.
 
 `SimFirehoseTransformer` sends a batch through the function and sorts what comes back.
+`simFirehoseTransformBatches` cuts the batches, since records that arrived together can add up to more
+than Lambda accepts in one invocation.
 `simFirehoseInvocation` makes the attempts, `SimFirehoseTransformResponse` reads the answer, and
 `sim-firehose-transform-error.ts` holds the codes and messages Firehose documents for each way it can
 go wrong. A failure of the whole batch is recorded on `SimFirehoseTransformationFailures` as well as

@@ -32,11 +32,14 @@ export function requireSimFirehoseS3Update(
     throw new SimFirehoseUnsimulatedDestination(unsimulated[0]);
   }
 
-  const update = input.ExtendedS3DestinationUpdate ?? input.S3DestinationUpdate;
+  const [update, ...others] = [
+    input.ExtendedS3DestinationUpdate,
+    input.S3DestinationUpdate,
+  ].filter((candidate) => candidate !== undefined);
 
-  if (update === undefined) {
+  if (update === undefined || others.length > 0) {
     throw new SimFirehoseInvalidArgumentException(
-      "UpdateDestination carries no destination update",
+      "UpdateDestination has to carry one destination update",
     );
   }
 

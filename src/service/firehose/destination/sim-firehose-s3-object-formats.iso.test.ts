@@ -62,6 +62,26 @@ describe("What a Firehose S3 destination writes", () => {
     assertStringEndsWith(key, ".json.gz");
   });
 
+  it("dates the name of an Object in the destination's time zone", async () => {
+    // Given a destination in Tokyo, an hour before midnight UTC
+    const simAws = new SimAws();
+    await simAws.clock().setTo(new Date("2026-03-09T23:00:00Z"));
+    const { bucketName } = await makeFirehoseDelivery(simAws, {
+      destination: { CustomTimeZone: "Asia/Tokyo" },
+    });
+
+    // When a record is delivered a minute after it is put
+    await putLines(simAws, "one\n");
+    await simAws.clock().advanceBy({ minutes: 2 });
+
+    // Then the prefix and the name both read as the clock in Tokyo did
+    const [key = ""] = await deliveredObjectKeys(simAws, bucketName);
+    assertStringStartsWith(
+      key,
+      "2026/03/10/08/order-events-1-2026-03-10-08-01-",
+    );
+  });
+
   it("backs up source records as they arrived", async () => {
     // Given a transformation that drops every record, and a source backup
     const simAws = new SimAws();

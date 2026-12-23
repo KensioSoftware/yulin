@@ -79,6 +79,9 @@ describe("Firehose S3 prefixes", () => {
       }).forRecords(arrivedAt, {}),
       "orders/2026/03/09/19/",
     );
+
+    // An empty one is what a request sends for the default.
+    assertIdentical(timestamp("HH", ""), "23");
   });
 
   it("writes partition keys and random strings", () => {

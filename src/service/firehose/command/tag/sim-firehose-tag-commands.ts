@@ -3,6 +3,7 @@ import {
   simIamRequestTagConditions,
   simIamTagKeyConditions,
 } from "../../../iam/tag/sim-iam-tag-conditions.js";
+import { assertSimFirehoseTagKey } from "../../tag/sim-firehose-tags.js";
 import type { SimFirehoseDeliveryStreamAccess } from "../sim-firehose-delivery-stream-access.js";
 import type { SimFirehoseRequestOptions } from "../sim-firehose-request-options.js";
 import {
@@ -68,7 +69,13 @@ export class SimFirehoseTagCommands {
       },
     );
 
-    deliveryStream.tags.remove(requireSomeSimFirehose("TagKeys", TagKeys));
+    const keys = requireSomeSimFirehose("TagKeys", TagKeys);
+
+    for (const key of keys) {
+      assertSimFirehoseTagKey(key);
+    }
+
+    deliveryStream.tags.remove(keys);
 
     return { $metadata: {} };
   }

@@ -229,7 +229,7 @@ time, and a random suffix:
 
 A delivery stream with no `Prefix` gets the bare date path. The version starts at `1` and goes up by
 one with each `UpdateDestination`. The date path uses the arrival time of the oldest record in the
-Object. The timestamp uses the delivery time. Both read simulated time, and setting the clock before
+Object. The timestamp in the name uses the delivery time. Both read simulated time, and setting the clock before
 the put makes the prefix predictable.
 
 A `Prefix` or `ErrorOutputPrefix` can carry expressions:
@@ -241,8 +241,8 @@ A `Prefix` or `ErrorOutputPrefix` can carry expressions:
 | `!{firehose:error-output-type}`      | `processing-failed`. It belongs in `ErrorOutputPrefix` only.            |
 | `!{partitionKeyFromLambda:customer}` | A [partition key](#dynamic-partitioning) a transformation function set. |
 
-A prefix with a `timestamp` expression replaces the date path. `CustomTimeZone` moves both forms out
-of UTC. As on real Firehose, a `Prefix` with an expression needs an `ErrorOutputPrefix`, and an
+A prefix with a `timestamp` expression replaces the date path. `CustomTimeZone` moves both forms and
+the timestamp in the name out of UTC. As on real Firehose, a `Prefix` with an expression needs an `ErrorOutputPrefix`, and an
 `ErrorOutputPrefix` with an expression needs `!{firehose:error-output-type}` among them.
 
 `CompressionFormat` takes `GZIP`, and the key then ends in `.gz`. `FileExtension` replaces that
@@ -416,6 +416,7 @@ default.
 `UpdateDestination` changes the fields it names and keeps the others. It takes the
 `CurrentDeliveryStreamVersionId` that `DescribeDeliveryStream` reports, and an old version raises
 `ConcurrentModificationException`. Records already buffered are delivered to the updated destination.
+Records already sorted by partition key keep the prefix they were sorted under.
 
 Dynamic partitioning is fixed when the delivery stream is created, and a source backup cannot be
 switched off once it is on. An update asking for either raises `InvalidArgumentException`.
@@ -563,7 +564,8 @@ the delivery stream it names. `ListDeliveryStreams` names none, and authorizes a
 
 Creating a delivery stream hands Firehose the destination `RoleARN`, along with the Roles of a source
 backup, a Lambda processor and a Kinesis source where it has them. `CreateDeliveryStream` authorizes
-`iam:PassRole` against each of them. `UpdateDestination` does the same for the Roles it names. See [passing a Role to a service](https://yulinsim.dev/services/iam/#passing-a-role-to-a-service) in the IAM docs.
+`iam:PassRole` against each of them. `UpdateDestination` does the same for the Roles it names, and for the Role of a
+source backup it switches on. See [passing a Role to a service](https://yulinsim.dev/services/iam/#passing-a-role-to-a-service) in the IAM docs.
 
 Delivery uses the delivery stream's `RoleARN`, not the identity that called `PutRecord`. The role
 needs `s3:PutObject` on the destination. Failed writes appear in `getDeliveryFailures()`. The same

@@ -8,6 +8,7 @@ import {
   simFirehoseBucketName,
 } from "./sim-firehose-destination-arns.js";
 import { assertNoSimFirehoseFormatConversion } from "./sim-firehose-format-conversion.js";
+import { assertSimFirehosePartitionKeySource } from "./sim-firehose-partition-key-source.js";
 import { SimFirehoseObjectFormat } from "./sim-firehose-object-format.js";
 import { simFirehoseSourceBackup } from "./sim-firehose-source-backup.js";
 import type { SimFirehoseS3DestinationInput } from "./sim-firehose-s3-destination.types.js";
@@ -49,7 +50,8 @@ export class SimFirehoseS3Destination {
 
   /**
    * The configuration this was read from, which an UpdateDestination is merged
-   * into and DescribeDeliveryStream reports.
+   * into and DescribeDeliveryStream reports. It is a copy, since a caller can
+   * go on to change the one it sent.
    */
   public readonly input: SimFirehoseS3DestinationInput;
 
@@ -62,7 +64,7 @@ export class SimFirehoseS3Destination {
 
     assertNoSimFirehoseFormatConversion(input);
 
-    this.input = input;
+    this.input = structuredClone(input);
     this.bucketArn = requireSimFirehoseBucketArn(input.BucketARN);
     this.bucketName = simFirehoseBucketName(this.bucketArn);
     this.roleArn = requireSimFirehoseRoleArn(input.RoleARN);
@@ -86,6 +88,8 @@ export class SimFirehoseS3Destination {
       input.ProcessingConfiguration,
       scope,
     );
+
+    assertSimFirehosePartitionKeySource(this.prefixes, this.processing);
 
     const backup = simFirehoseSourceBackup(input);
 

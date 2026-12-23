@@ -76,7 +76,7 @@ export class SimFirehoseObjectWriter {
       prefix: object.prefix,
       deliveryStreamName: name,
       versionId: deliveryStream.versionId,
-      deliveredAt: object.deliveredAt,
+      deliveredAt: destination.prefixes.wallClockAt(object.deliveredAt),
       suffix: destination.format.keySuffix,
     });
 

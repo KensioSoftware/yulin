@@ -12,13 +12,28 @@ import type { SimFirehoseDeliveryStreamStore } from "../stream/sim-firehose-deli
  */
 const greatestTags = 50;
 
+const tagCharacters = /^[\p{L}\p{Z}\p{N}_.:\/=+\-@%]*$/v;
+
+const tagKey = /^(?!aws:)[\p{L}\p{Z}\p{N}_.:\/=+\-@%]{1,128}$/iv;
+
+/**
+ * Refuse a tag key no delivery stream could hold.
+ */
+export function assertSimFirehoseTagKey(key: string): void {
+  if (!tagKey.test(key)) {
+    throw new SimFirehoseInvalidArgumentException(
+      `${JSON.stringify(key)} is not a tag key a delivery stream can hold`,
+    );
+  }
+}
+
 /**
  * An empty set of tags, held to the rules Firehose has for them.
  */
 export function simFirehoseTags(): SimAwsResourceTags {
   return new SimAwsResourceTags({
     greatest: greatestTags,
-    characters: /^[\p{L}\p{Z}\p{N}_.:\/=+\-@%]*$/v,
+    characters: tagCharacters,
     invalid: (message) => new SimFirehoseInvalidArgumentException(message),
     tooMany: (message) => new SimFirehoseLimitExceededException(message),
   });

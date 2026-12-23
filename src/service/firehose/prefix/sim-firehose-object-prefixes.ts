@@ -32,7 +32,9 @@ export class SimFirehoseObjectPrefixes {
 
     assertPrefix(declared, input);
 
-    this.#zone = new SimFirehoseTimeZone(input.customTimeZone);
+    this.#zone = new SimFirehoseTimeZone(
+      input.customTimeZone === "" ? undefined : input.customTimeZone,
+    );
     this.#records = declared.uses("timestamp")
       ? declared
       : new SimFirehosePrefix(`${prefix}${defaultDatePath}`);
@@ -44,6 +46,27 @@ export class SimFirehoseObjectPrefixes {
    */
   get requiredPartitionKeys(): readonly string[] {
     return this.#records.partitionKeysFromLambda;
+  }
+
+  /**
+   * Whether a record has no value for a partition key the prefix takes.
+   */
+  lacksPartitionKey(
+    partitionKeys: Readonly<Record<string, string>> = {},
+  ): boolean {
+    const values = new Map(Object.entries(partitionKeys));
+
+    return this.requiredPartitionKeys.some(
+      (key) => (values.get(key) ?? "") === "",
+    );
+  }
+
+  /**
+   * What a clock in the destination's time zone reads at an instant, held in
+   * the UTC fields.
+   */
+  wallClockAt(instant: Date): Date {
+    return this.#zone.wallClockAt(instant);
   }
 
   /**

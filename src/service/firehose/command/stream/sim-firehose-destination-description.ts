@@ -15,7 +15,8 @@ export function simFirehoseDestinationDescription(
   deliveryStream: SimFirehoseDeliveryStream,
 ): SimFirehoseDestinationDescription {
   const { destination } = deliveryStream;
-  const { input, backup } = destination;
+  const { backup } = destination;
+  const input = structuredClone(destination.input);
 
   return {
     DestinationId: simFirehoseDestinationId,

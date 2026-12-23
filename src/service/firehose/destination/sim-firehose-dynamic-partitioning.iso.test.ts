@@ -2,6 +2,7 @@ import {
   assertArrayLength,
   assertIdentical,
   assertStringIncludes,
+  assertStringStartsWith,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -15,6 +16,7 @@ import {
   makeFirehoseTransform,
   putLines,
   recordText,
+  transformFunctionArn,
 } from "../../../../test/firehose/firehose-transform-fixture.js";
 import { SimAws } from "../../aws/sim-aws.js";
 import type { SimFirehoseS3DestinationInput } from "./sim-firehose-s3-destination.js";
@@ -81,10 +83,70 @@ describe("Firehose dynamic partitioning", () => {
     );
   });
 
+  it("refuses a Lambda partition key with no function to set it", async () => {
+    // Given a destination partitioning by a key from Lambda, with no processor
+    const destination = {
+      Prefix: "!{partitionKeyFromLambda:customer}/",
+      ErrorOutputPrefix: "errors/!{firehose:error-output-type}/",
+      DynamicPartitioningConfiguration: { Enabled: true },
+      BufferingHints: { SizeInMBs: 64 },
+    };
+
+    // When a delivery stream is created with it
+    const refused = await refusalOf(destination);
+
+    // Then it is refused for the function it needs
+    assertIdentical(refused.name, "InvalidArgumentException");
+    assertStringIncludes(refused.message, "Lambda processor");
+  });
+
+  it("fails a record whose partition key is not a plain value", async () => {
+    // Given a function that answers with an object for a key
+    const simAws = new SimAws();
+    const { bucketName } = await makeFirehoseTransform(simAws, {
+      handler: ({ records }) => ({
+        records: records.map(({ recordId, data }) => ({
+          recordId,
+          result: "Ok",
+          data,
+          metadata: { partitionKeys: { customer: { id: "acme" } } },
+        })),
+      }),
+      prefix: "customer=!{partitionKeyFromLambda:customer}/",
+      destination: {
+        ErrorOutputPrefix: "errors/!{firehose:error-output-type}/",
+        DynamicPartitioningConfiguration: { Enabled: true },
+        BufferingHints: { IntervalInSeconds: 60, SizeInMBs: 64 },
+      },
+    });
+
+    // When a record goes through it
+    await putLines(simAws, "one\n");
+    await simAws.clock().advanceBy({ minutes: 3 });
+
+    // Then the record is on the error output
+    const [key = ""] = await deliveredObjectKeys(simAws, bucketName);
+    assertStringStartsWith(key, "errors/processing-failed/");
+  });
+
   it("holds a partitioning destination to larger buffers", async () => {
     // Given a partitioning destination
     const partitioning = {
       Prefix: "!{partitionKeyFromLambda:customer}/",
+      ProcessingConfiguration: {
+        Enabled: true,
+        Processors: [
+          {
+            Type: "Lambda",
+            Parameters: [
+              {
+                ParameterName: "LambdaArn",
+                ParameterValue: transformFunctionArn(new SimAws()),
+              },
+            ],
+          },
+        ],
+      },
       ErrorOutputPrefix: "errors/!{firehose:error-output-type}/",
       DynamicPartitioningConfiguration: { Enabled: true },
     };

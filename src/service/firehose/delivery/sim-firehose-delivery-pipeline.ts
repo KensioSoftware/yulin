@@ -1,4 +1,5 @@
 import type { BackgroundScheduler } from "../../../util/background/background.js";
+import { simFirehoseTransformBatches } from "../processing/sim-firehose-transform-batches.js";
 import { simFirehoseMissingPartitionKey } from "../processing/sim-firehose-transform-error.js";
 import type { SimFirehoseTransformer } from "../processing/sim-firehose-transformer.js";
 import type { SimFirehoseDeliveryStream } from "../stream/sim-firehose-delivery-stream.js";
@@ -74,12 +75,22 @@ export class SimFirehoseDeliveryPipeline {
   }
 
   /**
-   * Put a batch through the function, and send on what it gives back.
+   * Put records through the function a batch at a time, and send on what it
+   * gives back.
    *
    * An UpdateDestination can take the function away while records wait for it,
    * and those are delivered as they are.
    */
   async #transform(records: readonly SimFirehoseRecord[]): Promise<void> {
+    const size = this.#destination.processing.transform?.sizeInBytes;
+
+    for (const batch of simFirehoseTransformBatches(records, size)) {
+      // oxlint-disable-next-line no-await-in-loop -- batches are delivered in the order they arrived
+      await this.#transformBatch(batch);
+    }
+  }
+
+  async #transformBatch(records: readonly SimFirehoseRecord[]): Promise<void> {
     const { deliveryStream, transformer } = this.#properties;
     const { transform } = this.#destination.processing;
     const { delivered, failed } =
@@ -106,13 +117,8 @@ export class SimFirehoseDeliveryPipeline {
    */
   #deliver(record: SimFirehoseRecord): void {
     const { prefixes, processing } = this.#destination;
-    const partitionKeys = new Map(Object.entries(record.partitionKeys ?? {}));
 
-    if (
-      prefixes.requiredPartitionKeys.some(
-        (key) => (partitionKeys.get(key) ?? "") === "",
-      )
-    ) {
+    if (prefixes.lacksPartitionKey(record.partitionKeys)) {
       this.#outputs.fail({
         ...record,
         ...simFirehoseMissingPartitionKey,
@@ -124,9 +130,11 @@ export class SimFirehoseDeliveryPipeline {
       return;
     }
 
-    const delimiter = Buffer.from(processing.delimiter);
-    const data = Buffer.concat([record.data, delimiter]);
+    const data = [record.data, Buffer.from(processing.delimiter)];
 
-    this.#outputs.deliver({ ...record, data: Uint8Array.from(data) });
+    this.#outputs.deliver({
+      ...record,
+      data: Uint8Array.from(Buffer.concat(data)),
+    });
   }
 }

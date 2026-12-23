@@ -26,6 +26,10 @@ export interface SimFirehoseOutput {
 /**
  * The output of a record ready to deliver, which is one for each set of values
  * of the partition keys the prefix takes.
+ *
+ * A partitioned record keeps the prefix it was sorted under. After an
+ * UpdateDestination the prefix can take other keys, and records sorted by the
+ * old ones may not agree on those.
  */
 export function simFirehoseRecordOutput(
   deliveryStream: SimFirehoseDeliveryStream,
@@ -33,13 +37,20 @@ export function simFirehoseRecordOutput(
 ): SimFirehoseOutput {
   const { partitionKeys = {} } = record;
   const keys = new Map(Object.entries(partitionKeys));
-  const required = deliveryStream.destination.prefixes.requiredPartitionKeys;
+  const { versionId, destination: sortedFor } = deliveryStream;
+  const required = sortedFor.prefixes.requiredPartitionKeys;
+  const isPartitioned = required.length > 0;
 
   return {
-    name: JSON.stringify(required.map((key) => keys.get(key))),
+    name: isPartitioned
+      ? JSON.stringify([versionId, ...required.map((key) => keys.get(key))])
+      : "records",
     destination: () => deliveryStream.destination,
     prefix: (destination, records) =>
-      destination.prefixes.forRecords(oldestArrival(records), partitionKeys),
+      (isPartitioned ? sortedFor : destination).prefixes.forRecords(
+        oldestArrival(records),
+        partitionKeys,
+      ),
   };
 }
 
@@ -79,9 +90,13 @@ export function simFirehoseBackupOutput(
  * is dated from.
  */
 function oldestArrival(records: readonly SimFirehoseRecord[]): Date {
-  const arrivals = records.map(({ arrivedAt }) => arrivedAt.getTime());
+  let oldest = Infinity;
 
-  return new Date(Math.min(...arrivals));
+  for (const { arrivedAt } of records) {
+    oldest = Math.min(oldest, arrivedAt.getTime());
+  }
+
+  return new Date(oldest);
 }
 
 /**

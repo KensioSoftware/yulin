@@ -46,6 +46,8 @@ export class SimFirehoseUpdateDestination {
    * Handle an UpdateDestination request.
    *
    * A Role the request names is one more the caller has to be allowed to pass.
+   * So is the Role of a backup the request switches on, which nobody was asked
+   * to pass while the backup was off.
    */
   handle(
     command: SimUpdateDestinationCommand,
@@ -72,6 +74,7 @@ export class SimFirehoseUpdateDestination {
         update.RoleARN,
         update.S3BackupUpdate?.RoleARN,
         update.ProcessingConfiguration && updated.processing.transform?.roleArn,
+        deliveryStream.destination.backup ? undefined : updated.backup?.roleArn,
       ],
       options,
     );

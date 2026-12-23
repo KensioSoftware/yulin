@@ -53,10 +53,11 @@ export class SimFirehoseTransformer {
     transform: SimFirehoseLambdaTransform,
     records: readonly SimFirehoseRecord[],
   ): Promise<SimFirehoseTransformed> {
+    const { roleArn } = deliveryStream.destination;
     const attempt = await simFirehoseInvocation(
       this.#properties.functions,
       transform,
-      deliveryStream.destination.roleArn,
+      roleArn,
       simFirehoseTransformEvent(
         deliveryStream,
         this.#properties.accountRegionScope,
@@ -76,7 +77,7 @@ export class SimFirehoseTransformer {
           deliveryStreamName: deliveryStream.name,
           functionArn: transform.functionArn,
           recordCount: records.length,
-          roleArn: transform.roleArn ?? deliveryStream.destination.roleArn,
+          roleArn: transform.roleArn ?? roleArn,
           errorCode: error.errorCode,
           error: attempt.cause ?? new Error(error.errorMessage),
         }),

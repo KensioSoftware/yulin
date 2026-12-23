@@ -120,7 +120,7 @@ describe("Firehose tags", () => {
     }));
 
     // When a request goes over the limit, uses a character it cannot, names
-    // nothing, or asks for too large a page
+    // nothing or too much, or asks for a page Firehose has not got
     const refusals = await Promise.all(
       [
         async (): Promise<unknown> =>
@@ -139,6 +139,25 @@ describe("Firehose tags", () => {
           firehose.listTagsForDeliveryStream({
             input: { DeliveryStreamName, Limit: 51 },
           }),
+        async (): Promise<unknown> =>
+          firehose.listTagsForDeliveryStream({
+            input: { DeliveryStreamName, Limit: 1.5 },
+          }),
+        async (): Promise<unknown> =>
+          firehose.listTagsForDeliveryStream({
+            input: { DeliveryStreamName, ExclusiveStartTagKey: "" },
+          }),
+        async (): Promise<unknown> =>
+          firehose.untagDeliveryStream({
+            input: { DeliveryStreamName, TagKeys: ["team", ""] },
+          }),
+        async (): Promise<unknown> =>
+          firehose.untagDeliveryStream({
+            input: {
+              DeliveryStreamName,
+              TagKeys: Array.from({ length: 51 }, () => "team"),
+            },
+          }),
       ].map(async (request) => assertThrowsErrorAsync(request)),
     );
 
@@ -147,9 +166,7 @@ describe("Firehose tags", () => {
       refusals.map(({ name }) => name),
       [
         "LimitExceededException",
-        "InvalidArgumentException",
-        "InvalidArgumentException",
-        "InvalidArgumentException",
+        ...Array.from({ length: 7 }, () => "InvalidArgumentException"),
       ],
     );
     assertArrayEquals(await tagsOf(simAws), ["team=orders"]);

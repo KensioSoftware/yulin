@@ -12,6 +12,24 @@ const patternRuns =
   /'(?<quoted>(?:[^']|'')*)'|(?<letter>[A-Za-z])\k<letter>*|[^A-Za-z']+/gv;
 
 /**
+ * The most times Java takes each letter in a row. A letter
+ * left out here takes two.
+ */
+const longestRuns: ReadonlyMap<string, number> = new Map([
+  ["y", 19],
+  ["u", 19],
+  ["M", 5],
+  ["L", 5],
+  ["E", 5],
+  ["D", 3],
+  ["a", 1],
+  ["S", 9],
+]);
+
+/** How many letters ask Java for the one letter form of a name. */
+const narrowForm = 5;
+
+/**
  * The Java `DateTimeFormatter` pattern a `!{timestamp:...}` expression
  * carries.
  *
@@ -42,6 +60,10 @@ export class SimFirehoseTimestampPattern {
             `${simFirehoseTimestampFields.keys().toArray().join(", ")}.`,
         );
       }
+
+      if (letter !== undefined) {
+        assertRunLength(pattern, letter, run[0].length);
+      }
     }
   }
 
@@ -58,5 +80,28 @@ export class SimFirehoseTimestampPattern {
         simFirehoseTimestampFields.get(run.charAt(0))?.(at, run.length) ?? run
       );
     });
+  }
+}
+
+/**
+ * Refuse a letter written more times than Java takes it, or enough times to
+ * ask for the narrow form of a name.
+ */
+function assertRunLength(
+  pattern: string,
+  letter: string,
+  length: number,
+): void {
+  if (length > (longestRuns.get(letter) ?? 2)) {
+    throw new SimFirehoseInvalidArgumentException(
+      `The timestamp pattern ${pattern} has too many of the letter ${letter}`,
+    );
+  }
+
+  if (length === narrowForm && "MLE".includes(letter)) {
+    throw new SimFirehoseUnsimulatedFeature(
+      `Simulated Kinesis Data Firehose does not write the narrow form of the ` +
+        `letter ${letter}, in the timestamp pattern ${pattern}`,
+    );
   }
 }

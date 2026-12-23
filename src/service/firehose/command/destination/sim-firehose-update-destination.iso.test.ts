@@ -161,6 +161,8 @@ describe("Updating a Firehose destination", () => {
       { DestinationId: "destinationId-000000000002" },
       { SplunkDestinationUpdate: {} },
       {},
+      // oxlint-disable-next-line typescript/no-deprecated -- the older field is still taken
+      { ExtendedS3DestinationUpdate: {}, S3DestinationUpdate: {} },
     ];
     const refusals = await Promise.all(
       updates.map(async (input) =>
@@ -177,7 +179,12 @@ describe("Updating a Firehose destination", () => {
         "InvalidArgumentException",
         "SimFirehoseUnsimulatedDestination",
         "InvalidArgumentException",
+        "InvalidArgumentException",
       ],
+    );
+    assertStringIncludes(
+      refusals[1]?.message ?? "",
+      "cannot be switched on or off",
     );
 
     // And a change to the backup itself still goes through
@@ -189,6 +196,38 @@ describe("Updating a Firehose destination", () => {
         ?.prefix,
       "source/",
     );
+  });
+
+  it("authorizes the Role of a source backup it switches on", async () => {
+    // Given a delivery stream with a source backup configured and off
+    const simAws = new SimAws();
+    const root = `arn:aws:iam::${simAws.defaultAccountId}:root`;
+    await makeFirehoseDelivery(simAws, {
+      destination: {
+        S3BackupMode: "Disabled",
+        S3BackupConfiguration: {
+          BucketARN: "arn:aws:s3:::order-archive",
+          RoleARN: root,
+        },
+      },
+    });
+    const role = await simIamRoleWithPolicyFactory.make(
+      { roleName: "Operator", actions: ["firehose:UpdateDestination"] },
+      simAws,
+    );
+    const caller: SimAwsCaller = { kind: "arn", arn: role.Arn };
+    const enable: Partial<UpdateDestinationCommandInput> = {
+      ExtendedS3DestinationUpdate: { S3BackupMode: "Enabled" },
+    };
+
+    // When a caller who cannot pass the Role switches it on
+    const error = await assertThrowsErrorAsync(async () =>
+      update(simAws, enable, caller),
+    );
+
+    // Then it is refused
+    assertInstanceOf(error, SimIamAccessDenied);
+    assertStringIncludes(error.message, "iam:PassRole");
   });
 
   it("authorizes the update and the Role it hands over", async () => {

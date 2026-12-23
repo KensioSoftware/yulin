@@ -8,6 +8,8 @@ export interface SimFirehoseObjectKeyParts {
   readonly prefix: string;
   readonly deliveryStreamName: string;
   readonly versionId: string;
+
+  /** The delivery time in the destination's zone, held in the UTC fields. */
   readonly deliveredAt: Date;
 
   /** The extension on the end, such as `.gz`. */
@@ -18,7 +20,7 @@ export interface SimFirehoseObjectKeyParts {
  * The key Firehose writes one buffer under.
  *
  * Real Firehose puts the delivery stream name, its version, the delivery time
- * in UTC and a random string after the evaluated prefix.
+ * and a random string after the evaluated prefix.
  */
 export function simFirehoseObjectKey(parts: SimFirehoseObjectKeyParts): string {
   const { prefix, deliveryStreamName, versionId, deliveredAt, suffix } = parts;
