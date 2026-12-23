@@ -116,13 +116,14 @@ describe("Simulated Step Functions Task failures", () => {
     assertStringIncludes(described.cause ?? "", "check-enrolment");
   });
 
-  it("reports a handler that raises as a task failure", async () => {
-    // Given a function that raises, invoked through the Lambda integration.
+  it("reports a handler raising through lambda:invoke under its own error type", async () => {
+    // Given a function raising an error of its own, invoked through the Lambda
+    // integration.
     const simAws = new SimAws();
     await statesTaskFunctionFactory.make(
       {
         handler: () => {
-          throw new Error("the enrolment service is down");
+          throw new NotEligible("no place left");
         },
       },
       simAws,
@@ -132,13 +133,19 @@ describe("Simulated Step Functions Task failures", () => {
     // When an execution reaches the task.
     const described = await runTask(simAws, roleArn, invokeCheck);
 
-    // Then the execution failed under the name Step Functions gives a task
-    // that failed, carrying what the handler said.
-    assertIdentical(described.error, "States.TaskFailed");
-    assertStringIncludes(
-      described.cause ?? "",
-      "the enrolment service is down",
-    );
+    // Then the execution failed under the handler's error type, and the cause
+    // is the JSON document Lambda answers a failed invocation with.
+    assertIdentical(described.error, "NotEligible");
+
+    const cause = JSON.parse(described.cause ?? "null") as {
+      errorType: string;
+      errorMessage: string;
+      trace: string[];
+    };
+
+    assertIdentical(cause.errorType, "NotEligible");
+    assertIdentical(cause.errorMessage, "no place left");
+    assertStringIncludes(cause.trace[0] ?? "", "no place left");
   });
 
   it("reports a handler raising through a function ARN under its own error type", async () => {
@@ -204,6 +211,6 @@ describe("Simulated Step Functions Task failures", () => {
     // Then advancing the clock returned as it would for an execution that
     // succeeded, and the failure is read off the execution.
     assertIdentical(described.status, "FAILED");
-    assertIdentical(described.error, "States.TaskFailed");
+    assertIdentical(described.error, "Error");
   });
 });

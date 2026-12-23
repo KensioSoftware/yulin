@@ -2,13 +2,8 @@
 // Payload Template being evaluated, into an object built here.
 import type { JSONObject, JSONValue } from "../../../util/type-guard/json.js";
 import { isRecord } from "../../../util/type-guard/record.js";
-import {
-  SimStatesPathMatchFailure,
-  SimStatesUnsimulatedInput,
-} from "../error/sim-step-functions.error.js";
-import { selectSimStatesReadPath } from "./sim-states-context-path.js";
-import { isSimStatesIntrinsic } from "./sim-states-intrinsic-argument.js";
-import { evaluateSimStatesIntrinsic } from "./sim-states-intrinsic.js";
+import { SimStatesUnsimulatedInput } from "../error/sim-step-functions.error.js";
+import { readSimStatesExpression } from "./sim-states-expression.js";
 
 const resolvedKeySuffix = ".$";
 
@@ -76,18 +71,5 @@ function resolveField(
     );
   }
 
-  if (isSimStatesIntrinsic(value)) {
-    return evaluateSimStatesIntrinsic(value, document, context);
-  }
-
-  const selected = selectSimStatesReadPath(value, document, context);
-
-  if (selected === undefined) {
-    throw new SimStatesPathMatchFailure(
-      `${key} reads ${value}, which selects nothing in the value the state ` +
-        "was given.",
-    );
-  }
-
-  return selected;
+  return readSimStatesExpression(key, value, document, context);
 }
