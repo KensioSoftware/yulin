@@ -11,8 +11,13 @@ import type { SimSqsSentMessage } from "./send.command.js";
  * Whether the queue takes a message group, a deduplication id or a delay is
  * the queue's to decide, so the writer checks those against the queue.
  */
-export function sentMessageWrite(sent: SimSqsSentMessage): SimSqsMessageWrite {
+export function sentMessageWrite(
+  sent: SimSqsSentMessage,
+  senderId?: string,
+): SimSqsMessageWrite {
   return {
+    senderId,
+    attributeBytes: sentAttributeBytes(sent),
     body: sent.MessageBody,
     attributes: SimSqsMessageAttributes.of(sent.MessageAttributes),
     delaySeconds: sent.DelaySeconds,
@@ -20,6 +25,29 @@ export function sentMessageWrite(sent: SimSqsSentMessage): SimSqsMessageWrite {
     messageGroupId: sent.MessageGroupId,
     deduplicationId: sent.MessageDeduplicationId,
   };
+}
+
+/**
+ * The size of the message a send request describes, as SQS counts it.
+ */
+export function sentMessageBytes(sent: SimSqsSentMessage): number {
+  return Buffer.byteLength(sent.MessageBody ?? "") + sentAttributeBytes(sent);
+}
+
+/**
+ * The bytes a message's attributes add to its size, which is the name, the
+ * data type and the value of each.
+ */
+function sentAttributeBytes(sent: SimSqsSentMessage): number {
+  return Object.entries(sent.MessageAttributes ?? {}).reduce(
+    (total, [name, attribute]) =>
+      total +
+      Buffer.byteLength(name) +
+      Buffer.byteLength(attribute?.DataType ?? "") +
+      Buffer.byteLength(attribute?.StringValue ?? "") +
+      (attribute?.BinaryValue?.byteLength ?? 0),
+    0,
+  );
 }
 
 /**

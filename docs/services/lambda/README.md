@@ -1696,8 +1696,8 @@ Each record carries `messageId`, `receiptHandle`, `body`, `md5OfBody`, `messageA
 `ApproximateReceiveCount` and `ApproximateFirstReceiveTimestamp`. `SimLambdaSqsEvent` and
 `SimLambdaSqsEventRecord` are exported from `@kensio/yulin/lambda` for typing a handler, and are
 minimal structural equivalents of the `SQSEvent` and `SQSRecord` types from the `aws-lambda` typings
-package, and a handler already written against those can be passed in unchanged. `SenderId` is left
-out, because a simulated caller has no user or role id to report it as.
+package, and a handler already written against those can be passed in unchanged. `SenderId` is there
+when an IAM principal sent the message, and left out when a service did.
 
 Creating the mapping checks the two things real Lambda checks. The queue has to exist, and the
 function's execution role has to be allowed `sqs:ReceiveMessage`, `sqs:DeleteMessage` and

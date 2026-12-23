@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundScheduler } from "../../../util/background/background.js";
-import { SimSqsInvalidParameterValue } from "../error/sim-sqs.error.js";
+import { simSqsIntegerParameter } from "../error/sim-sqs-integer-parameter.js";
 import type { SimSqsAcceptedSend } from "../queue/sim-sqs-deduplication-window.js";
 import type { SimSqsQueue } from "../queue/sim-sqs-queue.js";
 import { SimSqsMessage } from "./sim-sqs-message.js";
@@ -19,6 +19,12 @@ export interface SimSqsMessageWrite {
   readonly body: string | undefined;
   readonly attributes: SimSqsMessageAttributes;
   readonly delaySeconds: number | undefined;
+
+  /** The bytes the message attributes add to the message size. */
+  readonly attributeBytes?: number | undefined;
+
+  /** The unique id of the identity sending the message, where it has one. */
+  readonly senderId?: string | undefined;
 
   /** The X-Ray trace header the message carries, if any. */
   readonly traceHeader?: string | undefined;
@@ -74,6 +80,7 @@ export class SimSqsMessageWriter {
     const body = SimSqsMessageBody.of(
       requested.body ?? "",
       queue.attributes.maximumMessageSizeBytes,
+      requested.attributeBytes,
     );
     const checked = simSqsCheckedOrdering(queue.attributes.fifo, {
       ...requested,
@@ -85,6 +92,7 @@ export class SimSqsMessageWriter {
       body,
       attributes: requested.attributes,
       traceHeader: requested.traceHeader,
+      senderId: requested.senderId,
       ordering: checked.ordering,
       sentAt,
       visibleFrom: new Date(
@@ -109,17 +117,11 @@ export class SimSqsMessageWriter {
       return queue.attributes.delaySeconds;
     }
 
-    if (
-      !Number.isSafeInteger(requested) ||
-      requested < 0 ||
-      requested > maximumDelaySeconds
-    ) {
-      throw new SimSqsInvalidParameterValue(
-        `Value ${String(requested)} for parameter DelaySeconds is invalid. ` +
-          `Reason: Must be an integer from 0 to ${String(maximumDelaySeconds)}.`,
-      );
-    }
-
-    return requested;
+    return simSqsIntegerParameter({
+      name: "DelaySeconds",
+      value: requested,
+      minimum: 0,
+      maximum: maximumDelaySeconds,
+    });
   }
 }

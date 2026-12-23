@@ -6,6 +6,7 @@ import {
 import { SimSqsQueueAttributeNumbers } from "./sim-sqs-queue-attribute-numbers.js";
 import { SimSqsQueueJsonAttributes } from "./sim-sqs-queue-json-attributes.js";
 import type { SimSqsQueuePolicy } from "./sim-sqs-queue-policy.js";
+import type { SimSqsRedriveAllowPolicy } from "./sim-sqs-redrive-allow-policy.js";
 import type { SimSqsRedrivePolicy } from "./sim-sqs-redrive-policy.js";
 
 /**
@@ -83,6 +84,11 @@ export class SimSqsQueueAttributes {
   /** Where failed messages go, and after how many receives, if anywhere. */
   get redrivePolicy(): SimSqsRedrivePolicy | undefined {
     return this.documents.redrivePolicy;
+  }
+
+  /** Which queues may name this one as their dead-letter queue, if it says. */
+  get redriveAllowPolicy(): SimSqsRedriveAllowPolicy | undefined {
+    return this.documents.redriveAllowPolicy;
   }
 
   /** Who the queue itself admits, if anyone. */
