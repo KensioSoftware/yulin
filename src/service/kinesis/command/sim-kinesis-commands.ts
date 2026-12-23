@@ -6,9 +6,12 @@ import type { SimKinesisStreamStore } from "../stream/sim-kinesis-stream-store.j
 import { SimKinesisAuthorizer } from "./authorize/sim-kinesis-authorizer.js";
 import { SimKinesisPutCommands } from "./record/sim-kinesis-put-commands.js";
 import { SimKinesisReadCommands } from "./read/sim-kinesis-read-commands.js";
+import { SimKinesisReshardCommands } from "./reshard/sim-kinesis-reshard-commands.js";
+import { SimKinesisListShards } from "./shard/sim-kinesis-list-shards.js";
 import { SimKinesisCreateStream } from "./stream/sim-kinesis-create-stream.js";
 import { SimKinesisRetentionCommands } from "./stream/sim-kinesis-retention-commands.js";
 import { SimKinesisStreamCommands } from "./stream/sim-kinesis-stream-commands.js";
+import { SimKinesisTagCommands } from "./tag/sim-kinesis-tag-commands.js";
 import { SimKinesisStreamAccess } from "./sim-kinesis-stream-access.js";
 
 interface SimKinesisCommandsProperties {
@@ -33,9 +36,12 @@ export class SimKinesisCommands {
   public readonly retention: SimKinesisRetentionCommands;
   public readonly puts: SimKinesisPutCommands;
   public readonly reads: SimKinesisReadCommands;
+  public readonly resharding: SimKinesisReshardCommands;
+  public readonly shardListing: SimKinesisListShards;
+  public readonly tags: SimKinesisTagCommands;
 
   constructor(properties: SimKinesisCommandsProperties) {
-    const { streams, background, accountRegionScope } = properties;
+    const { streams, activity, background, accountRegionScope } = properties;
     const access = new SimKinesisStreamAccess({
       streams,
       authorizer: new SimKinesisAuthorizer({ iam: properties.iam }),
@@ -48,13 +54,20 @@ export class SimKinesisCommands {
       accountRegionScope,
       background,
     });
-    this.streams = new SimKinesisStreamCommands({ streams, access });
-    this.retention = new SimKinesisRetentionCommands({ access });
-    this.puts = new SimKinesisPutCommands({
+    this.streams = new SimKinesisStreamCommands({
+      streams,
       access,
-      activity: properties.activity,
       background,
     });
+    this.retention = new SimKinesisRetentionCommands({ access });
+    this.puts = new SimKinesisPutCommands({ access, activity, background });
     this.reads = new SimKinesisReadCommands({ streams, access, background });
+    this.resharding = new SimKinesisReshardCommands({
+      access,
+      activity,
+      background,
+    });
+    this.shardListing = new SimKinesisListShards({ access, background });
+    this.tags = new SimKinesisTagCommands(access);
   }
 }

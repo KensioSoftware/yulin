@@ -1,3 +1,4 @@
+import { simKinesisEventSourceBatch } from "./sim-kinesis-event-source-batch.js";
 import { SimKinesisEventSourceShards } from "./sim-kinesis-event-source-shards.js";
 import { simKinesisEventSourceIteratorTypeOf } from "./sim-kinesis-event-source-positions.js";
 import type {
@@ -7,13 +8,11 @@ import type {
 } from "./sim-lambda-kinesis-stream-service.js";
 import type {
   SimLambdaKinesisShardReadRequest,
+  SimLambdaKinesisShardsRequest,
   SimLambdaKinesisStreamBatch,
   SimLambdaKinesisStreams,
 } from "./sim-lambda-kinesis-streams.js";
-import type {
-  SimLambdaEventSourceStreamRequest,
-  SimLambdaEventSourceStreamWatcher,
-} from "../sim-lambda-event-source-streams.js";
+import type { SimLambdaEventSourceStreamWatcher } from "../sim-lambda-event-source-streams.js";
 
 interface SimKinesisEventSourceStreamsProperties {
   readonly kinesis: SimLambdaKinesisStreamService;
@@ -41,19 +40,16 @@ export class SimKinesisEventSourceStreams implements SimLambdaKinesisStreams {
   }
 
   /**
-   * Every shard of a stream, which is what a mapping reads across.
+   * The shards of a stream a mapping starts on.
    */
   async shardIds(
-    request: SimLambdaEventSourceStreamRequest,
+    request: SimLambdaKinesisShardsRequest,
   ): Promise<readonly string[]> {
     return await this.shards.shardIds(request);
   }
 
   /**
    * Read up to a batch of records from where a position left off on one shard.
-   *
-   * A Kinesis shard never closes here, since nothing reshards, so a read always
-   * hands back somewhere to carry on from and a shard is never drained.
    */
   async read(
     request: SimLambdaKinesisShardReadRequest,
@@ -69,12 +65,7 @@ export class SimKinesisEventSourceStreams implements SimLambdaKinesisStreams {
       { caller },
     );
 
-    return {
-      records: output.Records,
-      shardId: request.shardId,
-      next: { kind: "iterator", shardIterator: output.NextShardIterator },
-      drained: false,
-    };
+    return simKinesisEventSourceBatch(request, output);
   }
 
   /**
@@ -101,7 +92,7 @@ export class SimKinesisEventSourceStreams implements SimLambdaKinesisStreams {
     const { position } = request;
 
     if (position.kind === "iterator") {
-      return position.shardIterator;
+      return this.activity.renewed(position.shardIterator);
     }
 
     const iterator = await this.commands.getShardIterator(

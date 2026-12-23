@@ -1,21 +1,25 @@
+import type { SimAwsResourceTags } from "../../aws/tag/sim-aws-resource-tags.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { SimKinesisResourceNotFoundException } from "../error/sim-kinesis.error.js";
-import { simKinesisPartitionKeyHash } from "./sim-kinesis-hash-key.js";
-import { SimKinesisRecord } from "./sim-kinesis-record.js";
+import type {
+  SimKinesisPut,
+  SimKinesisPutPlacement,
+} from "./sim-kinesis-put.js";
 import { simKinesisTrimPoint } from "./sim-kinesis-retention.js";
-import { SimKinesisSequenceNumbers } from "./sim-kinesis-sequence-numbers.js";
+import { SimKinesisResharding } from "./sim-kinesis-resharding.js";
 import type { SimKinesisShard } from "./sim-kinesis-shard.js";
 import { SimKinesisShardMap } from "./sim-kinesis-shard-map.js";
 import { simKinesisStreamArn } from "./sim-kinesis-stream-arn.js";
 import type { SimKinesisStreamMode } from "./sim-kinesis-stream-mode.js";
 import type { SimKinesisStreamName } from "./sim-kinesis-stream-name.js";
+import { simKinesisTags } from "./sim-kinesis-tags.js";
 
 /**
  * Where a stream is between being created and being deleted.
  *
  * Real Kinesis also has `CREATING`, `DELETING` and `UPDATING`, which it passes
- * through while it brings shards up or takes them down. Nothing here takes any
- * time over that, so a stream is `ACTIVE` from the moment it exists.
+ * through while it brings shards up, takes them down or reshards. Nothing here
+ * takes any time over that. A stream is `ACTIVE` from the moment it exists.
  */
 export type SimKinesisStreamStatus = "ACTIVE";
 
@@ -30,24 +34,6 @@ interface SimKinesisStreamProperties {
 }
 
 /**
- * What one record a caller is putting carries.
- */
-export interface SimKinesisPut {
-  readonly partitionKey: string;
-  readonly explicitHashKey: bigint | undefined;
-  readonly data: Uint8Array;
-  readonly at: Date;
-}
-
-/**
- * Where a put record landed.
- */
-export interface SimKinesisPutPlacement {
-  readonly shardId: string;
-  readonly sequenceNumber: string;
-}
-
-/**
  * One simulated Kinesis data stream, and the shards its records are on.
  */
 export class SimKinesisStream {
@@ -58,16 +44,15 @@ export class SimKinesisStream {
   public readonly status: SimKinesisStreamStatus = "ACTIVE";
 
   /**
-   * The tags the stream was created with.
-   *
-   * Nothing reads these back through a command, since the Kinesis tag
-   * operations are unsimulated. They are kept so that a stream created from a
-   * template carrying tags is the stream the template described, and so a test
-   * can check them through the simulator's own accessor.
+   * The tags on this stream, for the commands that change them.
    */
-  public readonly tags: Readonly<Record<string, string>>;
+  public readonly resourceTags: SimAwsResourceTags = simKinesisTags();
 
-  private readonly sequenceNumbers = new SimKinesisSequenceNumbers();
+  /**
+   * What splits and merges the shards of this stream.
+   */
+  public readonly resharding: SimKinesisResharding;
+
   private readonly shardMap: SimKinesisShardMap;
   private retention: number;
 
@@ -79,19 +64,36 @@ export class SimKinesisStream {
     );
     this.mode = properties.mode;
     this.createdAt = properties.createdAt;
-    this.tags = properties.tags;
+    this.resourceTags.apply(properties.tags);
     this.retention = properties.retentionHours;
     this.shardMap = new SimKinesisShardMap({
       shardCount: properties.shardCount,
-      sequenceNumbers: this.sequenceNumbers,
+      openedAt: properties.createdAt,
     });
+    this.resharding = new SimKinesisResharding(this.shardMap);
+  }
+
+  /**
+   * The tags on this stream, value by key.
+   */
+  get tags(): Readonly<Record<string, string>> {
+    return this.resourceTags.record();
   }
 
   /**
    * The shards of this stream, in the order they were opened.
+   *
+   * A closed shard is among them until the retention window has passed it.
    */
   get shards(): readonly SimKinesisShard[] {
     return this.shardMap.shards;
+  }
+
+  /**
+   * The shards taking records.
+   */
+  get openShards(): readonly SimKinesisShard[] {
+    return this.shards.filter((shard) => shard.isOpen);
   }
 
   /**
@@ -128,6 +130,13 @@ export class SimKinesisStream {
   }
 
   /**
+   * The shards that were split or merged from a shard.
+   */
+  childrenOf(shard: SimKinesisShard): readonly SimKinesisShard[] {
+    return this.shardMap.childrenOf(shard.shardId);
+  }
+
+  /**
    * Put one record onto the shard its partition key falls on.
    *
    * An explicit hash key overrides the partition key for that placement, which
@@ -135,22 +144,7 @@ export class SimKinesisStream {
    * the record and handed back to whoever reads it.
    */
   put(record: SimKinesisPut): SimKinesisPutPlacement {
-    const shard = this.shardMap.covering(
-      record.explicitHashKey ?? simKinesisPartitionKeyHash(record.partitionKey),
-    );
-    const sequenceNumber = this.sequenceNumbers.take();
-
-    shard.append(
-      new SimKinesisRecord({
-        partitionKey: record.partitionKey,
-        explicitHashKey: record.explicitHashKey,
-        data: record.data,
-        sequenceNumber,
-        arrivedAt: record.at,
-      }),
-    );
-
-    return { shardId: shard.shardId, sequenceNumber };
+    return this.shardMap.place(record);
   }
 
   /**

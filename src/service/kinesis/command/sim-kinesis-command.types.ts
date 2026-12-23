@@ -47,5 +47,35 @@ export type {
   SimGetShardIteratorCommand,
   SimGetShardIteratorCommandInput,
   SimGetShardIteratorCommandOutput,
+  SimKinesisChildShardOutput,
   SimKinesisRecordOutput,
 } from "./read/read.command.js";
+export type {
+  SimMergeShardsCommand,
+  SimMergeShardsCommandInput,
+  SimMergeShardsCommandOutput,
+  SimSplitShardCommand,
+  SimSplitShardCommandInput,
+  SimSplitShardCommandOutput,
+  SimUpdateShardCountCommand,
+  SimUpdateShardCountCommandInput,
+  SimUpdateShardCountCommandOutput,
+} from "./reshard/reshard.command.js";
+export type {
+  SimKinesisShardFilter,
+  SimListShardsCommand,
+  SimListShardsCommandInput,
+  SimListShardsCommandOutput,
+} from "./shard/shard.command.js";
+export type {
+  SimAddTagsToStreamCommand,
+  SimKinesisListTagsForResourceCommand,
+  SimKinesisListTagsForResourceCommandOutput,
+  SimKinesisTagChangeOutput,
+  SimKinesisTagOutput,
+  SimKinesisTagResourceCommand,
+  SimKinesisUntagResourceCommand,
+  SimListTagsForStreamCommand,
+  SimListTagsForStreamCommandOutput,
+  SimRemoveTagsFromStreamCommand,
+} from "./tag/tag.command.js";

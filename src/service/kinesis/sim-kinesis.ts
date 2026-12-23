@@ -31,17 +31,16 @@ interface SimKinesisProperties {
  * stream name is unique within one of those scopes, and the ARN a request
  * reaches a stream by names the region.
  *
- * A stream's shards are opened when it is created and stay as they are. A
- * record goes to the shard whose slice of the hash key space its partition key
- * hashes into, which is how real Kinesis places one, and nothing here splits or
- * merges a shard afterwards.
+ * A record goes to the open shard whose slice of the hash key space its
+ * partition key hashes into. Resharding closes a shard and opens its children,
+ * and a closed shard keeps its records until retention drops them.
  *
  * Enhanced fan-out is unsimulated. A consumer reads through `GetRecords`, which
  * is the shared throughput path every stream has.
  */
 export class SimKinesis {
   private readonly streams = new SimKinesisStreamStore();
-  private readonly activity = new SimKinesisStreamActivity();
+  private readonly activity: SimKinesisStreamActivity;
   private readonly commands: SimKinesisCommands;
   private readonly background: BackgroundScheduler;
   private readonly sdkRouter = new SimKinesisSdkCommandRouter(this);
@@ -61,6 +60,7 @@ export class SimKinesis {
     );
 
     this.background = background;
+    this.activity = new SimKinesisStreamActivity(background);
     this.commands = new SimKinesisCommands({
       streams: this.streams,
       activity: this.activity,
@@ -188,6 +188,96 @@ export class SimKinesis {
   ): Promise<simKinesisCommands.SimGetRecordsCommandOutput> {
     await this.background.sequence();
     return this.commands.reads.getRecords(command, options);
+  }
+
+  /** Handle a SplitShard Command from the SDK. */
+  async splitShard(
+    command: simKinesisCommands.SimSplitShardCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimSplitShardCommandOutput> {
+    await this.background.sequence();
+    return this.commands.resharding.splitShard(command, options);
+  }
+
+  /** Handle a MergeShards Command from the SDK. */
+  async mergeShards(
+    command: simKinesisCommands.SimMergeShardsCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimMergeShardsCommandOutput> {
+    await this.background.sequence();
+    return this.commands.resharding.mergeShards(command, options);
+  }
+
+  /** Handle an UpdateShardCount Command from the SDK. */
+  async updateShardCount(
+    command: simKinesisCommands.SimUpdateShardCountCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimUpdateShardCountCommandOutput> {
+    await this.background.sequence();
+    return this.commands.resharding.updateShardCount(command, options);
+  }
+
+  /** Handle a ListShards Command from the SDK. */
+  async listShards(
+    command: simKinesisCommands.SimListShardsCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimListShardsCommandOutput> {
+    await this.background.sequence();
+    return this.commands.shardListing.handle(command, options);
+  }
+
+  /** Handle an AddTagsToStream Command from the SDK. */
+  async addTagsToStream(
+    command: simKinesisCommands.SimAddTagsToStreamCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimKinesisTagChangeOutput> {
+    await this.background.sequence();
+    return this.commands.tags.addTagsToStream(command, options);
+  }
+
+  /** Handle a RemoveTagsFromStream Command from the SDK. */
+  async removeTagsFromStream(
+    command: simKinesisCommands.SimRemoveTagsFromStreamCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimKinesisTagChangeOutput> {
+    await this.background.sequence();
+    return this.commands.tags.removeTagsFromStream(command, options);
+  }
+
+  /** Handle a ListTagsForStream Command from the SDK. */
+  async listTagsForStream(
+    command: simKinesisCommands.SimListTagsForStreamCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimListTagsForStreamCommandOutput> {
+    await this.background.sequence();
+    return this.commands.tags.listTagsForStream(command, options);
+  }
+
+  /** Handle a TagResource Command from the SDK. */
+  async tagResource(
+    command: simKinesisCommands.SimKinesisTagResourceCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimKinesisTagChangeOutput> {
+    await this.background.sequence();
+    return this.commands.tags.tagResource(command, options);
+  }
+
+  /** Handle an UntagResource Command from the SDK. */
+  async untagResource(
+    command: simKinesisCommands.SimKinesisUntagResourceCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimKinesisTagChangeOutput> {
+    await this.background.sequence();
+    return this.commands.tags.untagResource(command, options);
+  }
+
+  /** Handle a ListTagsForResource Command from the SDK. */
+  async listTagsForResource(
+    command: simKinesisCommands.SimKinesisListTagsForResourceCommand,
+    options?: SimKinesisRequestOptions,
+  ): Promise<simKinesisCommands.SimKinesisListTagsForResourceCommandOutput> {
+    await this.background.sequence();
+    return this.commands.tags.listTagsForResource(command, options);
   }
 
   /**

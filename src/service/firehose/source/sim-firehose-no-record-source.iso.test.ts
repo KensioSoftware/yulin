@@ -1,5 +1,6 @@
 import {
   assertArrayLength,
+  assertIdentical,
   assertNonNullable,
   assertStringIncludes,
   assertThrowsErrorAsync,
@@ -88,6 +89,8 @@ describe("A simulated Firehose with no simulated Kinesis to read", () => {
       watcher,
     );
 
-    // Then neither did anything. There is no stream to hear from.
+    // Then neither did anything. There is no stream to hear from, and an
+    // iterator it is asked to renew comes back as it was.
+    assertIdentical(activity.renewed("iterator"), "iterator");
   });
 });

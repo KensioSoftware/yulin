@@ -1,4 +1,8 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
+import {
+  type SimKinesisDescribedShard,
+  simKinesisStartingShards,
+} from "../../../kinesis/consumer/sim-kinesis-starting-shards.js";
 import { SimFirehoseError } from "../../error/sim-firehose.error.js";
 import type {
   SimFirehoseRecordSource,
@@ -15,8 +19,8 @@ import type {
 const shardPageSize = 100;
 
 /**
- * Every shard of the stream a delivery stream reads, in the order the stream
- * reports them.
+ * The open shards of the stream a delivery stream reads, in the order the
+ * stream reports them.
  *
  * This is a DescribeStream call, which is also how a delivery stream finds out
  * whether the stream it names is there at all. Real Firehose needs the same
@@ -27,7 +31,7 @@ export async function simFirehoseSourceShardIds(
   streamArn: string,
   caller: SimAwsCaller,
 ): Promise<readonly string[]> {
-  const shardIds: string[] = [];
+  const shards: SimKinesisDescribedShard[] = [];
   let after: string | undefined;
 
   do {
@@ -44,21 +48,21 @@ export async function simFirehoseSourceShardIds(
     );
     const page = described.StreamDescription;
 
-    shardIds.push(...namedShardsOf(page.Shards, streamArn));
-    after = page.HasMoreShards === true ? shardIds.at(-1) : undefined;
+    shards.push(...namedShardsOf(page.Shards, streamArn));
+    after = page.HasMoreShards === true ? shards.at(-1)?.ShardId : undefined;
   } while (after !== undefined);
 
-  if (shardIds.length === 0) {
+  if (shards.length === 0) {
     throw new SimFirehoseError(
       `Stream ${streamArn} reports no shards to read records from`,
     );
   }
 
-  return shardIds;
+  return simKinesisStartingShards(shards, "LATEST");
 }
 
 /**
- * The identifiers a page of shards carries.
+ * The shards a page carries, each with the identifier it is read by.
  *
  * A shard with no identifier is one nothing can ask for a place on, so it is
  * refused here rather than skipped: a delivery stream quietly reading fewer
@@ -67,7 +71,7 @@ export async function simFirehoseSourceShardIds(
 function namedShardsOf(
   shards: readonly SimFirehoseSourceShardDescription[] | undefined,
   streamArn: string,
-): readonly string[] {
+): readonly SimKinesisDescribedShard[] {
   return (shards ?? []).map((shard) => {
     const { ShardId } = shard;
 
@@ -78,6 +82,6 @@ function namedShardsOf(
       );
     }
 
-    return ShardId;
+    return { ...shard, ShardId };
   });
 }

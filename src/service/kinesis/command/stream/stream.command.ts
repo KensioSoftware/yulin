@@ -27,8 +27,8 @@ export interface SimKinesisHashKeyRangeOutput {
 /**
  * The sequence numbers one shard spans.
  *
- * An open shard has no ending sequence number, since the next record put would
- * move it. Nothing here closes a shard, so this is always absent.
+ * An open shard has no ending sequence number. A shard that has been split or
+ * merged has one.
  */
 export interface SimKinesisSequenceNumberRange {
   readonly StartingSequenceNumber: string;
@@ -36,10 +36,15 @@ export interface SimKinesisSequenceNumberRange {
 }
 
 /**
- * One shard, as DescribeStream reports it.
+ * One shard, as DescribeStream and ListShards report it.
+ *
+ * A shard opened by a split has a parent, and one opened by a merge has the
+ * adjacent parent as well.
  */
 export interface SimKinesisShardOutput {
   readonly ShardId: string;
+  readonly ParentShardId?: string | undefined;
+  readonly AdjacentParentShardId?: string | undefined;
   readonly HashKeyRange: SimKinesisHashKeyRangeOutput;
   readonly SequenceNumberRange: SimKinesisSequenceNumberRange;
 }

@@ -9,7 +9,17 @@ export interface SimKinesisShardIterator {
   readonly streamArn: string;
   readonly shardId: string;
   readonly position: SimKinesisStreamPosition;
+
+  /**
+   * When the iterator was handed out, which decides when it expires.
+   */
+  readonly issuedAt: Date;
 }
+
+/**
+ * How long real Kinesis honours a shard iterator for.
+ */
+const iteratorLifetimeMillis = 5 * 60 * 1000;
 
 /**
  * The four position kinds, as a value read back out of a token has to be one of
@@ -72,14 +82,15 @@ function readPosition(value: unknown): SimKinesisStreamPosition {
  * Real shard iterators are opaque strings a caller passes back unread, and this
  * one is the same shape. The place it stands for travels inside it rather than
  * in a table of handed-out iterators, which is what lets an iterator be used
- * against the stream it names without the stream having to remember it. That is
- * also why the five minute expiry is deliberately absent here rather than
- * approximated.
+ * against the stream it names without the stream having to remember it. The
+ * instant it was issued travels with it, for the five minute expiry.
  */
 export function simKinesisShardIteratorToken(
   iterator: SimKinesisShardIterator,
 ): string {
-  return Buffer.from(JSON.stringify(iterator), "utf8").toString("base64url");
+  const content = { ...iterator, issuedAt: iterator.issuedAt.getTime() };
+
+  return Buffer.from(JSON.stringify(content), "utf8").toString("base64url");
 }
 
 /**
@@ -103,7 +114,8 @@ export function readSimKinesisShardIteratorToken(
   if (
     !isRecord(decoded) ||
     typeof decoded["streamArn"] !== "string" ||
-    typeof decoded["shardId"] !== "string"
+    typeof decoded["shardId"] !== "string" ||
+    typeof decoded["issuedAt"] !== "number"
   ) {
     refuse();
   }
@@ -112,5 +124,36 @@ export function readSimKinesisShardIteratorToken(
     streamArn: decoded["streamArn"],
     shardId: decoded["shardId"],
     position: readPosition(decoded["position"]),
+    issuedAt: new Date(decoded["issuedAt"]),
   };
+}
+
+/**
+ * Refuse a shard iterator handed out more than five minutes ago.
+ */
+export function assertSimKinesisIteratorLive(
+  { issuedAt }: SimKinesisShardIterator,
+  now: Date,
+): void {
+  if (now.getTime() - issuedAt.getTime() > iteratorLifetimeMillis) {
+    throw new SimKinesisExpiredIteratorException(
+      `Iterator expired. The iterator was created at time ` +
+        `${issuedAt.toISOString()} while right now it is ` +
+        `${now.toISOString()} which is further in the future than the ` +
+        `tolerated delay of ${iteratorLifetimeMillis} milliseconds.`,
+    );
+  }
+}
+
+/**
+ * Write an iterator again as though it had just been handed out.
+ */
+export function renewedSimKinesisShardIterator(
+  token: string,
+  now: Date,
+): string {
+  return simKinesisShardIteratorToken({
+    ...readSimKinesisShardIteratorToken(token),
+    issuedAt: now,
+  });
 }

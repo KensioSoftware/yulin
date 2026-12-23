@@ -51,10 +51,6 @@ export class SimKinesisCreateStream {
    *
    * A request carrying tags needs `kinesis:AddTagsToStream` on the stream as
    * well.
-   *
-   * Tags are kept on the stream. No command here reads them back, since the tag
-   * operations are unsimulated, and a test that cares reads them through the
-   * simulator's own accessor.
    */
   handle(
     command: SimCreateStreamCommand,

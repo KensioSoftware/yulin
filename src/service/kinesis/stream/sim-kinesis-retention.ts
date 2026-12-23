@@ -1,4 +1,5 @@
 import { SimKinesisInvalidArgumentException } from "../error/sim-kinesis.error.js";
+import type { SimKinesisStream } from "./sim-kinesis-stream.js";
 
 /**
  * How long a stream keeps a record when nothing says otherwise.
@@ -47,4 +48,18 @@ const millisecondsPerHour = 60 * 60 * 1000;
  */
 export function simKinesisTrimPoint(now: Date, retentionHours: number): Date {
   return new Date(now.getTime() - retentionHours * millisecondsPerHour);
+}
+
+/**
+ * The oldest instant a stream holds anything from.
+ *
+ * That is when it was created, until the retention window has moved past it.
+ */
+export function simKinesisTrimHorizon(
+  { createdAt, retentionHours }: SimKinesisStream,
+  now: Date,
+): Date {
+  const trimPoint = simKinesisTrimPoint(now, retentionHours);
+
+  return trimPoint.getTime() > createdAt.getTime() ? trimPoint : createdAt;
 }

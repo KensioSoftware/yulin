@@ -5,6 +5,8 @@ import {
 } from "../../../sdk/index.js";
 import type * as simKinesisCommands from "../command/sim-kinesis-command.types.js";
 import type { SimKinesis } from "../sim-kinesis.js";
+import { simKinesisSdkShardRoutes } from "./sim-kinesis-sdk-shard-routes.js";
+import { simKinesisSdkTagRoutes } from "./sim-kinesis-sdk-tag-routes.js";
 
 /**
  * Routes intercepted SDK Commands to one scoped simulated Kinesis.
@@ -14,6 +16,8 @@ export class SimKinesisSdkCommandRouter implements SimSdkCommandRouter {
 
   constructor(simKinesis: SimKinesis) {
     this.routes = new Map<string, SimSdkCommandRoute>([
+      ...simKinesisSdkShardRoutes(simKinesis),
+      ...simKinesisSdkTagRoutes(simKinesis),
       [
         "CreateStreamCommand",
         async (command, context): Promise<unknown> =>

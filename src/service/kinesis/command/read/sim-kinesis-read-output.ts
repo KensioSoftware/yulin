@@ -1,5 +1,14 @@
 import type { SimKinesisRecord } from "../../stream/sim-kinesis-record.js";
-import type { SimKinesisRecordOutput } from "./read.command.js";
+import type { SimKinesisShard } from "../../stream/sim-kinesis-shard.js";
+import { simKinesisShardIteratorToken } from "../../stream/sim-kinesis-shard-iterator.js";
+import type { SimKinesisStream } from "../../stream/sim-kinesis-stream.js";
+import type { SimKinesisStreamPosition } from "../../stream/sim-kinesis-stream-position.js";
+import { simKinesisShardRead } from "../../stream/sim-kinesis-stream-read.js";
+import { simKinesisHashKeyRangeOutput } from "../shard/sim-kinesis-shard-output.js";
+import type {
+  SimGetRecordsCommandOutput,
+  SimKinesisRecordOutput,
+} from "./read.command.js";
 
 /**
  * How far behind the tip of the shard a read left the reader.
@@ -40,5 +49,40 @@ export function simKinesisRecordOutput(
     ApproximateArrivalTimestamp: new Date(record.arrivedAt),
     Data: Uint8Array.from(record.data),
     PartitionKey: record.partitionKey,
+  };
+}
+
+/**
+ * Where a reader goes next.
+ *
+ * That is the next iterator until the reader has taken everything off a closed
+ * shard. The response then names the shard's children instead.
+ */
+export function simKinesisReadOnward(
+  stream: SimKinesisStream,
+  shard: SimKinesisShard,
+  next: SimKinesisStreamPosition,
+  now: Date,
+): Pick<SimGetRecordsCommandOutput, "NextShardIterator" | "ChildShards"> {
+  if (
+    !shard.isOpen &&
+    simKinesisShardRead(shard, next, 1).records.length === 0
+  ) {
+    return {
+      ChildShards: stream.childrenOf(shard).map((child) => ({
+        ShardId: child.shardId,
+        ParentShards: child.parentShardIds,
+        HashKeyRange: simKinesisHashKeyRangeOutput(child),
+      })),
+    };
+  }
+
+  return {
+    NextShardIterator: simKinesisShardIteratorToken({
+      streamArn: stream.arn,
+      shardId: shard.shardId,
+      position: next,
+      issuedAt: now,
+    }),
   };
 }
