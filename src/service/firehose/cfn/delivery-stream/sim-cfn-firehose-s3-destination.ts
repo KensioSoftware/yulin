@@ -1,20 +1,18 @@
-import { isRecord } from "../../../../util/type-guard/record.js";
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValue } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimFirehoseBufferingHintsInput } from "../../destination/sim-firehose-buffering-hints.js";
+import { simFirehoseUnsimulatedCompressions } from "../../destination/sim-firehose-object-format.js";
 import type { SimFirehoseS3DestinationInput } from "../../destination/sim-firehose-s3-destination.js";
-import { simCfnFirehoseResourceError } from "../sim-cfn-firehose-resource-error.js";
-import { firehoseDeliveryStreamResourceType } from "../sim-cfn-firehose-resource-types.js";
-import { unsimulatedDestinationPropertyReasons } from "./sim-cfn-firehose-delivery-stream-property-names.js";
-
-interface SimCfnFirehoseS3DestinationProperties {
-  readonly resource: SimCfnResource;
-  readonly propertyName: string;
-  readonly value: SimCfnTemplateValue;
-}
+import type { SimFirehoseEnabledSetting } from "../../destination/sim-firehose-s3-destination.types.js";
+import { simCfnFirehoseProcessing } from "./sim-cfn-firehose-processing.js";
+import { SimCfnFirehoseFields } from "./sim-cfn-firehose-fields.js";
+import {
+  sourceBackupPropertyName,
+  unsimulatedDestinationPropertyReasons,
+} from "./sim-cfn-firehose-delivery-stream-property-names.js";
 
 /**
- * Reads an S3 destination configuration out of a template.
+ * Read an S3 destination configuration out of a template.
  *
  * What the destination may say is decided by simulated Firehose, so a Bucket
  * ARN naming an Object or buffering hints outside the range Firehose allows are
@@ -23,122 +21,89 @@ interface SimCfnFirehoseS3DestinationProperties {
  * template that put an object where a Bucket ARN goes has made a mistake
  * CreateDeliveryStream cannot explain.
  *
- * The extended and the plain configuration arrive in the same shape. Every
- * field read here is on both, and CDK synthesizes the extended one.
+ * The extended and the plain configuration arrive in the same shape, and so
+ * does the source backup inside the extended one.
+ *
+ * A field this simulation gives no behaviour to is recorded against the
+ * Resource and left out of the request.
  */
-export class SimCfnFirehoseS3Destination {
-  private readonly resource: SimCfnResource;
-  private readonly propertyName: string;
-  private readonly fields: ReadonlyMap<string, SimCfnTemplateValue>;
+export function simCfnFirehoseS3Destination(
+  resource: SimCfnResource,
+  path: string,
+  value: SimCfnTemplateValue,
+): SimFirehoseS3DestinationInput {
+  const fields = new SimCfnFirehoseFields(resource, path, value);
 
-  constructor(properties: SimCfnFirehoseS3DestinationProperties) {
-    this.resource = properties.resource;
-    this.propertyName = properties.propertyName;
+  fields.ignore(unsimulatedDestinationPropertyReasons);
 
-    if (!isRecord(properties.value)) {
-      throw this.propertyError(`${properties.propertyName} must be an object`);
+  return {
+    BucketARN: fields.text("BucketARN"),
+    RoleARN: fields.text("RoleARN"),
+    Prefix: fields.text("Prefix"),
+    ErrorOutputPrefix: fields.text("ErrorOutputPrefix"),
+    CustomTimeZone: fields.text("CustomTimeZone"),
+    FileExtension: fields.text("FileExtension"),
+    S3BackupMode: fields.text("S3BackupMode"),
+    CompressionFormat: compressionFormat(fields),
+    BufferingHints: bufferingHints(fields),
+    DynamicPartitioningConfiguration: dynamicPartitioning(fields),
+    ProcessingConfiguration: simCfnFirehoseProcessing(fields),
+    S3BackupConfiguration: fields.nested(
+      sourceBackupPropertyName,
+      (backup, backupPath) =>
+        simCfnFirehoseS3Destination(resource, backupPath, backup),
+    ),
+  };
+}
+
+/**
+ * When the buffer is delivered, as the template declares it.
+ */
+function bufferingHints(
+  fields: SimCfnFirehoseFields,
+): SimFirehoseBufferingHintsInput | undefined {
+  const hints = fields.group("BufferingHints");
+
+  return (
+    hints && {
+      SizeInMBs: hints.number("SizeInMBs"),
+      IntervalInSeconds: hints.number("IntervalInSeconds"),
     }
+  );
+}
 
-    this.fields = new Map(Object.entries(properties.value));
+function dynamicPartitioning(
+  fields: SimCfnFirehoseFields,
+): SimFirehoseEnabledSetting | undefined {
+  const partitioning = fields.group("DynamicPartitioningConfiguration");
 
-    this.recordUnsimulated();
+  partitioning?.ignore(
+    new Map([["RetryOptions", "a failed delivery is not retried"]]),
+  );
+
+  return partitioning && { Enabled: partitioning.flag("Enabled") };
+}
+
+/**
+ * How Objects are compressed. A compression this simulation does not have is
+ * recorded, and the Objects are delivered as they are.
+ */
+function compressionFormat(fields: SimCfnFirehoseFields): string | undefined {
+  const format = fields.text("CompressionFormat");
+
+  if (format === undefined || !simFirehoseUnsimulatedCompressions.has(format)) {
+    return format;
   }
 
-  /**
-   * The destination as CreateDeliveryStream takes it.
-   */
-  input(): SimFirehoseS3DestinationInput {
-    const bucketArn = this.optionalString("BucketARN");
-    const roleArn = this.optionalString("RoleARN");
-    const prefix = this.optionalString("Prefix");
-    const errorOutputPrefix = this.optionalString("ErrorOutputPrefix");
-    const bufferingHints = this.bufferingHints();
+  fields.ignore(
+    new Map([
+      [
+        "CompressionFormat",
+        `Objects are not compressed with ${format}, and are delivered ` +
+          "UNCOMPRESSED",
+      ],
+    ]),
+  );
 
-    return {
-      ...(bucketArn !== undefined && { BucketARN: bucketArn }),
-      ...(roleArn !== undefined && { RoleARN: roleArn }),
-      ...(prefix !== undefined && { Prefix: prefix }),
-      ...(errorOutputPrefix !== undefined && {
-        ErrorOutputPrefix: errorOutputPrefix,
-      }),
-      ...(bufferingHints !== undefined && { BufferingHints: bufferingHints }),
-    };
-  }
-
-  /**
-   * When the buffer is delivered, as the template declares it.
-   */
-  private bufferingHints(): SimFirehoseBufferingHintsInput | undefined {
-    const hints = this.fields.get("BufferingHints");
-
-    if (hints === undefined) {
-      return undefined;
-    }
-
-    if (!isRecord(hints)) {
-      throw this.propertyError(
-        `${this.propertyName}.BufferingHints must be an object`,
-      );
-    }
-
-    const size = hints["SizeInMBs"];
-    const interval = hints["IntervalInSeconds"];
-
-    return {
-      ...(size !== undefined && {
-        SizeInMBs: this.hintNumber(size, "SizeInMBs"),
-      }),
-      ...(interval !== undefined && {
-        IntervalInSeconds: this.hintNumber(interval, "IntervalInSeconds"),
-      }),
-    };
-  }
-
-  private hintNumber(value: unknown, field: string): number {
-    if (typeof value !== "number") {
-      throw this.propertyError(
-        `${this.propertyName}.BufferingHints.${field} must be a number`,
-      );
-    }
-
-    return value;
-  }
-
-  /**
-   * A field that has to be a string, when the template carries one.
-   */
-  private optionalString(field: string): string | undefined {
-    const value = this.fields.get(field);
-
-    if (value === undefined) {
-      return undefined;
-    }
-
-    if (typeof value !== "string") {
-      throw this.propertyError(
-        `${this.propertyName}.${field} must be a string`,
-      );
-    }
-
-    return value;
-  }
-
-  /**
-   * Record the destination fields this simulation gives no behaviour to.
-   */
-  private recordUnsimulated(): void {
-    for (const [field, reason] of unsimulatedDestinationPropertyReasons) {
-      if (this.fields.has(field)) {
-        this.resource.ignoreProperty(`${this.propertyName}.${field}`, reason);
-      }
-    }
-  }
-
-  private propertyError(reason: string): Error {
-    return simCfnFirehoseResourceError(
-      firehoseDeliveryStreamResourceType,
-      this.resource.logicalId,
-      reason,
-    );
-  }
+  return undefined;
 }

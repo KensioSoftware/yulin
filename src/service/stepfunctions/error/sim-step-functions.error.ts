@@ -95,15 +95,23 @@ export class SimStatesTaskFailure extends SimStepFunctionsError {
 /**
  * A handler that raised, reported under its own error type.
  *
- * A `Task` state whose `Resource` is a function ARN is talking to the function
- * rather than to the Lambda API, and the error name it fails with is the one
- * the handler raised. `NotEligible` thrown in a handler is `NotEligible` here.
- *
- * The error type the handler raised under is the states error name, so it is
+ * `NotEligible` thrown in a handler is `NotEligible` here, whichever `Resource`
+ * form invoked it. The error type the handler raised under is the states error name, so it is
  * given where this is raised rather than fixed by the class.
  */
 export class SimStatesTaskHandlerFailure extends SimStepFunctionsError {
   public override readonly name = "SimStatesTaskHandlerFailure";
+}
+
+/**
+ * A state whose output is larger than Step Functions carries between states.
+ */
+export class SimStatesDataLimitExceeded extends SimStepFunctionsError {
+  public override readonly name = "SimStatesDataLimitExceeded";
+
+  constructor(message: string) {
+    super(message, "States.DataLimitExceeded");
+  }
 }
 
 /**

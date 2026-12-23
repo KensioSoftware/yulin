@@ -39,6 +39,7 @@ export interface SimS3NotificationConfigurationOutput {
   readonly TopicConfigurations?:
     | readonly SimS3TopicConfigurationInput[]
     | undefined;
+  readonly EventBridgeConfiguration?: object | undefined;
 }
 
 /**

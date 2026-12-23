@@ -1,5 +1,7 @@
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 import type { SimFirehoseDestinationInput } from "../../destination/sim-firehose-destination-choice.js";
+import type { SimFirehoseEnabledSetting } from "../../destination/sim-firehose-s3-destination.types.js";
+import type { SimFirehoseProcessingConfiguration } from "../../processing/sim-firehose-processing.command.js";
 import type { SimFirehoseSourceInput } from "../../source/sim-firehose-source-choice.js";
 
 /**
@@ -80,15 +82,34 @@ export interface SimFirehoseBufferingHintsOutput {
 }
 
 /**
- * One S3 destination, as DescribeDeliveryStream reports it.
+ * The fields every S3 destination reports, which are the whole of what a source
+ * backup does.
  */
-export interface SimFirehoseExtendedS3DestinationDescription {
+export interface SimFirehoseS3DestinationDescription {
   readonly RoleARN: string;
   readonly BucketARN: string;
   readonly Prefix: string;
   readonly ErrorOutputPrefix?: string | undefined;
   readonly BufferingHints: SimFirehoseBufferingHintsOutput;
   readonly CompressionFormat: string;
+}
+
+/**
+ * One S3 destination, as DescribeDeliveryStream reports it.
+ */
+export interface SimFirehoseExtendedS3DestinationDescription extends SimFirehoseS3DestinationDescription {
+  readonly CustomTimeZone: string;
+  readonly FileExtension?: string | undefined;
+  readonly ProcessingConfiguration?:
+    | SimFirehoseProcessingConfiguration
+    | undefined;
+  readonly DynamicPartitioningConfiguration?:
+    | SimFirehoseEnabledSetting
+    | undefined;
+  readonly S3BackupMode: string;
+  readonly S3BackupDescription?:
+    | SimFirehoseS3DestinationDescription
+    | undefined;
 }
 
 /**

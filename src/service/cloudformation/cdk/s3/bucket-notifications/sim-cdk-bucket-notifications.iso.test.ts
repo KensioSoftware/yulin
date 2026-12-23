@@ -327,4 +327,26 @@ describe("CDK Bucket notifications CloudFormation Custom Resource", () => {
     assertArrayLength(configurations, 1);
     assertUndefined(configurations[0].Filter);
   });
+
+  it("turns EventBridge on for a Bucket", async () => {
+    // Given the configuration CDK synthesizes for `eventBridgeEnabled: true`.
+    const simAws = new SimAws();
+
+    // When the template is deployed.
+    const stack = await simAws.cloudFormation().deployTemplate({
+      stackName: "uploads-stack",
+      template: simCdkBucketNotificationsTemplateFactory.make({
+        notificationConfiguration: { EventBridgeConfiguration: {} },
+      }),
+    });
+    await stack.waitForDeployComplete();
+
+    // Then the Bucket reads back as sending its events there.
+    const configuration = await simAws
+      .s3()
+      .getBucketNotificationConfiguration(
+        new GetBucketNotificationConfigurationCommand({ Bucket: "uploads" }),
+      );
+    assertNonNullable(configuration.EventBridgeConfiguration);
+  });
 });
