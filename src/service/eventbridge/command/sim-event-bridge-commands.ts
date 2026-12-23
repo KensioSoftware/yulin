@@ -18,6 +18,7 @@ import { SimEventBridgePartnerBus } from "./bus/sim-event-bridge-partner-bus.js"
 import { SimEventBridgePutEvents } from "./put-events/sim-event-bridge-put-events.js";
 import { SimEventBridgePutRule } from "./rule/sim-event-bridge-put-rule.js";
 import { SimEventBridgeRuleAccess } from "./rule/sim-event-bridge-rule-access.js";
+import { SimEventBridgeDeleteRule } from "./rule/sim-event-bridge-delete-rule.js";
 import { SimEventBridgeRuleCommands } from "./rule/sim-event-bridge-rule-commands.js";
 import { SimEventBridgeTestEventPattern } from "./rule/sim-event-bridge-test-event-pattern.js";
 import { SimEventBridgeDescribeEventSource } from "./source/sim-event-bridge-describe-event-source.js";
@@ -55,6 +56,7 @@ export class SimEventBridgeCommands {
   public readonly eventSources: SimEventBridgeDescribeEventSource;
   public readonly ruleCreation: SimEventBridgePutRule;
   public readonly rules: SimEventBridgeRuleCommands;
+  public readonly ruleDeletion: SimEventBridgeDeleteRule;
   public readonly patternTest: SimEventBridgeTestEventPattern;
   public readonly targetCreation: SimEventBridgePutTargets;
   public readonly targets: SimEventBridgeTargetCommands;
@@ -96,7 +98,6 @@ export class SimEventBridgeCommands {
     this.busDeletion = new SimEventBridgeDeleteEventBus({
       buses,
       rules,
-      targets,
       access,
     });
     this.buses = new SimEventBridgeBusCommands({ buses, access });
@@ -140,6 +141,10 @@ export class SimEventBridgeCommands {
       accountRegionScope,
     });
     this.rules = new SimEventBridgeRuleCommands({
+      rules,
+      access: ruleAccess,
+    });
+    this.ruleDeletion = new SimEventBridgeDeleteRule({
       rules,
       targets,
       access: ruleAccess,

@@ -15,12 +15,16 @@ import {
   assertIdentical,
   assertInstanceOf,
   assertNonNullable,
+  assertStringIncludes,
   assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
-import { SimEventBridgeResourceNotFoundException } from "../../error/sim-event-bridge.error.js";
+import {
+  SimEventBridgeResourceNotFoundException,
+  SimEventBridgeValidationException,
+} from "../../error/sim-event-bridge.error.js";
 
 /**
  * A pattern matching an order placed by the orders service.
@@ -260,29 +264,35 @@ describe("EventBridge rule commands", () => {
     assertInstanceOf(error, SimEventBridgeResourceNotFoundException);
   });
 
-  it("takes a bus's rules with it when the bus is deleted", async () => {
+  it("keeps a bus that has rules until they are deleted", async () => {
     // Given a rule on a custom bus.
-    const simAws = new SimAws();
-    await simAws
-      .eventBridge()
-      .createEventBus(new CreateEventBusCommand({ Name: "orders" }));
-    await simAws.eventBridge().putRule(
-      new PutRuleCommand({
-        Name: "watcher",
-        EventBusName: "orders",
-        EventPattern: orderPlaced,
-      }),
+    const eventBridge = new SimAws().eventBridge();
+    const rule = { Name: "watcher", EventBusName: "orders" };
+
+    await eventBridge.createEventBus(
+      new CreateEventBusCommand({ Name: "orders" }),
+    );
+    await eventBridge.putRule(
+      new PutRuleCommand({ ...rule, EventPattern: orderPlaced }),
     );
 
-    // When the bus is deleted and recreated.
-    await simAws
-      .eventBridge()
-      .deleteEventBus(new DeleteEventBusCommand({ Name: "orders" }));
-    await simAws
-      .eventBridge()
-      .createEventBus(new CreateEventBusCommand({ Name: "orders" }));
+    // When the bus is deleted.
+    const error = await assertThrowsErrorAsync(async () =>
+      eventBridge.deleteEventBus(new DeleteEventBusCommand({ Name: "orders" })),
+    );
 
-    // Then the rule went with the bus rather than outliving it.
-    assertUndefined(simAws.eventBridge().findRule("watcher", "orders"));
+    // Then it is refused, and the rule is still there.
+    assertInstanceOf(error, SimEventBridgeValidationException);
+    assertStringIncludes(error.message, "has rules");
+    assertNonNullable(eventBridge.findRule("watcher", "orders"));
+
+    // When the rule is deleted first.
+    await eventBridge.deleteRule(new DeleteRuleCommand(rule));
+    await eventBridge.deleteEventBus(
+      new DeleteEventBusCommand({ Name: "orders" }),
+    );
+
+    // Then the bus is gone.
+    assertUndefined(eventBridge.findEventBus("orders"));
   });
 });

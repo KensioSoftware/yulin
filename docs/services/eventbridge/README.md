@@ -253,7 +253,7 @@ so omitting the description clears it.
 
 `DisableRule` stops a rule matching, and `EnableRule` starts it again. A rule that was off picks up
 from the next event and leaves what it missed behind. `DeleteRule` on a rule that was never there
-succeeds. Deleting a bus deletes its rules with it.
+succeeds. `DeleteEventBus` refuses a bus that still has rules on it.
 
 `receiptsOn(...)` is a simulator accessor. It reports what a bus received and which rules each event
 matched. A test can assert on routing before there are targets to watch.
@@ -420,7 +420,8 @@ happened.
 
 A rule has at most five targets, and a target id is unique within one rule. `PutTargets` replaces a
 target of the same id, and never adds a second beside it. `RemoveTargets` reports an unknown id as a
-failed entry and lets the request itself succeed. Deleting a rule takes its targets with it.
+failed entry and lets the request itself succeed. `DeleteRule` refuses a rule that still has targets,
+whether or not the request carries `Force`.
 
 `ListTargetsByRule` reports a rule's targets, and `ListRuleNamesByTarget` reports the rules of a bus
 that send to one target ARN.
@@ -1431,8 +1432,6 @@ no permission for.
   [simulated Scheduler](https://yulinsim.dev/services/scheduler/).
 - A rule `RoleArn`, managed rules and the `ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS` state are
   all refused at `PutRule`.
-- Deleting an event bus deletes its rules, and deleting a rule deletes its targets. Real EventBridge
-  refuses to delete either while it still has what hangs off it.
 - `AWS::Events::EventBusPolicy`, `AWS::Events::Archive`, `AWS::Events::Connection` and
   `AWS::Events::ApiDestination` are absent as CloudFormation resource types. `AWS::Events::EventBus`
   and `AWS::Events::Rule` are there. See
