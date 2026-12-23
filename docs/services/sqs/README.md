@@ -380,7 +380,8 @@ The source has to be another queue's dead-letter queue. The destination has to b
 of the same type (standard or FIFO). One task runs on a queue at a time. A task that meets a message
 it cannot place ends as `FAILED` with a `FailureReason`. In a task with no
 `DestinationArn`, a message sent straight to the dead-letter queue is one, because it has no source
-queue to go back to. Deleting either queue fails the task too.
+queue to go back to. Deleting the destination queue fails the task too. Deleting the dead-letter queue
+stops the task, and `ListMessageMoveTasks` then answers `ResourceNotFoundException`.
 
 The caller needs `sqs:StartMessageMoveTask`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` and
 `sqs:GetQueueAttributes` on the dead-letter queue, and `sqs:SendMessage` on every queue the messages

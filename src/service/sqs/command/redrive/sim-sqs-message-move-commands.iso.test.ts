@@ -14,6 +14,7 @@ import {
   assertIdentical,
   assertNonNullable,
   assertNotEqual,
+  assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -312,13 +313,21 @@ describe("SQS message move tasks", () => {
       .deleteQueue(new DeleteQueueCommand({ QueueUrl: deadLetterQueueUrl }));
     await simAws.clock().advanceBy({ seconds: 1 });
 
-    // Then the second message went with the queue.
+    // Then the second message went with the queue, and so did its tasks.
     const received = await receiveAll(simAws, queueUrl);
+    const error = await assertThrowsErrorAsync(async () => {
+      await simAws
+        .sqs()
+        .listMessageMoveTasks(
+          new ListMessageMoveTasksCommand({ SourceArn: deadLetterQueueArn }),
+        );
+    });
 
     assertArrayEquals(
       received.map(({ Body: body }) => body),
       ["order-1"],
     );
+    assertIdentical(error.name, "ResourceNotFoundException");
   });
 
   it("keeps a FIFO message in its group", async () => {
