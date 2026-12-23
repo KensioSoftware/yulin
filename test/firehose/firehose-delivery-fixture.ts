@@ -18,6 +18,7 @@ import { assertDefined } from "../../src/util/type-guard/defined.js";
 import { simS3BodyToBuffer } from "../../src/service/s3/storage/s3-body-buffer.js";
 import type { SimAws } from "../../src/service/aws/sim-aws.js";
 import { simIamRoleWithPolicyFactory } from "../../src/service/iam/role/sim-iam-role-with-policy.factory.js";
+import type { SimFirehoseS3DestinationInput } from "../../src/service/firehose/destination/sim-firehose-s3-destination.js";
 import { simFirehoseDeliveryStreamFactory } from "../../src/service/firehose/stream/sim-firehose-delivery-stream.factory.js";
 import type { SimFirehoseDeliveryStream } from "../../src/service/firehose/stream/sim-firehose-delivery-stream.js";
 
@@ -56,6 +57,7 @@ interface FirehoseDeliveryOptions {
   readonly intervalInSeconds?: number;
   readonly sizeInMegabytes?: number;
   readonly actions?: readonly string[];
+  readonly destination?: SimFirehoseS3DestinationInput;
 }
 
 /**
@@ -112,6 +114,7 @@ export async function makeFirehoseDelivery(
       prefix: options.prefix ?? "",
       intervalInSeconds: options.intervalInSeconds ?? 60,
       sizeInMegabytes: options.sizeInMegabytes ?? 5,
+      destination: options.destination ?? {},
     },
     simAws,
   );

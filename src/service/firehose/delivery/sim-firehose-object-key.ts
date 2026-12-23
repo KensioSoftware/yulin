@@ -4,38 +4,28 @@ import { randomUUID } from "node:crypto";
  * What one delivered Object's key is built from.
  */
 export interface SimFirehoseObjectKeyParts {
+  /** The destination's prefix with its expressions and date path written. */
   readonly prefix: string;
   readonly deliveryStreamName: string;
   readonly versionId: string;
   readonly deliveredAt: Date;
+
+  /** The extension on the end, such as `.gz`. */
+  readonly suffix: string;
 }
 
 /**
  * The key Firehose writes one buffer under.
  *
- * Real Firehose builds it as `<Prefix>YYYY/MM/DD/HH/` followed by the delivery
- * stream name, its version, the delivery time and a random string. The date
- * path is UTC, and it is what makes listing one hour of a Bucket cheap.
- *
- * A delivery stream with no `Prefix` gets the bare date path, the default real
- * Firehose applies.
+ * Real Firehose puts the delivery stream name, its version, the delivery time
+ * in UTC and a random string after the evaluated prefix.
  */
 export function simFirehoseObjectKey(parts: SimFirehoseObjectKeyParts): string {
-  const { prefix, deliveryStreamName, versionId, deliveredAt } = parts;
-  const year = String(deliveredAt.getUTCFullYear());
-  const month = padded(deliveredAt.getUTCMonth() + 1);
-  const day = padded(deliveredAt.getUTCDate());
-  const hour = padded(deliveredAt.getUTCHours());
-  const minute = padded(deliveredAt.getUTCMinutes());
-  const second = padded(deliveredAt.getUTCSeconds());
-  const stamp = `${year}-${month}-${day}-${hour}-${minute}-${second}`;
+  const { prefix, deliveryStreamName, versionId, deliveredAt, suffix } = parts;
+  const stamp = deliveredAt
+    .toISOString()
+    .slice(0, 19)
+    .replaceAll(/[T:]/gv, "-");
 
-  return (
-    `${prefix}${year}/${month}/${day}/${hour}/` +
-    `${deliveryStreamName}-${versionId}-${stamp}-${randomUUID()}`
-  );
-}
-
-function padded(value: number): string {
-  return String(value).padStart(2, "0");
+  return `${prefix}${deliveryStreamName}-${versionId}-${stamp}-${randomUUID()}${suffix}`;
 }

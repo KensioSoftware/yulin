@@ -12,9 +12,9 @@ a simulated Kinesis stream.
 - `sim-firehose.ts` is the in-memory service object for one Account and Region scope.
 - `index.ts` exports the public API for `@kensio/yulin/firehose`.
 
-A `SimFirehose` owns a `SimFirehoseDeliveryStreamStore` holding its delivery streams, and two
-`SimFirehoseFailures` lists holding the buffers it could not write and the source streams it stopped
-reading. The simulator is scoped to an Account and Region because real delivery streams are. A
+A `SimFirehose` owns a `SimFirehoseDeliveryStreamStore` holding its delivery streams, and three
+`SimFirehoseFailures` lists holding the buffers it could not write, the batches it could not transform
+and the source streams it stopped reading. The simulator is scoped to an Account and Region because real delivery streams are. A
 delivery stream ARN names the Region, and a delivery stream name is unique within one Account and
 Region.
 
@@ -25,8 +25,11 @@ stream needs, and `SimS3` and `SimKinesis` implement them structurally. A `SimFi
 Kinesis falls back to `SimFirehoseNoRecordSource`, which refuses every read and says how to reach a
 stream.
 
-Both failure lists are the same `SimFirehoseFailures` under `failure/`, holding a
-`SimFirehoseDeliveryFailure` or a `SimFirehoseSourceFailure`. A refusal is recorded quietly and
+Its third collaborator is `SimFirehoseFunctions`, the simulated Lambda of the same scope. A
+transformation is an `Invoke` through it.
+
+The failure lists are the same `SimFirehoseFailures` under `failure/`, each holding one subclass of
+`SimFirehoseFailure`. A refusal is recorded quietly and
 anything else is warned about once, which is the line `SimS3NotificationFailures` draws for the same
 reason. Taking `s3:PutObject` or `kinesis:GetRecords` off a Role is what a test checking the refusal
 does.
@@ -36,7 +39,8 @@ does.
 Delivery stream state lives under `stream/`, and what it delivers to under `destination/`.
 
 `SimFirehoseDeliveryStream` is the stored resource. It holds its name, its ARN, its source, its
-destination and its buffer.
+destination, its version and its tags. `updateDestination` replaces the destination and raises the
+version.
 
 `SimFirehoseS3Destination` is a parsed `ExtendedS3DestinationConfiguration`. The Bucket is held by
 name as well as by ARN, because a `PutObject` names a Bucket. An S3 Bucket ARN carries no Account
@@ -95,35 +99,54 @@ simulation ran.
 The delivery path lives under `delivery/`, and it is the part with no counterpart elsewhere in the
 simulation.
 
-`SimFirehoseBuffer` accumulates the records a delivery stream has taken. `take()` empties it into
-the bytes one Object holds, concatenated with no separator between them. That is what real Firehose
-writes. Taking and emptying happen together so that a record put while a delivery is under way joins
-the next buffer.
+`SimFirehoseDelivery` holds one `SimFirehoseDeliveryPipeline` per delivery stream. The pipeline takes
+each arriving record through up to two buffers. A destination with a Lambda processor buffers for the
+function first, on the processor's own hints. What the function gives back joins the buffers for the
+Bucket.
 
-`SimFirehoseDelivery` decides when a buffer is written. The size bound is checked as each record
-arrives. The interval bound is a task on `background.scheduleAt`, so advancing simulated time past
-the interval is what dispatches it. The task is scheduled when a record lands on an empty buffer.
-The interval then runs from the first record of a buffer, as real Firehose measures it. A buffer
-that fills first cancels that task and delivers on the background scheduler, since real Firehose
-answers the producer before it writes anything.
+`SimFirehoseDeliveryOutputs` holds the second set of buffers. Delivered records, failed records and
+backed up source records are separate `SimFirehoseOutput`s, because they never share an Object.
+Dynamic partitioning gives the delivered records an output for each set of partition key values. An
+output reads its destination when a buffer is flushed, and records held across an `UpdateDestination`
+go to the new one.
 
-Two size deliveries can be scheduled before either runs. `SimFirehoseObjectWriter` checks for an
-empty buffer because of that, since the second finds what the first already took.
+`SimFirehoseBuffer` decides when its records leave. The size bound is checked as each record arrives.
+The interval bound is a task on `background.scheduleAt`, and advancing simulated time past the
+interval dispatches it. The task is scheduled when a record lands on an empty buffer, because real
+Firehose measures the interval from the first record. A buffer that fills first cancels that task and
+flushes on the background scheduler, since real Firehose answers the producer before it writes
+anything.
 
-`SimFirehoseObjectWriter` makes the `PutObject`, as the delivery stream's `RoleARN`. Simulated IAM
-then applies to the write exactly as `s3:PutObject` authorization applies on real AWS, and the
-caller who put the record needs no S3 permission at all. A write that failed is recorded on
-`SimFirehoseDeliveryFailures` and swallowed. Real Firehose answered the `PutRecord` minutes earlier,
-and there is no caller left to raise at.
+`SimFirehoseObjectWriter` makes the `PutObject`, as the destination's `RoleARN`. Simulated IAM then
+applies to the write as `s3:PutObject` authorization does on real AWS, and the caller who put the
+record needs no S3 permission. A write that failed is recorded on `SimFirehoseDeliveryFailures` and
+swallowed. Real Firehose answered the `PutRecord` minutes earlier, and there is no caller left to
+raise at.
 
-`simFirehoseObjectKey` builds the key, from the prefix, the UTC date path, the delivery stream name,
-its version, the delivery instant and a random string. The instant comes from the scheduler's clock.
-A test that sets the clock therefore knows the prefix its Objects are under.
+`simFirehoseObjectKey` adds the delivery stream name, its version, the delivery instant and a random
+string to a prefix. The prefix comes from `prefix/`. `SimFirehoseObjectPrefixes` parses the `Prefix`,
+`ErrorOutputPrefix` and `CustomTimeZone` of a destination when the destination is read, and an
+expression Firehose would refuse is refused at that call.
+
+## Transformation
+
+`processing/` holds what a destination does to its records. `SimFirehoseProcessing` is a parsed
+`ProcessingConfiguration`, with at most one `SimFirehoseLambdaTransform` and a delimiter.
+
+`SimFirehoseTransformer` sends a batch through the function and sorts what comes back.
+`simFirehoseInvocation` makes the attempts, `SimFirehoseTransformResponse` reads the answer, and
+`sim-firehose-transform-error.ts` holds the codes and messages Firehose documents for each way it can
+go wrong. A failure of the whole batch is recorded on `SimFirehoseTransformationFailures` as well as
+delivered under the error output prefix. A single record the function marked `ProcessingFailed` is
+only delivered, because the function did what it was asked.
 
 ## Commands
 
-Command handlers live under `command/`, grouped by what they act on: `stream/` creates, lists,
-describes and deletes, and `record/` puts.
+Command handlers live under `command/`, grouped by what they act on. `stream/` creates, lists,
+describes and deletes, `record/` puts, `destination/` updates and `tag/` tags.
+
+`mergedSimFirehoseDestination` merges an update onto the input the current destination was read from,
+and reads the result as a new destination. An update is therefore held to the same rules as a create.
 
 `SimFirehosePutCommands` asks the delivery stream's source to take the put before it takes it. Real
 Firehose refuses `PutRecord` and `PutRecordBatch` on a delivery stream with a Kinesis source, since
@@ -136,9 +159,8 @@ IAM works in. A caller with no permission is refused for a delivery stream that 
 and hears the same refusal either way.
 
 `CreateDeliveryStream` asks a second question through the shared `SimIamPassRoleAuthorizer`, whether
-the caller may hand Firehose the destination `RoleARN` and, for a Kinesis-sourced delivery stream,
-the source `RoleARN`. Both are read before the question is asked, so a configuration this simulation
-cannot deliver to is refused on its own terms rather than on a Role.
+the caller may hand Firehose each Role the request names. Both the destination and the source are read first. A configuration this simulation cannot deliver to
+is refused for what it is, whatever the caller may pass.
 
 Every Firehose operation names its delivery stream by name, and nothing here reads an ARN back.
 Compare `simKinesisRefLookupName`. It exists because a Kinesis request can name its stream either
@@ -166,7 +188,8 @@ property other than the Kinesis one and the DirectPut throughput hint skips the 
 default and the source property is what says where the records come from.
 
 `simCfnFirehoseResourceCreation` decides what a refusal does to the Stack.
-`SimFirehoseUnsimulatedDestination` and `SimFirehoseUnsimulatedSource` become an
+`SimFirehoseUnsimulatedDestination`, `SimFirehoseUnsimulatedSource` and
+`SimFirehoseUnsimulatedFeature` become an
 `Unsupported sim Firehose CloudFormation Resource` error, which sim CloudFormation records as a skip
 and steps over. Every other `SimFirehoseError` fails the Resource, naming it, because a delivery
 stream the template got wrong is a template to fix.
@@ -180,9 +203,9 @@ delivery stream a test deploys. Its default is what CDK synthesizes for a `Deliv
 
 ## What is left out
 
-`sdk/sim-firehose-sdk-command-router.ts` names the six commands this service handles. Anything else
-an intercepted client sends is refused with `SimSdkUnsupportedCommandError`, which covers
-`UpdateDestination`, encryption and the tag operations.
+`sdk/sim-firehose-sdk-command-router.ts` names the ten commands this service handles. Anything else
+an intercepted client sends is refused with `SimSdkUnsupportedCommandError`. That covers the two
+encryption operations.
 
 Enhanced fan-out is left out on the source side. A delivery stream reads through `GetRecords`, which
 is the shared throughput path every stream has, and simulated Kinesis has nothing else. Resharding is

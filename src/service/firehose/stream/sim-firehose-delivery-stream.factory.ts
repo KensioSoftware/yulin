@@ -1,6 +1,7 @@
 import { AsyncMappedFactory } from "@kensio/part-factory";
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimAws } from "../../aws/sim-aws.js";
+import type { SimFirehoseS3DestinationInput } from "../destination/sim-firehose-s3-destination.js";
 import type { SimFirehoseDeliveryStream } from "./sim-firehose-delivery-stream.js";
 
 /**
@@ -40,6 +41,12 @@ export interface SimFirehoseDeliveryStreamInput {
    * for when a test is not about the source Role.
    */
   readonly sourceRoleArn: string | undefined;
+
+  /**
+   * Any other destination fields the test is about, as CreateDeliveryStream
+   * takes them.
+   */
+  readonly destination: SimFirehoseS3DestinationInput;
 }
 
 /**
@@ -73,6 +80,7 @@ export const simFirehoseDeliveryStreamFactory = new AsyncMappedFactory<
     roleArn: undefined,
     sourceStreamArn: undefined,
     sourceRoleArn: undefined,
+    destination: {},
   }),
   async (input, simAws) => {
     const firehose = simAws.firehose();
@@ -96,6 +104,7 @@ export const simFirehoseDeliveryStreamFactory = new AsyncMappedFactory<
             IntervalInSeconds: input.intervalInSeconds,
             SizeInMBs: input.sizeInMegabytes,
           },
+          ...input.destination,
         },
       },
     });

@@ -21,6 +21,23 @@ export type {
   SimListDeliveryStreamsCommandOutput,
 } from "./stream/stream.command.js";
 export type {
+  SimFirehoseS3DestinationUpdate,
+  SimUpdateDestinationCommand,
+  SimUpdateDestinationCommandInput,
+  SimUpdateDestinationCommandOutput,
+} from "./destination/destination.command.js";
+export type {
+  SimListTagsForDeliveryStreamCommand,
+  SimListTagsForDeliveryStreamCommandInput,
+  SimListTagsForDeliveryStreamCommandOutput,
+  SimTagDeliveryStreamCommand,
+  SimTagDeliveryStreamCommandInput,
+  SimTagDeliveryStreamCommandOutput,
+  SimUntagDeliveryStreamCommand,
+  SimUntagDeliveryStreamCommandInput,
+  SimUntagDeliveryStreamCommandOutput,
+} from "./tag/tag.command.js";
+export type {
   SimFirehosePutRecordBatchResponseEntry,
   SimFirehoseRecordInput,
   SimPutRecordBatchCommand,

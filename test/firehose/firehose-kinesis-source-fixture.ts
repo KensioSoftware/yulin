@@ -14,6 +14,7 @@ import { assertDefined } from "../../src/util/type-guard/defined.js";
 import type { SimAws } from "../../src/service/aws/sim-aws.js";
 import { simIamRoleWithPolicyFactory } from "../../src/service/iam/role/sim-iam-role-with-policy.factory.js";
 import { simKinesisStreamFactory } from "../../src/service/kinesis/stream/sim-kinesis-stream.factory.js";
+import type { SimFirehoseS3DestinationInput } from "../../src/service/firehose/destination/sim-firehose-s3-destination.js";
 import { simFirehoseDeliveryStreamFactory } from "../../src/service/firehose/stream/sim-firehose-delivery-stream.factory.js";
 import type { SimFirehoseDeliveryStream } from "../../src/service/firehose/stream/sim-firehose-delivery-stream.js";
 import { makeFirehoseDeliveryDestination } from "./firehose-delivery-fixture.js";
@@ -45,6 +46,7 @@ interface FirehoseKinesisSourceOptions {
   readonly shardCount?: number;
   readonly intervalInSeconds?: number;
   readonly sourceActions?: readonly string[];
+  readonly destination?: SimFirehoseS3DestinationInput;
 }
 
 /**
@@ -84,6 +86,7 @@ export async function makeFirehoseKinesisSource(
       roleArn,
       sourceStreamArn: stream.arn,
       sourceRoleArn: role.Arn,
+      destination: options.destination ?? {},
       ...(options.intervalInSeconds !== undefined && {
         intervalInSeconds: options.intervalInSeconds,
       }),
