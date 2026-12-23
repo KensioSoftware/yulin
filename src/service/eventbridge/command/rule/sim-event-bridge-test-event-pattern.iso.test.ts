@@ -40,13 +40,13 @@ describe("EventBridge TestEventPattern", () => {
   });
 
   it("refuses a pattern it could not evaluate, as PutRule would", async () => {
-    // Given a pattern using an operator this simulation does not evaluate.
+    // Given a pattern whose wildcard repeats an asterisk.
     const simAws = new SimAws();
 
     const error = await assertThrowsErrorAsync(async () => {
       await simAws.eventBridge().testEventPattern(
         new TestEventPatternCommand({
-          EventPattern: JSON.stringify({ source: [{ wildcard: "orders.*" }] }),
+          EventPattern: JSON.stringify({ source: [{ wildcard: "orders.**" }] }),
           Event: JSON.stringify({ source: "orders.service" }),
         }),
       );

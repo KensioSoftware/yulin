@@ -1,5 +1,12 @@
 import type { JSONValue } from "../../../../util/type-guard/json.js";
-import { SimStatesInvalidRequest } from "../../error/sim-step-functions.error.js";
+import {
+  isSimStatesDataOverLimit,
+  simStatesDataLimitBytes,
+} from "../../data/sim-states-data-limit.js";
+import {
+  SimStatesInvalidExecutionInput,
+  SimStatesOversizedInput,
+} from "../../error/sim-states-execution-input.error.js";
 import type { SimStatesExecution } from "../../execution/sim-states-execution.js";
 import type * as commands from "./execution.command.js";
 
@@ -16,10 +23,17 @@ export function readSimStatesExecutionInput(
     return {};
   }
 
+  if (isSimStatesDataOverLimit(input)) {
+    throw new SimStatesOversizedInput(
+      "1 validation error detected: Value at 'input' failed to satisfy " +
+        `constraint: Member must have length less than or equal to ${String(simStatesDataLimitBytes)}`,
+    );
+  }
+
   try {
     return JSON.parse(input) as JSONValue;
   } catch {
-    throw new SimStatesInvalidRequest(
+    throw new SimStatesInvalidExecutionInput(
       "The execution input is not JSON. StartExecution takes it as a JSON string.",
     );
   }

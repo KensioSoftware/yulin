@@ -1,4 +1,8 @@
-import { isSimStatesTimeoutNamed } from "./sim-states-timeout-error.js";
+import {
+  isSimStatesTimeoutNamed,
+  simStatesHeartbeatTimeoutError,
+  simStatesTimeoutError,
+} from "./sim-states-timeout-error.js";
 
 /**
  * The name that matches whatever a state failed with.
@@ -19,12 +23,25 @@ export const simStatesRuntimeError = "States.Runtime";
 export const simStatesBranchFailedError = "States.BranchFailed";
 
 /**
+ * The failure a state whose output is larger than Step Functions carries ends
+ * with.
+ */
+export const simStatesDataLimitError = "States.DataLimitExceeded";
+
+/**
+ * The name that matches any failure but a timeout.
+ */
+export const simStatesTaskFailedError = "States.TaskFailed";
+
+/**
  * Whether one retrier's or catcher's `ErrorEquals` names an error.
  *
- * Amazon States Language matches on the error name alone, so a catcher naming
- * `States.TaskFailed` catches a task that failed and leaves everything else to
- * the catcher after it. `States.ALL` matches anything, apart from the one error
- * nothing matches.
+ * An entry matches the error it names. Two names are wildcards. `States.ALL`
+ * matches anything but an output over the size limit, and `States.TaskFailed`
+ * matches what `States.ALL` does except for a timeout. Nothing matches
+ * `States.Runtime`.
+ *
+ * https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html
  */
 export function simStatesErrorMatches(
   errorEquals: readonly string[],
@@ -36,8 +53,28 @@ export function simStatesErrorMatches(
 
   return errorEquals.some(
     (named) =>
-      named === simStatesAllErrors ||
       named === error ||
-      isSimStatesTimeoutNamed(named, error),
+      isSimStatesTimeoutNamed(named, error) ||
+      wildcardMatches(named, error),
+  );
+}
+
+/**
+ * Whether a name is one of the two wildcards, and covers an error.
+ */
+function wildcardMatches(named: string, error: string): boolean {
+  if (error === simStatesDataLimitError) {
+    return false;
+  }
+
+  return (
+    named === simStatesAllErrors ||
+    (named === simStatesTaskFailedError && !isTimeout(error))
+  );
+}
+
+function isTimeout(error: string): boolean {
+  return (
+    error === simStatesTimeoutError || error === simStatesHeartbeatTimeoutError
   );
 }

@@ -43,7 +43,7 @@ export async function runSimStatesTask(
     taskContext(state, hold, context),
   );
   const outcome = (answer: SimStatesTaskAnswer): SimStatesSettledOutcome =>
-    simStatesTaskOutcome(state, input, answer, context.contextObject);
+    simStatesTaskOutcome(state, input, answer, context);
 
   context.record.whenAbandoned(() => {
     hold.abandon();

@@ -2,6 +2,7 @@ import {
   assertArrayLength,
   assertIdentical,
   assertObjectEquals,
+  assertStringIncludes,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
@@ -100,15 +101,17 @@ describe("Simulated Step Functions Catch", () => {
     // Then the execution went on to the compensating branch, carrying the
     // error beside the data the task was given.
     assertIdentical(described.status, "SUCCEEDED");
-    assertObjectEquals(JSON.parse(described.output ?? "null") as unknown, {
-      student: "Wei",
-      error: {
-        Error: "States.TaskFailed",
-        Cause:
-          "The function the Task state Check invoked raised Error: the " +
-          "enrolment service is down",
-      },
-    });
+    const output = JSON.parse(described.output ?? "null") as {
+      student: string;
+      error: { Error: string; Cause: string };
+    };
+
+    assertIdentical(output.student, "Wei");
+    assertIdentical(output.error.Error, "Error");
+    assertStringIncludes(
+      output.error.Cause,
+      '"errorMessage":"the enrolment service is down"',
+    );
     assertObjectEquals(
       simAws.stepFunctions().inspection().visitedStates(executionArn),
       ["Check", "Compensate"],
@@ -218,7 +221,7 @@ describe("Simulated Step Functions Catch", () => {
 
     // Then the execution ended at the task.
     assertIdentical(described.status, "FAILED");
-    assertIdentical(described.error, "States.TaskFailed");
+    assertIdentical(described.error, "Error");
   });
 
   it("leaves a States.Runtime failure uncaught, whatever States.ALL says", async () => {

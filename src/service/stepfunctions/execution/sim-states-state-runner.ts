@@ -6,6 +6,7 @@ import {
 } from "../retry/sim-states-attempt-state.js";
 import { simStatesRecovered } from "../retry/sim-states-recovered.js";
 import { simStatesFailureFrom } from "./sim-states-failure.js";
+import { simStatesSizedOutcome } from "./sim-states-sized-outcome.js";
 import { runSimStatesState } from "./sim-states-run-state.js";
 import type {
   SimStatesResume,
@@ -67,8 +68,10 @@ export class SimStatesStateRunner {
   answered(
     entry: SimStatesStateEntry,
     attempt: SimStatesAttemptState,
-    ran: SimStatesStateOutcome,
+    produced: SimStatesStateOutcome,
   ): SimStatesStateOutcome {
+    const ran = simStatesSizedOutcome(entry.name, produced);
+
     this.#walk.record.attempt(
       entry.name,
       ran.kind === "fail" ? ran.error : undefined,
