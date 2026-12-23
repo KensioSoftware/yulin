@@ -2,7 +2,7 @@ import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-re
 import type { SimCfnTemplateValue } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimFirehoseDestinationInput } from "../../destination/sim-firehose-destination-choice.js";
 import { SimFirehoseUnsimulatedDestination } from "../../error/sim-firehose.error.js";
-import { SimCfnFirehoseS3Destination } from "./sim-cfn-firehose-s3-destination.js";
+import { simCfnFirehoseS3Destination } from "./sim-cfn-firehose-s3-destination.js";
 import {
   destinationPropertySuffix,
   extendedS3DestinationPropertyName,
@@ -45,30 +45,18 @@ export function simCfnFirehoseDestination(
 
   return {
     ...(extended !== undefined && {
-      ExtendedS3DestinationConfiguration: read(
+      ExtendedS3DestinationConfiguration: simCfnFirehoseS3Destination(
         resource,
         extendedS3DestinationPropertyName,
         extended,
       ),
     }),
     ...(plain !== undefined && {
-      S3DestinationConfiguration: read(
+      S3DestinationConfiguration: simCfnFirehoseS3Destination(
         resource,
         s3DestinationPropertyName,
         plain,
       ),
     }),
   };
-}
-
-function read(
-  resource: SimCfnResource,
-  propertyName: string,
-  value: SimCfnTemplateValue,
-): ReturnType<SimCfnFirehoseS3Destination["input"]> {
-  return new SimCfnFirehoseS3Destination({
-    resource,
-    propertyName,
-    value,
-  }).input();
 }

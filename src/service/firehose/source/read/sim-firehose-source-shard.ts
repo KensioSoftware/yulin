@@ -1,11 +1,10 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
-import type {
-  SimFirehoseRecordSource,
-  SimFirehoseSourceRecord,
-} from "../sim-firehose-record-source.js";
+import type { SimFirehoseArrival } from "../../delivery/sim-firehose-delivery.js";
+import type { SimFirehoseRecordSource } from "../sim-firehose-record-source.js";
 
 interface SimFirehoseSourceShardProperties {
   readonly records: SimFirehoseRecordSource;
+  readonly shardId: string;
   readonly caller: SimAwsCaller;
   readonly iterator: string;
 }
@@ -26,11 +25,13 @@ interface SimFirehoseSourceShardOpening {
  */
 export class SimFirehoseSourceShard {
   private readonly records: SimFirehoseRecordSource;
+  private readonly shardId: string;
   private readonly caller: SimAwsCaller;
   private iterator: string;
 
   private constructor(properties: SimFirehoseSourceShardProperties) {
     this.records = properties.records;
+    this.shardId = properties.shardId;
     this.caller = properties.caller;
     this.iterator = properties.iterator;
   }
@@ -58,13 +59,19 @@ export class SimFirehoseSourceShard {
       { caller },
     );
 
-    return new this({ records, caller, iterator: opened.ShardIterator });
+    return new this({
+      records,
+      shardId,
+      caller,
+      iterator: opened.ShardIterator,
+    });
   }
 
   /**
-   * Read up to a limit of records from where the last read left off.
+   * Read up to a limit of records from where the last read left off, as they
+   * reach the delivery stream.
    */
-  async read(limit: number): Promise<readonly SimFirehoseSourceRecord[]> {
+  async read(limit: number): Promise<readonly SimFirehoseArrival[]> {
     const read = await this.records.getRecords(
       { input: { ShardIterator: this.iterator, Limit: limit } },
       { caller: this.caller },
@@ -72,6 +79,15 @@ export class SimFirehoseSourceShard {
 
     this.iterator = read.NextShardIterator;
 
-    return read.Records;
+    return read.Records.map((record) => ({
+      recordId: this.shardId + record.SequenceNumber,
+      data: record.Data,
+      kinesis: {
+        shardId: this.shardId,
+        sequenceNumber: record.SequenceNumber,
+        partitionKey: record.PartitionKey,
+        arrivedAt: record.ApproximateArrivalTimestamp,
+      },
+    }));
   }
 }

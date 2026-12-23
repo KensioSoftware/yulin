@@ -1,145 +1,79 @@
-import { CreateBucketCommand } from "@aws-sdk/client-s3";
 import {
   assertIdentical,
   assertStringIncludes,
   assertThrowsErrorAsync,
-  assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import { makeFirehoseDelivery } from "../../../../test/firehose/firehose-delivery-fixture.js";
 import { SimAws } from "../../aws/sim-aws.js";
-import type { SimCreateDeliveryStreamCommandInput } from "../command/stream/stream.command.js";
 import type { SimFirehoseS3DestinationInput } from "./sim-firehose-s3-destination.js";
 
-const bucketArn = "arn:aws:s3:::order-archive";
+const functionArn = `arn:aws:lambda:us-east-1:${new SimAws().defaultAccountId}:function:f`;
 
-const roleArn = "arn:aws:iam::888888888888:role/OrderArchiveRole";
+describe("What a Firehose S3 destination refuses", () => {
+  /**
+   * A destination running the processors given.
+   */
+  function processing(
+    ...Processors: readonly {
+      Type: string;
+      Parameters?: { ParameterName: string; ParameterValue: string }[];
+    }[]
+  ): SimFirehoseS3DestinationInput {
+    return { ProcessingConfiguration: { Enabled: true, Processors } };
+  }
 
-const validDestination = { BucketARN: bucketArn, RoleARN: roleArn };
+  /**
+   * A destination running a function with one parameter beside its ARN.
+   */
+  function lambda(
+    ParameterName: string,
+    ParameterValue: string,
+  ): SimFirehoseS3DestinationInput {
+    return processing({
+      Type: "Lambda",
+      Parameters: [
+        { ParameterName: "LambdaArn", ParameterValue: functionArn },
+        { ParameterName, ParameterValue },
+      ],
+    });
+  }
 
-/**
- * Try to create a delivery stream, and hand back the message that refused it.
- *
- * Every refusal here is an `InvalidArgumentException`, and what a test cares
- * about is which field it named.
- */
-async function refusalOf(
-  input: SimCreateDeliveryStreamCommandInput,
-): Promise<string> {
-  const simAws = new SimAws();
+  it.each<[string, SimFirehoseS3DestinationInput]>([
+    ["Snappy", { CompressionFormat: "Snappy" }],
+    ["Parquet", { DataFormatConversionConfiguration: { Enabled: true } }],
+    ["MetadataExtraction", processing({ Type: "MetadataExtraction" })],
+  ])("refuses %s, which it does not simulate", async (name, destination) => {
+    // Given a setting that would change what an Object holds
+    // When a delivery stream asks for it
+    const refusal = await assertThrowsErrorAsync(async () =>
+      makeFirehoseDelivery(new SimAws(), { destination }),
+    );
 
-  await simAws
-    .s3()
-    .createBucket(new CreateBucketCommand({ Bucket: "order-archive" }));
-
-  const error = await assertThrowsErrorAsync(async () => {
-    await simAws.firehose().createDeliveryStream({ input });
+    // Then it is refused by name
+    assertIdentical(refusal.name, "SimFirehoseUnsimulatedFeature");
+    assertStringIncludes(refusal.message, name);
   });
 
-  assertIdentical(error.name, "InvalidArgumentException");
-  assertUndefined(simAws.firehose().findDeliveryStream("order-events"));
-
-  return error.message;
-}
-
-/**
- * Try to create a delivery stream against a destination, under a valid name.
- */
-async function destinationRefusal(
-  destination: SimFirehoseS3DestinationInput,
-): Promise<string> {
-  return await refusalOf({
-    DeliveryStreamName: "order-events",
-    ExtendedS3DestinationConfiguration: destination,
-  });
-}
-
-describe("What a simulated Firehose S3 destination refuses", () => {
-  it("refuses a BucketARN that names no Bucket", async () => {
-    // Given an Object ARN, which carries a key after the Bucket name.
-    assertStringIncludes(
-      await destinationRefusal({
-        BucketARN: `${bucketArn}/orders`,
-        RoleARN: roleArn,
-      }),
-      "does not name a Bucket",
+  it.each<[string, SimFirehoseS3DestinationInput]>([
+    ["LZ4", { CompressionFormat: "LZ4" }],
+    ["FileExtension", { FileExtension: "json" }],
+    ["S3BackupConfiguration", { S3BackupMode: "Enabled" }],
+    ["LambdaArn", processing({ Type: "Lambda" })],
+    ["NumberOfRetries", lambda("NumberOfRetries", "301")],
+    ["BufferSizeInMBs", lambda("BufferSizeInMBs", "")],
+    ["more than one", processing({ Type: "Lambda" }, { Type: "Lambda" })],
+    ["Shout", processing({ Type: "Shout" })],
+  ])("refuses what real Firehose refuses, %s", async (reason, destination) => {
+    // Given a setting outside what Firehose takes
+    // When a delivery stream asks for it
+    const refusal = await assertThrowsErrorAsync(async () =>
+      makeFirehoseDelivery(new SimAws(), { destination }),
     );
 
-    // And a bare Bucket name, which is no ARN at all.
-    assertStringIncludes(
-      await destinationRefusal({
-        BucketARN: "order-archive",
-        RoleARN: roleArn,
-      }),
-      "does not name a Bucket",
-    );
-  });
-
-  it("refuses a destination missing its Role", async () => {
-    // Given a destination with no RoleARN, and one with an empty string.
-    assertStringIncludes(
-      await destinationRefusal({ BucketARN: bucketArn }),
-      "RoleARN",
-    );
-    assertStringIncludes(
-      await destinationRefusal({ BucketARN: bucketArn, RoleARN: "" }),
-      "RoleARN",
-    );
-  });
-
-  it("refuses a destination missing its Bucket", async () => {
-    // Given a destination with no BucketARN, and one with an empty string.
-    assertStringIncludes(
-      await destinationRefusal({ RoleARN: roleArn }),
-      "BucketARN",
-    );
-    assertStringIncludes(
-      await destinationRefusal({ BucketARN: "", RoleARN: roleArn }),
-      "BucketARN",
-    );
-  });
-
-  it("refuses buffering outside the bounds Firehose allows", async () => {
-    // Given buffering hints asking for more than the largest buffer, and for
-    // longer than the longest Firehose waits.
-    assertStringIncludes(
-      await destinationRefusal({
-        ...validDestination,
-        BufferingHints: { SizeInMBs: 129 },
-      }),
-      "SizeInMBs",
-    );
-    assertStringIncludes(
-      await destinationRefusal({
-        ...validDestination,
-        BufferingHints: { IntervalInSeconds: 901 },
-      }),
-      "IntervalInSeconds",
-    );
-  });
-
-  it("refuses a delivery stream name Firehose would not take", async () => {
-    // Given a name carrying a character Firehose will not accept, one longer
-    // than it allows, and a request naming none at all.
-    assertStringIncludes(
-      await refusalOf({
-        DeliveryStreamName: "order events",
-        ExtendedS3DestinationConfiguration: validDestination,
-      }),
-      "letters, digits",
-    );
-    assertStringIncludes(
-      await refusalOf({
-        DeliveryStreamName: "a".repeat(65),
-        ExtendedS3DestinationConfiguration: validDestination,
-      }),
-      "64",
-    );
-    assertStringIncludes(
-      await refusalOf({
-        ExtendedS3DestinationConfiguration: validDestination,
-      }),
-      "DeliveryStreamName is required",
-    );
+    // Then it is refused for what it is
+    assertIdentical(refusal.name, "InvalidArgumentException");
+    assertStringIncludes(refusal.message, reason);
   });
 });

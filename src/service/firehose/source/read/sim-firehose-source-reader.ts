@@ -104,7 +104,7 @@ export class SimFirehoseSourceReader implements SimFirehoseSourceWatcher {
       const read = await this.shards.read();
 
       for (const record of read.records) {
-        delivery.accept(deliveryStream, record.Data);
+        delivery.accept(deliveryStream, record);
       }
 
       // A read that filled the request has left records behind it, so the

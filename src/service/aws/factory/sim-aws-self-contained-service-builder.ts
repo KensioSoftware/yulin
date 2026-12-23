@@ -87,6 +87,10 @@ export class SimAwsSelfContainedServiceBuilder {
       ...this.scoped(scope),
       s3: scope.s3(),
       kinesis: scope.kinesis(),
+      functions: {
+        invoke: async (command, options) =>
+          await scope.lambda().invoke(command, options),
+      },
     });
   }
 
