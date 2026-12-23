@@ -33,7 +33,7 @@ export class SimDynamoDbItem {
   static fromAttributeValues(
     attributeValues: Readonly<Record<string, SimDynamoDbAttributeValue>>,
   ): SimDynamoDbItem {
-    const item = new this(
+    const item: SimDynamoDbItem = new this(
       new Map(
         Object.entries(attributeValues).map(([name, value]) => [
           name,
@@ -71,7 +71,7 @@ export class SimDynamoDbItem {
   static ofUpdatedAttributes(
     attributes: ReadonlyMap<string, SimDynamoDbValue>,
   ): SimDynamoDbItem {
-    const item = new this(attributes);
+    const item: SimDynamoDbItem = new this(attributes);
 
     item.assertWithinSizeLimit();
 
