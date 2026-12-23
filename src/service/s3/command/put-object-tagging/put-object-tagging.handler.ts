@@ -51,6 +51,7 @@ export class PutObjectTaggingCommandHandler implements CommandHandler<
         commandName: "PutObjectTaggingCommand",
         action: "s3:PutObjectTagging",
         input: command.input,
+        tags,
       },
       options,
     );

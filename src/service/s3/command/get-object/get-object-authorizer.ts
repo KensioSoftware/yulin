@@ -1,6 +1,7 @@
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
 import { simS3AuthorizeAction } from "../authorize/sim-s3-authorize-action.js";
+import type { SimS3Conditions } from "../authorize/sim-s3-tag-conditions.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 
 interface GetObjectAuthorizerProperties {
@@ -28,9 +29,11 @@ export class GetObjectAuthorizer {
     bucket: SimS3Bucket,
     key: string,
     options?: SimS3RequestOptions,
+    conditions?: SimS3Conditions,
   ): void {
     simS3AuthorizeAction({
       iam: this.iam,
+      ...(conditions !== undefined && { conditions }),
       action: "s3:GetObject",
       resource: `arn:aws:s3:::${bucket.bucketName}/${key}`,
       bucket,

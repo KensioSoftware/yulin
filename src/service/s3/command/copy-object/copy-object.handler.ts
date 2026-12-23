@@ -14,11 +14,11 @@ import type {
 } from "../../bucket/sim-s3-bucket.js";
 import type { SimS3ObjectNotifier } from "../../notification/sim-s3-object-notifier.js";
 import { simS3QuotedETag } from "../../object/s3-object-etag.js";
-import { GetObjectAuthorizer } from "../get-object/get-object-authorizer.js";
-import { PutObjectAuthorizer } from "../put-object/put-object-authorizer.js";
 import { simS3RequireWritePrecondition } from "../object/sim-s3-write-precondition.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
+import { CopyObjectAuthorizer } from "./copy-object-authorizer.js";
+import { simS3AuthorizeCopiedTags } from "./copy-object-tag-authorization.js";
 import { CopyObjectBuilder } from "./copy-object-builder.js";
 import { simS3RequireCopySourcePrecondition } from "./copy-object-precondition.js";
 import {
@@ -48,8 +48,8 @@ export class CopyObjectCommandHandler implements CommandHandler<
   SimCopyObjectCommandOutput
 > {
   private readonly buckets: Map<SimS3BucketName, SimS3Bucket>;
-  private readonly sourceAuthorizer: GetObjectAuthorizer;
-  private readonly destinationAuthorizer: PutObjectAuthorizer;
+  private readonly iam: SimIamInterServiceAuthZ;
+  private readonly authorizer: CopyObjectAuthorizer;
   private readonly objectBuilder: CopyObjectBuilder;
   private readonly background: BackgroundScheduler;
   private readonly notifications: SimS3ObjectNotifier;
@@ -62,8 +62,8 @@ export class CopyObjectCommandHandler implements CommandHandler<
     } = properties;
 
     this.buckets = buckets;
-    this.sourceAuthorizer = new GetObjectAuthorizer({ iam });
-    this.destinationAuthorizer = new PutObjectAuthorizer({ iam });
+    this.iam = iam;
+    this.authorizer = new CopyObjectAuthorizer({ iam });
     this.background = background;
     this.objectBuilder = new CopyObjectBuilder({ clock: background });
     this.notifications = properties.notifications;
@@ -75,7 +75,8 @@ export class CopyObjectCommandHandler implements CommandHandler<
    * A copy is a read and a write in one request, and it authorizes as both.
    * `s3:GetObject` on the source and `s3:PutObject` on the destination are
    * separate decisions against separate Bucket policies. A caller holding one
-   * and not the other is refused.
+   * and not the other is refused. Carrying the source's tags across is granted
+   * apart from both.
    *
    * Both Buckets are found and the request checked for sense before either
    * decision. That keeps a malformed request and a missing Bucket answering
@@ -112,14 +113,18 @@ export class CopyObjectCommandHandler implements CommandHandler<
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();
 
-    this.sourceAuthorizer.authorize(source, from.key, options);
-    const caller = this.destinationAuthorizer.authorize(
+    const copy = {
+      source,
+      sourceKey: from.key,
       destination,
       key,
+      input: command.input,
       options,
-    );
+    };
+    const caller = await this.authorizer.authorize(copy);
 
     const stored = await simS3CopySourceObject(source, from.key);
+    simS3AuthorizeCopiedTags(this.iam, copy, stored);
     simS3RequireCopySourcePrecondition(stored, command.input);
 
     const object = this.objectBuilder.build(

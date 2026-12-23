@@ -126,6 +126,12 @@ leaves the keys out rather than supplying empty strings, so a statement conditio
 match instead of matching an empty value. Sim CloudFront supplies both when an Origin's origin
 access control signs the read.
 
+An action with keys of its own passes them as the `conditions` of `simS3AuthorizeAction`.
+`sim-s3-tag-conditions.ts` builds `s3:ExistingObjectTag`, `s3:RequestObjectTag` and
+`s3:RequestObjectTagKeys`. `sim-s3-write-conditions.ts` builds the keys a write's headers supply.
+`simS3AuthorizeWrite` is the decision every write shares, with `s3:PutObjectTagging` asked for beside
+`s3:PutObject` where the write carries tags.
+
 It's important that implementation code under `src/` does not depend on real AWS SDK package
 classes. Command types are local structural types with shapes compatible with the AWS SDK. Tests may
 use real AWS SDK command classes to prove compatibility.
@@ -640,10 +646,10 @@ happened to arrive would store an Object silently missing its middle.
 
 `command/multipart/` holds what the six operations share. `SimS3MultipartAccess` is the preamble all
 of them run. It finds the Bucket or answers `SimS3NoSuchBucket`, sequences the request, authorizes
-it, and finds the upload or answers `SimS3NoSuchUpload`. `SimS3MultipartAuthorizer` authorizes every one of
-them as `PutObject` is authorized, against the Object ARN under `s3:PutObject`. A role written to let
+it, and finds the upload or answers `SimS3NoSuchUpload`. `SimS3MultipartAuthorizer` authorizes the five
+naming an Object as `PutObject` is authorized, against the Object ARN under `s3:PutObject`. A role written to let
 a caller put an Object therefore lets it put a large one. `ListMultipartUploads` names no Object and
-authorizes against the Bucket.
+authorizes `s3:ListBucketMultipartUploads` against the Bucket.
 
 The six handlers live in a directory each, as the other commands do:
 `create-multipart-upload/`, `upload-part/`, `complete-multipart-upload/`,

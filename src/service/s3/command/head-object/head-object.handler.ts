@@ -15,6 +15,7 @@ import type {
 import { SimS3NotFound } from "../../error/sim-s3.error.js";
 import { GetObjectAuthorizer } from "../get-object/get-object-authorizer.js";
 import { HeadObjectLoader } from "./head-object-loader.js";
+import { simS3ExistingTagConditions } from "../authorize/sim-s3-tag-conditions.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 import type {
   SimHeadObjectCommand,
@@ -81,7 +82,16 @@ export class HeadObjectCommandHandler implements CommandHandler<
 
     // Authorization runs before the key is looked up, so a denied caller
     // cannot learn whether an Object exists.
-    this.authorizer.authorize(bucket, command.input.Key, options);
+    this.authorizer.authorize(
+      bucket,
+      command.input.Key,
+      options,
+      await simS3ExistingTagConditions(
+        bucket,
+        command.input.Key,
+        command.input.VersionId,
+      ),
+    );
 
     return await this.loader.describe(
       bucket,

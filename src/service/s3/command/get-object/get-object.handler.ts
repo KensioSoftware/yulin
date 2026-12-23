@@ -18,6 +18,7 @@ import {
   type SimIamInterServiceAuthZ,
 } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
+import { simS3ExistingTagConditions } from "../authorize/sim-s3-tag-conditions.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 import { GetObjectAuthorizer } from "./get-object-authorizer.js";
 import { GetObjectLoader } from "./get-object-loader.js";
@@ -86,7 +87,16 @@ export class GetObjectCommandHandler implements CommandHandler<
     // Complete request sequencing before authorization and storage access.
     await this.background.sequence();
 
-    this.authorizer.authorize(bucket, command.input.Key, options);
+    this.authorizer.authorize(
+      bucket,
+      command.input.Key,
+      options,
+      await simS3ExistingTagConditions(
+        bucket,
+        command.input.Key,
+        command.input.VersionId,
+      ),
+    );
 
     const output = await this.loader.load(
       bucket,

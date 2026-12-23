@@ -14,6 +14,11 @@ import type {
 } from "../../bucket/sim-s3-bucket.js";
 import type { SimS3TaggableObject } from "../../bucket/tagging/sim-s3-taggable-object.js";
 import type { SimS3ObjectNotifier } from "../../notification/sim-s3-object-notifier.js";
+import type { SimS3ObjectTagSet } from "../../object/s3-object-tags.js";
+import {
+  simS3ExistingTagConditions,
+  simS3RequestTagConditions,
+} from "../authorize/sim-s3-tag-conditions.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 import {
@@ -35,6 +40,8 @@ export interface SimS3ObjectTaggingAccessProperties {
 export interface SimS3TaggingRequest {
   readonly commandName: string;
   readonly action: SimS3ObjectTaggingAction;
+  /** The tags the request puts on the Object, where it puts any. */
+  readonly tags?: SimS3ObjectTagSet;
   readonly input: {
     readonly Bucket?: string | undefined;
     readonly Key?: string | undefined;
@@ -106,6 +113,10 @@ export class SimS3ObjectTaggingAccess {
       bucket,
       Key,
       options,
+      {
+        ...(await simS3ExistingTagConditions(bucket, Key, VersionId)),
+        ...simS3RequestTagConditions(request.tags),
+      },
     );
 
     return {
