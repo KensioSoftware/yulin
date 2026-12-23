@@ -1,4 +1,5 @@
 import { SimKinesisInvalidArgumentException } from "../../error/sim-kinesis.error.js";
+import { assertSimKinesisTagKey } from "../../stream/sim-kinesis-tags.js";
 import type {
   SimKinesisTagOutput,
   SimListTagsForStreamCommandOutput,
@@ -8,6 +9,9 @@ import type {
  * The most tags one ListTagsForStream page carries.
  */
 const greatestPage = 50;
+
+/** The most tag keys one request takes off a stream. */
+const greatestKeys = 50;
 
 /**
  * The tags or tag keys a request has to carry.
@@ -23,6 +27,27 @@ export function requiredSimKinesisTagInput<T extends object>(
   }
 
   return value;
+}
+
+/**
+ * The tag keys a request takes off a stream, which are 1 to 50 of them.
+ */
+export function requiredSimKinesisTagKeys(
+  keys: readonly string[] | undefined,
+): readonly string[] {
+  const named = requiredSimKinesisTagInput("TagKeys", keys);
+
+  if (named.length > greatestKeys) {
+    throw new SimKinesisInvalidArgumentException(
+      `TagKeys names ${named.length} keys, and takes at most ${greatestKeys}`,
+    );
+  }
+
+  for (const key of named) {
+    assertSimKinesisTagKey(key);
+  }
+
+  return named;
 }
 
 /**
@@ -46,10 +71,14 @@ export function simKinesisTagPage(
   after: string | undefined,
   limit = greatestPage,
 ): Pick<SimListTagsForStreamCommandOutput, "Tags" | "HasMoreTags"> {
-  if (!(limit >= 1 && limit <= greatestPage)) {
+  if (!(Number.isSafeInteger(limit) && limit >= 1 && limit <= greatestPage)) {
     throw new SimKinesisInvalidArgumentException(
-      `Limit is ${limit}, and must be between 1 and ${greatestPage}`,
+      `Limit is ${limit}, and must be a whole number between 1 and ${greatestPage}`,
     );
+  }
+
+  if (after !== undefined) {
+    assertSimKinesisTagKey(after);
   }
 
   const start = tags.findIndex(({ Key }) => Key === after) + 1;

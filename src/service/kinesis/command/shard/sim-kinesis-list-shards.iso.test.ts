@@ -155,7 +155,7 @@ describe("Listing the shards of a simulated Kinesis stream", () => {
     },
   );
 
-  it.each([0, 10_001])("refuses a MaxResults of %s", async (MaxResults) => {
+  it.each([0, 1.5, 10_001])("refuses a MaxResults of %s", async (MaxResults) => {
     // Given a stream.
     const simAws = new SimAws();
     await simKinesisStreamFactory.make({}, simAws);

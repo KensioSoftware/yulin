@@ -85,9 +85,13 @@ export function assertSimKinesisCreatedAt(
  * How many shards a page carries.
  */
 export function simKinesisShardPageSize(maxResults = greatestPage): number {
-  if (!(maxResults >= 1 && maxResults <= greatestMaxResults)) {
+  if (
+    !Number.isSafeInteger(maxResults) ||
+    maxResults < 1 ||
+    maxResults > greatestMaxResults
+  ) {
     throw new SimKinesisInvalidArgumentException(
-      `MaxResults ${maxResults} is outside 1 to ${greatestMaxResults}`,
+      `MaxResults ${maxResults} is not a whole number from 1 to ${greatestMaxResults}`,
     );
   }
 

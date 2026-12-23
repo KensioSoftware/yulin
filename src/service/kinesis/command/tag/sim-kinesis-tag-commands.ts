@@ -7,6 +7,7 @@ import type { SimKinesisStreamAccess } from "../sim-kinesis-stream-access.js";
 import type { SimKinesisStreamRef } from "../sim-kinesis-stream-ref.js";
 import {
   requiredSimKinesisTagInput,
+  requiredSimKinesisTagKeys,
   simKinesisTaggedResource,
   simKinesisTagPage,
 } from "./sim-kinesis-tag-inputs.js";
@@ -143,7 +144,7 @@ export class SimKinesisTagCommands {
     const conditions = simIamTagKeyConditions(keys);
     const stream = this.#access.require(action, ref, options, conditions);
 
-    stream.resourceTags.remove(requiredSimKinesisTagInput("TagKeys", keys));
+    stream.resourceTags.remove(requiredSimKinesisTagKeys(keys));
 
     return { $metadata: {} };
   }

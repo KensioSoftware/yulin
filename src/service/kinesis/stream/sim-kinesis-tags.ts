@@ -9,6 +9,19 @@ import {
  */
 const greatestTags = 50;
 
+const tagKey = /^(?!aws:)[\p{L}\p{Z}\p{N}_.:\/=+\-@%]{1,128}$/iv;
+
+/**
+ * Refuse a tag key no stream could hold.
+ */
+export function assertSimKinesisTagKey(key: string): void {
+  if (!tagKey.test(key)) {
+    throw new SimKinesisInvalidArgumentException(
+      `${JSON.stringify(key)} is not a tag key a stream can hold`,
+    );
+  }
+}
+
 /**
  * An empty set of tags, held to the rules Kinesis has for them.
  */

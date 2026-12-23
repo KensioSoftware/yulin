@@ -173,6 +173,25 @@ describe("Tagging a simulated Kinesis stream", () => {
         kinesis.listTagsForStream({
           input: { StreamName: "orders", Limit: 0 },
         }),
+      async (): Promise<unknown> =>
+        kinesis.listTagsForStream({
+          input: { StreamName: "orders", Limit: 1.5 },
+        }),
+      async (): Promise<unknown> =>
+        kinesis.listTagsForStream({
+          input: { StreamName: "orders", ExclusiveStartTagKey: "" },
+        }),
+      async (): Promise<unknown> =>
+        kinesis.removeTagsFromStream({
+          input: { StreamName: "orders", TagKeys: ["aws:owner"] },
+        }),
+      async (): Promise<unknown> =>
+        kinesis.removeTagsFromStream({
+          input: {
+            StreamName: "orders",
+            TagKeys: Array.from({ length: 51 }, () => "team"),
+          },
+        }),
     ];
 
     // Then each is refused.
