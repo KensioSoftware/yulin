@@ -1,10 +1,6 @@
-import { functionErrorDocument } from "../../lambda/command/invoke/invoke-payload.js";
 import type { JSONValue } from "../../../util/type-guard/json.js";
 import { isRecord } from "../../../util/type-guard/record.js";
-import {
-  SimStatesRuntimeFailure,
-  SimStatesTaskFailure,
-} from "../error/sim-step-functions.error.js";
+import { SimStatesRuntimeFailure } from "../error/sim-step-functions.error.js";
 import {
   SimStatesLambdaTarget,
   type SimStatesTaskCall,
@@ -68,19 +64,5 @@ export class SimStatesLambdaInvokeTarget extends SimStatesLambdaTarget {
       Payload: result,
       StatusCode: 200,
     };
-  }
-
-  /**
-   * A handler raising fails the task under the name Step Functions gives a
-   * task that failed, which is what a `Retry` or a `Catch` on this integration
-   * matches.
-   */
-  override handlerFailure(error: unknown, stateName: string): Error {
-    const document = functionErrorDocument(error);
-
-    return new SimStatesTaskFailure(
-      `The function the Task state ${stateName} invoked raised ` +
-        `${document.errorType}: ${document.errorMessage}`,
-    );
   }
 }

@@ -4,12 +4,12 @@ import {
   simStatesEffectiveOutput,
 } from "../data/sim-states-data-flow.js";
 import type {
-  SimStatesFailState,
   SimStatesPassState,
   SimStatesState,
   SimStatesSucceedState,
 } from "../definition/sim-states-state.js";
 import { runSimStatesChoice } from "./sim-states-run-choice.js";
+import { runSimStatesFail } from "./sim-states-run-fail.js";
 import { runSimStatesMap } from "./sim-states-run-map.js";
 import { runSimStatesParallel } from "./sim-states-run-parallel.js";
 import { runSimStatesTask } from "./sim-states-run-task.js";
@@ -18,11 +18,6 @@ import type {
   SimStatesStateContext,
   SimStatesStateOutcome,
 } from "./sim-states-state-outcome.js";
-
-/**
- * The default a `Fail` state reports when it names no error.
- */
-const unnamedFailError = "States.Unknown";
 
 /**
  * Run one state and say what happened.
@@ -45,7 +40,7 @@ export async function runSimStatesState(
   }
 
   if (state.Type === "Fail") {
-    return runFail(state);
+    return runSimStatesFail(state, input, context);
   }
 
   if (state.Type === "Succeed") {
@@ -119,16 +114,5 @@ function runSucceed(
       state,
       context.contextObject,
     ),
-  };
-}
-
-/**
- * A `Fail` state, which ends the execution with the error it names.
- */
-function runFail(state: SimStatesFailState): SimStatesStateOutcome {
-  return {
-    kind: "fail",
-    error: state.Error ?? unnamedFailError,
-    cause: state.Cause,
   };
 }

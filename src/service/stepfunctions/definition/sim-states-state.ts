@@ -134,7 +134,9 @@ export interface SimStatesFailState {
   readonly Type: "Fail";
   readonly Comment?: string;
   readonly Error?: string;
+  readonly ErrorPath?: string;
   readonly Cause?: string;
+  readonly CausePath?: string;
 }
 
 export type SimStatesState =

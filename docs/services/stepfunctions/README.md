@@ -269,16 +269,13 @@ round, arriving as a service principal that the function's resource policy admit
 
 ### When a task fails
 
-A handler that raises fails the task, and the Amazon States Language error name follows the
-`Resource` form that invoked it:
-
-- Through `arn:aws:states:::lambda:invoke` the failure is `States.TaskFailed`.
-- Through a function ARN it is the handler's own error type. An error named `NotEligible` fails the
-  task as `NotEligible`.
+A handler that raises fails the task under its own error type, through either `Resource` form. An
+error named `NotEligible` fails the task as `NotEligible`, and a plain `Error` fails it as `Error`.
+The `Cause` is the JSON document Lambda answers a failed invocation with, holding `errorType`,
+`errorMessage` and `trace`. A later state reads the message out of it with `States.StringToJson`.
 
 `Retry` and `Catch` match on that name, and the next section covers both. A task that carries
-neither ends the execution, and `DescribeExecution` carries the error name and the handler's
-message.
+neither ends the execution, and `DescribeExecution` carries the error name and the cause.
 
 Anything else that stops a task from running fails it with `States.TaskFailed`. A function that is
 not there, a role that cannot be assumed, and a role that may not invoke are the three of them, and
@@ -408,13 +405,13 @@ const described = await simAws
 console.log(described.status); // SUCCEEDED
 console.log(described.stopDate); // 2026-07-26T09:00:06.000Z
 
-// {"student":"Wei","error":{"Error":"States.TaskFailed","Cause":"The function
-//  the Task state Check invoked raised Error: the enrolment service is down"}}
+// {"student":"Wei","error":{"Error":"Error","Cause":"{\"errorType\":\"Error\",
+//  \"errorMessage\":\"the enrolment service is down\",\"trace\":[...]}"}}
 console.log(described.output);
 
-// [ { stateName: 'Check', error: 'States.TaskFailed' },
-//   { stateName: 'Check', error: 'States.TaskFailed' },
-//   { stateName: 'Check', error: 'States.TaskFailed' },
+// [ { stateName: 'Check', error: 'Error' },
+//   { stateName: 'Check', error: 'Error' },
+//   { stateName: 'Check', error: 'Error' },
 //   { stateName: 'Compensate' } ]
 console.log(simAws.stepFunctions().inspection().attempts(started.executionArn));
 ```
@@ -422,16 +419,14 @@ console.log(simAws.stepFunctions().inspection().attempts(started.executionArn));
 ### Matching an error
 
 `ErrorEquals` names the errors an entry handles. The retriers are tried first and the catchers after
-them, each in the order it was written, and the first entry naming the error takes it. `States.ALL`
-matches anything. Amazon States Language holds that one to an entry of its own written last, and a
-definition breaking either rule is refused when the state machine is created.
+them, each in the order it was written, and the first entry matching the error takes it.
 
-Which name a task fails under follows the `Resource` that invoked it, as the section above
-describes. A handler raising through `arn:aws:states:::lambda:invoke` is `States.TaskFailed`, and
-through a function ARN it is the handler's own error type.
+Two names are wildcards. `States.ALL` matches any error, and `States.TaskFailed` matches any error
+except `States.Timeout`. Amazon States Language holds `States.ALL` to an entry of its own written
+last, and a definition breaking either rule is refused when the state machine is created.
 
-`States.Runtime` is left alone by both. Real Step Functions ends an execution on that one whatever a
-`Retry` or a `Catch` names, and a catcher on `States.ALL` passes over it.
+Both wildcards pass over two errors. `States.DataLimitExceeded` is matched by its own name alone.
+`States.Runtime` ends an execution whatever a `Retry` or a `Catch` names.
 
 ### How long a retry waits
 
@@ -443,8 +438,9 @@ Each retrier keeps its own count, the way Amazon States Language keeps it. A tas
 and then another spends one attempt from each of the two retriers that name them. A retrier with no
 attempts left hands the failure to the catchers, and a failure no catcher names ends the execution.
 
-`JitterStrategy` is refused when the state machine is created. Jitter varies the wait between
-attempts, and a test advancing a clock over that wait needs it fixed.
+`JitterStrategy` takes `FULL` and `NONE`, and a retry waits the whole backoff under either. Real
+Step Functions picks a wait at random between zero and the backoff for `FULL`. A clock advance
+covering the backoff covers every wait it could have picked.
 
 ### Where the error lands
 
@@ -461,6 +457,27 @@ untouched.
 going when simulated time reaches either one fails with `States.Timeout`, and the shorter of the two
 fires. The failure goes to the state's `Catch` like any other. The deadline covers the state with
 its retries in it, and a task that reaches the deadline gives up where it stands.
+
+### Failing with an error from the input
+
+A `Fail` state names its error in `Error` and `Cause`, or reads them with `ErrorPath` and
+`CausePath`. Each path is a Reference Path or an intrinsic function, and has to answer with a
+string. A workflow uses them to compensate for a failure and then end with the error it caught:
+
+```json
+{
+  "Type": "Fail",
+  "ErrorPath": "$.error.Error",
+  "CausePath": "States.Format('Enrolment was undone: {}', $.error.Cause)"
+}
+```
+
+### How much data a state can carry
+
+An execution input, a task's result and a state's output each hold up to 262,144 bytes of JSON. A
+state going over fails with `States.DataLimitExceeded`. The limit is on what the task answered, and
+a `ResultSelector` or a `ResultPath` that would have discarded most of it makes no difference.
+`StartExecution` refuses an input over the limit with a `ValidationException`.
 
 ### Counting the attempts
 
@@ -1200,10 +1217,6 @@ reason lands on `stack.skippedResources` and the rest of the stack deploys. The 
 goes. A state machine missing one state runs wrong, and a test watching it run wrong is worse off
 than a test watching it be absent.
 
-CDK's `LambdaInvoke` gives its task a `Retry` over the Lambda service errors. `Retry` is
-unsimulated, and a state machine carrying one takes that same skip. Pass
-`retryOnServiceExceptions: false` to the task for a workflow that deploys here.
-
 ## Reference Paths
 
 The path subset read here is the one Amazon States Language itself uses. A document root, a child by
@@ -1310,8 +1323,7 @@ the creation. See [passing a Role to a service](https://yulinsim.dev/services/ia
 - **An operation a simulated service has no implementation for is refused when the task runs.** The
   operations a service runs belong to the simulated service, and there is none to ask while the
   state machine is being created. The service itself is refused there.
-- **A failed task's `Cause` is the handler's message.** Real Step Functions writes the JSON error
-  document Lambda answered with, holding `errorMessage`, `errorType` and a stack trace.
+- **`JitterStrategy` leaves the wait as it is.** A retry under `FULL` waits the whole backoff.
 - **A task's timeout covers the whole state.** Real Step Functions gives every attempt its own
   `TimeoutSeconds`. An attempt here takes no simulated time by itself, and a per-attempt deadline
   would never be reached. The deadline runs from the instant the execution entered the state, and a
