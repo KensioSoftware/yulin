@@ -36,16 +36,23 @@ export class SimS3ObjectTaggingAuthorizer {
   /**
    * Ensure the caller may take this tagging action on an Object, answering the
    * principal it turned out to be.
+   *
+   * Real S3 grants a request naming a version by an action of its own, such as
+   * `s3:GetObjectVersionTagging`.
    */
   authorize(
     action: SimS3ObjectTaggingAction,
     bucket: SimS3Bucket,
     key: string,
+    versionId: string | undefined,
     options?: SimS3RequestOptions,
   ): SimAwsResolvedCaller {
     return simS3AuthorizeAction({
       iam: this.iam,
-      action,
+      action:
+        versionId === undefined
+          ? action
+          : action.replace(/Tagging$/v, "VersionTagging"),
       resource: `${simS3BucketArn(bucket.bucketName)}/${key}`,
       bucket,
       options,

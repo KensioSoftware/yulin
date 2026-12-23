@@ -506,13 +506,15 @@ never the thing caching holds on to.
 2. looks up the Bucket locally
 3. throws `SimS3NoSuchBucket` if absent
 4. sequences background work
-5. authorizes `s3:GetObject` against the Object ARN through `GetObjectAuthorizer`
+5. authorizes `s3:GetObject` against the Object ARN through `GetObjectAuthorizer`, or
+   `s3:GetObjectVersion` for a request naming a version
 6. gets the object from Bucket storage
 7. authorizes `s3:ListBucket` against the Bucket ARN if the key holds nothing, and throws
    `SimS3NoSuchKey` once that passes
-8. resolves any stated `Range` against the size of the stored body
-9. returns a readable body stream, metadata, `ETag`, `LastModified`, `ContentLength` and
-   `$metadata`, with a `ContentRange` for a read that asked for part of the Object
+8. applies any stated condition through `simS3RequireReadPrecondition`
+9. resolves any stated `Range` against the size of the stored body
+10. returns a readable body stream, metadata, `ETag`, `LastModified`, `ContentLength` and
+    `$metadata`, with a `ContentRange` for a read that asked for part of the Object
 
 The second decision is what real S3 makes for a key that is not there. Admitting the absence tells
 the caller something a listing would have told it. A caller holding no `s3:ListBucket` is answered
@@ -596,9 +598,9 @@ a caller that reads `NextMarker` needs no branch for the delimited case.
 1. requires `Bucket` and `Key`
 2. looks up the Bucket locally, throwing `SimS3NoSuchBucket` if absent
 3. sequences background work
-4. authorizes `s3:DeleteObject` against the Object ARN through `DeleteObjectAuthorizer`
-5. removes the object through the Bucket storage abstraction
-6. returns AWS-like `$metadata`
+4. hands the key to `DeleteObjectRemoval`, which authorizes it through `DeleteObjectAuthorizer`,
+   applies any `IfMatch`, removes the object or the named version, and raises the event
+5. returns what the removal reported alongside AWS-like `$metadata`
 
 A key that is not stored is not an error. Real S3 deletion is idempotent, so the handler answers the
 same way whether or not there was an object to remove.
@@ -612,7 +614,8 @@ same way whether or not there was an object to remove.
    keys with `SimS3MalformedXml`
 3. looks up the Bucket locally, throwing `SimS3NoSuchBucket` if absent
 4. sequences background work
-5. authorizes and deletes each key on its own, collecting the result in `DeleteObjectsOutcome`
+5. removes each object through the same `DeleteObjectRemoval`, collecting the result in
+   `DeleteObjectsOutcome`
 6. returns `Deleted` and `Errors`, omitting `Deleted` when the request asked to be `Quiet`
 
 A batch deletion is not all or nothing. `DeleteObjectsOutcome` turns a `SimIamAccessDenied` into an

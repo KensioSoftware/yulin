@@ -86,13 +86,17 @@ export class GetObjectCommandHandler implements CommandHandler<
     // Complete request sequencing before authorization and storage access.
     await this.background.sequence();
 
-    this.authorizer.authorize(bucket, command.input.Key, options);
+    this.authorizer.authorize(
+      bucket,
+      command.input.Key,
+      command.input.VersionId,
+      options,
+    );
 
     const output = await this.loader.load(
       bucket,
       command.input.Key,
-      command.input.Range,
-      command.input.VersionId,
+      command.input,
     );
 
     if (output !== undefined) {

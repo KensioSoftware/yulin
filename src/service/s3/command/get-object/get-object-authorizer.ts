@@ -10,9 +10,11 @@ interface GetObjectAuthorizerProperties {
 /**
  * Applies IAM authorization to an S3 GetObject request.
  *
- * A read is authorized against the target Object ARN. A read that finds
- * nothing is authorized a second time, against the Bucket ARN, because real S3
- * decides between AccessDenied and NoSuchKey on `s3:ListBucket`.
+ * A read is authorized against the target Object ARN. One naming a version is
+ * granted by `s3:GetObjectVersion`, and `s3:GetObject` has no say in it. A read
+ * that finds nothing is authorized a second time, against the Bucket ARN,
+ * because real S3 decides between AccessDenied and NoSuchKey on
+ * `s3:ListBucket`.
  */
 export class GetObjectAuthorizer {
   private readonly iam: SimIamInterServiceAuthZ;
@@ -22,16 +24,18 @@ export class GetObjectAuthorizer {
   }
 
   /**
-   * Ensure the caller may read the requested S3 Object.
+   * Ensure the caller may read the requested S3 Object, or the version of it
+   * the request named.
    */
   authorize(
     bucket: SimS3Bucket,
     key: string,
+    versionId: string | undefined,
     options?: SimS3RequestOptions,
   ): void {
     simS3AuthorizeAction({
       iam: this.iam,
-      action: "s3:GetObject",
+      action: versionId === undefined ? "s3:GetObject" : "s3:GetObjectVersion",
       resource: `arn:aws:s3:::${bucket.bucketName}/${key}`,
       bucket,
       options,

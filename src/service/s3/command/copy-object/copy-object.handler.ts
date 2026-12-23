@@ -112,7 +112,7 @@ export class CopyObjectCommandHandler implements CommandHandler<
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();
 
-    this.sourceAuthorizer.authorize(source, from.key, options);
+    this.sourceAuthorizer.authorize(source, from.key, undefined, options);
     const caller = this.destinationAuthorizer.authorize(
       destination,
       key,

@@ -30,9 +30,8 @@ interface HeadObjectCommandHandlerProperties {
 /**
  * Simulated S3 HeadObjectCommand handler.
  *
- * A HEAD is a read whose response stops short of the Object, so this
- * authorizes against `s3:GetObject` exactly as GetObject does. Real S3 does
- * the same, which is why a caller allowed to read an Object can also ask
+ * A HEAD is a read whose response stops short of the Object. It is authorized
+ * exactly as GetObject is, and a caller allowed to read an Object can also ask
  * whether it is there.
  *
  * A Bucket that does not exist and an Object that does not exist are both
@@ -51,14 +50,11 @@ export class HeadObjectCommandHandler implements CommandHandler<
   private readonly background: BackgroundScheduler;
 
   constructor(properties: HeadObjectCommandHandlerProperties) {
-    const {
-      buckets,
-      iam = new SimIamAllowAllAuth(),
-      background = new BackgroundTasks(),
-    } = properties;
-    this.buckets = buckets;
-    this.authorizer = new GetObjectAuthorizer({ iam });
-    this.background = background;
+    this.buckets = properties.buckets;
+    this.authorizer = new GetObjectAuthorizer({
+      iam: properties.iam ?? new SimIamAllowAllAuth(),
+    });
+    this.background = properties.background ?? new BackgroundTasks();
   }
 
   /**
@@ -68,25 +64,37 @@ export class HeadObjectCommandHandler implements CommandHandler<
     command: SimHeadObjectCommand,
     options?: SimS3RequestOptions,
   ): Promise<SimHeadObjectCommandOutput> {
-    assertDefined(command.input.Bucket, "HeadObjectCommand.input.Bucket");
-    assertDefined(command.input.Key, "HeadObjectCommand.input.Key");
+    const { Bucket, Key, VersionId } = command.input;
+    assertDefined(Bucket, "HeadObjectCommand.input.Bucket");
+    assertDefined(Key, "HeadObjectCommand.input.Key");
 
-    const bucketName = command.input.Bucket as SimS3BucketName;
-    const bucket = this.buckets.get(bucketName);
+    const bucket = this.buckets.get(Bucket as SimS3BucketName);
     if (bucket === undefined) {
-      throw new SimS3NotFound(`No S3 Bucket named ${bucketName}`);
+      throw new SimS3NotFound(`No S3 Bucket named ${Bucket}`);
     }
 
     await this.background.sequence();
 
     // Authorization runs before the key is looked up, so a denied caller
     // cannot learn whether an Object exists.
-    this.authorizer.authorize(bucket, command.input.Key, options);
+    this.authorizer.authorize(bucket, Key, VersionId, options);
 
-    return await this.loader.describe(
-      bucket,
-      command.input.Key,
-      command.input.VersionId,
+    return (
+      (await this.loader.describe(bucket, Key, command.input)) ??
+      this.missing(bucket, Key, options)
     );
+  }
+
+  /**
+   * Refuse a key that holds nothing. A caller that may not list the Bucket is
+   * told it was denied, as it is on a read.
+   */
+  private missing(
+    bucket: SimS3Bucket,
+    key: string,
+    options?: SimS3RequestOptions,
+  ): never {
+    this.authorizer.authorizeMissingKey(bucket, options);
+    throw new SimS3NotFound(`No S3 Object named ${key}`);
   }
 }

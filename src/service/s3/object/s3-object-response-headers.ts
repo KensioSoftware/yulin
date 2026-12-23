@@ -37,6 +37,8 @@ export interface SimS3ObjectResponseDescription {
   readonly storageClass?: string | undefined;
   /** The encryption S3 applied when it stored the Object. */
   readonly serverSideEncryption?: string | undefined;
+  /** The version being served, on a Bucket keeping versions. */
+  readonly versionId?: string | undefined;
 }
 
 /**
@@ -111,6 +113,10 @@ export function simS3ObjectResponseHeaders(
 
   if (description.serverSideEncryption !== undefined) {
     headers["x-amz-server-side-encryption"] = description.serverSideEncryption;
+  }
+
+  if (description.versionId !== undefined) {
+    headers["x-amz-version-id"] = description.versionId;
   }
 
   return headers;

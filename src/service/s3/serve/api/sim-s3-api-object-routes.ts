@@ -1,8 +1,9 @@
 import {
   copyObjectInput,
   createMultipartUploadInput,
+  deleteObjectInput,
   getObjectInput,
-  objectInput,
+  headObjectInput,
   putObjectInput,
   putObjectTaggingInput,
   simS3CopySourceHeader,
@@ -23,7 +24,7 @@ export const simS3ObjectApiRoutes: readonly SimS3ApiRoute[] = [
     method: "HEAD",
     target: "object",
     commandName: "HeadObjectCommand",
-    input: objectInput,
+    input: headObjectInput,
   },
   {
     method: "GET",
@@ -119,6 +120,6 @@ export const simS3ObjectApiRoutes: readonly SimS3ApiRoute[] = [
     method: "DELETE",
     target: "object",
     commandName: "DeleteObjectCommand",
-    input: objectInput,
+    input: deleteObjectInput,
   },
 ];

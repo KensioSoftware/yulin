@@ -105,6 +105,7 @@ export class SimS3ObjectTaggingAccess {
       request.action,
       bucket,
       Key,
+      VersionId,
       options,
     );
 

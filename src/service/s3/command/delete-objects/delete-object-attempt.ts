@@ -1,21 +1,15 @@
-import type { SimS3ObjectVersion } from "../../bucket/versioning/sim-s3-object-version.js";
+import type { SimDeleteObjectCommandOutput } from "../delete-object/delete-object.command.js";
+import type { SimS3NamedObject } from "./delete-objects-request.js";
 
 /**
- * What one key of a DeleteObjects request came to.
+ * What one Object of a DeleteObjects request came to.
  *
- * A batch deletion carries on past a key it could not remove, so the failure
- * travels with the key it belongs to rather than being raised. So does the
- * delete marker, which a versioned Bucket reports per key alongside the id it
- * was written under.
+ * A batch deletion carries on past an Object it could not remove, and the
+ * failure travels with the Object it belongs to. One of `output` and `error`
+ * is set.
  */
-export class DeleteObjectAttempt {
-  public readonly key: string;
-  public readonly error: unknown;
-  public readonly deleteMarker: SimS3ObjectVersion | undefined;
-
-  constructor(key: string, error?: unknown, deleteMarker?: SimS3ObjectVersion) {
-    this.key = key;
-    this.error = error;
-    this.deleteMarker = deleteMarker;
-  }
+export interface DeleteObjectAttempt {
+  readonly object: SimS3NamedObject;
+  readonly output?: SimDeleteObjectCommandOutput;
+  readonly error?: unknown;
 }

@@ -7,7 +7,11 @@ import {
   simS3ReadObjectRange,
 } from "../../object/s3-object-range.js";
 import { simS3ReadObjectVersion } from "../object/sim-s3-read-object-version.js";
-import type { SimGetObjectCommandOutput } from "./get-object.command.js";
+import { simS3RequireReadPrecondition } from "../object/sim-s3-read-precondition.js";
+import type {
+  SimGetObjectCommandInput,
+  SimGetObjectCommandOutput,
+} from "./get-object.command.js";
 
 /**
  * Loads an authorized S3 Object and converts it to a GetObject response.
@@ -21,6 +25,7 @@ import type { SimGetObjectCommandOutput } from "./get-object.command.js";
  *
  * - a `VersionId` naming a version the Bucket never issued becomes
  *   NoSuchVersion;
+ * - a condition the Object fails ends the read before any bytes are sent;
  * - the stored Buffer, or the part of it the read asked for, becomes the
  *   readable response body;
  * - what S3 was told about the Object becomes the response's own fields, and
@@ -42,18 +47,18 @@ export class GetObjectLoader {
   async load(
     bucket: SimS3Bucket,
     key: string,
-    rangeHeader?: string,
-    versionId?: string,
+    request: SimGetObjectCommandInput = {},
   ): Promise<SimGetObjectCommandOutput | undefined> {
-    const read = await simS3ReadObjectVersion(bucket, key, versionId);
+    const read = await simS3ReadObjectVersion(bucket, key, request.VersionId);
     if (read === undefined) {
       return undefined;
     }
 
     const object = read.object;
+    simS3RequireReadPrecondition(object, request);
 
     const size = object.body.length;
-    const range = simS3ReadObjectRange(rangeHeader, size);
+    const range = simS3ReadObjectRange(request.Range, size);
     const body =
       range === undefined
         ? object.body
