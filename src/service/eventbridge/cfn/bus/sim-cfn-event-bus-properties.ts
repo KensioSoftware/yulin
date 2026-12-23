@@ -10,16 +10,11 @@ import type { SimEventBridgeTag } from "../../command/bus/bus.command.js";
 
 /**
  * What a template can say about an event bus that this simulation does not
- * model, and what each would have done.
+ * model, and why each is left out.
  *
- * Each is refused rather than dropped, because a bus deployed without one looks
- * configured to the template that wrote it and behaves as though it were not: a
- * dead letter queue that is never written to is worse than one that was
- * refused, and a `Policy` silently missing is a bus that admits nobody while
- * the template says it admits an Account.
+ * The bus is created without them, and each is recorded on the Resource.
  */
 const unsimulatedProperties: readonly (readonly [string, string])[] = [
-  ["Policy", "event bus resource policies are not simulated"],
   [
     "DeadLetterConfig",
     "an undeliverable event is recorded rather than sent on",
@@ -98,17 +93,21 @@ export class SimCfnEventBusProperties {
   }
 
   /**
-   * Refuse what this simulation does not model, naming the property.
+   * The bus's resource policy, as the JSON PutPermission takes.
    */
-  refuseUnsimulated(): void {
+  policy(): string | undefined {
+    const policy = this.properties.get("Policy");
+
+    return policy === undefined ? undefined : JSON.stringify(policy);
+  }
+
+  /**
+   * Record what this simulation does not model.
+   */
+  recordUnsimulated(): void {
     for (const [property, reason] of unsimulatedProperties) {
-      // Asked by key rather than by value, so a template writing `null` for
-      // one of these is refused rather than read as having left it out.
       if (this.properties.has(property)) {
-        throw this.propertyError(
-          `${property} is not simulated, so the Resource is refused rather ` +
-            `than deployed without it: ${reason}`,
-        );
+        this.resource.ignoreProperty(property, reason);
       }
     }
   }

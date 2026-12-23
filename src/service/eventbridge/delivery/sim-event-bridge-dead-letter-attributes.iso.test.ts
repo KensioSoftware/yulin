@@ -37,6 +37,7 @@ describe("EventBridge dead-letter message attributes", () => {
         ruleArn: "arn:aws:events:us-east-1:888888888888:rule/orders",
         ruleName: "orders",
         ruleOwnerAccountId: "888888888888",
+        receivedAt: new Date("2026-08-01T09:00:00Z"),
       },
       error,
       retryAttempts: 1,

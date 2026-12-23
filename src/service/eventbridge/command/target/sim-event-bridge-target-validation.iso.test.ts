@@ -1,52 +1,25 @@
-import {
-  PutRuleCommand,
-  PutTargetsCommand,
-  type Target,
-} from "@aws-sdk/client-eventbridge";
+import { PutRuleCommand, PutTargetsCommand } from "@aws-sdk/client-eventbridge";
 import {
   assertInstanceOf,
   assertStringIncludes,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
+import { refusedTargets } from "../../../../../test/eventbridge/refused-targets.js";
 import { SimAws } from "../../../aws/sim-aws.js";
-import {
-  SimEventBridgeUnsimulatedInputException,
-  SimEventBridgeValidationException,
-} from "../../error/sim-event-bridge.error.js";
+import { SimEventBridgeValidationException } from "../../error/sim-event-bridge.error.js";
 
 const orderPattern = JSON.stringify({ source: ["orders.service"] });
 
 const queueArn = "arn:aws:sqs:us-east-1:888888888888:orders";
 
-/**
- * Try to add targets to a rule, and answer with what it was refused with.
- */
-async function refusedTargets(targets: readonly Target[]): Promise<Error> {
-  const simAws = new SimAws();
-
-  await simAws
-    .eventBridge()
-    .putRule(
-      new PutRuleCommand({ Name: "orders", EventPattern: orderPattern }),
-    );
-
-  return await assertThrowsErrorAsync(async () => {
-    await simAws
-      .eventBridge()
-      .putTargets(
-        new PutTargetsCommand({ Rule: "orders", Targets: [...targets] }),
-      );
-  });
-}
-
 describe("EventBridge target validation", () => {
   it("refuses a target naming a service it cannot deliver to", async () => {
-    // Given a target naming a Step Functions state machine.
+    // Given a target naming a CodeBuild project.
     const error = await refusedTargets([
       {
-        Id: "workflow",
-        Arn: "arn:aws:states:us-east-1:888888888888:stateMachine:orders",
+        Id: "build",
+        Arn: "arn:aws:codebuild:us-east-1:888888888888:project/orders",
       },
     ]);
 
@@ -142,29 +115,6 @@ describe("EventBridge target validation", () => {
     // Then it is refused, since replacing an existing id is the only way to
     // put a sixth request through.
     assertInstanceOf(error, SimEventBridgeValidationException);
-  });
-
-  it("refuses target properties it does not model rather than dropping them", async () => {
-    // Given targets carrying each unmodelled property in turn.
-    const unmodelled: readonly Target[] = [
-      { Id: "t", Arn: queueArn, InputPath: "$.detail" },
-      {
-        Id: "t",
-        Arn: queueArn,
-        InputTransformer: { InputTemplate: '{"id": <id>}' },
-      },
-      { Id: "t", Arn: queueArn, RoleArn: "arn:aws:iam::888888888888:role/R" },
-      { Id: "t", Arn: queueArn, SqsParameters: { MessageGroupId: "orders" } },
-      { Id: "t", Arn: queueArn, HttpParameters: { PathParameterValues: [] } },
-    ];
-
-    // Then each is refused, so nothing looks configured that is not.
-    for (const target of unmodelled) {
-      // oxlint-disable-next-line no-await-in-loop
-      const error = await refusedTargets([target]);
-
-      assertInstanceOf(error, SimEventBridgeUnsimulatedInputException);
-    }
   });
 
   it("refuses a request naming one target id twice", async () => {

@@ -6,9 +6,9 @@ import type { SimEventBridge } from "../../sim-event-bridge.js";
 import { simCfnEventBridgeResourceCreation } from "../sim-cfn-event-bridge-resource-error.js";
 import { eventRuleResourceType } from "../sim-cfn-event-bridge-resource-types.js";
 import { SimCfnEventRuleProperties } from "./sim-cfn-event-rule-properties.js";
-import { refuseUnsimulatedEventRuleProperties } from "./sim-cfn-event-rule-unsimulated-properties.js";
+import { recordUnsimulatedEventRuleProperties } from "./sim-cfn-event-rule-unsimulated-properties.js";
 import { simCfnEventBridgeTags } from "../sim-cfn-event-bridge-tags.js";
-import type { SimCfnEventRuleTarget } from "./sim-cfn-event-rule-targets.js";
+import type { SimEventTargetType } from "../../target/sim-event-target.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 interface SimCfnEventRuleCreatorProperties {
@@ -47,7 +47,7 @@ export class SimCfnEventRuleCreator {
       properties,
     });
 
-    refuseUnsimulatedEventRuleProperties(resource, properties);
+    recordUnsimulatedEventRuleProperties(resource, properties);
 
     const name = ruleProperties.name();
     const busName = ruleProperties.busName();
@@ -92,7 +92,7 @@ export class SimCfnEventRuleCreator {
   private async putTargets(
     ruleName: string,
     busName: string | undefined,
-    targets: readonly SimCfnEventRuleTarget[],
+    targets: readonly SimEventTargetType[],
     options: SimCfnResourceCallerOptions,
   ): Promise<void> {
     if (targets.length === 0) {
@@ -104,13 +104,7 @@ export class SimCfnEventRuleCreator {
         input: {
           Rule: ruleName,
           EventBusName: busName,
-          Targets: targets.map((target) => ({
-            Id: target.Id,
-            Arn: target.Arn,
-            Input: target.Input,
-            DeadLetterConfig: target.DeadLetterConfig,
-            RetryPolicy: target.RetryPolicy,
-          })),
+          Targets: targets,
         },
       },
       options,

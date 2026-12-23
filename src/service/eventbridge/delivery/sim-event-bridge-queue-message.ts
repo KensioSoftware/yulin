@@ -1,10 +1,7 @@
+import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
 import type { SimAwsAccountRegionContainer } from "../../aws/sim-aws-account-region-scope.js";
-import { simScopeIamAuthZ } from "../../iam/authorize/sim-iam-region-auth-z.js";
-import { SimSqsServiceSendAuthorizer } from "../../sqs/command/authorize/sim-sqs-service-send-authorizer.js";
-import {
-  SimEventBridgeDeliveryNotPermitted,
-  SimEventBridgeTargetNotFound,
-} from "../error/sim-event-bridge-delivery.error.js";
+import { SimEventBridgeTargetNotFound } from "../error/sim-event-bridge-delivery.error.js";
+import { refuseUnadmittedRule } from "./sim-event-bridge-queue-admission.js";
 import {
   type SimEventBridgeDeliverySource,
   simEventBridgeServicePrincipal,
@@ -26,7 +23,11 @@ export interface SimEventBridgeQueueMessage {
   readonly queueArn: string;
   readonly body: string;
   readonly attributes?: Readonly<Record<string, SimEventBridgeStringAttribute>>;
+  readonly groupId?: string | undefined;
   readonly source: SimEventBridgeDeliverySource;
+
+  /** The role session to send as, in place of the service principal. */
+  readonly caller?: SimAwsCaller | undefined;
 }
 
 /**
@@ -35,13 +36,14 @@ export interface SimEventBridgeQueueMessage {
  *
  * A target queue and a dead-letter queue are reached the same way. Both are
  * sent to as `events.amazonaws.com`, and both need the queue policy to admit
- * that principal for the rule.
+ * that principal for the rule. A target queue can also be sent to as the
+ * target's role, and SQS then decides on that role.
  */
 export async function sendEventBridgeQueueMessage(
   scope: SimAwsAccountRegionContainer,
   message: SimEventBridgeQueueMessage,
 ): Promise<void> {
-  const { queueArn, source } = message;
+  const { queueArn } = message;
   const queue = scope.sqs().findQueue(message.queueName);
 
   if (queue === undefined) {
@@ -50,21 +52,8 @@ export async function sendEventBridgeQueueMessage(
     );
   }
 
-  const decision = new SimSqsServiceSendAuthorizer({
-    iam: simScopeIamAuthZ(scope),
-  }).authorize({
-    queue,
-    servicePrincipal: simEventBridgeServicePrincipal,
-    ...source,
-  });
-
-  if (decision.isDenied) {
-    throw new SimEventBridgeDeliveryNotPermitted(
-      `The queue policy of ${queueArn} does not allow ` +
-        `${simEventBridgeServicePrincipal} to send to it for ` +
-        `${source.sourceArn}. Grant sqs:SendMessage with the queue's ` +
-        `Policy attribute.`,
-    );
+  if (message.caller === undefined) {
+    refuseUnadmittedRule(scope, queue, message.source);
   }
 
   // Sent through the ordinary SendMessage path, so a delivered event is the
@@ -76,11 +65,15 @@ export async function sendEventBridgeQueueMessage(
         QueueUrl: queue.arn.url,
         MessageBody: message.body,
         MessageAttributes: message.attributes,
+        MessageGroupId: message.groupId,
       },
     },
     {
-      caller: { kind: "service", service: simEventBridgeServicePrincipal },
-      ...source,
+      caller: message.caller ?? {
+        kind: "service",
+        service: simEventBridgeServicePrincipal,
+      },
+      ...message.source,
     },
   );
 }

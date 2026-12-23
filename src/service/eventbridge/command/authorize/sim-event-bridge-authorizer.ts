@@ -3,11 +3,16 @@ import {
   SimIamPassRoleAuthorizer,
   simIamPassRoleDenialMessage,
 } from "../../../iam/authorize/pass-role/sim-iam-pass-role-authorizer.js";
-import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
+import type {
+  SimIamAuthorizationDecision,
+  SimIamInterServiceAuthZ,
+} from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { SimIamCallerIdentifier } from "../../../iam/error/sim-iam-caller-identifier.js";
+import type { SimEventBusStore } from "../../bus/sim-event-bus-store.js";
 import { simEventBridgeServicePrincipal } from "../../delivery/sim-event-bridge-delivery.js";
 import { SimEventBridgeAccessDeniedException } from "../../error/sim-event-bridge.error.js";
 import type { SimEventBridgeRequestOptions } from "../sim-event-bridge-request-options.js";
+import { simEventBusResourcePolicies } from "./sim-event-bus-resource-policies.js";
 
 /**
  * The resource an action with no resource type authorizes against.
@@ -20,6 +25,7 @@ const noResource = "*";
 
 interface SimEventBridgeAuthorizerProperties {
   readonly iam: SimIamInterServiceAuthZ;
+  readonly buses: SimEventBusStore;
 }
 
 /**
@@ -35,22 +41,20 @@ interface SimEventBridgeAuthorizerProperties {
  * there is nothing service-specific to translate to.
  *
  * A target carrying a `RoleArn` hands EventBridge a Role it runs the target
- * as later, and that is authorized as `iam:PassRole` against the Role. An ECS
- * target is the only one this simulation reads a `RoleArn` from, since a
- * `RoleArn` on any other target is refused.
+ * as later, and that is authorized as `iam:PassRole` against the Role.
  *
- * Event bus resource policies are not part of the decision yet, because
- * nothing sets one: PutPermission and the bus `Policy` attribute are not
- * simulated. A caller from another Account therefore has no way to be admitted
- * to a bus, which is stricter than real AWS and is recorded as a limitation.
+ * A bus's resource policy is part of the decision for a request naming the
+ * bus. It is what admits a caller from another Account.
  */
 export class SimEventBridgeAuthorizer {
   private readonly iam: SimIamInterServiceAuthZ;
+  private readonly buses: SimEventBusStore;
   private readonly callerIdentifier = new SimIamCallerIdentifier();
   private readonly passRole: SimIamPassRoleAuthorizer;
 
   constructor(properties: SimEventBridgeAuthorizerProperties) {
     this.iam = properties.iam;
+    this.buses = properties.buses;
     this.passRole = new SimIamPassRoleAuthorizer({
       iam: properties.iam,
       passedToService: simEventBridgeServicePrincipal,
@@ -110,17 +114,26 @@ export class SimEventBridgeAuthorizer {
     return this.authorizeResource(action, noResource, options);
   }
 
+  /**
+   * Who is making a request, whatever this Account's IAM says of it.
+   *
+   * A bus in another Account is authorized there. Only the caller is wanted
+   * from here.
+   */
+  callerOf(
+    action: string,
+    resource: string,
+    options?: SimEventBridgeRequestOptions,
+  ): SimAwsResolvedCaller {
+    return this.decide(action, resource, options).caller;
+  }
+
   private authorizeResource(
     action: string,
     resource: string,
     options: SimEventBridgeRequestOptions | undefined,
   ): SimAwsResolvedCaller {
-    const decision = this.iam.authorize({
-      action,
-      resource,
-      caller: options?.caller,
-      conditionContext: options?.requestConditions,
-    });
+    const decision = this.decide(action, resource, options);
 
     if (decision.isDenied) {
       const identifier = this.callerIdentifier.format(
@@ -134,5 +147,19 @@ export class SimEventBridgeAuthorizer {
     }
 
     return decision.caller;
+  }
+
+  private decide(
+    action: string,
+    resource: string,
+    options: SimEventBridgeRequestOptions | undefined,
+  ): SimIamAuthorizationDecision {
+    return this.iam.authorize({
+      action,
+      resource,
+      caller: options?.caller,
+      resourcePolicies: simEventBusResourcePolicies(this.buses, resource),
+      conditionContext: options?.requestConditions,
+    });
   }
 }

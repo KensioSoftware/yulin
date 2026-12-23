@@ -6,10 +6,8 @@ import type {
 } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import { simCfnEventBridgeResourceError } from "../sim-cfn-event-bridge-resource-error.js";
 import { eventRuleResourceType } from "../sim-cfn-event-bridge-resource-types.js";
-import {
-  type SimCfnEventRuleTarget,
-  simCfnEventRuleTargets,
-} from "./sim-cfn-event-rule-targets.js";
+import type { SimEventTargetType } from "../../target/sim-event-target.js";
+import { simCfnEventRuleTargets } from "./sim-cfn-event-rule-targets.js";
 
 const maximumNameLength = 64;
 
@@ -116,10 +114,13 @@ export class SimCfnEventRuleProperties {
   /**
    * The rule's inline targets.
    */
-  targets(): readonly SimCfnEventRuleTarget[] {
-    return simCfnEventRuleTargets(this.properties.get("Targets"), (reason) =>
-      this.propertyError(reason),
-    );
+  targets(): readonly SimEventTargetType[] {
+    return simCfnEventRuleTargets(this.properties.get("Targets"), {
+      refuse: (reason) => this.propertyError(reason),
+      ignore: (path, reason) => {
+        this.resource.ignoreProperty(path, reason);
+      },
+    });
   }
 
   private stringProperty(name: string): string | undefined {

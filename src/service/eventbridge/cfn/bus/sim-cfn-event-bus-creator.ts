@@ -40,9 +40,10 @@ export class SimCfnEventBusCreator {
       properties,
     });
 
-    busProperties.refuseUnsimulated();
+    busProperties.recordUnsimulated();
 
     const name = busProperties.name();
+    const policy = busProperties.policy();
     const description = busProperties.description();
     const eventSourceName = busProperties.eventSourceName();
 
@@ -61,6 +62,13 @@ export class SimCfnEventBusCreator {
           },
           options,
         );
+
+        if (policy !== undefined) {
+          await this.eventBridge.putPermission(
+            { input: { EventBusName: name, Policy: policy } },
+            options,
+          );
+        }
 
         const bus = this.eventBridge.findEventBus(name);
 

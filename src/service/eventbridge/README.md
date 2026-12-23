@@ -113,9 +113,12 @@ ListEventBuses goes through it, and it authorizes before looking the bus up, so 
 permission is refused for a bus that does not exist rather than told the bus is missing.
 
 `PutTargets` asks a second question through the shared `SimIamPassRoleAuthorizer`, whether the
-caller may hand EventBridge the `RoleArn` a target carries. An ECS target is the only one a `RoleArn`
-is read from, since a `RoleArn` on any other target is refused as unsimulated. The refusal is
-EventBridge's own `AccessDeniedException`.
+caller may hand EventBridge the `RoleArn` a target carries. The refusal is EventBridge's own
+`AccessDeniedException`.
+
+`command/permission/` changes a bus's policy. `SimEventBusPolicy` holds the document, and
+`simEventBusResourcePolicies` hands it to simulated IAM for every request naming the bus. That is
+what lets a caller from another account in.
 
 `SimEventBridgePutEvents` is the one with real behaviour in it, and most of that behaviour is about
 what fails and how:
@@ -140,36 +143,33 @@ way a topic's subscriptions are held apart from the topic in simulated SNS. A ru
 a rule that matches events and sends them nowhere, which real EventBridge lets you have, and holding
 them apart is what keeps that from looking like a broken rule.
 
-`SimEventTargetArn` reads target ARNs itself rather than deferring to `parseSimArn`, because the
-services it delivers to write their resource part several ways: a queue and a topic put the name
-straight after the Account, a function writes `function:<name>` and a cluster writes
-`cluster/<name>`. An ARN naming any other service is refused when the target is added, so a rule
-that cannot work says so at the point it was written. The two services whose resource part carries
-a type are checked for naming something in it, because a layer ARN and a task definition ARN are
-both well formed ARNs of a service this delivers to, and neither names anything a rule can reach.
+`SimEventTargetArn` reads target ARNs itself, because the services it delivers to write their resource
+part several ways. `sim-event-target-resource.ts` is the table of those shapes, and a service missing
+from it is refused when the target is added.
 
 A function target ARN may carry a version or alias qualifier, which `functionQualifier` reads beside
-`functionName`. `SimEventBridgeDeliveryFunction` resolves the two together through
-`getSimFunctionTarget` on every delivery, so an alias moved to another version moves what the rule
-reaches.
+`resourceName`. `deliverToFunction` resolves the two together through `getSimFunctionTarget` on every
+delivery. An alias moved to another version moves what the rule reaches.
 
-Delivery has one class per destination service, and each asks that service's own authorizer:
-`SimSqsServiceSendAuthorizer`, `SimSnsServicePublishAuthorizer` and
-`SimLambdaServiceInvokeAuthorizer`. Those already existed for simulated SNS's own fan-out, and they
-answer the same question here with a different service principal, so nothing about who may reach a
-queue lives in this service.
+`target/input/` builds what a target receives. `simEventTargetInput` reads `Input`, `InputPath` or
+`InputTransformer` once, when the target is added, and answers a function from an event to text.
+Every delivery calls that function.
 
-`SimEventBridgeDeliveryTask` is the exception, and it is the one target type that is not a delivery.
-There is no resource policy on a task definition for a rule to be admitted by, so a rule runs a task
-as a role of the account instead: `SimEventTargetEcs` is where the target's `RoleArn` and
-`EcsParameters` are read, `sim-event-bridge-target-role.ts` assumes that role, and the task itself is
-run through simulated ECS's own `RunTask`. Nothing about which containers run, or whether the role
-may run them, lives in this service either.
+Delivery has one function per destination service. `assumeEventBridgeTargetRole` runs first and
+answers with the target's role session, or with nothing for a target that has no role. A queue, topic
+or function with no role is authorized by that service's own authorizer
+(`SimSqsServiceSendAuthorizer`, `SimSnsServicePublishAuthorizer` and
+`SimLambdaServiceInvokeAuthorizer`). Every other call goes through the destination service's public
+command as the role. `callAsEventBridgeTargetRole` turns its refusal into a delivery failure.
 
-That target's `Input` is the task's overrides rather than what the target receives, since a task has
-nowhere to receive a payload. Reading it, and reading `EcsParameters`, is the same job for a
-Scheduler schedule target, so both are in `src/service/ecs/target/` and neither service holds a
-second answer to what a target may ask ECS for.
+An ECS target runs a task through simulated ECS's `RunTask`. Its input is the task's overrides, since
+a task has nowhere to receive a payload. A Scheduler schedule target reads the same parameters, and
+both services share `src/service/ecs/target/`.
+
+An event bus target goes to `SimEventBridgeInboundEvents` of the bus's own scope. `PutEvents` uses the
+same entrance for a bus ARN in another account or region. That scope authorizes the sender, with the
+bus policy as part of the decision. `SimEventBridgeEvent.forwarded()` marks an event that came from
+another bus, and a marked event is not forwarded again.
 
 `SimAwsEventBridgeDeliveryTargets` is the SimAws-level dispatcher, and a `SimEventBridge` built on
 its own gets `SimEventBridgeNoDeliveryTargets` instead, which records every delivery as a failure
@@ -231,15 +231,11 @@ anyway.
 
 ## Divergences
 
-Seven, all deliberate.
+Five, all deliberate.
 
 An entry naming a bus that does not exist **succeeds**. Real EventBridge answers 200, matches the
 event against no rule, and drops it, without counting the entry as failed. It is a trap, because a
 mistyped bus name looks exactly like a working call, and reproducing it is the point.
-
-An entry naming a bus ARN in another account or region is **refused**, which real EventBridge allows.
-Nothing here can reach another simulation's bus, and treating a foreign ARN as local would let a test
-pass while the real call crossed a boundary it has no permission for.
 
 Deleting an event bus **deletes its rules**, and deleting a rule **deletes its targets**. Real
 EventBridge refuses to delete either while it still has what hangs off it. Refusing would mean a test
@@ -250,10 +246,6 @@ onto a bus later recreated under the same name.
 reports a failed entry. Every failure this simulation has is about the request being written for
 something unmodelled, and a caller not reading `FailedEntryCount` would otherwise see a silent
 no-op.
-
-Event bus resource policies are not modelled at all, since nothing sets one: `PutPermission` and the
-bus `Policy` attribute are both absent. A caller from another account therefore has no way to be
-admitted to a bus, which is stricter than real AWS.
 
 A scheduled rule fires **exactly, and exactly once**. Real EventBridge documents a delay of several
 seconds between a rule falling due and its target running, and does not promise a single delivery.

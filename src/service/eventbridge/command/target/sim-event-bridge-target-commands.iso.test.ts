@@ -260,7 +260,7 @@ describe("EventBridge target commands", () => {
     const [target] = simAws.eventBridge().ruleTargets("orders");
 
     assertNonNullable(target);
-    assertIdentical(target.arn.functionName, "fulfilment");
+    assertIdentical(target.arn.resourceName, "fulfilment");
     assertIdentical(target.arn.functionQualifier, "2");
   });
 });

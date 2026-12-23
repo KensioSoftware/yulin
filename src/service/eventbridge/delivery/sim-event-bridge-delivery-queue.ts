@@ -1,39 +1,34 @@
-import type { SimAwsAccountRegionContainer } from "../../aws/sim-aws-account-region-scope.js";
+import { simEventMessageGroupId } from "../target/sim-event-target-parameters.js";
 import {
-  type SimEventBridgeDeliveryRequest,
-  simEventBridgeDeliveryJson,
+  type SimEventBridgeAssumedDelivery,
   simEventBridgeDeliverySource,
 } from "./sim-event-bridge-delivery.js";
+import { simEventBridgeDeliveryText } from "./sim-event-bridge-delivery-input.js";
 import { sendEventBridgeQueueMessage } from "./sim-event-bridge-queue-message.js";
-
-interface SimEventBridgeDeliveryQueueProperties {
-  readonly scope: SimAwsAccountRegionContainer;
-}
+import { callAsEventBridgeTargetRole } from "./sim-event-bridge-role-call.js";
 
 /**
- * A queue a simulated rule is sending an event to, in the Account and Region
- * the target ARN names.
+ * Put the event on the queue a target names, if the queue admits EventBridge
+ * for this rule or the target's role may send to it.
  *
  * The message body is the event, as JSON. Real EventBridge puts the event
  * itself on the queue rather than wrapping it in an envelope of its own, which
  * is what makes a queue target simpler to consume than an SNS subscription.
  */
-export class SimEventBridgeDeliveryQueue {
-  private readonly scope: SimAwsAccountRegionContainer;
+export async function deliverToQueue(
+  delivery: SimEventBridgeAssumedDelivery,
+): Promise<void> {
+  const { request, scope, caller } = delivery;
+  const { arn, declared } = request.target;
 
-  constructor(properties: SimEventBridgeDeliveryQueueProperties) {
-    this.scope = properties.scope;
-  }
-
-  /**
-   * Put the event on the queue, if it admits EventBridge for this rule.
-   */
-  async deliver(request: SimEventBridgeDeliveryRequest): Promise<void> {
-    await sendEventBridgeQueueMessage(this.scope, {
-      queueName: request.target.arn.resource,
-      queueArn: request.target.arn.value,
-      body: simEventBridgeDeliveryJson(request),
+  await callAsEventBridgeTargetRole(delivery, () =>
+    sendEventBridgeQueueMessage(scope, {
+      queueName: arn.resource,
+      queueArn: arn.value,
+      body: simEventBridgeDeliveryText(request),
+      groupId: simEventMessageGroupId(declared, request.event.toEnvelope()),
       source: simEventBridgeDeliverySource(request),
-    });
-  }
+      caller,
+    }),
+  );
 }

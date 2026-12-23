@@ -2,6 +2,7 @@ import type { SimAwsTagInput } from "../../aws/tag/sim-aws-resource-tags.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import type { SimEventBridgeEvent } from "../event/sim-event-bridge-event.js";
 import { SimEventBusArn } from "./sim-event-bus-arn.js";
+import { SimEventBusPolicy } from "./sim-event-bus-policy.js";
 import { SimEventBusName } from "./sim-event-bus-name.js";
 import { simEventBridgeTags } from "../rule/sim-event-bridge-tags.js";
 
@@ -40,6 +41,7 @@ export class SimEventBus {
   public readonly creationTime: Date;
   public readonly description: string | undefined;
   public readonly tags = simEventBridgeTags();
+  public readonly policy = new SimEventBusPolicy();
 
   private readonly received: SimEventBusReceipt[] = [];
 

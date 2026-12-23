@@ -9,6 +9,10 @@ import type {
   SimDescribeEventBusCommand,
   SimListEventBusesCommand,
 } from "../command/bus/bus.command.js";
+import type {
+  SimPutPermissionCommand,
+  SimRemovePermissionCommand,
+} from "../command/permission/permission.command.js";
 import type { SimPutEventsCommand } from "../command/put-events/put-events.command.js";
 import type { SimDescribeEventSourceCommand } from "../command/source/source.command.js";
 import type {
@@ -86,6 +90,22 @@ export class SimEventBridgeSdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simEventBridge.putEvents(
             command as SimPutEventsCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "PutPermissionCommand",
+        async (command, context): Promise<unknown> =>
+          await simEventBridge.putPermission(
+            command as SimPutPermissionCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "RemovePermissionCommand",
+        async (command, context): Promise<unknown> =>
+          await simEventBridge.removePermission(
+            command as SimRemovePermissionCommand,
             simSdkCallerOptions(context),
           ),
       ],

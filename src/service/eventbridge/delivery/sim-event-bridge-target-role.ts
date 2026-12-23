@@ -1,30 +1,20 @@
 import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
-import type { SimAwsAccountRegionContainer } from "../../aws/sim-aws-account-region-scope.js";
+import type { SimAws } from "../../aws/sim-aws.js";
 import {
   assumeSimServiceRole,
   type SimServiceRoleRefusals,
 } from "../../sts/service-role/sim-service-role.js";
-import {
-  type SimServiceRoleTarget,
-  simServiceRoleTarget,
-} from "../../sts/service-role/sim-service-role-target.js";
-import type { SimServiceRoleSource } from "../../sts/service-role/sim-service-role-source.js";
+import { simServiceRoleTarget } from "../../sts/service-role/sim-service-role-target.js";
 import { SimEventBridgeDeliveryNotPermitted } from "../error/sim-event-bridge-delivery.error.js";
-import { simEventBridgeServicePrincipal } from "./sim-event-bridge-delivery.js";
+import {
+  type SimEventBridgeDeliveryRequest,
+  simEventBridgeServicePrincipal,
+} from "./sim-event-bridge-delivery.js";
 
 /**
- * The session name AWS gives a role a rule assumes to run a task.
+ * The session name AWS gives a role a rule assumes to reach its target.
  */
 const sessionName = "AWSEvents";
-
-export type SimEventBridgeTargetRole = SimServiceRoleTarget;
-
-/**
- * Read the Account and name out of a target's role ARN.
- */
-export function eventBridgeTargetRole(roleArn: string): SimServiceRoleTarget {
-  return simServiceRoleTarget(roleArn);
-}
 
 /**
  * What a rule says when it could not assume its target's role.
@@ -33,40 +23,44 @@ const refusals: SimServiceRoleRefusals = {
   missingRole: (target) =>
     new SimEventBridgeDeliveryNotPermitted(
       `${target.roleArn} is not a simulated IAM role, so the rule could not ` +
-        `assume it to run its target's task.`,
+        `assume it to reach its target.`,
     ),
   untrustedRole: (target, servicePrincipal) =>
     new SimEventBridgeDeliveryNotPermitted(
       `The trust policy of ${target.roleArn} does not allow ` +
-        `${servicePrincipal} to assume it, so the rule could not run its ` +
-        `target's task. Add it to the role's AssumeRolePolicyDocument.`,
+        `${servicePrincipal} to assume it, so the rule could not reach its ` +
+        `target. Add it to the role's AssumeRolePolicyDocument.`,
     ),
 };
 
 /**
- * Assume a target's role, and answer with the caller it makes.
+ * Assume the role a target names, and answer with the caller it makes.
  *
- * Only an ECS target has one. A queue, topic or function is reached as the
- * `events.amazonaws.com` service principal and admitted by its own resource
- * policy, but there is no resource policy on a task definition for a rule to be
- * admitted by, so running a task is a call the rule makes as a role of the
- * account instead. Real EventBridge requires the role for that reason.
+ * A target with no role makes no caller. A queue, topic or function is then
+ * reached as `events.amazonaws.com` and admitted by its own resource policy.
  *
- * The rule is the `aws:SourceArn` AWS documents for the trust policy condition
- * it recommends against the confused deputy problem. It is the same rule ARN a
- * queue or topic policy is conditioned on for the other target types.
+ * The role is assumed in its own Account, which is not necessarily the
+ * target's. The rule is the `aws:SourceArn` AWS documents for the trust policy
+ * condition it recommends against the confused deputy problem.
  */
 export async function assumeEventBridgeTargetRole(
-  target: SimEventBridgeTargetRole,
-  scope: SimAwsAccountRegionContainer,
-  source: SimServiceRoleSource,
-): Promise<SimAwsCaller> {
+  simAws: SimAws,
+  request: SimEventBridgeDeliveryRequest,
+): Promise<SimAwsCaller | undefined> {
+  const { arn, roleArn } = request.target;
+
+  if (roleArn === undefined) {
+    return undefined;
+  }
+
+  const target = simServiceRoleTarget(roleArn);
+
   return await assumeSimServiceRole({
     target,
     servicePrincipal: simEventBridgeServicePrincipal,
     sessionName,
-    scope,
-    source,
+    scope: simAws.accountRegionScope(target.accountId, arn.regionName),
+    source: { arn: request.ruleArn, accountId: request.ruleOwnerAccountId },
     refusals,
   });
 }

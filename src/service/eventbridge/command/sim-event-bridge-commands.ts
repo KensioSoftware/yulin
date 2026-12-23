@@ -2,6 +2,12 @@ import type { BackgroundScheduler } from "../../../util/background/background.js
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import type { SimIamInterServiceAuthZ } from "../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimEventBusStore } from "../bus/sim-event-bus-store.js";
+import {
+  type SimEventBridgeElsewhere,
+  SimEventBridgeInboundEvents,
+} from "../routing/sim-event-bridge-inbound-events.js";
+import { SimEventBridgePermissionCommands } from "./permission/sim-event-bridge-permission-commands.js";
+import { SimEventBridgeEntryBuses } from "./put-events/sim-event-bridge-entry-buses.js";
 import { SimEventBridgeRouter } from "../routing/sim-event-bridge-router.js";
 import type { SimEventBridgeDeliveryTargets } from "../delivery/sim-event-bridge-delivery.js";
 import { SimEventBridgeNoDeliveryTargets } from "../delivery/sim-event-bridge-no-delivery-targets.js";
@@ -33,6 +39,7 @@ interface SimEventBridgeCommandsProperties {
   readonly targets: SimEventTargetStore;
   readonly partnerSources: SimPartnerEventSourceStore;
   readonly deliveryTargets?: SimEventBridgeDeliveryTargets | undefined;
+  readonly elsewhere?: SimEventBridgeElsewhere | undefined;
   readonly iam: SimIamInterServiceAuthZ;
   readonly background: BackgroundScheduler;
   readonly accountRegionScope: SimAwsAccountRegionScope;
@@ -60,6 +67,8 @@ export class SimEventBridgeCommands {
   public readonly targets: SimEventBridgeTargetCommands;
   public readonly router: SimEventBridgeRouter;
   public readonly schedules: SimEventBridgeRuleSchedules;
+  public readonly permissions: SimEventBridgePermissionCommands;
+  public readonly inboundEvents: SimEventBridgeInboundEvents;
   public readonly tags: SimEventBridgeTagCommands;
 
   constructor(properties: SimEventBridgeCommandsProperties) {
@@ -73,6 +82,7 @@ export class SimEventBridgeCommands {
     } = properties;
     const authorizer = new SimEventBridgeAuthorizer({
       iam: simEventBridgeTagConditionIam(properties.iam, buses, rules),
+      buses,
     });
     const access = new SimEventBridgeBusAccess({
       buses,
@@ -115,11 +125,19 @@ export class SimEventBridgeCommands {
       background,
       accountRegionScope,
     });
-    this.putEvents = new SimEventBridgePutEvents({
+    this.permissions = new SimEventBridgePermissionCommands(access);
+    this.inboundEvents = new SimEventBridgeInboundEvents({
       access,
+      router: this.router,
+    });
+    this.putEvents = new SimEventBridgePutEvents({
+      buses: new SimEventBridgeEntryBuses({
+        access,
+        router: this.router,
+        elsewhere: properties.elsewhere,
+      }),
       accountRegionScope,
       clock: background,
-      router: this.router,
     });
     this.putPartnerEvents = new SimEventBridgePutPartnerEvents({
       sources: partnerSources,

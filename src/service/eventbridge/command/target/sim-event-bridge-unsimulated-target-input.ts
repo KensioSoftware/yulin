@@ -2,40 +2,6 @@ import { SimEventBridgeUnsimulatedInputException } from "../../error/sim-event-b
 import type { SimEventBridgeTarget } from "./target.command.js";
 
 /**
- * One target property this simulation does not model, read straight off the
- * target rather than by key, and what refusing it should say.
- */
-type SimEventBridgeTargetRefusal = readonly [
-  (target: SimEventBridgeTarget) => unknown,
-  string,
-];
-
-/**
- * The properties that change what a target receives, or whether it receives
- * anything at all.
- *
- * Ignoring one would leave a test believing in a transformation that never
- * happened.
- */
-const behaviourRefusals: readonly SimEventBridgeTargetRefusal[] = [
-  [
-    (target): unknown => target.InputPath,
-    "Target InputPath is not simulated, so PutTargets refuses one rather " +
-      "than sending the whole event where a part of it was asked for",
-  ],
-  [
-    (target): unknown => target.InputTransformer,
-    "Target InputTransformer is not simulated, so PutTargets refuses one " +
-      "rather than sending the untransformed event",
-  ],
-  [
-    (target): unknown => target.SqsParameters,
-    "SqsParameters names a FIFO queue's message group, and EventBridge " +
-      "delivery to a FIFO queue is not simulated",
-  ],
-];
-
-/**
  * The per-service parameters of the target types this does not deliver to.
  *
  * A target ARN naming one of these services is already refused when the target
@@ -46,7 +12,6 @@ const unsimulatedTargetTypes: readonly (readonly [
   (target: SimEventBridgeTarget) => unknown,
   string,
 ])[] = [
-  [(target): unknown => target.KinesisParameters, "Kinesis"],
   [(target): unknown => target.BatchParameters, "Batch"],
   [(target): unknown => target.HttpParameters, "API destination"],
   [(target): unknown => target.RunCommandParameters, "Run Command"],
@@ -61,12 +26,6 @@ const unsimulatedTargetTypes: readonly (readonly [
 export function refuseUnsimulatedTargetInput(
   target: SimEventBridgeTarget,
 ): void {
-  for (const [read, message] of behaviourRefusals) {
-    if (read(target) !== undefined) {
-      throw new SimEventBridgeUnsimulatedInputException(message);
-    }
-  }
-
   for (const [read, name] of unsimulatedTargetTypes) {
     if (read(target) !== undefined) {
       throw new SimEventBridgeUnsimulatedInputException(

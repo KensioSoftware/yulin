@@ -7,4 +7,6 @@
  */
 export const eventBusResourceType = "AWS::Events::EventBus";
 
+export const eventBusPolicyResourceType = "AWS::Events::EventBusPolicy";
+
 export const eventRuleResourceType = "AWS::Events::Rule";

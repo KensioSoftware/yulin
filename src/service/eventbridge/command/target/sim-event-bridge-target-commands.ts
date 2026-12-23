@@ -91,15 +91,7 @@ export class SimEventBridgeTargetCommands {
     );
     const listed: readonly SimEventBridgeTarget[] = this.targets
       .forRule(rule.busName.value, rule.name.value)
-      .map((target) => ({
-        Id: target.id,
-        Arn: target.arn.value,
-        Input: target.input,
-        RoleArn: target.ecs?.roleArn,
-        EcsParameters: target.ecs?.task.parameters.declared,
-        RetryPolicy: target.retryPolicy?.declared,
-        DeadLetterConfig: target.deadLetterConfig?.declared,
-      }));
+      .map((target) => target.declared);
     const page = new SimEventBridgePage(listed, input.Limit, input.NextToken);
 
     return {

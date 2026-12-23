@@ -201,4 +201,28 @@ describe("SAM EventBridgeRule event expansion", () => {
     // rather than invoking the function for events it never asked for
     assertStringIncludes(error.message, "RatesPublishedRule");
   });
+
+  it("hands the function the part of the event its InputPath names", async () => {
+    // Given a function taking only the detail of each event.
+    const simAws = new SimAws();
+    const received: unknown[] = [];
+
+    await deployMatching({
+      simAws,
+      received,
+      events: {
+        Rates: {
+          Type: "EventBridgeRule",
+          Properties: { Pattern: ratePattern, InputPath: "$.detail" },
+        },
+      },
+    });
+
+    // When a rate is published.
+    await putRate(simAws);
+
+    // Then the function was handed the detail on its own.
+    assertArrayLength(received, 1);
+    assertIdentical(JSON.stringify(received[0]), '{"currency":"GBP"}');
+  });
 });

@@ -3,6 +3,7 @@ import type { SimCfnResourceCallerOptions } from "../../cloudformation/resource/
 import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimEventBridge } from "../sim-event-bridge.js";
 import { SimCfnEventBusProperties } from "./bus/sim-cfn-event-bus-properties.js";
+import { SimCfnEventBusPolicies } from "./bus/sim-cfn-event-bus-policy.js";
 import { SimCfnEventRuleProperties } from "./rule/sim-cfn-event-rule-properties.js";
 
 interface SimCfnEventBridgeResourceDeleterProperties {
@@ -19,9 +20,11 @@ interface SimCfnEventBridgeResourceDeleterProperties {
  */
 export class SimCfnEventBridgeResourceDeleter {
   private readonly eventBridge: SimEventBridge;
+  private readonly busPolicies: SimCfnEventBusPolicies;
 
   constructor(properties: SimCfnEventBridgeResourceDeleterProperties) {
     this.eventBridge = properties.eventBridge;
+    this.busPolicies = new SimCfnEventBusPolicies(properties.eventBridge);
   }
 
   /**
@@ -36,6 +39,10 @@ export class SimCfnEventBridgeResourceDeleter {
     switch (resourceTypeName) {
       case "EventBus": {
         await this.deleteBus(resource, properties, options);
+        return;
+      }
+      case "EventBusPolicy": {
+        await this.busPolicies.delete(resource, properties, options);
         return;
       }
       case "Rule": {

@@ -1,8 +1,7 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
-import type { SimEventBridgeRouter } from "../../routing/sim-event-bridge-router.js";
 import type { SimEventBridgeRequestOptions } from "../sim-event-bridge-request-options.js";
-import type { SimEventBridgeBusAccess } from "../bus/sim-event-bridge-bus-access.js";
+import type { SimEventBridgeEntryBuses } from "./sim-event-bridge-entry-buses.js";
 import {
   type SimEventBridgeAuthorizedEntry,
   authorizedEntries,
@@ -17,10 +16,9 @@ import type {
 } from "./put-events.command.js";
 
 interface SimEventBridgePutEventsProperties {
-  readonly access: SimEventBridgeBusAccess;
+  readonly buses: SimEventBridgeEntryBuses;
   readonly accountRegionScope: SimAwsAccountRegionScope;
   readonly clock: BackgroundScheduler;
-  readonly router: SimEventBridgeRouter;
 }
 
 /**
@@ -37,15 +35,13 @@ interface SimEventBridgePutEventsProperties {
  * reproduces it rather than being helpfully stricter.
  */
 export class SimEventBridgePutEvents {
-  private readonly access: SimEventBridgeBusAccess;
+  private readonly buses: SimEventBridgeEntryBuses;
   private readonly clock: BackgroundScheduler;
-  private readonly router: SimEventBridgeRouter;
   private readonly reader: SimEventBridgeEntryReader;
 
   constructor(properties: SimEventBridgePutEventsProperties) {
-    this.access = properties.access;
+    this.buses = properties.buses;
     this.clock = properties.clock;
-    this.router = properties.router;
     this.reader = new SimEventBridgeEntryReader({
       accountRegionScope: properties.accountRegionScope,
     });
@@ -65,7 +61,7 @@ export class SimEventBridgePutEvents {
     const entries = putEventsRequestEntries(command.input);
     const at = this.clock.now();
 
-    const results = authorizedEntries(entries, this.access, options).map(
+    const results = authorizedEntries(entries, this.buses, options).map(
       (authorized) => this.put(authorized, at),
     );
 
@@ -94,7 +90,7 @@ export class SimEventBridgePutEvents {
       return read.toResultEntry();
     }
 
-    this.router.deliver(authorized.busName, read);
+    authorized.deliver(read);
 
     return { EventId: read.id };
   }

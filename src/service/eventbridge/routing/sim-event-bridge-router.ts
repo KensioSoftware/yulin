@@ -105,6 +105,7 @@ export class SimEventBridgeRouter {
    */
   private send(rule: SimEventRule, event: SimEventBridgeEvent): void {
     const targets = this.targets.forRule(rule.busName.value, rule.name.value);
+    const receivedAt = this.background.now();
 
     for (const target of targets) {
       this.background.schedule(async () => {
@@ -114,6 +115,7 @@ export class SimEventBridgeRouter {
           ruleArn: rule.arn,
           ruleName: rule.name.value,
           ruleOwnerAccountId: this.accountId,
+          receivedAt,
         });
       });
     }

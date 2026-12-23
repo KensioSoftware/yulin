@@ -14,10 +14,7 @@ import {
 import { describe, it } from "vitest";
 
 import { SimAws } from "../../aws/sim-aws.js";
-import {
-  SimEventBridgeUnsimulatedInputException,
-  SimEventBridgeValidationException,
-} from "../error/sim-event-bridge.error.js";
+import { SimEventBridgeValidationException } from "../error/sim-event-bridge.error.js";
 
 const clusterArn = "arn:aws:ecs:us-east-1:888888888888:cluster/orders";
 
@@ -123,7 +120,7 @@ describe("EventBridge ECS target validation", () => {
     });
 
     assertInstanceOf(error, SimEventBridgeValidationException);
-    assertStringIncludes(error.message, "carries a RoleArn");
+    assertStringIncludes(error.message, "RoleArn is required");
   });
 
   it("refuses a RoleArn that is not a role ARN", async () => {
@@ -244,22 +241,7 @@ describe("EventBridge ECS target validation", () => {
       EcsParameters: { TaskDefinitionArn: "nightly" },
     });
 
-    assertInstanceOf(error, SimEventBridgeUnsimulatedInputException);
-    assertStringIncludes(error.message, "names an ECS cluster");
-  });
-
-  it("still refuses a RoleArn on a target that runs no task", async () => {
-    // Given a queue target with a role on it, which real EventBridge takes and
-    // never uses.
-    const error = await refusedTarget({
-      Id: "orders-queue",
-      Arn: queueArn,
-      RoleArn: roleArn,
-    });
-
-    // Then it is refused, because a queue admits the rule through its own
-    // resource policy and the role would do nothing.
-    assertInstanceOf(error, SimEventBridgeUnsimulatedInputException);
-    assertStringIncludes(error.message, "events.amazonaws.com");
+    assertInstanceOf(error, SimEventBridgeValidationException);
+    assertStringIncludes(error.message, "EcsParameters is not supported");
   });
 });

@@ -7,6 +7,7 @@ export interface SimListedEventBus {
   readonly Name: string;
   readonly Arn: string;
   readonly Description?: string | undefined;
+  readonly Policy?: string | undefined;
   readonly CreationTime: Date;
   readonly LastModifiedTime: Date;
 }
@@ -95,6 +96,7 @@ export interface SimDescribeEventBusCommandOutput {
   readonly Name?: string | undefined;
   readonly Arn?: string | undefined;
   readonly Description?: string | undefined;
+  readonly Policy?: string | undefined;
   readonly CreationTime?: Date | undefined;
   readonly LastModifiedTime?: Date | undefined;
   readonly $metadata: SimResponseMetadata;

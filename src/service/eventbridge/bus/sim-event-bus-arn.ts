@@ -122,3 +122,13 @@ export class SimEventBusArn {
     this.value = eventBusArnPrefix(accountRegionScope) + name.value;
   }
 }
+
+/**
+ * Whether a bus ARN names a given Account and Region.
+ */
+export function isEventBusInScope(
+  { accountId, regionName }: SimEventBusLocation,
+  scope: SimAwsAccountRegionScope,
+): boolean {
+  return accountId === scope.accountId && regionName === scope.regionName;
+}
