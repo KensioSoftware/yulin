@@ -1,7 +1,8 @@
-import { SimEventPattern } from "../../../eventbridge/pattern/sim-event-pattern.js";
+import type { SimEventPattern } from "../../../eventbridge/pattern/sim-event-pattern.js";
 import { SimLambdaInvalidParameterValueException } from "../../error/sim-lambda.error.js";
 import { isRecord } from "../../../../util/type-guard/record.js";
 import { simLambdaAssertFilterLimits } from "./sim-lambda-filter-limits.js";
+import { simLambdaFilterPattern } from "./sim-lambda-filter-operators.js";
 
 /**
  * The `FilterCriteria` a CreateEventSourceMapping request carries, as the
@@ -74,7 +75,7 @@ function patternIn(filter: unknown): string | undefined {
  *
  * The patterns are EventBridge event patterns. Lambda documents its filter
  * rules as EventBridge's own syntax, so simulated EventBridge's matcher is what
- * evaluates them, down to the operators it refuses.
+ * evaluates them. The `wildcard` and `cidr` operators are EventBridge's alone.
  */
 export class SimLambdaFilterCriteria {
   private readonly patterns: readonly SimEventPattern[];
@@ -147,7 +148,7 @@ function patternOf(
   refuseUnfilterableKeys(source, eventSourceKind);
 
   try {
-    return SimEventPattern.of(source);
+    return simLambdaFilterPattern(source);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
 

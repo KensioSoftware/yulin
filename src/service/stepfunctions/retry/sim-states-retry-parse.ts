@@ -1,8 +1,5 @@
 import type { JSONValue } from "../../../util/type-guard/json.js";
-import {
-  SimStatesInvalidDefinition,
-  SimStatesUnsimulatedInput,
-} from "../error/sim-step-functions.error.js";
+import { SimStatesInvalidDefinition } from "../error/sim-step-functions.error.js";
 import { simStatesMaximumWaitSeconds } from "../wait/sim-states-wait-fields.js";
 import {
   type SimStatesHandlerEntry,
@@ -11,13 +8,14 @@ import {
 import type { SimStatesRetrier } from "./sim-states-retrier.js";
 
 /**
- * The field of a retrier this simulator has no implementation for.
- *
- * Jitter spreads retries over the interval rather than taking all of it, and a
- * simulated retry is one a test asserts a clock advance against. An interval
- * that varies is one such a test cannot be written for.
+ * The jitter strategies Amazon States Language defines.
  */
-const jitterField = "JitterStrategy";
+const jitterStrategies = new Set<unknown>([undefined, "FULL", "NONE"]);
+
+/**
+ * The longest `MaxDelaySeconds` real Step Functions takes, which is 366 days.
+ */
+const maximumDelaySeconds = 31_622_400;
 
 /**
  * Read a state's `Retry`, refusing anything this cannot run.
@@ -44,22 +42,34 @@ function readRetrier(
 ): SimStatesRetrier {
   const { written } = entry;
 
-  if (Object.hasOwn(written, jitterField)) {
-    throw new SimStatesUnsimulatedInput(
-      `A retrier in the ${named} carries ${jitterField}, ` +
-        "which this simulator does not run. Jitter makes the wait between " +
-        "attempts vary, and a test advancing a clock over that wait needs it " +
-        "not to.",
-    );
-  }
+  checkJitterStrategy(named, written["JitterStrategy"]);
 
   return {
     ErrorEquals: entry.ErrorEquals,
     ...wholeNumber(named, written, "IntervalSeconds", 1),
-    ...wholeNumber(named, written, "MaxDelaySeconds", 1),
+    ...wholeNumber(named, written, "MaxDelaySeconds", 1, maximumDelaySeconds),
     ...wholeNumber(named, written, "MaxAttempts", 0),
     ...backoffRate(named, written),
   };
+}
+
+/**
+ * Check `JitterStrategy`, which leaves the wait here as it is.
+ *
+ * `FULL` picks a wait at random between nothing and the backoff. A retry here
+ * takes the whole backoff under either strategy. That is a wait `FULL` allows,
+ * and one a test can advance the clock over.
+ */
+function checkJitterStrategy(
+  named: string,
+  written: JSONValue | undefined,
+): void {
+  if (!jitterStrategies.has(written)) {
+    throw new SimStatesInvalidDefinition(
+      `A retrier in the ${named} has a JitterStrategy of ` +
+        `${JSON.stringify(written)}. It is FULL or NONE.`,
+    );
+  }
 }
 
 /**
@@ -70,6 +80,7 @@ function wholeNumber(
   written: Record<string, JSONValue>,
   field: "IntervalSeconds" | "MaxDelaySeconds" | "MaxAttempts",
   least: number,
+  most = simStatesMaximumWaitSeconds,
 ): Record<string, number> {
   // The field is one of the three named above.
   // oxlint-disable-next-line security/detect-object-injection
@@ -83,12 +94,12 @@ function wholeNumber(
     typeof value !== "number" ||
     !Number.isSafeInteger(value) ||
     value < least ||
-    value > simStatesMaximumWaitSeconds
+    value > most
   ) {
     throw new SimStatesInvalidDefinition(
       `A retrier in the ${named} has a ${field} of ` +
         `${JSON.stringify(value)}. It is a whole number from ` +
-        `${String(least)} to ${String(simStatesMaximumWaitSeconds)}.`,
+        `${String(least)} to ${String(most)}.`,
     );
   }
 

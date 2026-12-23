@@ -2793,8 +2793,8 @@ empty invokes nothing at all.
 
 AWS documents Lambda's filter rules as EventBridge event patterns, and simulated EventBridge's
 matcher is what evaluates them here. Exact values, `prefix`, `suffix`, `equals-ignore-case`,
-`anything-but`, `numeric`, `exists` and `$or` all work. A mapping naming an operator the matcher has no behaviour for is refused when it
-is created. A mapping carrying several filters delivers a record any one of them matches.
+`anything-but`, `numeric`, `exists` and `$or` all work. Lambda lists no `wildcard` or `cidr` among its filter rules, and a mapping
+naming either is refused when it is created. A mapping carrying several filters delivers a record any one of them matches.
 
 A mapping takes up to ten filters, and each pattern up to 4096 characters. AWS's default quota is
 five filters, and an Account can have it raised to ten. The simulation has no quota to read, so it

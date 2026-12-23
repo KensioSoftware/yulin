@@ -227,11 +227,199 @@ time, and a random suffix:
 <Prefix>YYYY/MM/DD/HH/<delivery-stream-name>-<version>-YYYY-MM-DD-HH-MM-SS-<random>
 ```
 
-A delivery stream with no `Prefix` gets the bare date path. The version is `1` and stays there,
-since a delivery stream's configuration is fixed once it is created.
+A delivery stream with no `Prefix` gets the bare date path. The version starts at `1` and goes up by
+one with each `UpdateDestination`. The date path uses the arrival time of the oldest record in the
+Object. The timestamp in the name uses the delivery time. Both read simulated time, and setting the clock before
+the put makes the prefix predictable.
 
-The date path and timestamp use simulated time. Set the clock before delivery to make the prefix
-predictable.
+A `Prefix` or `ErrorOutputPrefix` can carry expressions:
+
+| Expression                           | Value                                                                   |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| `!{timestamp:yyyy/MM/dd}`            | The arrival time in a Java `DateTimeFormatter` pattern.                 |
+| `!{firehose:random-string}`          | Eleven random characters, new for each Object.                          |
+| `!{firehose:error-output-type}`      | `processing-failed`. It belongs in `ErrorOutputPrefix` only.            |
+| `!{partitionKeyFromLambda:customer}` | A [partition key](#dynamic-partitioning) a transformation function set. |
+
+A prefix with a `timestamp` expression replaces the date path. `CustomTimeZone` moves both forms and
+the timestamp in the name out of UTC. As on real Firehose, a `Prefix` with an expression needs an `ErrorOutputPrefix`, and an
+`ErrorOutputPrefix` with an expression needs `!{firehose:error-output-type}` among them.
+
+`CompressionFormat` takes `GZIP`, and the key then ends in `.gz`. `FileExtension` replaces that
+ending with one of your own.
+
+## Transforming records with a Lambda function
+
+A `Lambda` processor in `ProcessingConfiguration` sends each batch of records through a simulated
+Lambda function before delivery. The function gets the event real Firehose sends, with each record's
+data in base64. It answers for every `recordId` with a `result` of `Ok`, `Dropped` or
+`ProcessingFailed`.
+
+```typescript sim-firehose-transform-records
+/**
+ * Transforming records on their way to the Bucket, and finding the one that
+ * failed under the error output prefix.
+ */
+
+import {
+  CreateDeliveryStreamCommand,
+  PutRecordBatchCommand,
+} from "@aws-sdk/client-firehose";
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import { CreateFunctionCommand } from "@aws-sdk/client-lambda";
+import { CreateBucketCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+
+import { SimAws } from "@kensio/yulin";
+import type { SimFirehoseTransformEvent } from "@kensio/yulin/firehose";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+
+await simAws
+  .s3()
+  .createBucket(new CreateBucketCommand({ Bucket: "order-archive" }));
+
+const { Role } = await simAws.iam().createRole(
+  new CreateRoleCommand({
+    RoleName: "OrderPipelineRole",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: {
+          Service: ["firehose.amazonaws.com", "lambda.amazonaws.com"],
+        },
+        Action: "sts:AssumeRole",
+      },
+    }),
+  }),
+);
+
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "OrderPipelineRole",
+    PolicyName: "TransformAndArchive",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Action: ["s3:PutObject", "lambda:InvokeFunction"],
+        Resource: "*",
+      },
+    }),
+  }),
+);
+
+const { FunctionArn } = await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "clean-orders",
+    Runtime: "nodejs24.x",
+    Handler: "index.handler",
+    Role: Role.Arn,
+    Code: {
+      ZipFile: makeLambdaZipFileInput((event) => ({
+        records: (event as SimFirehoseTransformEvent).records.map((record) => {
+          const order = Buffer.from(record.data, "base64").toString("utf8");
+
+          return {
+            recordId: record.recordId,
+            result: order.startsWith("{") ? "Ok" : "ProcessingFailed",
+            data: Buffer.from(order.toUpperCase()).toString("base64"),
+          };
+        }),
+      })),
+    },
+  }),
+);
+
+await simAws.firehose().createDeliveryStream(
+  new CreateDeliveryStreamCommand({
+    DeliveryStreamName: "order-events",
+    ExtendedS3DestinationConfiguration: {
+      BucketARN: "arn:aws:s3:::order-archive",
+      RoleARN: Role.Arn,
+      Prefix: "orders/!{timestamp:yyyy}/",
+      ErrorOutputPrefix: "errors/!{firehose:error-output-type}/",
+      BufferingHints: { IntervalInSeconds: 60, SizeInMBs: 1 },
+      ProcessingConfiguration: {
+        Enabled: true,
+        Processors: [
+          {
+            Type: "Lambda",
+            Parameters: [
+              { ParameterName: "LambdaArn", ParameterValue: FunctionArn },
+            ],
+          },
+          { Type: "AppendDelimiterToRecord" },
+        ],
+      },
+    },
+  }),
+);
+
+await simAws.firehose().putRecordBatch(
+  new PutRecordBatchCommand({
+    DeliveryStreamName: "order-events",
+    Records: [
+      { Data: new TextEncoder().encode('{"id":"order-1"}') },
+      { Data: new TextEncoder().encode("not an order") },
+    ],
+  }),
+);
+
+// A minute for the function's buffer, and another for the Bucket's.
+await simAws.clock().advanceBy({ minutes: 2 });
+
+const { Contents } = await simAws
+  .s3()
+  .listObjectsV2(new ListObjectsV2Command({ Bucket: "order-archive" }));
+
+// errors/processing-failed/order-events-1-...
+// orders/2026/order-events-1-...
+console.log(Contents?.map(({ Key }) => Key));
+```
+
+Records wait for the function first and for the Bucket afterwards. The processor's own
+`BufferSizeInMBs` (1 MB) and `BufferIntervalInSeconds` (60 seconds) decide the first wait, and an
+interval of `0` invokes the function as soon as records arrive. Advance the clock past both
+intervals.
+
+`Dropped` records are delivered nowhere. `ProcessingFailed` ones go under the error output prefix, as
+lines of JSON with the original data in `rawData`. A `recordId` the function left out goes there too.
+
+An invocation that fails is tried again up to `NumberOfRetries` times (3 by default). If the last
+attempt fails, or the response cannot be read, every record of the batch goes under the error output
+prefix. The batch is also recorded in `simAws.firehose().getTransformationFailures()`, with the error
+code and the cause. That is the first place to look when a transformed record is missing.
+
+An `AppendDelimiterToRecord` processor puts a newline (or its `Delimiter`) after every record. It
+runs after the function, and works without one.
+
+Setting `S3BackupMode` to `Enabled` with an `S3BackupConfiguration` writes every record as it arrived
+to a second destination.
+
+## Dynamic partitioning
+
+With `DynamicPartitioningConfiguration` enabled, a transformation function chooses the prefix of each
+record. It returns `metadata.partitionKeys` beside the record's data, and the `Prefix` names the keys:
+
+```
+Prefix: "customer=!{partitionKeyFromLambda:customer}/"
+```
+
+Each set of key values has a buffer and an Object of its own. A record with no value for a key goes
+under the error output prefix. Partitioning needs a `SizeInMBs` of at least 64, and 128 is the
+default.
+
+## Updating the destination
+
+`UpdateDestination` changes the fields it names and keeps the others. It takes the
+`CurrentDeliveryStreamVersionId` that `DescribeDeliveryStream` reports, and an old version raises
+`ConcurrentModificationException`. Records already buffered are delivered to the updated destination.
+Records already sorted by partition key keep the prefix they were sorted under.
+
+Dynamic partitioning is fixed when the delivery stream is created, and a source backup cannot be
+switched off once it is on. An update asking for either raises `InvalidArgumentException`.
 
 ## Reading from a Kinesis stream
 
@@ -374,12 +562,19 @@ Deleting the delivery stream stops it reading. Records put afterwards stay on th
 Every Firehose operation authorizes against the `firehose:` action of the same name, on the ARN of
 the delivery stream it names. `ListDeliveryStreams` names none, and authorizes against `*`.
 
-Creating a delivery stream hands Firehose the destination `RoleARN`, and the source `RoleARN` too
-where it reads a Kinesis stream. `CreateDeliveryStream` authorizes `iam:PassRole` against each of
-them. See [passing a Role to a service](https://yulinsim.dev/services/iam/#passing-a-role-to-a-service) in the IAM docs.
+Creating a delivery stream hands Firehose the destination `RoleARN`, along with the Roles of a source
+backup, a Lambda processor and a Kinesis source where it has them. `CreateDeliveryStream` authorizes
+`iam:PassRole` against each of them. `UpdateDestination` does the same for the Roles it names, and for the Role of a
+source backup it switches on. See [passing a Role to a service](https://yulinsim.dev/services/iam/#passing-a-role-to-a-service) in the IAM docs.
 
 Delivery uses the delivery stream's `RoleARN`, not the identity that called `PutRecord`. The role
-needs `s3:PutObject` on the destination. Failed writes appear in `getDeliveryFailures()`.
+needs `s3:PutObject` on the destination. Failed writes appear in `getDeliveryFailures()`. The same
+role needs `lambda:InvokeFunction` on a transformation function, unless the processor has a `RoleArn`
+parameter of its own.
+
+A policy can read the delivery stream's tags through `aws:ResourceTag`. `aws:RequestTag` and
+`aws:TagKeys` apply to `CreateDeliveryStream` and `TagDeliveryStream`. Creating a delivery stream with
+tags also needs `firehose:TagDeliveryStream`.
 
 ```typescript sim-firehose-permissions
 /**
@@ -608,12 +803,12 @@ derived from both, as real CloudFormation names one. The name is trimmed to the 
 Firehose allows, and [the CloudFormation docs](https://yulinsim.dev/services/cloudformation/#names-cloudformation-generates "Names CloudFormation generates")
 cover how the two parts share what is left.
 
-`DeliveryStreamEncryptionConfigurationInput` and `DirectPutSourceConfiguration` are recorded against
-the resource as unsimulated, and the delivery stream deploys anyway. The destination properties this
-simulation has no behaviour for go the same way, including `ProcessingConfiguration`,
-`DynamicPartitioningConfiguration`, `DataFormatConversionConfiguration`, `CompressionFormat` and the
-`CloudWatchLoggingOptions` CDK writes into every destination. They are all in
-`stack.ignoredProperties`.
+Lambda processors, prefixes, GZIP compression, dynamic partitioning and a source backup all deploy
+with the behaviour described above. The parts this simulation has no behaviour for are recorded in
+`stack.ignoredProperties`, and the delivery stream deploys without them. They include
+`DeliveryStreamEncryptionConfigurationInput`, `DirectPutSourceConfiguration`,
+`DataFormatConversionConfiguration`, a compression other than GZIP, each unsimulated processor, and
+the `CloudWatchLoggingOptions` CDK writes into every destination.
 
 A `DeliveryStreamType` of `KinesisStreamAsSource` deploys as well. The
 `KinesisStreamSourceConfiguration` names the stream by ARN and the Role to read it as, and a stack
@@ -623,7 +818,9 @@ A delivery stream with an unsupported source or destination is recorded in
 `stack.skippedResources`, while the rest of the stack deploys. This includes destinations other than
 S3 and unsupported source properties such as
 `MSKSourceConfiguration` or `DatabaseSourceConfiguration`. The source property is what the skip is
-decided on, because a template that leaves `DeliveryStreamType` out gets `DirectPut` by default.
+decided on, because a template that leaves `DeliveryStreamType` out gets `DirectPut` by default. A
+transformation function in another account or region, and a prefix this simulation cannot write, skip
+the delivery stream too.
 
 ## SDK interception
 
@@ -733,18 +930,21 @@ console.log(Contents?.length);
 
 ## Supported commands
 
-| Command                  | Notes                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `CreateDeliveryStream`   | A name already in use raises `ResourceInUseException`. Authorizes `iam:PassRole` on each Role it names. |
-| `DeleteDeliveryStream`   | The name is free again at once. Whatever was buffered goes with it.                                     |
-| `ListDeliveryStreams`    | Sorted by name, paged with `Limit` and `ExclusiveStartDeliveryStreamName`.                              |
-| `DescribeDeliveryStream` | Reports the one destination, and a Kinesis source under `Source`.                                       |
-| `PutRecord`              | Records up to 1,000 KiB. Refused on a Kinesis-sourced delivery stream.                                  |
-| `PutRecordBatch`         | Up to 500 records and 4 MiB, and refused on a Kinesis-sourced one too. `FailedPutCount` is always zero. |
+| Command                     | Notes                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `CreateDeliveryStream`      | A name already in use raises `ResourceInUseException`. Authorizes `iam:PassRole` on each Role it names. |
+| `DeleteDeliveryStream`      | The name is free again at once. Whatever was buffered goes with it.                                     |
+| `ListDeliveryStreams`       | Sorted by name, paged with `Limit` and `ExclusiveStartDeliveryStreamName`.                              |
+| `DescribeDeliveryStream`    | Reports the one destination, the version, and a Kinesis source under `Source`.                          |
+| `UpdateDestination`         | Takes `ExtendedS3DestinationUpdate` or `S3DestinationUpdate`, and raises the version by one.            |
+| `PutRecord`                 | Records up to 1,000 KiB. Refused on a Kinesis-sourced delivery stream.                                  |
+| `PutRecordBatch`            | Up to 500 records and 4 MiB, and refused on a Kinesis-sourced one too. `FailedPutCount` is always zero. |
+| `TagDeliveryStream`         | Up to 50 tags on a delivery stream.                                                                     |
+| `UntagDeliveryStream`       | A key the delivery stream has no tag for is passed over.                                                |
+| `ListTagsForDeliveryStream` | Paged with `Limit` and `ExclusiveStartTagKey`.                                                          |
 
-Anything else refuses on send with `SimSdkUnsupportedCommandError`, which covers
-`UpdateDestination`, `StartDeliveryStreamEncryption`, `StopDeliveryStreamEncryption` and the tag
-operations.
+`StartDeliveryStreamEncryption`, `StopDeliveryStreamEncryption` and anything else are refused on send
+with `SimSdkUnsupportedCommandError`.
 
 ## Divergences and limitations
 
@@ -776,28 +976,28 @@ operations.
 - **A delivery stream is `ACTIVE` as soon as it exists.** Real Firehose reports `CREATING` for a
   minute or so, and a status a test has to poll through earns its keep only where something is
   being brought up. `DELETING` is absent for the same reason.
-- **Record transformation is absent.** `ProcessingConfiguration` invoking a Lambda over the buffer
-  is a second delivery path, and it is ignored. A delivery stream declaring one delivers the records
-  as they were put.
-- **Dynamic partitioning is absent.** `DynamicPartitioningConfiguration` derives a partition key
-  from record content through jq or a Lambda. A record's bytes are carried here and never read.
-- **Every Object holds the bytes that were put.** GZIP, Snappy, ZIP, Parquet and ORC all change the
-  bytes in the Object while leaving what a test is checking alone, so `CompressionFormat` and
-  `DataFormatConversionConfiguration` are left out. Every destination reports `UNCOMPRESSED`.
-- **The error output path is unused.** `ErrorOutputPrefix` is read and reported back by
-  `DescribeDeliveryStream`. Writing under it takes a record that failed its own transformation or
-  its own conversion, and both of those are absent.
+- **Lambda and `AppendDelimiterToRecord` are the processors that run.** `MetadataExtraction`,
+  `RecordDeAggregation`, `Decompression` and `CloudWatchLogProcessing` are refused by name at
+  `CreateDeliveryStream`. A partition key can come from a function and never from a jq query. A
+  `!{partitionKeyFromQuery:...}` expression in a deployed template is written into the key as it
+  stands.
+- **A transformation function is in the delivery stream's own account and region.** One anywhere else
+  is refused by name.
+- **Retries of a transformation take no simulated time.** They follow one another at once, and the
+  function's timeout is the one simulated Lambda applies.
+- **Objects are uncompressed or GZIP.** `Snappy`, `ZIP` and `HADOOP_SNAPPY`, and the Parquet and ORC
+  conversion of `DataFormatConversionConfiguration`, are refused by name.
+- **Timestamp patterns take the common letters.** Year, month, day, hour, minute, second, fraction,
+  weekday and AM/PM letters are written. A pattern with another letter (such as a week number or a
+  zone offset) is refused by name.
+- **Dynamic partitions are unlimited.** Real Firehose allows 500 active partitions by default, and
+  sends records past that to the error output.
 - **Server-side encryption is absent.** `DeliveryStreamEncryptionConfigurationInput` is ignored, and
   `Encrypted` is false on every put.
-- **A failed delivery is recorded once.** Real Firehose retries for `DurationInSeconds` and then
-  writes the buffer under the error output prefix. `RetryOptions` is accepted and unused, and a
-  buffer that failed goes straight to `getDeliveryFailures()`.
+- **A failed delivery is recorded once.** Real Firehose goes on retrying a write to S3 for up to 24
+  hours. A buffer that failed here goes straight to `getDeliveryFailures()`.
 - **Throughput is unlimited.** Real Firehose takes a fixed number of records and bytes a second per
   delivery stream, and refuses past that with `ServiceUnavailableException`. Nothing here counts.
   `FailedPutCount` on `PutRecordBatch` is always zero for the same reason. Real Firehose fails one
   record of a batch for throughput limits and internal faults, and both are absent here. The
   per-record response shape is still what a consumer of the response reads.
-- **Tags are accepted and never listed.** `TagDeliveryStream`, `ListTagsForDeliveryStream` and
-  `UntagDeliveryStream` are absent. The `Tags` a template declares go the same way.
-- **A delivery stream cannot be reconfigured.** `UpdateDestination` is absent. The version in an
-  Object key stays at `1` for the life of the delivery stream.

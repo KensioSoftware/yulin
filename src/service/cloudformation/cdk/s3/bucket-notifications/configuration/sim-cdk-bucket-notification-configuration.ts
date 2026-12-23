@@ -33,9 +33,6 @@ export class SimCdkBucketNotificationConfiguration {
 
   /**
    * Read a whole notification configuration.
-   *
-   * A destination group this simulator cannot deliver to is carried through
-   * untouched, so the command refuses it by name rather than dropping it.
    */
   read(
     value: SimCfnTemplateValue | undefined,

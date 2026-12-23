@@ -1,4 +1,6 @@
+import { functionErrorDocument } from "../../lambda/command/invoke/invoke-payload.js";
 import type { JSONValue } from "../../../util/type-guard/json.js";
+import { SimStatesTaskHandlerFailure } from "../error/sim-step-functions.error.js";
 import { simStatesFunctionLocation } from "./sim-states-function-location.js";
 import { SimStatesTaskFunction } from "./sim-states-task-function.js";
 import {
@@ -18,9 +20,8 @@ export interface SimStatesTaskCall {
  * A `Task` state whose work is a Lambda function.
  *
  * The two forms a state invokes a function through agree on everything the
- * invocation itself does. They differ in which function is named, what the
- * state gets back and what a handler raising is called, and a subclass says
- * which.
+ * invocation itself does. They differ in which function is named and what the
+ * state gets back, and a subclass says which.
  *
  * The function is looked up when the task runs rather than when the state
  * machine was created, so an alias moved to another version moves what runs
@@ -53,6 +54,21 @@ export abstract class SimStatesLambdaTarget extends SimStatesTaskTarget {
       payload: call.payload,
       caller: request.caller,
     });
+  }
+
+  /**
+   * A handler raising fails the task under the handler's own error type.
+   *
+   * The cause is the JSON document Lambda answers a failed invocation with. A
+   * workflow reads the handler's message out of it with `States.StringToJson`.
+   */
+  override handlerFailure(error: unknown): Error {
+    const document = functionErrorDocument(error);
+
+    return new SimStatesTaskHandlerFailure(
+      JSON.stringify(document),
+      document.errorType,
+    );
   }
 
   /**

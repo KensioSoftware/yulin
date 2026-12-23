@@ -1,5 +1,5 @@
 import { SimKinesisShardSuccession } from "../../../kinesis/consumer/sim-kinesis-shard-succession.js";
-import type { SimFirehoseSourceRecord } from "../sim-firehose-record-source.js";
+import type { SimFirehoseArrival } from "../../delivery/sim-firehose-delivery.js";
 import {
   SimFirehoseSourceShard,
   type SimFirehoseSourceStream,
@@ -20,7 +20,7 @@ const shardReadLimit = 10_000;
  * and has its children to start on.
  */
 export interface SimFirehoseSourceRead {
-  readonly records: readonly SimFirehoseSourceRecord[];
+  readonly records: readonly SimFirehoseArrival[];
   readonly unfinished: boolean;
 }
 

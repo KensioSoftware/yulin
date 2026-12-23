@@ -76,7 +76,7 @@ export class SimStatesTaskFunction {
     try {
       result = await simFunction.invoke(request.payload, invokedFunctionArn);
     } catch (error) {
-      throw request.target.handlerFailure(error, request.stateName);
+      throw request.target.handlerFailure(error);
     }
 
     return request.target.answer(

@@ -7,9 +7,6 @@ import { tagsPropertyName } from "./sim-cfn-firehose-delivery-stream-property-na
 
 /**
  * The tags a delivery stream Resource is created with.
- *
- * A simulated delivery stream takes them and does not list them back, the same
- * as one created through the SDK.
  */
 export function simCfnFirehoseTags(
   resource: SimCfnResource,

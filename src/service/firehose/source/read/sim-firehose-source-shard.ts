@@ -1,9 +1,7 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimKinesisSucceedingShard } from "../../../kinesis/consumer/sim-kinesis-shard-succession.js";
-import type {
-  SimFirehoseRecordSource,
-  SimFirehoseSourceRecord,
-} from "../sim-firehose-record-source.js";
+import type { SimFirehoseArrival } from "../../delivery/sim-firehose-delivery.js";
+import type { SimFirehoseRecordSource } from "../sim-firehose-record-source.js";
 
 /**
  * The stream a delivery stream reads, and who it reads as.
@@ -21,7 +19,7 @@ export interface SimFirehoseSourceStream {
  * been split or merged.
  */
 export interface SimFirehoseSourceShardRead {
-  readonly records: readonly SimFirehoseSourceRecord[];
+  readonly records: readonly SimFirehoseArrival[];
   readonly children?: readonly SimKinesisSucceedingShard[] | undefined;
 }
 
@@ -78,7 +76,8 @@ export class SimFirehoseSourceShard {
   }
 
   /**
-   * Read up to a limit of records from where the last read left off.
+   * Read up to a limit of records from where the last read left off, as they
+   * reach the delivery stream.
    */
   async read(limit: number): Promise<SimFirehoseSourceShardRead> {
     const { records, caller } = this.source;
@@ -92,12 +91,23 @@ export class SimFirehoseSourceShard {
       { caller },
     );
 
+    const arrivals = read.Records.map((record) => ({
+      recordId: this.shardId + record.SequenceNumber,
+      data: record.Data,
+      kinesis: {
+        shardId: this.shardId,
+        sequenceNumber: record.SequenceNumber,
+        partitionKey: record.PartitionKey,
+        arrivedAt: record.ApproximateArrivalTimestamp,
+      },
+    }));
+
     if (read.NextShardIterator === undefined) {
-      return { records: read.Records, children: read.ChildShards ?? [] };
+      return { records: arrivals, children: read.ChildShards ?? [] };
     }
 
     this.iterator = read.NextShardIterator;
 
-    return { records: read.Records };
+    return { records: arrivals };
   }
 }

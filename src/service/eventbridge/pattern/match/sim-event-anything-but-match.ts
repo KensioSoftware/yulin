@@ -1,9 +1,12 @@
 import type { JSONValue } from "../../../../util/type-guard/json.js";
+import { isRecord } from "../../../../util/type-guard/record.js";
 import {
   eventPatternRefusal,
-  unsimulatedOperatorRefusal,
+  patternString,
 } from "../sim-event-pattern-refusals.js";
+import { SimEventExactMatch } from "./sim-event-exact-match.js";
 import { SimEventPatternMatch } from "./sim-event-pattern-match.js";
+import { eventPatternStringOperators } from "./sim-event-string-operators.js";
 
 /**
  * The operator name real EventBridge gives this match.
@@ -11,83 +14,89 @@ import { SimEventPatternMatch } from "./sim-event-pattern-match.js";
 export const eventPatternAnythingButOperator = "anything-but";
 
 /**
- * The nested forms real EventBridge writes this operator in, which this
- * simulation does not evaluate.
+ * Read a single value, or a list of them, as the list it means.
  */
-const nestedOperators = ["prefix", "suffix", "equals-ignore-case", "wildcard"];
+function membersOf(operand: JSONValue, operator: string): readonly JSONValue[] {
+  const members = Array.isArray(operand) ? operand : [operand];
 
-/**
- * Read the values an anything-but condition excludes.
- *
- * A single value and a list of values are both written, and both mean the
- * same thing, so a single one becomes a list of one. The nested operator forms
- * are refused by name.
- */
-function excludedIn(operand: JSONValue): readonly JSONValue[] {
-  if (Array.isArray(operand)) {
-    if (operand.length === 0) {
-      throw eventPatternRefusal(
-        `${eventPatternAnythingButOperator} match takes at least one value ` +
-          `to exclude, and this one takes none`,
-      );
-    }
-
-    return operand.map(excludedValue);
-  }
-
-  if (operand !== null && typeof operand === "object") {
-    throw nestedFormRefusal(operand);
-  }
-
-  return [operand];
-}
-
-/**
- * Read one member of an anything-but exclusion list.
- *
- * The list holds plain values. A member that is an object is a nested operator
- * form written in the wrong place, and it is refused rather than kept: kept, it
- * would be compared by reference and so exclude nothing, leaving a rule that
- * matches everything it was written to filter.
- */
-function excludedValue(member: JSONValue): JSONValue {
-  if (member !== null && typeof member === "object") {
+  if (members.length === 0) {
     throw eventPatternRefusal(
-      `${eventPatternAnythingButOperator} match excludes plain values, and ` +
-        `this one excludes ${JSON.stringify(member)}`,
+      `${operator} match takes at least one value to exclude, and this one ` +
+        `takes none`,
     );
   }
 
-  return member;
+  return members;
 }
 
 /**
- * Refuse an anything-but written with an operator inside it, naming that
- * operator where it is one EventBridge has.
+ * Read `{"prefix": "init"}` or `{"prefix": ["init", "stop"]}`, written inside
+ * an `anything-but`.
  */
-function nestedFormRefusal(operand: Record<string, JSONValue>): Error {
-  const written = new Set(Object.keys(operand));
-  const nested = nestedOperators.find((operator) => written.has(operator));
+function nestedMatches(
+  operand: Record<string, JSONValue>,
+): readonly SimEventPatternMatch[] {
+  const written = Object.entries(operand);
+  const [name = "", excluded = null] = written[0] ?? [];
+  const read = eventPatternStringOperators.get(name);
 
-  return unsimulatedOperatorRefusal(
-    `${eventPatternAnythingButOperator} with ${nested ?? "a nested operator"}`,
+  if (read === undefined || written.length !== 1) {
+    throw eventPatternRefusal(
+      `${eventPatternAnythingButOperator} match takes one nested operator ` +
+        `out of ${eventPatternStringOperators.keys().toArray().join(", ")}, and this one ` +
+        `takes ${JSON.stringify(operand)}`,
+    );
+  }
+
+  const operator = `${eventPatternAnythingButOperator} with ${name}`;
+
+  return membersOf(excluded, operator).map((member) =>
+    read(patternString(member, operator)),
   );
 }
 
 /**
- * `{"anything-but": "initializing"}`, and the same with a list of values.
+ * Read `"stopped"` or `["stopped", "failed"]`.
+ *
+ * The values are strings or numbers, and a list holds one or the other.
+ */
+function exactMatches(operand: JSONValue): readonly SimEventPatternMatch[] {
+  const members = membersOf(operand, eventPatternAnythingButOperator);
+  const kinds = new Set(members.map((member) => typeof member));
+
+  return members.map((member) => {
+    if (typeof member !== "string" && typeof member !== "number") {
+      throw eventPatternRefusal(
+        `${eventPatternAnythingButOperator} match excludes strings or ` +
+          `numbers, and this one excludes ${JSON.stringify(member)}`,
+      );
+    }
+
+    if (kinds.size > 1) {
+      throw eventPatternRefusal(
+        `${eventPatternAnythingButOperator} match excludes a list of strings ` +
+          `or a list of numbers, and this one mixes them`,
+      );
+    }
+
+    return new SimEventExactMatch(member);
+  });
+}
+
+/**
+ * `{"anything-but": "initializing"}`, the same with a list of values, and
+ * `{"anything-but": {"prefix": "init"}}` with a nested operator.
  *
  * The values are compared exactly, as they are for a plain value written in a
- * pattern, so excluding the string `"5"` does not exclude the number `5`.
+ * pattern. Excluding the string `"5"` does not exclude the number `5`.
  *
  * A field the event does not have is not matched by this. Real EventBridge
- * treats anything-but as a condition on a value, so a missing field fails it
- * rather than passing it for not being one of the excluded values.
+ * treats anything-but as a condition on a value, and a missing field has none.
  */
 export class SimEventAnythingButMatch extends SimEventPatternMatch {
-  private readonly excluded: readonly JSONValue[];
+  private readonly excluded: readonly SimEventPatternMatch[];
 
-  constructor(excluded: readonly JSONValue[]) {
+  private constructor(excluded: readonly SimEventPatternMatch[]) {
     super();
     this.excluded = excluded;
   }
@@ -96,13 +105,15 @@ export class SimEventAnythingButMatch extends SimEventPatternMatch {
    * Read an anything-but condition.
    */
   static of(operand: JSONValue): SimEventAnythingButMatch {
-    return new this(excludedIn(operand));
+    return new this(
+      isRecord(operand) ? nestedMatches(operand) : exactMatches(operand),
+    );
   }
 
   /**
    * Whether a value the event carries is none of the excluded ones.
    */
   matchesValue(value: unknown): boolean {
-    return this.excluded.every((excluded) => excluded !== value);
+    return this.excluded.every((excluded) => !excluded.matchesValue(value));
   }
 }

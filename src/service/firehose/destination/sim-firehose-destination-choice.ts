@@ -1,3 +1,4 @@
+import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import {
   SimFirehoseInvalidArgumentException,
   SimFirehoseUnsimulatedDestination,
@@ -59,6 +60,7 @@ export interface SimFirehoseDestinationInput {
  */
 export function simFirehoseDestinationOf(
   input: SimFirehoseDestinationInput,
+  scope: SimAwsAccountRegionScope,
 ): SimFirehoseS3Destination {
   const unsimulated = Object.entries(input).find(
     ([field, value]) =>
@@ -92,5 +94,5 @@ export function simFirehoseDestinationOf(
     );
   }
 
-  return new SimFirehoseS3Destination(s3);
+  return new SimFirehoseS3Destination(s3, scope);
 }

@@ -35,7 +35,12 @@ export type { SimStatesCatcher } from "./retry/sim-states-catcher.js";
 export type { SimStatesRetrier } from "./retry/sim-states-retrier.js";
 export type { SimStatesTaskHandling } from "./retry/sim-states-task-handling.js";
 export {
+  SimStatesInvalidExecutionInput,
+  SimStatesOversizedInput,
+} from "./error/sim-states-execution-input.error.js";
+export {
   SimStateMachineAlreadyExists,
+  SimStatesDataLimitExceeded,
   SimStatesExecutionAlreadyExists,
   SimStatesIntrinsicFailure,
   SimStatesInvalidDefinition,
