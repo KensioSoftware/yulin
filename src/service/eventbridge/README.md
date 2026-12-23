@@ -94,10 +94,9 @@ threaded through every matcher to save a handful of comparisons.
   conditions. The node holds the "every key matches" rule and the field holds the "any condition
   matches" rule, which is the whole of the and/or behaviour.
 - `match/` holds one class per operator, and `sim-event-pattern-operators.ts` is the table that picks
-  between them. An operator real EventBridge has and this does not is listed by name there, so a
-  pattern using one is refused saying so rather than refused as unrecognised. Which of the two
-  messages a reader gets tells them whether they mistyped an operator or reached for one that is not
-  here yet.
+  between them. A name missing from the table is refused with the name in the message.
+  The string operators are in `match/sim-event-string-operators.ts`, which `anything-but` also reads
+  to nest one.
 
 Matchers take `unknown` for the event value they compare, and narrow it themselves. Event values are
 parsed JSON of no known shape, so the alternative was casting the envelope into a JSON type at the
