@@ -9,6 +9,7 @@ import { parseSimStatesErrorHandling } from "../retry/sim-states-error-handling.
 import { checkSimStatesTaskFields } from "../task/sim-states-task-fields.js";
 import { parseSimStatesTaskResource } from "../task/sim-states-task-resource.js";
 import { checkSimStatesWaitFields } from "../wait/sim-states-wait-fields.js";
+import { checkSimStatesQueryFields } from "./sim-states-query-language.js";
 import { readSimStatesMapState } from "./sim-states-map-parse.js";
 import { readSimStatesParallelState } from "./sim-states-parallel-parse.js";
 import {
@@ -46,6 +47,7 @@ export function parseSimStatesState(
     );
   }
 
+  checkSimStatesQueryFields(name, state);
   checkSimStatesRefusedFields(name, type, state);
   checkSimStatesTransitionFields(name, state);
 
