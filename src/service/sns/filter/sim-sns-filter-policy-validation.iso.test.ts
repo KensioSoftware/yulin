@@ -5,23 +5,19 @@ import {
   simSnsFilteringSubscription,
   simSnsSubscriptionAttributeRefusal,
 } from "../../../../test/sns/filter-fixture.js";
-import {
-  SimSnsInvalidParameterException,
-  SimSnsUnsimulatedInputException,
-} from "../error/sim-sns.error.js";
+import { SimSnsInvalidParameterException } from "../error/sim-sns.error.js";
 
 describe("SNS filter policy validation", () => {
-  it("refuses a cidr match, naming the operator", () => {
-    // Given a policy matching an IP range.
-    const policy = { ip: [{ cidr: "10.0.0.0/24" }] };
+  it("refuses a cidr match on text that is not an IP range", () => {
+    // Given a policy whose range is a host name.
+    const policy = { ip: [{ cidr: "orders.example.com" }] };
 
     // When it is set on a subscription.
     const error = simSnsFilterPolicyRefusal(policy);
 
-    // Then it is refused when it is set rather than accepted and then matching
-    // nothing, which would look like filtering that worked.
-    assertInstanceOf(error, SimSnsUnsimulatedInputException);
-    assertStringIncludes(error.message, "cidr is not simulated");
+    // Then it is refused when it is set, since it could match nothing.
+    assertInstanceOf(error, SimSnsInvalidParameterException);
+    assertStringIncludes(error.message, "cidr takes an IP address range");
   });
 
   it("refuses an operator real SNS does not have", () => {

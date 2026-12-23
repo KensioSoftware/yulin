@@ -6,7 +6,7 @@ import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resour
 import type { SimSnsTopic } from "../../topic/sim-sns-topic.js";
 import { simCfnSnsResourceCreation } from "../sim-cfn-sns-resource-error.js";
 import { snsTopicResourceType } from "../sim-cfn-sns-resource-types.js";
-import type { SimCfnSnsInlineSubscription } from "./sim-cfn-sns-inline-subscriptions.js";
+import { subscribeSimCfnSnsInline } from "./sim-cfn-sns-inline-subscriber.js";
 import { simCfnSnsTopicTags } from "./sim-cfn-sns-topic-property-names.js";
 import { SimCfnSnsTopicProperties } from "./sim-cfn-sns-topic-properties.js";
 
@@ -62,38 +62,16 @@ export class SimCfnSnsTopicCreator {
           `sim SNS topic ${name} after CloudFormation creation`,
         );
 
-        await this.subscribeInline(topic, inline, options);
+        await subscribeSimCfnSnsInline({
+          sns: this.sns,
+          resource,
+          topic,
+          subscriptions: inline,
+          options,
+        });
 
         return topic;
       },
     );
-  }
-
-  /**
-   * Subscribe everything the topic's own `Subscription` list declares.
-   *
-   * They go through Subscribe one after another rather than together, so a
-   * later entry naming an endpoint its protocol cannot reach fails the Resource
-   * with the earlier ones already subscribed, which is what a template asking
-   * for two subscriptions and getting one has to look like.
-   */
-  private async subscribeInline(
-    topic: SimSnsTopic,
-    subscriptions: readonly SimCfnSnsInlineSubscription[],
-    options: SimCfnResourceCallerOptions,
-  ): Promise<void> {
-    for (const subscription of subscriptions) {
-      // oxlint-disable-next-line no-await-in-loop -- one entry at a time, so a refused entry leaves the earlier ones subscribed
-      await this.sns.subscribe(
-        {
-          input: {
-            TopicArn: topic.arn.value,
-            Protocol: subscription.protocol,
-            Endpoint: subscription.endpoint,
-          },
-        },
-        options,
-      );
-    }
   }
 }

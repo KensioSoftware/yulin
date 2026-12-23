@@ -15,6 +15,7 @@ describe("SimCfnSnsTopicName", () => {
     const name = new SimCfnSnsTopicName({
       stackName: "orders-stack",
       logicalId: "OrdersTopic",
+      fifo: false,
     });
 
     // When the generated name is read, then it carries both and a tail, as a
@@ -28,10 +29,12 @@ describe("SimCfnSnsTopicName", () => {
     const noStack = new SimCfnSnsTopicName({
       stackName: undefined,
       logicalId: "OrdersTopic",
+      fifo: false,
     });
     const emptyStackName = new SimCfnSnsTopicName({
       stackName: "",
       logicalId: "OrdersTopic",
+      fifo: false,
     });
 
     // When the generated name is read, then it is the logical ID and a tail
@@ -46,6 +49,7 @@ describe("SimCfnSnsTopicName", () => {
     const name = new SimCfnSnsTopicName({
       stackName: "a".repeat(200),
       logicalId: "OrdersTopicWithARatherLongLogicalIdIndeed".repeat(2),
+      fifo: false,
     });
 
     // When the generated name is read, then it is trimmed to fit, and the
@@ -63,6 +67,7 @@ describe("SimCfnSnsTopicName", () => {
       new SimCfnSnsTopicName({
         stackName: "a".repeat(200),
         logicalId: "OrdersTopicWithARatherLongLogicalIdIndeed".repeat(2),
+        fifo: false,
       }).value,
     );
   });
@@ -76,10 +81,12 @@ describe("SimCfnSnsTopicName", () => {
     const first = new SimCfnSnsTopicName({
       stackName,
       logicalId: `${sharedPrefix}E6CA6235`,
+      fifo: false,
     });
     const second = new SimCfnSnsTopicName({
       stackName,
       logicalId: `${sharedPrefix}1B3D8A07`,
+      fifo: false,
     });
 
     // When both names are read, then they are different names, so the two
@@ -87,5 +94,19 @@ describe("SimCfnSnsTopicName", () => {
     assertStringLength(first.value, 256);
     assertStringLength(second.value, 256);
     assertNotEqual(first.value, second.value);
+  });
+
+  it("ends a FIFO topic's generated name in .fifo", () => {
+    // Given a FIFO topic whose stack name and logical ID need trimming.
+    const name = new SimCfnSnsTopicName({
+      stackName: "a".repeat(300),
+      logicalId: "OrdersTopic",
+      fifo: true,
+    });
+
+    // When the generated name is read, then the suffix fits inside the 256
+    // characters SNS allows.
+    assertStringLength(name.value, 256);
+    assertStringMatches(name.value, /-[\da-f]{12}\.fifo$/);
   });
 });

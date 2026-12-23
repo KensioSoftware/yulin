@@ -150,7 +150,7 @@ describe("SNS topic attribute commands", () => {
     // When each unsimulated attribute is set.
     const refusals = await Promise.all(
       [
-        "FifoTopic",
+        "MaximumMessageSize",
         "KmsMasterKeyId",
         "SignatureVersion",
         "ArchivePolicy",

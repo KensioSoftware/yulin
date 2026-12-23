@@ -1,12 +1,11 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
-import {
-  assertSimSnsMessageWithinLimit,
-  SimSnsPublishedMessage,
-} from "../../message/sim-sns-published-message.js";
+import { assertSimSnsMessageWithinLimit } from "../../message/sim-sns-message-limit.js";
+import { SimSnsPublishedMessage } from "../../message/sim-sns-published-message.js";
 import type { SimSnsOptOutList } from "../../sms/sim-sns-opt-out-list.js";
 import { SimSnsPhoneNumber } from "../../sms/sim-sns-phone-number.js";
 import { SimSnsSentSmsMessage } from "../../sms/sim-sns-sent-sms-message.js";
 import type { SimSnsSentSmsStore } from "../../sms/sim-sns-sent-sms-store.js";
+import { simSnsSmsProtocol } from "../../subscription/sim-sns-subscription-protocol.js";
 import type { SimSnsRequestOptions } from "../sim-sns-request-options.js";
 import type { SimSnsTopicAccess } from "../topic/sim-sns-topic-access.js";
 import { simSnsPublishedMessageInput } from "./sim-sns-publish-input.js";
@@ -67,7 +66,7 @@ export class SimSnsPublishSms {
     const message = SimSnsPublishedMessage.of(
       simSnsPublishedMessageInput(input),
       this.clock.now(),
-    );
+    ).forProtocol(simSnsSmsProtocol);
 
     assertSimSnsMessageWithinLimit(message.byteSize);
 

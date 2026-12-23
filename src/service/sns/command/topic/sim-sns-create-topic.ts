@@ -1,6 +1,7 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import { SimSnsTopic } from "../../topic/sim-sns-topic.js";
-import { SimSnsTopicAttributes } from "../../topic/sim-sns-topic-attributes.js";
+import type { SimSnsTopicAttributes } from "../../topic/sim-sns-topic-attributes.js";
+import { simSnsNewTopicAttributes } from "../../topic/sim-sns-topic-kind.js";
 import { SimSnsTopicName } from "../../topic/sim-sns-topic-name.js";
 import { SimSnsTopicTags } from "../../topic/sim-sns-topic-tags.js";
 import type { SimSnsTopicStore } from "../../topic/sim-sns-topic-store.js";
@@ -62,9 +63,7 @@ export class SimSnsCreateTopic {
     refuseUnsimulatedTopicInput(input);
 
     const name = SimSnsTopicName.required(input.Name);
-    const attributes = SimSnsTopicAttributes.defaults().with(
-      input.Attributes ?? {},
-    );
+    const attributes = simSnsNewTopicAttributes(name, input.Attributes ?? {});
     const tags = SimSnsTopicTags.fromInput(input.Tags);
 
     simSnsAuthorizeCreateTopic(this.access, name.value, input.Tags, options);

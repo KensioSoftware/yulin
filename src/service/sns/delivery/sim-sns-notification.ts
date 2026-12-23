@@ -28,6 +28,10 @@ const notificationType = "Notification";
 export interface SimSnsNotificationFields {
   readonly type: string;
   readonly messageId: string;
+
+  /** The place a FIFO topic gave the message, absent for a standard topic. */
+  readonly sequenceNumber: string | undefined;
+
   readonly topicArn: string;
   readonly subject: string | undefined;
   readonly message: string;
@@ -89,6 +93,7 @@ export class SimSnsNotification {
     return {
       type: notificationType,
       messageId,
+      sequenceNumber: this.message.ordering.sequenceNumber,
       topicArn,
       subject,
       message,

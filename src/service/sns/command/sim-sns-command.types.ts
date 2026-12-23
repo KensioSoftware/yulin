@@ -30,6 +30,14 @@ export type {
   SimUntagResourceCommandOutput,
 } from "./topic/topic.command.js";
 export type {
+  SimSnsAddPermissionCommand,
+  SimSnsAddPermissionCommandInput,
+  SimSnsAddPermissionCommandOutput,
+  SimSnsRemovePermissionCommand,
+  SimSnsRemovePermissionCommandInput,
+  SimSnsRemovePermissionCommandOutput,
+} from "./topic/permission.command.js";
+export type {
   SimGetSubscriptionAttributesCommand,
   SimGetSubscriptionAttributesCommandInput,
   SimGetSubscriptionAttributesCommandOutput,

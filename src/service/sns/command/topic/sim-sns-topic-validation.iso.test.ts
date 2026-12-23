@@ -17,20 +17,20 @@ import {
 } from "../../error/sim-sns.error.js";
 
 describe("SNS topic validation", () => {
-  it("refuses a FIFO topic name", async () => {
+  it("refuses a FIFO topic name without the FifoTopic attribute", async () => {
     // Given a simulated AWS.
     const simAws = new SimAws();
 
-    // When a FIFO topic is asked for.
+    // When a topic is named as a FIFO topic and not asked for as one.
     const error = await assertThrowsErrorAsync(async () => {
       await simAws
         .sns()
         .createTopic(new CreateTopicCommand({ Name: "orders.fifo" }));
     });
 
-    // Then it is refused rather than created as a standard topic.
-    assertInstanceOf(error, SimSnsUnsimulatedInputException);
-    assertStringIncludes(error.message, "FIFO");
+    // Then it is refused, as real SNS refuses it.
+    assertInstanceOf(error, SimSnsInvalidParameterException);
+    assertStringIncludes(error.message, "FifoTopic");
   });
 
   it("refuses a topic name real SNS would refuse", async () => {

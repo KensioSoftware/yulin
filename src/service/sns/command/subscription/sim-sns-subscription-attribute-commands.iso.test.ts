@@ -79,22 +79,20 @@ describe("SNS subscription attribute commands", () => {
       }),
     );
 
-    // When a dead-letter queue is set on it.
+    // When a delivery policy is set on it.
     const error = await assertThrowsErrorAsync(async () => {
       await simAws.sns().setSubscriptionAttributes(
         new SetSubscriptionAttributesCommand({
           SubscriptionArn: subscriptionArn,
-          AttributeName: "RedrivePolicy",
-          AttributeValue: JSON.stringify({
-            deadLetterTargetArn: "arn:aws:sqs:us-east-1:888888888888:dead",
-          }),
+          AttributeName: "DeliveryPolicy",
+          AttributeValue: JSON.stringify({ healthyRetryPolicy: {} }),
         }),
       );
     });
 
     // Then it is refused with its reason, and what was already set stands.
     assertInstanceOf(error, SimSnsUnsimulatedInputException);
-    assertStringIncludes(error.message, "dead-letter queues are not simulated");
+    assertStringIncludes(error.message, "DeliveryPolicy is not simulated");
     await assertRawMessageDelivery(simAws, subscriptionArn, "true");
   });
 

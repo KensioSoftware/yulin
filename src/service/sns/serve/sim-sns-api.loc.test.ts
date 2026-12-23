@@ -46,7 +46,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 
 import { SimAwsLocalServer } from "../../../serve/index.js";
 import { SimAws } from "../../aws/sim-aws.js";
-import { simSnsQueuePolicy } from "../../../../test/sns/subscription-fixture.js";
+import { simSnsQueuePolicy } from "../../../../test/sns/queue-fixture.js";
 
 /**
  * Simulated SNS reached over a port by a real client, which is the shape a
