@@ -1,14 +1,19 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
-import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import type { SimIamConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
 import type { SimSecretsManagerSecret } from "../../secret/sim-secrets-manager-secret.js";
+import { authorizeSecretsManagerRequest } from "./sim-secrets-manager-request-authorization.js";
+import {
+  simSecretsManagerResourcePolicies,
+  simSecretsManagerSecretConditions,
+} from "./sim-secrets-manager-secret-access.js";
 
 /**
  * The resource an operation with no particular secret authorizes against.
  *
- * Real Secrets Manager gives ListSecrets no resource-level permissions, so a
- * policy allowing it has to use a resource of `*`. Authorizing against `*`
+ * Real Secrets Manager gives ListSecrets, BatchGetSecretValue and
+ * GetRandomPassword no resource-level permissions. A policy allowing one has
+ * to use a resource of `*`. Authorizing against `*`
  * here is what makes a policy naming individual secret ARNs fail the same way
  * it would on real AWS.
  */
@@ -36,7 +41,8 @@ export class SimSecretsManagerAuthorizer {
   /**
    * Ensure the caller may perform an action on one secret.
    *
-   * A request setting tags carries them as conditions.
+   * The secret's resource policy is part of the decision. A request's own
+   * condition values, such as the tags it sets, come in as conditions.
    */
   authorizeSecret(
     action: string,
@@ -44,36 +50,59 @@ export class SimSecretsManagerAuthorizer {
     caller?: SimAwsCaller,
     conditions?: SimIamConditions,
   ): void {
-    this.authorizeResource(action, secret.arn.value, caller, conditions);
+    authorizeSecretsManagerRequest(this.iam, {
+      action,
+      resource: secret.arn.value,
+      caller,
+      conditionContext: {
+        ...simSecretsManagerSecretConditions(secret),
+        ...conditions,
+      },
+      resourcePolicies: simSecretsManagerResourcePolicies(secret),
+    });
+  }
+
+  /**
+   * Ensure the caller may take every action creating a secret needs.
+   *
+   * The secret has no resource policy yet, and real Secrets Manager supplies
+   * no secretsmanager:SecretId for it.
+   */
+  authorizeNewSecret(
+    actions: readonly string[],
+    secret: SimSecretsManagerSecret,
+    caller: SimAwsCaller | undefined,
+    conditionContext: SimIamConditions,
+  ): void {
+    for (const action of actions) {
+      authorizeSecretsManagerRequest(this.iam, {
+        action,
+        resource: secret.arn.value,
+        caller,
+        conditionContext,
+      });
+    }
   }
 
   /**
    * Ensure the caller may perform an action that names no particular secret.
    */
   authorizeAny(action: string, caller?: SimAwsCaller): void {
-    this.authorizeResource(action, anyResource, caller);
+    authorizeSecretsManagerRequest(this.iam, {
+      action,
+      resource: anyResource,
+      caller,
+    });
   }
 
-  private authorizeResource(
-    action: string,
-    resource: string,
-    caller: SimAwsCaller | undefined,
-    conditionContext?: SimIamConditions,
-  ): void {
-    const decision = this.iam.authorize({
-      action,
-      resource,
+  /**
+   * Ensure the caller may invoke the function it asks to rotate a secret.
+   */
+  authorizeRotationFunction(functionArn: string, caller?: SimAwsCaller): void {
+    authorizeSecretsManagerRequest(this.iam, {
+      action: "lambda:InvokeFunction",
+      resource: functionArn,
       caller,
-      conditionContext,
     });
-
-    if (decision.isDenied) {
-      throw new SimIamAccessDenied({
-        principal: decision.caller.principal,
-        reason: decision.denialReason,
-        action,
-        resource,
-      });
-    }
   }
 }

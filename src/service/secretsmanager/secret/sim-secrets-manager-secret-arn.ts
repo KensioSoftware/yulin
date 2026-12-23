@@ -8,15 +8,12 @@ import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-
 const suffixAlphabet =
   // oxlint-disable-next-line no-secrets/no-secrets -- an alphabet, not a secret.
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-export const secretArnSuffixLength = 6;
+const secretArnSuffixLength = 6;
 
 /**
- * A name already carrying something shaped like an ARN suffix.
- *
- * This is the pattern that makes a partial ARN ambiguous, so both ARN building
- * and secret name validation need it.
+ * An ARN resource part that ends the way a full secret ARN does.
  */
-export const secretArnSuffixPattern = /-[\dA-Za-z]{6}$/;
+const secretArnSuffixPattern = /-[\dA-Za-z]{6}$/;
 
 /**
  * Six random characters, as real Secrets Manager appends to every secret ARN.
@@ -73,9 +70,15 @@ export class SimSecretsManagerSecretArn {
    * Whether a resource part from a full or partial ARN names this secret.
    *
    * A full ARN carries the suffix and a partial ARN does not, and both are
-   * valid ways to name a secret on real AWS.
+   * valid ways to name a secret on real AWS. A resource part ending in a
+   * hyphen and six characters reads as a full ARN. The partial ARN of a secret
+   * called `app-secret` therefore finds nothing, which is why AWS advises
+   * against such names.
    */
   matchesResource(resource: string): boolean {
-    return resource === this.suffixedName || resource === this.name;
+    return (
+      resource === this.suffixedName ||
+      (resource === this.name && !secretArnSuffixPattern.test(resource))
+    );
   }
 }

@@ -1,14 +1,9 @@
 import { SimSecretsManagerInvalidRequestException } from "../error/sim-secrets-manager.error.js";
+import type { SimSecretsManagerRotation } from "../rotation/sim-secrets-manager-rotation.js";
+import type { SimSecretsManagerResourcePolicy } from "./sim-secrets-manager-resource-policy.js";
 import type { SimSecretsManagerSecretArn } from "./sim-secrets-manager-secret-arn.js";
+import type { SimSecretsManagerTag } from "./sim-secrets-manager-secret-tags.js";
 import { SimSecretsManagerSecretVersions } from "./sim-secrets-manager-secret-versions.js";
-
-/**
- * A tag on a simulated secret, in the shape the SDK carries it.
- */
-export interface SimSecretsManagerTag {
-  readonly Key?: string | undefined;
-  readonly Value?: string | undefined;
-}
 
 interface SimSecretsManagerSecretProperties {
   readonly arn: SimSecretsManagerSecretArn;
@@ -44,6 +39,21 @@ export class SimSecretsManagerSecret {
 
   public tags: readonly SimSecretsManagerTag[];
   public lastChangedDate: Date;
+
+  /**
+   * The day the secret's value was last read. Undefined until it is.
+   */
+  public lastAccessedDate: Date | undefined;
+
+  /**
+   * The policy attached with PutResourcePolicy.
+   */
+  public resourcePolicy: SimSecretsManagerResourcePolicy | undefined;
+
+  /**
+   * How the secret rotates. Undefined until RotateSecret configures it.
+   */
+  public rotation: SimSecretsManagerRotation | undefined;
 
   private scheduledDeletionDate: Date | undefined;
 
@@ -81,7 +91,7 @@ export class SimSecretsManagerSecret {
    * Schedule the secret for deletion after a recovery window.
    */
   scheduleDeletion(deletionDate: Date): void {
-    if (this.scheduledDeletionDate !== undefined) {
+    if (this.isScheduledForDeletion) {
       throw new SimSecretsManagerInvalidRequestException(
         `Secret ${this.arn.value} is already scheduled for deletion`,
       );
@@ -108,7 +118,7 @@ export class SimSecretsManagerSecret {
    * recovery window a recovery window.
    */
   requireNotScheduledForDeletion(): void {
-    if (this.scheduledDeletionDate === undefined) {
+    if (!this.isScheduledForDeletion) {
       return;
     }
 

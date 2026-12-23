@@ -6,7 +6,6 @@ import { SimDynamoDb as SimDynamoDatabase } from "../../dynamodb/index.js";
 import { SimFirehose } from "../../firehose/index.js";
 import { SimGlue } from "../../glue/index.js";
 import { SimKinesis } from "../../kinesis/index.js";
-import { SimSecretsManager } from "../../secretsmanager/index.js";
 import { SimSqs } from "../../sqs/index.js";
 import { SimSsm } from "../../ssm/index.js";
 import type { SimAwsAccountServiceCache } from "./sim-aws-account-service-cache.js";
@@ -109,14 +108,6 @@ export class SimAwsSelfContainedServiceBuilder {
    */
   createGlue(scope: SimAwsAccountRegionContainer): SimGlue {
     return new SimGlue(this.scoped(scope));
-  }
-
-  /**
-   * Create simulated Secrets Manager for an Account Region scope, whose secret
-   * values are encrypted through that same scope's simulated KMS.
-   */
-  createSecretsManager(scope: SimAwsAccountRegionContainer): SimSecretsManager {
-    return new SimSecretsManager({ ...this.scoped(scope), kms: scope.kms() });
   }
 
   /**

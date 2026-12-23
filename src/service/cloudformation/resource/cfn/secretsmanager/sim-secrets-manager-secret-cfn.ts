@@ -3,29 +3,33 @@ import type { SimCfnTemplateValue } from "../../../template/value/sim-cfn-templa
 import type { SimCfnResourceValueAdapter } from "../sim-cfn-resource-value-adapter.js";
 
 interface SimSecretsManagerSecretCfnProperties {
+  readonly resourceType: string;
   readonly secret: SimSecretsManagerSecret;
 }
 
 /**
- * CloudFormation-facing values for a simulated Secrets Manager secret.
+ * CloudFormation-facing values for a simulated Secrets Manager secret, and for
+ * the Resources that set something on one.
  */
 export class SimSecretsManagerSecretCfn implements SimCfnResourceValueAdapter {
+  private readonly resourceType: string;
   private readonly secret: SimSecretsManagerSecret;
 
   constructor(properties: SimSecretsManagerSecretCfnProperties) {
+    this.resourceType = properties.resourceType;
     this.secret = properties.secret;
   }
 
   /**
-   * AWS::SecretsManager::Secret Ref returns the full secret ARN, random
-   * suffix and all, which is what makes a Ref usable as a SecretId.
+   * Ref returns the full secret ARN for every AWS::SecretsManager::* type. The
+   * ARN includes the random suffix, and works as a SecretId.
    */
   refValue(): SimCfnTemplateValue {
     return this.secret.arn.value;
   }
 
   /**
-   * AWS::SecretsManager::Secret attributes supported by the simulator.
+   * The one attribute each AWS::SecretsManager::* type has.
    */
   attributeValue(attributeName: string): SimCfnTemplateValue {
     switch (attributeName) {
@@ -34,7 +38,7 @@ export class SimSecretsManagerSecretCfn implements SimCfnResourceValueAdapter {
       }
       default: {
         throw new Error(
-          `Unsupported AWS::SecretsManager::Secret attribute ${attributeName}`,
+          `Unsupported ${this.resourceType} attribute ${attributeName}`,
         );
       }
     }

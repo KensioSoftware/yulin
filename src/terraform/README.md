@@ -166,19 +166,17 @@ which is a wider input than the plan path `deployPlan` takes.
 ### A service refuses properties it cannot act on
 
 Simulated SNS refuses `Tags`, because nothing it models reads a topic tag. It refuses `FifoTopic`
-even when false. Simulated Secrets Manager refuses a Secret carrying no value, and Terraform keeps
-the value in a separate `aws_secretsmanager_secret_version`. CloudWatch Logs refuses a retention of
+even when false. CloudWatch Logs refuses a retention of
 0 (Terraform's spelling of "never expire").
 
 Each of these would fail the whole Stack. A mapping therefore has to know what its target service
 accepts, and that is per-type work on top of the rename. Where the service requires a property the
 plan could not resolve, the mapping names it under `requires`, and settling leaves the resource out.
 
-One case is still open. A property that arrives through a fold cannot be settled on, because folding
+A property that arrives through a fold cannot be settled on, because folding
 runs after the set is settled and a fold's parent has to be in the template before it has anywhere
 to merge. A Secret whose `aws_secretsmanager_secret_version` is missing or unresolved is created
-without a value, and simulated Secrets Manager refuses that. Closing it means settling the folds
-along with the Resources they configure, which is the same fixed point run over a wider set.
+without a value. Reading it fails until something writes one.
 
 ### CloudFormation cannot always hold what Terraform holds
 

@@ -10,6 +10,7 @@ import {
   simAwsEventBridgeDeliveryTargets,
   simAwsRekognitionImages,
   simAwsSchedulerDeliveryTargets,
+  simAwsSecretsManagerCollaborators,
   simAwsStatesTaskTargets,
 } from "./sim-aws-cross-account-collaborators.js";
 import { SimCloudFormation } from "../../cloudformation/index.js";
@@ -29,6 +30,7 @@ import { SimPersonalize } from "../../personalize/index.js";
 import { SimRekognition } from "../../rekognition/index.js";
 import { SimS3 } from "../../s3/sim-s3.js";
 import { SimScheduler } from "../../scheduler/index.js";
+import { SimSecretsManager } from "../../secretsmanager/index.js";
 import { SimSesV2 } from "../../ses/index.js";
 import { SimStepFunctions } from "../../stepfunctions/index.js";
 import { SimS3StatesDefinitionStore } from "../../stepfunctions/definition/store/sim-s3-states-definition-store.js";
@@ -246,6 +248,25 @@ export class SimAwsAccountRegionServiceBuilder {
       iam: this.accountServices.createIam(scope),
       background: this.background,
       notificationDestinations: simAwsS3NotificationDestinations(this.simAws),
+    });
+  }
+
+  /**
+   * Create simulated Secrets Manager for an Account Region scope.
+   *
+   * Secret values are encrypted through that same scope's simulated KMS. A
+   * rotation function and a secret shared from another Account can each be
+   * outside the scope, and come from the whole simulation.
+   */
+  createSecretsManager(scope: SimAwsAccountRegionContainer): SimSecretsManager {
+    return new SimSecretsManager({
+      ...this.scoped(scope),
+      ...simAwsSecretsManagerCollaborators(
+        this.simAws,
+        scope.accountRegionScope,
+        this.defaultCaller,
+      ),
+      kms: scope.kms(),
     });
   }
 

@@ -15,7 +15,10 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
-import { SimSecretsManagerInvalidParameterException } from "../../error/sim-secrets-manager.error.js";
+import {
+  SimSecretsManagerInvalidNextTokenException,
+  SimSecretsManagerInvalidParameterException,
+} from "../../error/sim-secrets-manager.error.js";
 import type { SimSecretsManagerSecretListEntry } from "./secret.command.js";
 
 async function simAwsWithSecrets(...names: readonly string[]): Promise<SimAws> {
@@ -162,24 +165,7 @@ describe("Secrets Manager ListSecrets", () => {
     );
 
     // Then it is refused rather than quietly starting from the beginning.
-    assertInstanceOf(error, SimSecretsManagerInvalidParameterException);
-  });
-
-  it("refuses filters, which are not simulated", async () => {
-    // Given a simulated AWS.
-    const simAws = await simAwsWithSecrets("only");
-
-    // When a filter is supplied.
-    const error = await assertThrowsErrorAsync(async () =>
-      simAws.secretsManager().listSecrets(
-        new ListSecretsCommand({
-          Filters: [{ Key: "name", Values: ["only"] }],
-        }),
-      ),
-    );
-
-    // Then it is refused rather than quietly returning an unfiltered list.
-    assertInstanceOf(error, SimSecretsManagerInvalidParameterException);
+    assertInstanceOf(error, SimSecretsManagerInvalidNextTokenException);
   });
 
   it("refuses a continuation token past the end of the list", async () => {
@@ -195,37 +181,7 @@ describe("Secrets Manager ListSecrets", () => {
     );
 
     // Then it is refused rather than answered with an empty page.
-    assertInstanceOf(error, SimSecretsManagerInvalidParameterException);
-  });
-
-  it("refuses a sort order, which is not simulated", async () => {
-    // Given a simulated AWS.
-    const simAws = await simAwsWithSecrets("only");
-
-    // When a sort order is supplied.
-    const error = await assertThrowsErrorAsync(async () =>
-      simAws
-        .secretsManager()
-        .listSecrets(new ListSecretsCommand({ SortOrder: "desc" })),
-    );
-
-    // Then it is refused.
-    assertInstanceOf(error, SimSecretsManagerInvalidParameterException);
-  });
-
-  it("refuses a sort field, which is not simulated", async () => {
-    // Given a simulated AWS.
-    const simAws = await simAwsWithSecrets("only");
-
-    // When a sort field is supplied.
-    const error = await assertThrowsErrorAsync(async () =>
-      simAws
-        .secretsManager()
-        .listSecrets(new ListSecretsCommand({ SortBy: "name" })),
-    );
-
-    // Then it is refused rather than quietly returning creation order.
-    assertInstanceOf(error, SimSecretsManagerInvalidParameterException);
+    assertInstanceOf(error, SimSecretsManagerInvalidNextTokenException);
   });
 
   it("lists nothing in an empty scope", async () => {

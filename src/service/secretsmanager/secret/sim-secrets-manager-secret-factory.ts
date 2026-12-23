@@ -1,9 +1,7 @@
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
-import {
-  SimSecretsManagerSecret,
-  type SimSecretsManagerTag,
-} from "./sim-secrets-manager-secret.js";
+import { SimSecretsManagerSecret } from "./sim-secrets-manager-secret.js";
+import type { SimSecretsManagerTag } from "./sim-secrets-manager-secret-tags.js";
 import { SimSecretsManagerSecretArn } from "./sim-secrets-manager-secret-arn.js";
 import { SimSecretsManagerSecretName } from "./sim-secrets-manager-secret-name.js";
 

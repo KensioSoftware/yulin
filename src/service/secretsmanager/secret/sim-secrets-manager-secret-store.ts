@@ -98,15 +98,19 @@ export class SimSecretsManagerSecretStore {
    * Resolve a SecretId in any of the forms real Secrets Manager accepts.
    */
   find(secretId: string): SimSecretsManagerSecret | undefined {
-    const resource = this.secretIds.resolveResource(secretId);
+    const reference = this.secretIds.resolve(secretId);
 
-    if (resource === undefined) {
+    if (reference === undefined) {
       return undefined;
+    }
+
+    if ("name" in reference) {
+      return this.findByName(reference.name);
     }
 
     return this.secrets
       .values()
-      .find((secret) => secret.arn.matchesResource(resource));
+      .find((secret) => secret.arn.matchesResource(reference.resource));
   }
 
   /**
@@ -165,6 +169,21 @@ export class SimSecretsManagerSecretStore {
 
     throw new SimSecretsManagerResourceExistsException(
       `The secret '${name}' already exists`,
+    );
+  }
+
+  /**
+   * Find a secret by friendly name.
+   *
+   * Simulated ECS asks for a secret by the resource part of its ARN, suffix
+   * included. A secret of exactly the name asked for comes first.
+   */
+  private findByName(name: string): SimSecretsManagerSecret | undefined {
+    const secrets = this.all;
+
+    return (
+      secrets.find((secret) => secret.name === name) ??
+      secrets.find((secret) => secret.arn.suffixedName === name)
     );
   }
 }

@@ -10,22 +10,21 @@ import type { SimIamInterServiceAuthZ } from "../iam/authorize/sim-iam-inter-ser
 import { simIamInRegion } from "../iam/authorize/sim-iam-region-auth-z.js";
 import { SimKms } from "../kms/index.js";
 import { SimSecretsManagerCfnResourceFactory } from "./cfn/sim-cfn-secrets-manager-resource-factory.js";
-import { SimSecretsManagerAuthorizer } from "./command/authorize/sim-secrets-manager-authorizer.js";
-import { SimSecretsManagerLifecycleCommands } from "./command/secret/sim-secrets-manager-lifecycle-commands.js";
-import { SimSecretsManagerListSecrets } from "./command/secret/sim-secrets-manager-list-secrets.js";
-import { SimSecretsManagerSecretCommands } from "./command/secret/sim-secrets-manager-secret-commands.js";
-import { SimSecretsManagerUpdateSecret } from "./command/secret/sim-secrets-manager-update-secret.js";
+import { SimSecretsManagerCommandHandlers } from "./command/sim-secrets-manager-command-handlers.js";
 import type * as simSecretsManagerCommands from "./command/sim-secrets-manager-command.types.js";
-import { SimSecretsManagerValueCommands } from "./command/value/sim-secrets-manager-value-commands.js";
+import {
+  SimSecretsManagerNoRotationFunctions,
+  type SimSecretsManagerRotationFunctions,
+} from "./rotation/sim-secrets-manager-rotation-functions.js";
+import { SimSecretsManagerAdministration } from "./sim-secrets-manager-administration.js";
 import type { SimSecretsManagerSecret } from "./secret/sim-secrets-manager-secret.js";
-import { SimSecretsManagerSecretExpiry } from "./secret/sim-secrets-manager-secret-expiry.js";
-import { SimSecretsManagerSecretFactory } from "./secret/sim-secrets-manager-secret-factory.js";
 import { SimSecretsManagerSecretStore } from "./secret/sim-secrets-manager-secret-store.js";
-import { simSecretsManagerTagConditionIam } from "./secret/sim-secrets-manager-resource-tags.js";
 import type { SimSecretsManagerKmsCrypto } from "./secret/sim-secrets-manager-kms-crypto.js";
-import { SimSecretsManagerValueEncryption } from "./secret/sim-secrets-manager-value-encryption.js";
-import { SimSecretsManagerVersionWriter } from "./secret/sim-secrets-manager-version-writer.js";
 import { SimSecretsManagerSdkCommandRouter } from "./sdk/sim-secrets-manager-sdk-command-router.js";
+import {
+  type SimSecretsManagerSecretOwners,
+  SimSecretsManagerNoOtherOwners,
+} from "./sdk/sim-secrets-manager-secret-owners.js";
 
 export interface SimSecretsManagerRequestOptions {
   readonly caller?: SimAwsCaller;
@@ -42,6 +41,17 @@ interface SimSecretsManagerProperties {
    * still encrypts rather than quietly storing secrets in the clear.
    */
   readonly kms?: SimSecretsManagerKmsCrypto;
+
+  /**
+   * The Lambda functions a secret can be rotated with. A standalone
+   * SimSecretsManager has none.
+   */
+  readonly rotationFunctions?: SimSecretsManagerRotationFunctions;
+
+  /**
+   * Finds the Secrets Manager holding a secret another Account owns.
+   */
+  readonly secretOwners?: SimSecretsManagerSecretOwners;
 }
 
 /**
@@ -51,23 +61,24 @@ interface SimSecretsManagerProperties {
  * Secrets are scoped to an account and region, as they are on real AWS: a
  * secret name is unique within one of those scopes and nowhere wider.
  */
-export class SimSecretsManager {
+export class SimSecretsManager extends SimSecretsManagerAdministration {
+  protected readonly commands: SimSecretsManagerCommandHandlers;
+  protected readonly background: BackgroundScheduler;
+
   private readonly secrets: SimSecretsManagerSecretStore;
-  private readonly secretCommands: SimSecretsManagerSecretCommands;
-  private readonly updateSecretCommand: SimSecretsManagerUpdateSecret;
-  private readonly lifecycleCommands: SimSecretsManagerLifecycleCommands;
-  private readonly listSecretsCommand: SimSecretsManagerListSecrets;
-  private readonly valueCommands: SimSecretsManagerValueCommands;
-  private readonly background: BackgroundScheduler;
-  private readonly sdkRouter = new SimSecretsManagerSdkCommandRouter(this);
+  private readonly sdkRouter: SimSecretsManagerSdkCommandRouter;
   private readonly cfnFactory = new SimSecretsManagerCfnResourceFactory({
     secretsManager: this,
   });
 
   constructor(properties: SimSecretsManagerProperties = {}) {
+    super();
+
     const {
       accountRegionScope = simAwsAccountRegionScopeFactory.make(),
       background = new BackgroundTasks(),
+      rotationFunctions = new SimSecretsManagerNoRotationFunctions(),
+      secretOwners = new SimSecretsManagerNoOtherOwners(),
     } = properties;
 
     const iam = simIamInRegion(properties.iam, accountRegionScope.regionName);
@@ -75,51 +86,17 @@ export class SimSecretsManager {
     const { kms = new SimKms({ accountRegionScope, iam, background }) } =
       properties;
 
-    this.secrets = new SimSecretsManagerSecretStore({ accountRegionScope });
-    const authorizer = new SimSecretsManagerAuthorizer({
-      iam: simSecretsManagerTagConditionIam(iam, this.secrets),
-    });
-    const encryption = new SimSecretsManagerValueEncryption({ kms });
-    const versionWriter = new SimSecretsManagerVersionWriter({
-      clock: background,
-      encryption,
-    });
-
     this.background = background;
-    this.secretCommands = new SimSecretsManagerSecretCommands({
+    this.secrets = new SimSecretsManagerSecretStore({ accountRegionScope });
+    this.commands = new SimSecretsManagerCommandHandlers({
+      accountRegionScope,
       secrets: this.secrets,
-      secretFactory: new SimSecretsManagerSecretFactory({
-        accountRegionScope,
-        clock: background,
-      }),
-      versionWriter,
-      authorizer,
+      iam,
+      kms,
+      background,
+      rotationFunctions,
     });
-    this.updateSecretCommand = new SimSecretsManagerUpdateSecret({
-      secrets: this.secrets,
-      versionWriter,
-      authorizer,
-      clock: background,
-    });
-    this.lifecycleCommands = new SimSecretsManagerLifecycleCommands({
-      secrets: this.secrets,
-      expiry: new SimSecretsManagerSecretExpiry({
-        secrets: this.secrets,
-        background,
-      }),
-      authorizer,
-      clock: background,
-    });
-    this.listSecretsCommand = new SimSecretsManagerListSecrets({
-      secrets: this.secrets,
-      authorizer,
-    });
-    this.valueCommands = new SimSecretsManagerValueCommands({
-      secrets: this.secrets,
-      versionWriter,
-      encryption,
-      authorizer,
-    });
+    this.sdkRouter = new SimSecretsManagerSdkCommandRouter(this, secretOwners);
   }
 
   /**
@@ -140,7 +117,7 @@ export class SimSecretsManager {
     options?: SimSecretsManagerRequestOptions,
   ): Promise<simSecretsManagerCommands.SimCreateSecretCommandOutput> {
     await this.background.sequence();
-    return await this.secretCommands.create(command, options);
+    return await this.commands.secret.create(command, options);
   }
 
   /**
@@ -151,7 +128,7 @@ export class SimSecretsManager {
     options?: SimSecretsManagerRequestOptions,
   ): Promise<simSecretsManagerCommands.SimDescribeSecretCommandOutput> {
     await this.background.sequence();
-    return this.secretCommands.describe(command, options);
+    return this.commands.secret.describe(command, options);
   }
 
   /**
@@ -162,7 +139,7 @@ export class SimSecretsManager {
     options?: SimSecretsManagerRequestOptions,
   ): Promise<simSecretsManagerCommands.SimUpdateSecretCommandOutput> {
     await this.background.sequence();
-    return await this.updateSecretCommand.handle(command, options);
+    return await this.commands.update.handle(command, options);
   }
 
   /**
@@ -173,7 +150,7 @@ export class SimSecretsManager {
     options?: SimSecretsManagerRequestOptions,
   ): Promise<simSecretsManagerCommands.SimListSecretsCommandOutput> {
     await this.background.sequence();
-    return this.listSecretsCommand.handle(command, options);
+    return this.commands.list.handle(command, options);
   }
 
   /**
@@ -184,7 +161,7 @@ export class SimSecretsManager {
     options?: SimSecretsManagerRequestOptions,
   ): Promise<simSecretsManagerCommands.SimGetSecretValueCommandOutput> {
     await this.background.sequence();
-    return await this.valueCommands.get(command, options);
+    return await this.commands.value.get(command, options);
   }
 
   /**
@@ -195,7 +172,7 @@ export class SimSecretsManager {
     options?: SimSecretsManagerRequestOptions,
   ): Promise<simSecretsManagerCommands.SimPutSecretValueCommandOutput> {
     await this.background.sequence();
-    return await this.valueCommands.put(command, options);
+    return await this.commands.value.put(command, options);
   }
 
   /**
@@ -206,7 +183,7 @@ export class SimSecretsManager {
     options?: SimSecretsManagerRequestOptions,
   ): Promise<simSecretsManagerCommands.SimDeleteSecretCommandOutput> {
     await this.background.sequence();
-    return this.lifecycleCommands.delete(command, options);
+    return this.commands.lifecycle.delete(command, options);
   }
 
   /**
@@ -217,7 +194,40 @@ export class SimSecretsManager {
     options?: SimSecretsManagerRequestOptions,
   ): Promise<simSecretsManagerCommands.SimRestoreSecretCommandOutput> {
     await this.background.sequence();
-    return this.lifecycleCommands.restore(command, options);
+    return this.commands.lifecycle.restore(command, options);
+  }
+
+  /**
+   * Handle a BatchGetSecretValue Command from the SDK.
+   */
+  async batchGetSecretValue(
+    command: simSecretsManagerCommands.SimBatchGetSecretValueCommand,
+    options?: SimSecretsManagerRequestOptions,
+  ): Promise<simSecretsManagerCommands.SimBatchGetSecretValueCommandOutput> {
+    await this.background.sequence();
+    return await this.commands.batch.handle(command, options);
+  }
+
+  /**
+   * Handle a ListSecretVersionIds Command from the SDK.
+   */
+  async listSecretVersionIds(
+    command: simSecretsManagerCommands.SimListSecretVersionIdsCommand,
+    options?: SimSecretsManagerRequestOptions,
+  ): Promise<simSecretsManagerCommands.SimListSecretVersionIdsCommandOutput> {
+    await this.background.sequence();
+    return this.commands.version.list(command, options);
+  }
+
+  /**
+   * Handle an UpdateSecretVersionStage Command from the SDK.
+   */
+  async updateSecretVersionStage(
+    command: simSecretsManagerCommands.SimUpdateSecretVersionStageCommand,
+    options?: SimSecretsManagerRequestOptions,
+  ): Promise<simSecretsManagerCommands.SimUpdateSecretVersionStageCommandOutput> {
+    await this.background.sequence();
+    return this.commands.version.updateStage(command, options);
   }
 
   /**

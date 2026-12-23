@@ -29,6 +29,20 @@ export class SimSecretsManagerSecretVersions {
   }
 
   /**
+   * Every version, oldest first.
+   */
+  get all(): readonly SimSecretsManagerSecretVersion[] {
+    return this.versions.values().toArray();
+  }
+
+  /**
+   * Forget a version.
+   */
+  remove(version: SimSecretsManagerSecretVersion): void {
+    this.versions.delete(version.versionId);
+  }
+
+  /**
    * Find a version by its version id.
    */
   byId(versionId: string): SimSecretsManagerSecretVersion | undefined {
@@ -76,10 +90,7 @@ export class SimSecretsManagerSecretVersions {
    * the version that was current becomes AWSPREVIOUS, and whatever was
    * AWSPREVIOUS loses the label.
    */
-  private moveStage(
-    label: string,
-    version: SimSecretsManagerSecretVersion,
-  ): void {
+  moveStage(label: string, version: SimSecretsManagerSecretVersion): void {
     if (label === SimSecretsManagerStagingLabel.Current) {
       this.demoteCurrent(version);
     }

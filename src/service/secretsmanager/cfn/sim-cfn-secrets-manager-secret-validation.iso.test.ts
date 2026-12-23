@@ -84,19 +84,6 @@ describe("Secrets Manager CloudFormation Secret validation", () => {
     );
   });
 
-  it("refuses a secret with no value at all", async () => {
-    // Given a template declaring neither a value nor a generated one. Real
-    // CloudFormation creates an empty secret, which is not simulated, so the
-    // Resource is refused rather than deployed with nothing to read.
-    // When the Resource is created, then it is refused.
-    const error = await createSecretResource({ Name: "db-credentials" });
-
-    assertStringIncludes(
-      error.message,
-      "either SecretString or GenerateSecretString is required",
-    );
-  });
-
   it("refuses malformed property values", async () => {
     // Given properties of the wrong shape.
     // When each Resource is created, then each is refused by name.
@@ -203,17 +190,17 @@ describe("Secrets Manager CloudFormation Secret validation", () => {
     // Given a Secrets Manager Resource type that is not simulated.
     // When the Resource is created, then it is reported as unsupported, which
     // is what makes sim CloudFormation skip it rather than fail the stack.
-    const error = await createSecretResource({}, "RotationSchedule");
+    const error = await createSecretResource({}, "FutureResource");
 
     assertIdentical(
       error.message,
-      "Unsupported sim Secrets Manager CloudFormation Resource RotationSchedule",
+      "Unsupported sim Secrets Manager CloudFormation Resource FutureResource",
     );
   });
 
   it("skips an unsimulated Secrets Manager Resource in a deployed stack", async () => {
-    // Given a stack whose template carries a rotation schedule alongside a
-    // secret.
+    // Given a stack whose template carries a Resource type the simulator does not
+    // know alongside a secret.
     const simAws = new SimAws();
 
     // When the template is deployed.
@@ -228,8 +215,8 @@ describe("Secrets Manager CloudFormation Secret validation", () => {
               SecretString: "hunter2",
             },
           },
-          DbSecretRotation: {
-            Type: "AWS::SecretsManager::RotationSchedule",
+          DbSecretFuture: {
+            Type: "AWS::SecretsManager::FutureResource",
             Properties: {
               SecretId: { Ref: "DbSecret" },
             },
@@ -239,14 +226,14 @@ describe("Secrets Manager CloudFormation Secret validation", () => {
     });
     await stack.waitForDeployComplete();
 
-    // Then the secret deploys and the rotation schedule is skipped with a
+    // Then the secret deploys and the other Resource is skipped with a
     // reason, rather than quietly counting as deployed.
-    const rotation = stack.getResource("DbSecretRotation");
-    assertNonNullable(rotation);
-    assertTrue(rotation.skipped);
+    const unknown = stack.getResource("DbSecretFuture");
+    assertNonNullable(unknown);
+    assertTrue(unknown.skipped);
     assertStringIncludes(
-      rotation.skippedReason ?? "",
-      "Unsupported sim Secrets Manager CloudFormation Resource RotationSchedule",
+      unknown.skippedReason ?? "",
+      "Unsupported sim Secrets Manager CloudFormation Resource FutureResource",
     );
 
     const read = await simAws

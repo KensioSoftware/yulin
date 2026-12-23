@@ -1,33 +1,53 @@
-/** The one AWS::SecretsManager::* Resource type this simulation deploys. */
-const secretResourceTypeName = "Secret";
+import type { SimSecretsManagerSecret } from "../secret/sim-secrets-manager-secret.js";
+import type { SimCfnResource } from "../../cloudformation/resource/sim-cfn-resource.js";
+import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
+import type { SimCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 /**
- * Whether a Resource type name is the secret this simulation deploys.
+ * What deploys and removes one AWS::SecretsManager::* Resource type.
+ *
+ * Every type stands for a secret, or for something set on one. The simulated
+ * object of each is that secret.
  */
-export function isSimCfnSecretsManagerSecret(
-  resourceTypeName: string,
-): boolean {
-  return resourceTypeName === secretResourceTypeName;
+export interface SimCfnSecretsManagerResourceType {
+  create(
+    resource: SimCfnResource,
+    properties: SimCfnTemplateValueRecord,
+    options?: SimCfnResourceCallerOptions,
+  ): Promise<SimSecretsManagerSecret>;
+
+  delete(
+    resource: SimCfnResource,
+    options?: SimCfnResourceCallerOptions,
+  ): Promise<void>;
 }
 
 /**
- * Refuse an operation on a Resource type this simulation does not deploy.
+ * The refusal of a Resource, or of something it asks for, that this simulation
+ * does not deploy.
  *
- * The refusal reads as an unsupported Resource, so the Stack records it and
- * carries on rather than failing. Creation names no operation, since a
- * Resource type nothing creates is the plain case a reader meets first.
+ * The wording is what makes the Stack skip the Resource and carry on.
  */
-export function requireSimCfnSecretsManagerSecret(
+export function unsupportedSimCfnSecretsManagerResource(
+  refused: string,
+): Error {
+  return new Error(
+    `Unsupported sim Secrets Manager CloudFormation Resource ${refused}`,
+  );
+}
+
+/**
+ * What deploys a Resource type, refusing a type with nothing to deploy it.
+ */
+export function simCfnSecretsManagerResourceTypeNamed(
+  resourceTypes: ReadonlyMap<string, SimCfnSecretsManagerResourceType>,
   resourceTypeName: string,
-  operation?: string,
-): void {
-  if (isSimCfnSecretsManagerSecret(resourceTypeName)) {
-    return;
+): SimCfnSecretsManagerResourceType {
+  const resourceType = resourceTypes.get(resourceTypeName);
+
+  if (resourceType === undefined) {
+    throw unsupportedSimCfnSecretsManagerResource(resourceTypeName);
   }
 
-  const refused = operation === undefined ? "" : ` ${operation}`;
-
-  throw new Error(
-    `Unsupported sim Secrets Manager CloudFormation Resource ${resourceTypeName}${refused}`,
-  );
+  return resourceType;
 }

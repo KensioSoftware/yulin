@@ -3,7 +3,7 @@ import type {
   SimCfnTemplateValue,
   SimCfnTemplateValueRecord,
 } from "../../cloudformation/template/value/sim-cfn-template-value.js";
-import type { SimSecretsManagerTag } from "../secret/sim-secrets-manager-secret.js";
+import type { SimSecretsManagerTag } from "../secret/sim-secrets-manager-secret-tags.js";
 
 /**
  * Validates individual AWS::SecretsManager::* CloudFormation property values,
@@ -116,7 +116,22 @@ export class SimCfnSecretsManagerPropertyParser {
       return undefined;
     }
 
-    return this.record(resource, value, label);
+    return this.requiredRecord(resource, value, label);
+  }
+
+  /**
+   * Parse a property value that has to be there and has to be an object.
+   */
+  requiredRecord(
+    resource: SimCfnResource,
+    value: SimCfnTemplateValue | undefined,
+    label: string,
+  ): SimCfnTemplateValueRecord {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw this.invalidPropertyError(resource, label, "an object");
+    }
+
+    return value;
   }
 
   /**
@@ -142,7 +157,7 @@ export class SimCfnSecretsManagerPropertyParser {
 
     return value.map((entry, index) => {
       const entryLabel = `${label}.${String(index)}`;
-      const tag = this.record(resource, entry, entryLabel);
+      const tag = this.requiredRecord(resource, entry, entryLabel);
 
       return {
         Key: this.requiredString(resource, tag["Key"], `${entryLabel}.Key`),
@@ -157,9 +172,6 @@ export class SimCfnSecretsManagerPropertyParser {
 
   /**
    * Build the diagnostic error for a malformed property value.
-   *
-   * AWS::SecretsManager::Secret is the only Resource type this simulator
-   * creates, so it is named here rather than read from the Resource.
    */
   invalidPropertyError(
     resource: SimCfnResource,
@@ -167,23 +179,8 @@ export class SimCfnSecretsManagerPropertyParser {
     expected: string,
   ): TypeError {
     return new TypeError(
-      `Invalid AWS::SecretsManager::Secret ${resource.logicalId}: ` +
+      `Invalid ${String(resource.type)} ${resource.logicalId}: ` +
         `${label} must be ${expected}`,
     );
-  }
-
-  /**
-   * Narrow a template value to an object, refusing anything else.
-   */
-  private record(
-    resource: SimCfnResource,
-    value: SimCfnTemplateValue,
-    label: string,
-  ): SimCfnTemplateValueRecord {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      throw this.invalidPropertyError(resource, label, "an object");
-    }
-
-    return value;
   }
 }

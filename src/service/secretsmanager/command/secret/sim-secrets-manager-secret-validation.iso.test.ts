@@ -3,11 +3,7 @@ import {
   DescribeSecretCommand,
   PutSecretValueCommand,
 } from "@aws-sdk/client-secrets-manager";
-import {
-  assertInstanceOf,
-  assertStringIncludes,
-  assertThrowsErrorAsync,
-} from "@kensio/smartass";
+import { assertInstanceOf, assertThrowsErrorAsync } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
 import {
@@ -37,26 +33,6 @@ describe("Secrets Manager secret names", () => {
 
     // Then it is refused.
     assertInstanceOf(error, SimSecretsManagerResourceExistsException);
-  });
-
-  it("refuses a name ending in a hyphen and six characters", async () => {
-    // Given a simulated AWS.
-    const simAws = new SimAws();
-
-    // When a secret is named the way AWS advises against, because it is
-    // ambiguous with the suffix Secrets Manager appends to an ARN.
-    const error = await assertThrowsErrorAsync(async () =>
-      simAws.secretsManager().createSecret(
-        new CreateSecretCommand({
-          Name: "db-creds-AbCdEf",
-          SecretString: "x",
-        }),
-      ),
-    );
-
-    // Then it is refused rather than resolved wrongly later.
-    assertInstanceOf(error, SimSecretsManagerInvalidParameterException);
-    assertStringIncludes(error.message, "ambiguous");
   });
 
   it("refuses a name with characters Secrets Manager does not allow", async () => {
@@ -108,15 +84,20 @@ describe("Secrets Manager secret names", () => {
 });
 
 describe("Secrets Manager secret values", () => {
-  it("refuses a write carrying neither a string nor binary", async () => {
-    // Given a simulated AWS.
+  it("refuses a PutSecretValue carrying neither a string nor binary", async () => {
+    // Given a secret.
     const simAws = new SimAws();
+    await simAws
+      .secretsManager()
+      .createSecret(
+        new CreateSecretCommand({ Name: "db-creds", SecretString: "hunter2" }),
+      );
 
-    // When a secret is created with no value at all.
+    // When a write to it has no value.
     const error = await assertThrowsErrorAsync(async () =>
       simAws
         .secretsManager()
-        .createSecret(new CreateSecretCommand({ Name: "empty" })),
+        .putSecretValue(new PutSecretValueCommand({ SecretId: "db-creds" })),
     );
 
     // Then it is refused, as real Secrets Manager requires one of them.
