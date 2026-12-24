@@ -14,6 +14,7 @@ import type {
 } from "../../bucket/sim-s3-bucket.js";
 import type { SimS3ObjectNotifier } from "../../notification/sim-s3-object-notifier.js";
 import { simS3QuotedETag } from "../../object/s3-object-etag.js";
+import { simS3HoldLookup } from "../object/sim-s3-held-lookup.js";
 import { simS3RequireWritePrecondition } from "../object/sim-s3-write-precondition.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
@@ -80,8 +81,9 @@ export class CopyObjectCommandHandler implements CommandHandler<
    *
    * Both Buckets are found and the request checked for sense before either
    * decision. That keeps a malformed request and a missing Bucket answering
-   * what real S3 answers. The source Object is read after authorization, which
-   * leaves a refused caller knowing nothing about which keys exist.
+   * what real S3 answers. The source Object is read once, before the decision
+   * on its tags, and the copy is made from that read. How the read went is
+   * held until the caller is allowed to know.
    *
    * The conditions on the source are checked once it has been read, and the
    * conditions on the destination after that. Either one failing refuses the
@@ -121,9 +123,12 @@ export class CopyObjectCommandHandler implements CommandHandler<
       input: command.input,
       options,
     };
-    const caller = await this.authorizer.authorize(copy);
+    const lookup = await simS3HoldLookup(
+      async () => await simS3CopySourceObject(source, from.key),
+    );
+    const caller = this.authorizer.authorize(copy, lookup.found);
 
-    const stored = await simS3CopySourceObject(source, from.key);
+    const stored = lookup.reveal();
     simS3AuthorizeCopiedTags(this.iam, copy, stored);
     simS3RequireCopySourcePrecondition(stored, command.input);
 

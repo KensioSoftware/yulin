@@ -1,7 +1,12 @@
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
 import { simS3AuthorizeAction } from "../authorize/sim-s3-authorize-action.js";
-import type { SimS3Conditions } from "../authorize/sim-s3-tag-conditions.js";
+import { simS3StoredTagConditions } from "../authorize/sim-s3-tag-conditions.js";
+import { simS3HoldLookup } from "../object/sim-s3-held-lookup.js";
+import {
+  type SimS3ReadObjectVersion,
+  simS3ReadObjectVersion,
+} from "../object/sim-s3-read-object-version.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 
 interface GetObjectAuthorizerProperties {
@@ -23,22 +28,34 @@ export class GetObjectAuthorizer {
   }
 
   /**
-   * Ensure the caller may read the requested S3 Object.
+   * Read an Object, or the version of it the request named, for a caller
+   * allowed to read it.
+   *
+   * The decision can depend on the Object's tags, and the lookup comes first.
+   * How it went is held until the caller is authorized. A denied caller cannot
+   * learn whether the Object exists, and an allowed one is answered with the
+   * Object the decision was made on.
    */
-  authorize(
+  async read(
     bucket: SimS3Bucket,
     key: string,
+    versionId: string | undefined,
     options?: SimS3RequestOptions,
-    conditions?: SimS3Conditions,
-  ): void {
+  ): Promise<SimS3ReadObjectVersion | undefined> {
+    const lookup = await simS3HoldLookup(
+      async () => await simS3ReadObjectVersion(bucket, key, versionId),
+    );
+
     simS3AuthorizeAction({
       iam: this.iam,
-      ...(conditions !== undefined && { conditions }),
       action: "s3:GetObject",
       resource: `arn:aws:s3:::${bucket.bucketName}/${key}`,
       bucket,
       options,
+      conditions: simS3StoredTagConditions(lookup.found?.object.tags),
     });
+
+    return lookup.reveal();
   }
 
   /**

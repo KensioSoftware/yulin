@@ -18,7 +18,6 @@ import {
   type SimIamInterServiceAuthZ,
 } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
-import { simS3ExistingTagConditions } from "../authorize/sim-s3-tag-conditions.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 import { GetObjectAuthorizer } from "./get-object-authorizer.js";
 import { GetObjectLoader } from "./get-object-loader.js";
@@ -61,9 +60,10 @@ export class GetObjectCommandHandler implements CommandHandler<
    *
    * - validation reports malformed requests before service processing;
    * - Bucket resolution preserves the existing NoSuchBucket behavior;
-   * - authorization occurs before key lookup so denied callers cannot determine
-   *   whether an Object exists;
-   * - the loader performs storage access only after authorization succeeds.
+   * - the Object is read before authorization, which can depend on its tags,
+   *   and the outcome is held so denied callers cannot determine whether it
+   *   exists;
+   * - the loader answers with the Object that was authorized.
    *
    * A stated `Range` reaches the loader with the key, since which bytes of an
    * Object a caller may read is not something IAM decides.
@@ -84,33 +84,18 @@ export class GetObjectCommandHandler implements CommandHandler<
       command.input.Bucket as SimS3BucketName,
     );
 
-    // Complete request sequencing before authorization and storage access.
+    // Complete request sequencing before storage access and authorization.
     await this.background.sequence();
 
-    this.authorizer.authorize(
-      bucket,
-      command.input.Key,
-      options,
-      await simS3ExistingTagConditions(
-        bucket,
-        command.input.Key,
-        command.input.VersionId,
-      ),
-    );
+    const { Key, VersionId } = command.input;
+    const read = await this.authorizer.read(bucket, Key, VersionId, options);
 
-    const output = await this.loader.load(
-      bucket,
-      command.input.Key,
-      command.input.Range,
-      command.input.VersionId,
-    );
-
-    if (output !== undefined) {
-      return output;
+    if (read !== undefined) {
+      return this.loader.load(read, command.input.Range);
     }
 
     this.authorizer.authorizeMissingKey(bucket, options);
 
-    throw new SimS3NoSuchKey(`No S3 Object named ${command.input.Key}`);
+    throw new SimS3NoSuchKey(`No S3 Object named ${Key}`);
   }
 }

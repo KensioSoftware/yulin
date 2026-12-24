@@ -2,9 +2,10 @@ import type { SimAwsResolvedCaller } from "../../../aws/caller/sim-aws-caller-re
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { simS3BucketArn } from "../../bucket/sim-s3-bucket-arn.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
+import type { SimS3Object } from "../../object/s3-object.js";
 import { simS3WriteTags } from "../../object/s3-write-tagging.js";
 import { simS3AuthorizeAction } from "../authorize/sim-s3-authorize-action.js";
-import { simS3ExistingTagConditions } from "../authorize/sim-s3-tag-conditions.js";
+import { simS3StoredTagConditions } from "../authorize/sim-s3-tag-conditions.js";
 import { simS3AuthorizeWrite } from "../authorize/sim-s3-write-authorizer.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 import type { SimCopyObjectCommandInput } from "./copy-object.command.js";
@@ -41,8 +42,13 @@ export class CopyObjectAuthorizer {
   /**
    * Ensure the caller may read the source and write the destination, answering
    * the caller of the write.
+   *
+   * `stored` is the source Object, or nothing where the lookup found none.
    */
-  async authorize(copy: SimS3AuthorizedCopy): Promise<SimAwsResolvedCaller> {
+  authorize(
+    copy: SimS3AuthorizedCopy,
+    stored: SimS3Object | undefined,
+  ): SimAwsResolvedCaller {
     const { source, sourceKey, destination, key, input, options } = copy;
 
     simS3AuthorizeAction({
@@ -51,7 +57,7 @@ export class CopyObjectAuthorizer {
       resource: `${simS3BucketArn(source.bucketName)}/${sourceKey}`,
       bucket: source,
       options,
-      conditions: await simS3ExistingTagConditions(source, sourceKey),
+      conditions: simS3StoredTagConditions(stored?.tags),
     });
 
     return simS3AuthorizeWrite(this.iam, {

@@ -3,6 +3,7 @@ import { simS3BucketArn } from "../../bucket/sim-s3-bucket-arn.js";
 import type { SimS3Object } from "../../object/s3-object.js";
 import { simS3AuthorizeAction } from "../authorize/sim-s3-authorize-action.js";
 import { simS3StoredTagConditions } from "../authorize/sim-s3-tag-conditions.js";
+import { simS3WriteConditions } from "../authorize/sim-s3-write-conditions.js";
 import type { SimS3AuthorizedCopy } from "./copy-object-authorizer.js";
 import type { SimCopyObjectCommandInput } from "./copy-object.command.js";
 
@@ -18,7 +19,8 @@ export function simS3CopyReplacesTags(
  *
  * Real S3 asks for `s3:GetObjectTagging` on the source and
  * `s3:PutObjectTagging` on the destination where the source has tags. An
- * untagged source needs neither.
+ * untagged source needs neither. The destination decision sees the headers the
+ * copy stated, as the decision on the write does.
  */
 export function simS3AuthorizeCopiedTags(
   iam: SimIamInterServiceAuthZ,
@@ -45,5 +47,6 @@ export function simS3AuthorizeCopiedTags(
     resource: `${simS3BucketArn(destination.bucketName)}/${key}`,
     bucket: destination,
     options,
+    conditions: simS3WriteConditions(input, true),
   });
 }

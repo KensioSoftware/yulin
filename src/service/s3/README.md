@@ -132,6 +132,11 @@ An action with keys of its own passes them as the `conditions` of `simS3Authoriz
 `simS3AuthorizeWrite` is the decision every write shares, with `s3:PutObjectTagging` asked for beside
 `s3:PutObject` where the write carries tags.
 
+`s3:ExistingObjectTag` comes from the Object, and the lookup runs before the decision.
+`simS3HoldLookup` in `command/object/` keeps the outcome, including any error, until the caller is
+authorized. The operation then uses the Object the decision was made on. A tag change does all of
+this inside `writeKey`, in turn with the other writes to the key.
+
 It's important that implementation code under `src/` does not depend on real AWS SDK package
 classes. Command types are local structural types with shapes compatible with the AWS SDK. Tests may
 use real AWS SDK command classes to prove compatibility.
@@ -512,8 +517,9 @@ never the thing caching holds on to.
 2. looks up the Bucket locally
 3. throws `SimS3NoSuchBucket` if absent
 4. sequences background work
-5. authorizes `s3:GetObject` against the Object ARN through `GetObjectAuthorizer`
-6. gets the object from Bucket storage
+5. gets the Object from Bucket storage, holding the outcome
+6. authorizes `s3:GetObject` against the Object ARN through `GetObjectAuthorizer`, with the Object's
+   tags as condition keys
 7. authorizes `s3:ListBucket` against the Bucket ARN if the key holds nothing, and throws
    `SimS3NoSuchKey` once that passes
 8. resolves any stated `Range` against the size of the stored body
@@ -522,8 +528,8 @@ never the thing caching holds on to.
 
 The second decision is what real S3 makes for a key that is not there. Admitting the absence tells
 the caller something a listing would have told it. A caller holding no `s3:ListBucket` is answered
-`AccessDenied` for a missing key, and one holding it is answered `NoSuchKey`. `GetObjectLoader`
-answers `undefined` for a key that holds nothing, the way `simS3ReadObjectVersion` answers it, and
+`AccessDenied` for a missing key, and one holding it is answered `NoSuchKey`.
+`simS3ReadObjectVersion` answers `undefined` for a key that holds nothing, and
 `GetObjectCommandHandler` takes the decision from there. An Object that is there comes back before
 any of that, on `s3:GetObject` alone.
 

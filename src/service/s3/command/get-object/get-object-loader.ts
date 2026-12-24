@@ -1,55 +1,35 @@
 import { Readable } from "node:stream";
-import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
 import { simS3QuotedETag } from "../../object/s3-object-etag.js";
 import { simS3ObjectStorageReport } from "../../object/s3-object-storage-report.js";
 import {
   simS3ContentRange,
   simS3ReadObjectRange,
 } from "../../object/s3-object-range.js";
-import { simS3ReadObjectVersion } from "../object/sim-s3-read-object-version.js";
+import type { SimS3ReadObjectVersion } from "../object/sim-s3-read-object-version.js";
 import type { SimGetObjectCommandOutput } from "./get-object.command.js";
 
 /**
- * Loads an authorized S3 Object and converts it to a GetObject response.
+ * Converts an authorized S3 Object to a GetObject response.
  *
- * The command handler performs IAM authorization before calling this class.
- * Keeping Object lookup behind that authorization boundary prevents denied
- * callers from learning whether a key exists.
+ * The command handler reads the Object and performs IAM authorization before
+ * calling this class. The response is built from the Object the decision was
+ * made on:
  *
- * This class owns both storage lookup and response conversion because the SDK
- * response is a representation of the stored Object:
- *
- * - a `VersionId` naming a version the Bucket never issued becomes
- *   NoSuchVersion;
  * - the stored Buffer, or the part of it the read asked for, becomes the
  *   readable response body;
  * - what S3 was told about the Object becomes the response's own fields, and
  *   what the caller attached to it becomes the response metadata;
  * - the Object's content hash and write time become its ETag and LastModified.
- *
- * Bucket resolution remains in the command handler because AWS request ordering
- * requires a missing Bucket to be reported before Object authorization.
  */
 export class GetObjectLoader {
   /**
-   * Read an Object, or the range of it that was asked for, from the resolved
-   * Bucket, and build its SDK command output.
-   *
-   * Answering `undefined` means the key holds nothing. The command handler
-   * turns that into the error the caller's permissions allow, which for a
-   * missing key is a decision of its own.
+   * Build the SDK command output for an Object, or for the range of it that
+   * was asked for.
    */
-  async load(
-    bucket: SimS3Bucket,
-    key: string,
+  load(
+    read: SimS3ReadObjectVersion,
     rangeHeader?: string,
-    versionId?: string,
-  ): Promise<SimGetObjectCommandOutput | undefined> {
-    const read = await simS3ReadObjectVersion(bucket, key, versionId);
-    if (read === undefined) {
-      return undefined;
-    }
-
+  ): SimGetObjectCommandOutput {
     const object = read.object;
 
     const size = object.body.length;

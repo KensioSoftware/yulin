@@ -15,7 +15,6 @@ import type {
 import { SimS3NotFound } from "../../error/sim-s3.error.js";
 import { GetObjectAuthorizer } from "../get-object/get-object-authorizer.js";
 import { HeadObjectLoader } from "./head-object-loader.js";
-import { simS3ExistingTagConditions } from "../authorize/sim-s3-tag-conditions.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 import type {
   SimHeadObjectCommand,
@@ -52,14 +51,11 @@ export class HeadObjectCommandHandler implements CommandHandler<
   private readonly background: BackgroundScheduler;
 
   constructor(properties: HeadObjectCommandHandlerProperties) {
-    const {
-      buckets,
-      iam = new SimIamAllowAllAuth(),
-      background = new BackgroundTasks(),
-    } = properties;
-    this.buckets = buckets;
-    this.authorizer = new GetObjectAuthorizer({ iam });
-    this.background = background;
+    this.buckets = properties.buckets;
+    this.authorizer = new GetObjectAuthorizer({
+      iam: properties.iam ?? new SimIamAllowAllAuth(),
+    });
+    this.background = properties.background ?? new BackgroundTasks();
   }
 
   /**
@@ -69,34 +65,20 @@ export class HeadObjectCommandHandler implements CommandHandler<
     command: SimHeadObjectCommand,
     options?: SimS3RequestOptions,
   ): Promise<SimHeadObjectCommandOutput> {
-    assertDefined(command.input.Bucket, "HeadObjectCommand.input.Bucket");
-    assertDefined(command.input.Key, "HeadObjectCommand.input.Key");
+    const { Bucket, Key, VersionId } = command.input;
+    assertDefined(Bucket, "HeadObjectCommand.input.Bucket");
+    assertDefined(Key, "HeadObjectCommand.input.Key");
 
-    const bucketName = command.input.Bucket as SimS3BucketName;
-    const bucket = this.buckets.get(bucketName);
+    const bucket = this.buckets.get(Bucket as SimS3BucketName);
     if (bucket === undefined) {
-      throw new SimS3NotFound(`No S3 Bucket named ${bucketName}`);
+      throw new SimS3NotFound(`No S3 Bucket named ${Bucket}`);
     }
 
     await this.background.sequence();
 
-    // Authorization runs before the key is looked up, so a denied caller
-    // cannot learn whether an Object exists.
-    this.authorizer.authorize(
-      bucket,
-      command.input.Key,
-      options,
-      await simS3ExistingTagConditions(
-        bucket,
-        command.input.Key,
-        command.input.VersionId,
-      ),
-    );
-
-    return await this.loader.describe(
-      bucket,
-      command.input.Key,
-      command.input.VersionId,
+    return this.loader.describe(
+      Key,
+      await this.authorizer.read(bucket, Key, VersionId, options),
     );
   }
 }

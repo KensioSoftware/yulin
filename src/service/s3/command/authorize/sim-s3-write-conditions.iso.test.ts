@@ -3,13 +3,16 @@ import {
   CopyObjectCommand,
   CreateBucketCommand,
   CreateMultipartUploadCommand,
+  GetObjectTaggingCommand,
   ListMultipartUploadsCommand,
+  PutBucketPolicyCommand,
   PutObjectCommand,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { faker } from "@faker-js/faker";
 import {
   assertArrayLength,
+  assertIdentical,
   assertInstanceOf,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
@@ -243,5 +246,58 @@ describe("S3 write header IAM condition keys", () => {
     // Then the write permission is not enough.
     assertArrayLength(listed.Uploads ?? [], 1);
     assertInstanceOf(refused, SimIamAccessDenied);
+  });
+
+  it("supplies a copy's headers to the decision on the tags it carries", async () => {
+    // Given a tagged Object, and a Role whose writes must state SSE-KMS.
+    const simAws = new SimAws();
+    const simS3 = simAws.s3();
+    const Bucket = await bucketIn(simAws);
+    await simS3.putObject(
+      new PutObjectCommand({ Bucket, Key: "a.csv", Tagging: "year=2026" }),
+    );
+    const bucketArn = `arn:aws:s3:::${Bucket}`;
+    const role = await simIamRoleWithPolicyFactory.make(
+      {
+        roleName: `Copier-${faker.string.alphanumeric(8)}`,
+        actions: ["s3:GetObject", "s3:GetObjectTagging"],
+        resource: `${bucketArn}/*`,
+      },
+      simAws,
+    );
+    await simS3.putBucketPolicy(
+      new PutBucketPolicyCommand({
+        Bucket,
+        Policy: JSON.stringify({
+          Version: "2012-10-17",
+          Statement: {
+            Effect: "Allow",
+            Principal: { AWS: role.Arn },
+            Action: ["s3:PutObject", "s3:PutObjectTagging"],
+            Resource: `${bucketArn}/*`,
+            Condition: {
+              StringEquals: { "s3:x-amz-server-side-encryption": "aws:kms" },
+            },
+          },
+        }),
+      }),
+    );
+
+    // When it copies the Object with its tags, stating SSE-KMS.
+    await simS3.copyObject(
+      new CopyObjectCommand({
+        Bucket,
+        Key: "b.csv",
+        CopySource: `${Bucket}/a.csv`,
+        ServerSideEncryption: "aws:kms",
+      }),
+      { caller: { kind: "arn", arn: role.Arn } },
+    );
+
+    // Then the tags are carried across.
+    const { TagSet } = await simS3.getObjectTagging(
+      new GetObjectTaggingCommand({ Bucket, Key: "b.csv" }),
+    );
+    assertIdentical(TagSet[0]?.Value, "2026");
   });
 });
