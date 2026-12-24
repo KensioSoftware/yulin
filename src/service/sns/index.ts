@@ -59,10 +59,8 @@ export type {
 } from "./message/sim-sns-message-attribute-value.js";
 export { SimSnsMessageBody } from "./message/sim-sns-message-body.js";
 export { SimSnsMessageSubject } from "./message/sim-sns-message-subject.js";
-export {
-  simSnsMaximumPublishBytes,
-  SimSnsPublishedMessage,
-} from "./message/sim-sns-published-message.js";
+export { simSnsMaximumPublishBytes } from "./message/sim-sns-message-limit.js";
+export { SimSnsPublishedMessage } from "./message/sim-sns-published-message.js";
 export {
   type SimSnsDeliveryEndpoints,
   type SimSnsDeliveryRequest,

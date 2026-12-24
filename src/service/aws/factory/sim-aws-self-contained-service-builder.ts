@@ -8,11 +8,13 @@ import { SimGlue } from "../../glue/index.js";
 import { SimKinesis } from "../../kinesis/index.js";
 import { SimSqs } from "../../sqs/index.js";
 import { SimSsm } from "../../ssm/index.js";
+import type { SimIamRegistry } from "../../iam/registry/sim-iam-registry.js";
 import type { SimAwsAccountServiceCache } from "./sim-aws-account-service-cache.js";
 import type { SimAwsScopedServiceProperties } from "./sim-aws-scoped-service-properties.js";
 
 interface SimAwsSelfContainedServiceBuilderProperties {
   readonly accountServices: SimAwsAccountServiceCache;
+  readonly iamRegistry: SimIamRegistry;
 }
 
 /**
@@ -32,9 +34,11 @@ interface SimAwsSelfContainedServiceBuilderProperties {
  */
 export class SimAwsSelfContainedServiceBuilder {
   private readonly accountServices: SimAwsAccountServiceCache;
+  private readonly iamRegistry: SimIamRegistry;
 
   constructor(properties: SimAwsSelfContainedServiceBuilderProperties) {
     this.accountServices = properties.accountServices;
+    this.iamRegistry = properties.iamRegistry;
   }
 
   /**
@@ -86,6 +90,10 @@ export class SimAwsSelfContainedServiceBuilder {
       ...this.scoped(scope),
       s3: scope.s3(),
       kinesis: scope.kinesis(),
+      functions: {
+        invoke: async (command, options) =>
+          await scope.lambda().invoke(command, options),
+      },
     });
   }
 
@@ -114,10 +122,15 @@ export class SimAwsSelfContainedServiceBuilder {
    * Create simulated SQS for an Account Region scope.
    *
    * Queues are Region-scoped on real AWS: a queue URL and ARN both name the
-   * Region, and a queue cannot be reached from another one.
+   * Region, and a queue cannot be reached from another one. A message reports
+   * the unique id of whoever sent it, which IAM holds for the sender's own
+   * Account.
    */
   createSqs(scope: SimAwsAccountRegionContainer): SimSqs {
-    return new SimSqs(this.scoped(scope));
+    return new SimSqs({
+      ...this.scoped(scope),
+      iamResolver: this.iamRegistry,
+    });
   }
 
   /**

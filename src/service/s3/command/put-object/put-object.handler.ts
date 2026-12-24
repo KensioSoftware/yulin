@@ -18,7 +18,8 @@ import {
 } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
-import { PutObjectAuthorizer } from "./put-object-authorizer.js";
+import { simS3WriteTags } from "../../object/s3-write-tagging.js";
+import { simS3AuthorizeWrite } from "../authorize/sim-s3-write-authorizer.js";
 import { PutObjectBuilder } from "./put-object-builder.js";
 import type { SimS3ObjectNotifier } from "../../notification/sim-s3-object-notifier.js";
 import { simS3QuotedETag } from "../../object/s3-object-etag.js";
@@ -41,7 +42,7 @@ export class PutObjectCommandHandler implements CommandHandler<
   SimPutObjectCommandOutput
 > {
   private readonly buckets: Map<SimS3BucketName, SimS3Bucket>;
-  private readonly authorizer: PutObjectAuthorizer;
+  private readonly iam: SimIamInterServiceAuthZ;
   private readonly objectBuilder: PutObjectBuilder;
   private readonly background: BackgroundScheduler;
   private readonly notifications: SimS3ObjectNotifier;
@@ -53,7 +54,7 @@ export class PutObjectCommandHandler implements CommandHandler<
       background = new BackgroundTasks(),
     } = properties;
     this.buckets = buckets;
-    this.authorizer = new PutObjectAuthorizer({ iam });
+    this.iam = iam;
     this.background = background;
     this.objectBuilder = new PutObjectBuilder({ clock: background });
     this.notifications = properties.notifications;
@@ -84,7 +85,14 @@ export class PutObjectCommandHandler implements CommandHandler<
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();
 
-    const caller = this.authorizer.authorize(bucket, Key, options);
+    const caller = simS3AuthorizeWrite(this.iam, {
+      bucket,
+      key: Key,
+      input: command.input,
+      tags: simS3WriteTags(command.input, "PutObjectCommand"),
+      createsObject: true,
+      options,
+    });
 
     const object = this.objectBuilder.build(
       command,

@@ -3,6 +3,7 @@ import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-int
 import { simS3BucketArn } from "../../bucket/sim-s3-bucket-arn.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
 import { simS3AuthorizeAction } from "../authorize/sim-s3-authorize-action.js";
+import type { SimS3Conditions } from "../authorize/sim-s3-tag-conditions.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 
 /**
@@ -41,7 +42,8 @@ export class SimS3ObjectTaggingAuthorizer {
     action: SimS3ObjectTaggingAction,
     bucket: SimS3Bucket,
     key: string,
-    options?: SimS3RequestOptions,
+    options: SimS3RequestOptions | undefined,
+    conditions: SimS3Conditions,
   ): SimAwsResolvedCaller {
     return simS3AuthorizeAction({
       iam: this.iam,
@@ -49,6 +51,7 @@ export class SimS3ObjectTaggingAuthorizer {
       resource: `${simS3BucketArn(bucket.bucketName)}/${key}`,
       bucket,
       options,
+      conditions,
     });
   }
 }

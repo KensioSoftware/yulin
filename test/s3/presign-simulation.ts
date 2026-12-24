@@ -111,7 +111,7 @@ export async function presignSimulation(
   properties: PresignSimulationProperties = {},
 ): Promise<PresignSimulation> {
   const {
-    allowedActions = ["s3:GetObject", "s3:PutObject"],
+    allowedActions = ["s3:GetObject", "s3:PutObject", "s3:PutObjectTagging"],
     allowsBucketListing = true,
     requestChecksumCalculation = "WHEN_REQUIRED",
     forcePathStyle = false,

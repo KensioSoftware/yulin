@@ -16,7 +16,7 @@ export type SimCfnValueShapeErrorBuilder = (reason: string) => Error;
  * The shape checks a template property is read through.
  *
  * A template is JSON, so a property can be anything, while the request it
- * becomes has a shape. These are the four questions that gets asked, each
+ * becomes has a shape. These are the questions that gets asked, each
  * naming what was wrong through the error the reader was built with.
  */
 export class SimCfnValueShape {
@@ -97,6 +97,22 @@ export class SimCfnValueShape {
     }
 
     return value;
+  }
+
+  /**
+   * A value that has to be a boolean, which CloudFormation also takes written
+   * as a string.
+   */
+  boolean(value: SimCfnTemplateValue | undefined, name: string): boolean {
+    if (value === true || value === "true") {
+      return true;
+    }
+
+    if (value === false || value === "false") {
+      return false;
+    }
+
+    throw this.error(`${name} must be true or false`);
   }
 }
 

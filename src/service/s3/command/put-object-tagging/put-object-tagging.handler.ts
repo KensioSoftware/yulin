@@ -46,30 +46,15 @@ export class PutObjectTaggingCommandHandler implements CommandHandler<
       "PutObjectTaggingCommand",
     );
 
-    const { bucket, taggable, caller } = await this.access.reach(
+    return await this.access.retag(
       {
         commandName: "PutObjectTaggingCommand",
         action: "s3:PutObjectTagging",
+        eventName: "s3:ObjectTagging:Put",
         input: command.input,
+        tags,
       },
       options,
     );
-
-    const object = await taggable.retag(tags);
-
-    this.access.notifications.objectTagged({
-      bucket,
-      object,
-      caller,
-      eventName: "s3:ObjectTagging:Put",
-      versionId: taggable.versionId,
-    });
-
-    return {
-      ...(taggable.versionId !== undefined && {
-        VersionId: taggable.versionId,
-      }),
-      $metadata: {},
-    };
   }
 }

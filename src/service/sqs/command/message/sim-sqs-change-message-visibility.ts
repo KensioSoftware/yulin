@@ -1,17 +1,26 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimSqsRequestOptions } from "../sim-sqs-request-options.js";
-import {
-  SimSqsInvalidParameterValue,
-  SimSqsMessageNotInflight,
-} from "../../error/sim-sqs.error.js";
+import { simSqsIntegerParameter } from "../../error/sim-sqs-integer-parameter.js";
+import { SimSqsMessageNotInflight } from "../../error/sim-sqs.error.js";
+import type { SimSqsQueue } from "../../queue/sim-sqs-queue.js";
 import type { SimSqsQueueAccess } from "../queue/sim-sqs-queue-access.js";
 import { SimSqsMessageHandles } from "./sim-sqs-message-handles.js";
+import { requireBatchEntries, runBatch } from "./sim-sqs-batch-entries.js";
 import type {
+  SimChangeMessageVisibilityBatchCommand,
+  SimChangeMessageVisibilityBatchCommandOutput,
   SimChangeMessageVisibilityCommand,
   SimChangeMessageVisibilityCommandOutput,
+  SimSqsVisibilityChange,
 } from "./consume.command.js";
 
 const maximumVisibilityTimeoutSeconds = 43_200;
+
+/**
+ * Real SQS authorizes a batch change as the singular action too. There is no
+ * `sqs:ChangeMessageVisibilityBatch` action.
+ */
+const visibilityAction = "sqs:ChangeMessageVisibility";
 
 interface SimSqsChangeMessageVisibilityProperties {
   readonly access: SimSqsQueueAccess;
@@ -19,7 +28,7 @@ interface SimSqsChangeMessageVisibilityProperties {
 }
 
 /**
- * The ChangeMessageVisibility command.
+ * The ChangeMessageVisibility and ChangeMessageVisibilityBatch commands.
  *
  * The new timeout runs from now rather than from when the message was received,
  * as it does on real SQS, so a consumer part way through a slow handler asks for
@@ -38,23 +47,60 @@ export class SimSqsChangeMessageVisibility {
   }
 
   /**
-   * Change how much longer a received message stays hidden.
+   * Change how much longer one received message stays hidden.
    */
   handle(
     command: SimChangeMessageVisibilityCommand,
     options?: SimSqsRequestOptions,
   ): SimChangeMessageVisibilityCommandOutput {
     const queue = this.access.requireByUrl(
-      "sqs:ChangeMessageVisibility",
+      visibilityAction,
       command.input.QueueUrl,
       options,
     );
-    const timeout = visibilityTimeout(command.input.VisibilityTimeout);
-    const changedAt = this.clock.now();
-    const message = this.handles.message(
-      queue,
-      SimSqsMessageHandles.required(command.input.ReceiptHandle),
+
+    this.change(queue, command.input);
+
+    return { $metadata: {} };
+  }
+
+  /**
+   * Change how much longer up to ten received messages stay hidden, each with
+   * a timeout of its own.
+   */
+  handleBatch(
+    command: SimChangeMessageVisibilityBatchCommand,
+    options?: SimSqsRequestOptions,
+  ): SimChangeMessageVisibilityBatchCommandOutput {
+    const queue = this.access.requireByUrl(
+      visibilityAction,
+      command.input.QueueUrl,
+      options,
     );
+    const { successful, failed } = runBatch(
+      requireBatchEntries(command.input.Entries, "ChangeMessageVisibility"),
+      (entry, id) => {
+        this.change(queue, entry);
+
+        return { Id: id };
+      },
+    );
+
+    return { $metadata: {}, Successful: successful, Failed: failed };
+  }
+
+  private change(queue: SimSqsQueue, change: SimSqsVisibilityChange): void {
+    const timeout = simSqsIntegerParameter({
+      name: "VisibilityTimeout",
+      value: change.VisibilityTimeout,
+      minimum: 0,
+      maximum: maximumVisibilityTimeoutSeconds,
+    });
+    const receiptHandle = SimSqsMessageHandles.required(change.ReceiptHandle);
+    const changedAt = this.clock.now();
+    const message = this.handles.message(queue, receiptHandle);
+
+    this.handles.assertChangeable(queue, message, receiptHandle);
 
     if (!message.isInFlightAt(changedAt)) {
       throw new SimSqsMessageNotInflight(
@@ -64,27 +110,5 @@ export class SimSqsChangeMessageVisibility {
     }
 
     queue.hideMessage(message, changedAt, timeout);
-
-    return { $metadata: {} };
   }
-}
-
-/**
- * How long a message is hidden for by a visibility change.
- */
-function visibilityTimeout(requested: number | undefined): number {
-  if (
-    requested === undefined ||
-    !Number.isSafeInteger(requested) ||
-    requested < 0 ||
-    requested > maximumVisibilityTimeoutSeconds
-  ) {
-    throw new SimSqsInvalidParameterValue(
-      `Value ${String(requested)} for parameter VisibilityTimeout is ` +
-        `invalid. Reason: Must be an integer from 0 to ` +
-        `${String(maximumVisibilityTimeoutSeconds)}.`,
-    );
-  }
-
-  return requested;
 }

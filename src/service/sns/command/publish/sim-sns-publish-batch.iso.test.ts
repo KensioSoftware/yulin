@@ -18,7 +18,7 @@ import {
   SimSnsInvalidBatchEntryIdException,
   SimSnsTooManyEntriesInBatchRequestException,
 } from "../../error/sim-sns.error.js";
-import { simSnsMaximumPublishBytes } from "../../message/sim-sns-published-message.js";
+import { simSnsMaximumPublishBytes } from "../../message/sim-sns-message-limit.js";
 
 /**
  * Ten batch entries, named by index.

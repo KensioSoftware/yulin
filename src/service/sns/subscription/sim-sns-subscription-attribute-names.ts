@@ -23,7 +23,13 @@ export const simSnsFilterPolicyAttributeName = "FilterPolicy";
  */
 export const simSnsFilterPolicyScopeAttributeName = "FilterPolicyScope";
 
+/**
+ * The JSON document naming the queue that takes what could not be delivered.
+ */
+export const simSnsRedrivePolicyAttributeName = "RedrivePolicy";
+
 const settableAttributeNames = new Set([
+  simSnsRedrivePolicyAttributeName,
   simSnsRawMessageDeliveryAttributeName,
   simSnsFilterPolicyAttributeName,
   simSnsFilterPolicyScopeAttributeName,
@@ -32,18 +38,10 @@ const settableAttributeNames = new Set([
 /**
  * The other attributes real SNS lets a request set on a subscription.
  *
- * Each is refused by name with the reason rather than taken and ignored. A
- * subscription that appeared to accept a `RedrivePolicy` would drop a failed
- * delivery while a test believed it was keeping it, which is exactly the kind
- * of pass that means nothing.
+ * Each is refused by name with the reason rather than taken and ignored.
  */
 const unsimulatedAttributeNames = new Map<string, string>([
   ["DeliveryPolicy", "Delivery retry policies are not simulated."],
-  [
-    "RedrivePolicy",
-    "Subscription dead-letter queues are not simulated, so a message that " +
-      "could not be delivered goes nowhere.",
-  ],
   [
     "SubscriptionRoleArn",
     "Amazon Data Firehose delivery is not simulated, and that is the only " +

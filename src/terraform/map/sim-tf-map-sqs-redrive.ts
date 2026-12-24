@@ -63,8 +63,8 @@ export function jsonDocument(
  * whether or not the URL itself was known at plan time. CloudFormation carries
  * both as properties of the `AWS::SQS::Queue`. `RedrivePolicy` reaches
  * CreateQueue from there and moves a message that has run out of receives.
- * `RedriveAllowPolicy` is recorded against the Resource, since nothing
- * enforces which queues may name this one as their dead-letter queue.
+ * `RedriveAllowPolicy` reaches it too, and limits which queues may name this
+ * one as their dead-letter queue.
  */
 export const sqsRedriveFolds: ReadonlyMap<string, TerraformResourceFold> =
   new Map([

@@ -1,11 +1,11 @@
 # Simulated SNS
 
-Yulin simulates Amazon SNS standard topics for tests and local development. A published message can
+Yulin simulates Amazon SNS standard and FIFO topics for tests and local development. A published message can
 reach simulated SQS queues, invoke simulated Lambda functions or create SMS records that tests can
 inspect. Direct SMS publishes are recorded in the same way.
 
-Topics are stored in memory, and simulated IAM authorizes every operation. FIFO topics and other
-subscription protocols are not simulated. Import SNS-specific types from `@kensio/yulin/sns`.
+Topics are stored in memory, and simulated IAM authorizes every operation. Import SNS-specific types
+from `@kensio/yulin/sns`.
 
 ## Creating a topic and publishing to it
 
@@ -46,7 +46,8 @@ existing topic's ARN and leaves that topic alone, and the attributes the second 
 ignored. SQS is stricter, and fails a repeated `CreateQueue` whose attributes differ.
 
 A topic name is up to 256 characters of alphanumerics, hyphens and underscores. Anything else is
-refused with `InvalidParameterException`, including a name ending in `.fifo`.
+refused with `InvalidParameterException`. A name ending in `.fifo` belongs to a
+[FIFO topic](#fifo-topics).
 
 `DeleteTopic` removes the topic and frees its name at once, and a topic can be recreated straight
 away. Deleting a topic that was never there succeeds, as it does on real SNS.
@@ -56,8 +57,8 @@ away. Deleting a topic that was never there succeeds, as it does on real SNS.
 `GetTopicAttributes` returns everything the topic has. There is no list of attribute names on the
 request, unlike the SQS command of the same shape.
 
-`SetTopicAttributes` sets one attribute per request. The two with behaviour behind them are
-`DisplayName` and `Policy`.
+`SetTopicAttributes` sets one attribute per request. A standard topic takes `DisplayName` and
+`Policy`. A FIFO topic also takes `ContentBasedDeduplication` and `FifoThroughputScope`.
 
 ```typescript sim-sns-topic-attributes
 /**
@@ -101,9 +102,8 @@ reports it. The three subscription counts are reported as zero, the counts a top
 subscriptions has.
 
 Unsupported topic attributes are rejected instead of being stored without effect. These include
-`FifoTopic`, `KmsMasterKeyId`, `SignatureVersion`, `TracingConfig`, `ArchivePolicy`, `DeliveryPolicy`,
-`ContentBasedDeduplication` and delivery status logging attributes such as
-`SQSSuccessFeedbackRoleArn`.
+`KmsMasterKeyId`, `SignatureVersion`, `TracingConfig`, `ArchivePolicy`, `DeliveryPolicy`,
+`MaximumMessageSize` and delivery status logging attributes such as `SQSSuccessFeedbackRoleArn`.
 
 ## Tagging a topic
 
@@ -261,6 +261,157 @@ const published = await sns.publishBatch(
 console.log(published.Successful?.map((entry) => entry.Id)); // ["one"]
 console.log(published.Failed?.[0]?.Code); // "InvalidParameterValueException"
 ```
+
+### A different message for each protocol
+
+A publish with `MessageStructure` set to `json` carries a JSON object of messages. Each subscription
+receives the string under its protocol's name, or the one under `default`. The `default` entry is
+required, and a publish without it is refused with `InvalidParameterException`. A key that appears
+twice is refused too. Keys naming no protocol and values that are not strings are ignored.
+
+Message attributes on such a publish still count for filter policies. SNS leaves them out of what
+the subscription receives.
+
+```typescript sim-sns-message-structure
+/**
+ * Sending a short message to phones and a full one everywhere else.
+ */
+
+import {
+  CreateTopicCommand,
+  PublishCommand,
+  SubscribeCommand,
+} from "@aws-sdk/client-sns";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const sns = simAws.sns();
+
+const { TopicArn } = await sns.createTopic(
+  new CreateTopicCommand({ Name: "orders" }),
+);
+
+await sns.subscribe(
+  new SubscribeCommand({
+    TopicArn,
+    Protocol: "sms",
+    Endpoint: "+447700900123",
+  }),
+);
+
+const order = { id: "order-1", status: "shipped" };
+const messages = {
+  default: JSON.stringify(order),
+  sms: "Your order has shipped",
+};
+
+await sns.publish(
+  new PublishCommand({
+    TopicArn,
+    MessageStructure: "json",
+    Message: JSON.stringify(messages),
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+console.log(sns.sentSmsMessages()[0]?.message); // "Your order has shipped"
+```
+
+## FIFO topics
+
+A FIFO topic has a name ending in `.fifo` and the `FifoTopic` attribute set to `true`. Each needs
+the other, and neither changes after the topic is created.
+
+Every message needs a `MessageGroupId`. It also needs a `MessageDeduplicationId`, unless the topic
+has `ContentBasedDeduplication` set to `true`. The id is then the SHA-256 of the message body. A
+publish missing either one is refused with `InvalidParameterException`.
+
+```typescript sim-sns-fifo-topic
+/**
+ * Publishing to a FIFO topic, and publishing the same message again.
+ */
+
+import {
+  CreateTopicCommand,
+  PublishCommand,
+  SubscribeCommand,
+} from "@aws-sdk/client-sns";
+import { CreateQueueCommand, ReceiveMessageCommand } from "@aws-sdk/client-sqs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const sns = simAws.sns();
+const sqs = simAws.sqs();
+
+const { TopicArn } = await sns.createTopic(
+  new CreateTopicCommand({
+    Name: "orders.fifo",
+    Attributes: { FifoTopic: "true", ContentBasedDeduplication: "true" },
+  }),
+);
+
+const queueArn = `arn:aws:sqs:${simAws.defaultRegionName}:${simAws.defaultAccountId}:fulfilment.fifo`;
+
+const { QueueUrl } = await sqs.createQueue(
+  new CreateQueueCommand({
+    QueueName: "fulfilment.fifo",
+    Attributes: {
+      FifoQueue: "true",
+      Policy: JSON.stringify({
+        Version: "2012-10-17",
+        Statement: [
+          {
+            Effect: "Allow",
+            Principal: { Service: "sns.amazonaws.com" },
+            Action: "sqs:SendMessage",
+            Resource: queueArn,
+            Condition: { ArnLike: { "aws:SourceArn": TopicArn } },
+          },
+        ],
+      }),
+    },
+  }),
+);
+
+await sns.subscribe(
+  new SubscribeCommand({
+    TopicArn,
+    Protocol: "sqs",
+    Endpoint: queueArn,
+    Attributes: { RawMessageDelivery: "true" },
+  }),
+);
+
+// The second "placed" is a duplicate. It is accepted and never delivered.
+for (const Message of ["placed", "paid", "placed"]) {
+  await sns.publish(
+    new PublishCommand({ TopicArn, Message, MessageGroupId: "order-1" }),
+  );
+}
+await simAws.backgroundTasksComplete();
+
+const { Messages } = await sqs.receiveMessage(
+  new ReceiveMessageCommand({ QueueUrl, MaxNumberOfMessages: 10 }),
+);
+
+console.log(Messages?.map((message) => message.Body)); // ["placed", "paid"]
+```
+
+A deduplication id is remembered for five minutes of simulated time.
+`await simAws.clock().advanceBy({ minutes: 6 })` moves past the window. `FifoThroughputScope` says
+how far an id reaches. The default is `Topic`, and `MessageGroup` lets two groups use the same id.
+
+Each accepted message has a `SequenceNumber` in the publish response and in the envelope a queue
+receives. A FIFO queue is sent the message's group and deduplication id as well.
+
+A FIFO topic delivers to SQS queues of either type, one message at a time for each subscription in
+the order they were published. The `lambda` and `sms` protocols are refused. A standard topic cannot
+subscribe a FIFO queue.
+
+A publish to a standard topic may carry a `MessageGroupId`. It reaches standard queues only, where
+SQS uses it for fair queueing. A `MessageDeduplicationId` is refused there.
 
 ## Sending an SMS
 
@@ -441,10 +592,10 @@ request naming an attribute this simulation has no place for is still refused.
 
 `RawMessageDelivery` can be set on the `Subscribe` request or afterwards with
 `SetSubscriptionAttributes`, and its value is `"true"` or `"false"`. Anything else is refused.
-Reading it as false would silently change what the subscription delivers. The other two attributes with behaviour
-behind them are `FilterPolicy`
-and `FilterPolicyScope`, under
-[filtering what a subscription receives](#filtering-what-a-subscription-receives).
+Reading it as false would silently change what the subscription delivers. The other attributes with
+behaviour behind them are `FilterPolicy` and `FilterPolicyScope`, under
+[filtering what a subscription receives](#filtering-what-a-subscription-receives), and
+`RedrivePolicy`, under [dead-letter queues](#dead-letter-queues).
 
 `Unsubscribe` of an ARN that names no subscription is `NotFoundException`, so unsubscribing the same
 ARN twice fails the second time. `DeleteTopic` removes the topic's subscriptions along with it, and a
@@ -574,6 +725,88 @@ console.log(failure?.wasRefused); // true when the queue policy said no
 A queue in another account or another region receives a message the same way. Real SNS delivers
 across both. Simulated S3 event notifications are stricter, since real S3 requires a destination
 queue to be in the bucket's region, where a topic delivers to a queue in any region.
+
+## Dead-letter queues
+
+A subscription's `RedrivePolicy` names the SQS queue that takes a message its endpoint would not. The
+queue has to be in the subscription's own account and region. It has to be a FIFO queue for a FIFO
+topic and a standard queue for a standard one.
+
+```typescript sim-sns-dead-letter-queue
+/**
+ * Keeping a message whose subscribed queue has gone.
+ */
+
+import {
+  CreateTopicCommand,
+  PublishCommand,
+  SubscribeCommand,
+} from "@aws-sdk/client-sns";
+import { CreateQueueCommand, ReceiveMessageCommand } from "@aws-sdk/client-sqs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const sns = simAws.sns();
+const sqs = simAws.sqs();
+const queueArnPrefix = `arn:aws:sqs:${simAws.defaultRegionName}:${simAws.defaultAccountId}`;
+
+const { TopicArn } = await sns.createTopic(
+  new CreateTopicCommand({ Name: "orders" }),
+);
+
+// The dead-letter queue has to admit SNS, as any subscribed queue does.
+const { QueueUrl } = await sqs.createQueue(
+  new CreateQueueCommand({
+    QueueName: "undelivered-orders",
+    Attributes: {
+      Policy: JSON.stringify({
+        Version: "2012-10-17",
+        Statement: [
+          {
+            Effect: "Allow",
+            Principal: { Service: "sns.amazonaws.com" },
+            Action: "sqs:SendMessage",
+            Resource: `${queueArnPrefix}:undelivered-orders`,
+            Condition: { ArnLike: { "aws:SourceArn": TopicArn } },
+          },
+        ],
+      }),
+    },
+  }),
+);
+
+await sns.subscribe(
+  new SubscribeCommand({
+    TopicArn,
+    Protocol: "sqs",
+    Endpoint: `${queueArnPrefix}:absent-queue`,
+    Attributes: {
+      RawMessageDelivery: "true",
+      RedrivePolicy: JSON.stringify({
+        deadLetterTargetArn: `${queueArnPrefix}:undelivered-orders`,
+      }),
+    },
+  }),
+);
+
+await sns.publish(new PublishCommand({ TopicArn, Message: "order-1" }));
+await simAws.backgroundTasksComplete();
+
+const { Messages } = await sqs.receiveMessage(
+  new ReceiveMessageCommand({ QueueUrl }),
+);
+
+console.log(Messages?.[0]?.Body); // "order-1"
+```
+
+A message goes to the dead-letter queue when the subscribed queue or function is absent, or when its
+policy refuses SNS. A handler that throws is a different case. SNS has delivered the message once
+Lambda accepts it, and the function's own
+[dead-letter target](https://yulinsim.dev/services/lambda/#dead-letter-targets) takes it from there.
+
+Every failure is in `simAws.sns().deliveryFailures`. A message the dead-letter queue refuses as well
+has two entries there.
 
 ## The message a queue receives
 
@@ -1008,20 +1241,24 @@ console.log(filtered.Messages); // undefined
 By default a policy is matched against the message attributes of the publish, under the
 `MessageAttributes` scope. These are the operators:
 
-| Condition                               | Matches                                     |
-| --------------------------------------- | ------------------------------------------- |
-| `"order"`                               | that value exactly, case sensitively        |
-| `["order", "refund"]`                   | either value, since a list is an or         |
-| `{"prefix": "order-"}`                  | the start of the value                      |
-| `{"suffix": ".csv"}`                    | the end of the value                        |
-| `{"equals-ignore-case": "Order"}`       | the value in any case                       |
-| `{"anything-but": "order"}`             | every value but that one                    |
-| `{"anything-but": ["order", "refund"]}` | every value but those                       |
-| `{"anything-but": {"prefix": "tmp-"}}`  | every value not starting that way           |
-| `{"numeric": [">", 100]}`               | a number, with `=`, `<`, `<=`, `>` and `>=` |
-| `{"numeric": [">", 0, "<=", 100]}`      | a number inside a range                     |
-| `{"exists": true}`                      | the key being there, holding something      |
-| `{"exists": false}`                     | the key not being there                     |
+| Condition                               | Matches                                      |
+| --------------------------------------- | -------------------------------------------- |
+| `"order"`                               | that value exactly, case sensitively         |
+| `["order", "refund"]`                   | either value, since a list is an or          |
+| `{"prefix": "order-"}`                  | the start of the value                       |
+| `{"suffix": ".csv"}`                    | the end of the value                         |
+| `{"equals-ignore-case": "Order"}`       | the value in any case                        |
+| `{"anything-but": "order"}`             | every value but that one                     |
+| `{"anything-but": ["order", "refund"]}` | every value but those                        |
+| `{"anything-but": {"prefix": "tmp-"}}`  | every value not starting that way            |
+| `{"anything-but": {"suffix": ".tmp"}}`  | every value not ending that way              |
+| `{"anything-but": {"wildcard": "*-x"}}` | every value the pattern does not match       |
+| `{"wildcard": "order-*-eu"}`            | text where each `*` is any run of characters |
+| `{"cidr": "10.0.0.0/24"}`               | an IP address in the range                   |
+| `{"numeric": [">", 100]}`               | a number, with `=`, `<`, `<=`, `>` and `>=`  |
+| `{"numeric": [">", 0, "<=", 100]}`      | a number inside a range                      |
+| `{"exists": true}`                      | the key being there, holding something       |
+| `{"exists": false}`                     | the key not being there                      |
 
 Only `{"exists": false}` matches a key the message leaves out. Every other operator needs a value to
 look at, `anything-but` included. An absent key holds no value to be anything but the excluded one.
@@ -1147,8 +1384,8 @@ takes the policy off, and the subscription receives everything again.
 
 A policy is read when it is set rather than when a message arrives. An operator real SNS has never
 had, a match condition naming two operators, a key holding no conditions, and a nested key under the
-`MessageAttributes` scope are all refused there. So is `cidr`, the one real SNS operator missing
-here.
+`MessageAttributes` scope are all refused there. So are a `cidr` that names no address range and a
+`wildcard` pattern with more than three `*`.
 
 ## Verifying a message signature
 
@@ -1442,6 +1679,74 @@ with `InvalidParameterException`.
 `GetTopicAttributes` reports `Policy` back as the string it was set with. Setting the attribute with
 no value takes the policy off the topic, the only way back to a topic without one.
 
+### Granting permission with AddPermission
+
+`AddPermission` writes one statement of the topic policy for you. It allows a list of accounts a list
+of actions on the topic, under a label. `RemovePermission` takes the statement with that label off
+again.
+
+```typescript sim-sns-add-permission
+/**
+ * Letting another account publish to a topic, and taking that back.
+ */
+
+import {
+  AddPermissionCommand,
+  CreateTopicCommand,
+  GetTopicAttributesCommand,
+  RemovePermissionCommand,
+} from "@aws-sdk/client-sns";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const sns = simAws.sns();
+
+const { TopicArn } = await sns.createTopic(
+  new CreateTopicCommand({ Name: "orders" }),
+);
+
+await sns.addPermission(
+  new AddPermissionCommand({
+    TopicArn,
+    Label: "partner-publish",
+    AWSAccountId: ["111122223333"],
+    ActionName: ["Publish"],
+  }),
+);
+
+const { Attributes } = await sns.getTopicAttributes(
+  new GetTopicAttributesCommand({ TopicArn }),
+);
+const policy = JSON.parse(Attributes?.["Policy"] ?? "{}") as {
+  Statement: { Sid: string; Action: string | string[] }[];
+};
+
+console.log(policy.Statement[0]?.Sid); // "partner-publish"
+
+await sns.removePermission(
+  new RemovePermissionCommand({ TopicArn, Label: "partner-publish" }),
+);
+```
+
+### Restricting who may subscribe
+
+`Subscribe` supplies the `sns:Protocol` and `sns:Endpoint` condition keys to IAM. A topic policy or an
+identity policy can use them to admit only some endpoints:
+
+```json
+{
+  "Effect": "Allow",
+  "Principal": { "AWS": "arn:aws:iam::111122223333:root" },
+  "Action": "sns:Subscribe",
+  "Resource": "arn:aws:sns:us-east-1:888888888888:orders",
+  "Condition": {
+    "StringEquals": { "sns:Protocol": "sqs" },
+    "ArnLike": { "sns:Endpoint": "arn:aws:sqs:*:111122223333:*" }
+  }
+}
+```
+
 ## Taking S3 Object events
 
 A simulated S3 Bucket can publish its event notifications to a topic. The topic then fans them out to
@@ -1658,11 +1963,11 @@ validation, the same attributes and the same ARN as one an SDK caller creates.
 `Publish` or `Subscribe`. `Fn::GetAtt … TopicArn` gives the same string, and `Fn::GetAtt … TopicName`
 gives the name without the account and region around it.
 
-`AWS::SNS::Subscription` subscribes through `Subscribe`. Its `Protocol` has to be one of the three
-simulated, and its `Endpoint` has to be something that protocol can reach. `RawMessageDelivery`,
-`FilterPolicy` and `FilterPolicyScope` are carried through as subscription attributes, and a filter
-policy written in a template is read exactly as one set through the SDK. The policy is an object in
-the template where the API takes a JSON string, and the conversion happens on the way in. `Ref` on
+`AWS::SNS::Subscription` subscribes through `Subscribe`, and its `Endpoint` has to be something its
+`Protocol` can reach. `RawMessageDelivery`, `FilterPolicy`, `FilterPolicyScope` and `RedrivePolicy`
+are carried through as subscription attributes, and a policy written in a template is read exactly as
+one set through the SDK. Both policies are objects in the template where the API takes a JSON string,
+and the conversion happens on the way in. `Ref` on
 the resource gives the subscription ARN, and `Fn::GetAtt … Arn` gives the same string, since the ARN
 is the resource's physical id.
 
@@ -1799,17 +2104,18 @@ ARNs, and `Ref` on an `AWS::SNS::Topic` gives one.
 }
 ```
 
-A property with no simulated behaviour fails the resource rather than being dropped. That covers
-`FifoTopic`, `ContentBasedDeduplication`, `FifoThroughputScope`, `KmsMasterKeyId`,
-`SignatureVersion`, `TracingConfig`, `ArchivePolicy`, `DeliveryStatusLogging` and
-`DataProtectionPolicy` on a topic, and `DeliveryPolicy`, `RedrivePolicy`, `ReplayPolicy`,
-`SubscriptionRoleArn` and `Region` on a subscription. Most of them are refused by simulated SNS
-itself, since they are topic or subscription attributes of the same name, and the reason is the same
-one an SDK caller gets. A property the resource type never had is refused too. The failure is worded
-as an invalid resource, which fails the resource where an unsupported one would be
-[skipped](https://yulinsim.dev/services/cloudformation/#values-from-a-skipped-resource). A topic that cannot be created
-as the template asked for it would otherwise leave a stack that looks deployed with no publisher
-behind it.
+A real property with no simulated behaviour is left out of the resource and recorded in its
+`ignoredProperties`, with the reason. That covers `KmsMasterKeyId`, `SignatureVersion`,
+`TracingConfig`, `ArchivePolicy`, `DeliveryStatusLogging` and `DataProtectionPolicy` on a topic, and
+`DeliveryPolicy`, `ReplayPolicy`, `SubscriptionRoleArn` and `Region` on a subscription. A property the
+resource type does not have fails the resource.
+
+A subscription over a protocol that is not simulated, such as the `email` one CDK's
+`EmailSubscription` declares, is [skipped](https://yulinsim.dev/services/cloudformation/#values-from-a-skipped-resource).
+The rest of the stack deploys, and the subscription is listed in `stack.skippedResources`. An entry
+like that in a topic's own `Subscription` list is recorded as an ignored property of the topic.
+
+A FIFO topic with no `TopicName` is given a generated name ending in `.fifo`.
 
 `Tags` is simulated, and the topic is created with them. That is the list a CDK app calling
 `Tags.of(app).add(...)` puts on every topic in it.
@@ -1825,11 +2131,15 @@ Simulated SNS supports:
 
 - `CreateTopicCommand`, idempotent for a name already taken, and `DeleteTopicCommand`
 - `ListTopicsCommand`, paged at a hundred topics with a `NextToken`
-- `GetTopicAttributesCommand` and `SetTopicAttributesCommand`, for `DisplayName` and `Policy`
+- FIFO topics, with message groups, deduplication by id or by content over five minutes of simulated
+  time, `FifoThroughputScope`, sequence numbers and ordered delivery
+- `GetTopicAttributesCommand` and `SetTopicAttributesCommand`, for `DisplayName`, `Policy`,
+  `ContentBasedDeduplication` and `FifoThroughputScope`
+- `AddPermissionCommand` and `RemovePermissionCommand`, editing the topic policy
 - `TagResourceCommand`, `UntagResourceCommand` and `ListTagsForResourceCommand`, along with `Tags` on
   `CreateTopicCommand`
-- `PublishCommand` and `PublishBatchCommand`, with message attributes, a subject and the 256 KB size
-  limit
+- `PublishCommand` and `PublishBatchCommand`, with message attributes, a subject, the 256 KB size
+  limit and a `json` `MessageStructure`
 - `PublishCommand` to a `PhoneNumber`, recorded as an SMS that `sentSmsMessages()` reads back, with
   the `AWS.SNS.SMS.SenderID` and `AWS.SNS.SMS.SMSType` attributes
 - The phone number opt-out list, with `CheckIfPhoneNumberIsOptedOutCommand`,
@@ -1840,9 +2150,10 @@ Simulated SNS supports:
 - `ListSubscriptionsCommand` and `ListSubscriptionsByTopicCommand`, paged at a hundred subscriptions
   with a `NextToken`
 - `GetSubscriptionAttributesCommand` and `SetSubscriptionAttributesCommand`, for
-  `RawMessageDelivery`, `FilterPolicy` and `FilterPolicyScope`
+  `RawMessageDelivery`, `FilterPolicy`, `FilterPolicyScope` and `RedrivePolicy`
+- Subscription dead-letter queues, for a message its endpoint would not take
 - Subscription filter policies over the message attributes or the message body, with the string,
-  numeric, `exists`, `anything-but` and `$or` operators, applied per subscription
+  numeric, `wildcard`, `cidr`, `exists`, `anything-but` and `$or` operators, applied per subscription
 - Delivery of a published message to every subscribed queue, including a queue in another account or
   another region, authorized by that queue's own policy on every message
 - Invocation of every subscribed Lambda function, including a function in another account or another
@@ -1856,10 +2167,12 @@ Simulated SNS supports:
 - Authorization of every operation by simulated IAM, against the real IAM action and topic ARN
 - The `Policy` attribute as the topic's resource policy, admitting another account's principal or a
   service principal, with `aws:SourceArn` and `aws:SourceAccount` conditions honoured
+- The `sns:Protocol` and `sns:Endpoint` condition keys on `Subscribe`
 - Simulated S3 Bucket event notifications published to a topic, authorized by the topic policy when
   the configuration is applied and again on every event
 - Calls made from inside a simulated Lambda handler, authorized as the function's execution role
 - `SNSClient` interception, routing ordinary SDK code into the simulation
+- The SNS API over HTTP, through `serveSimAws`
 - `AWS::SNS::Topic`, `AWS::SNS::Subscription` and `AWS::SNS::TopicPolicy` deployed from a
   CloudFormation template, each through the SDK command an SDK caller would reach, with the inline
   `Subscription` property on a topic and `Ref` and `Fn::GetAtt` over the deployed resources
@@ -1875,7 +2188,7 @@ Simulated SNS supports:
 - `RawMessageDelivery` is accepted on a `lambda` subscription and has no effect on it, as it has none
   on real SNS.
 - `SigningCertURL` and `UnsubscribeURL` name `sns.<region>.yulin.invalid` rather than
-  `sns.<region>.amazonaws.com`, and both are unfetchable, since simulated SNS has no HTTP endpoint.
+  `sns.<region>.amazonaws.com`, and neither can be fetched, since `.invalid` is a reserved name.
   The certificate is handed out in process by `simAws.sns().signingCertificate(url)`. A real SNS
   signature verifier such as `sns-validator` hard-codes an `amazonaws.com` certificate host and
   fetches the URL itself, which leaves it unable to verify a simulated message as it stands. Verify
@@ -1883,12 +2196,12 @@ Simulated SNS supports:
 - A delivery failure goes unreported to the publisher, as it does on real SNS. It is recorded on
   `simAws.sns().deliveryFailures`, and anything other than an endpoint policy refusal is also warned
   about once on the console.
-- Delivery retry policies, subscription dead-letter queues and delivery status logging are left out.
-  A message an endpoint refuses is delivered once and recorded as a failure, with no retry behind it.
+- Delivery retry policies are left out. A message an endpoint refuses goes straight to the
+  subscription's dead-letter queue. Without one it is recorded as a failure and dropped.
+- AWS documents no format for a message in a subscription's dead-letter queue. It is sent there as the
+  subscription would have sent it to a queue, in the envelope or raw.
 - `ConfirmSubscription` is absent. No protocol simulated needs a confirmation, so there is no token
   to confirm.
-- The `cidr` filter policy operator is left out. A policy holding one is refused when it is set,
-  naming the operator. Accepting it would leave a policy that silently matches no message.
 - A filter policy is reported back as the string it was set with. Real SNS re-serialises the
   document, so what comes back there differs from what went in.
 - A nested filter policy key is refused under the `MessageAttributes` scope, since message attributes
@@ -1897,21 +2210,21 @@ Simulated SNS supports:
   policy, and the publish still succeeds. A key holding `null`, an object or an empty list
   holds no value to match, so `{"exists": false}` matches it, as long as the body holds some other
   key.
+- A filter policy takes up to three wildcards in one pattern, as real SNS does. Real SNS also limits
+  the total wildcard complexity of a policy to 100 points, and that total goes unchecked here.
 - An `$or` holding fewer than two objects, or naming a reserved keyword, is refused when the policy
   is set. Real SNS reads it as an attribute named `$or`, which matches no message.
-- Subscription delivery retry policies, subscription dead-letter queues and message replay are left
-  out, and `DeliveryPolicy`, `RedrivePolicy`, `SubscriptionRoleArn` and `ReplayPolicy` are refused.
+- The `DeliveryPolicy`, `SubscriptionRoleArn` and `ReplayPolicy` subscription attributes are refused.
 - `GetSubscriptionAttributes` reports `SubscriptionArn`, `TopicArn`, `Protocol`, `Endpoint`, `Owner`,
   `ConfirmationWasAuthenticated`, `PendingConfirmation` and `RawMessageDelivery`, with `FilterPolicy`
-  and `FilterPolicyScope` once a policy is set. `EffectiveDeliveryPolicy` is left out, since delivery
+  and `FilterPolicyScope` once a filter policy is set and `RedrivePolicy` once one of those is. `EffectiveDeliveryPolicy` is left out, since delivery
   retry policies are absent.
-- A queue whose name ends in `.fifo` is refused as a subscription endpoint. Only a FIFO topic
-  delivers to a FIFO queue, and there are no FIFO topics here.
-- Standard topics only. A topic name ending in `.fifo` is refused, as are the `FifoTopic`,
-  `FifoThroughputScope` and `ContentBasedDeduplication` attributes, and the `MessageGroupId` and
-  `MessageDeduplicationId` publish inputs.
-- `MessageStructure` is refused. A `json` structure picks a different message body per protocol, and
-  that picking is left out. Accepting it would mean a body chosen by a rule that never ran.
+- A duplicate publish to a FIFO topic is answered with the message id and sequence number of the
+  original. AWS documents that a duplicate is accepted and not delivered, and leaves the response
+  open.
+- FIFO topic throughput quotas are left out. `FifoThroughputScope` changes deduplication only.
+- `MaximumMessageSize` is refused as a topic attribute. Every topic takes up to 256 KB, the AWS
+  default.
 - Publishing to a `TargetArn` is refused. Mobile application endpoints and push notifications are
   left out, and a publish reaches a topic or a phone number.
 - An SMS is recorded and never delivered, and what a carrier would do with one is left out. There is
@@ -1937,8 +2250,7 @@ Simulated SNS supports:
   `EffectiveDeliveryPolicy` are left out, since delivery retry policies are absent.
 - `GetTopicAttributes` reports the `Policy` string that was set. Real SNS re-serialises the document
   and adds an `Id` and a `Sid`, so what comes back there differs from what went in.
-- A topic policy is set through the `Policy` attribute only. `AddPermission` and `RemovePermission`,
-  shorthands for writing one statement of it, are absent.
+- `RemovePermission` for a label the policy does not have succeeds and changes nothing.
 - Encryption is left out. `KmsMasterKeyId` is refused, and message bodies are held in process memory
   as they were published. Anything sharing the process can read them.
 - Data protection policies are left out. `PutDataProtectionPolicy` and `GetDataProtectionPolicy` are
@@ -1949,16 +2261,9 @@ Simulated SNS supports:
   Nothing here writes a delivery record to a simulated CloudWatch Logs group.
 - Platform applications and endpoints, and subscribing over `http`, `https`, `email`, `email-json`,
   `application` and `firehose`, are absent.
-- SNS condition keys such as `sns:Endpoint` and `sns:Protocol` are left out, and a policy relying on
-  one matches nothing. Ordinary condition operators on values sim IAM does supply work as usual.
-- `FifoTopic: false` in a template fails the resource rather than deploying a standard topic. It is
-  passed to `CreateTopic` as the attribute of the same name, which simulated SNS refuses by name
-  whatever the value is. CDK leaves the property out for a standard topic, so this only reaches a
-  hand-written template.
 - `AWS::SNS::Topic` and `AWS::SNS::Subscription` are replaced rather than updated in place when a
   stack update changes one, as every simulated CloudFormation resource is. A replaced topic is a new
   topic, so anything the old one held is gone.
 - An S3 event notification published to a topic carries no message attributes, since real S3 publishes
   none. The only thing on the message besides the event document is the `Amazon S3 Notification`
   subject.
-- SNS is not served as an HTTP API by `serveSimAws`.

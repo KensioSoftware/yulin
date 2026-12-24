@@ -1,5 +1,4 @@
 import {
-  DeleteRuleCommand,
   ListRuleNamesByTargetCommand,
   ListTargetsByRuleCommand,
   PutRuleCommand,
@@ -157,31 +156,6 @@ describe("EventBridge target commands", () => {
 
     // Then only the two that name it come back.
     assertArrayEquals(listed.RuleNames, ["orders", "audit"]);
-  });
-
-  it("takes a rule's targets with it when the rule is deleted", async () => {
-    // Given a rule with a target.
-    const simAws = await simAwsWithRule();
-
-    await simAws.eventBridge().putTargets(
-      new PutTargetsCommand({
-        Rule: "orders",
-        Targets: [{ Id: "main", Arn: queueArn }],
-      }),
-    );
-
-    // When the rule is deleted and recreated under the same name.
-    await simAws
-      .eventBridge()
-      .deleteRule(new DeleteRuleCommand({ Name: "orders" }));
-    await simAws
-      .eventBridge()
-      .putRule(
-        new PutRuleCommand({ Name: "orders", EventPattern: orderPattern }),
-      );
-
-    // Then the new rule has no targets, rather than inheriting the old ones.
-    assertArrayEmpty(simAws.eventBridge().ruleTargets("orders"));
   });
 
   it("keeps the targets of two buses' rules of the same name apart", async () => {

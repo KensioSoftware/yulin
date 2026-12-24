@@ -128,7 +128,7 @@ describe("Firehose SDK interception", () => {
 
     // Then every command this service simulates is named, and one it does not
     // is absent.
-    assertArrayLength(supported.supportedCommandNames(), 6);
-    assertUndefined(supported.route("UpdateDestinationCommand"));
+    assertArrayLength(supported.supportedCommandNames(), 10);
+    assertUndefined(supported.route("StartDeliveryStreamEncryptionCommand"));
   });
 });

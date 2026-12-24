@@ -17,7 +17,7 @@ import { assertNonNullable } from "@kensio/smartass";
 
 import type { SimAws } from "../../src/service/aws/sim-aws.js";
 import { makeLambdaZipFileInput } from "../../src/service/lambda/function/code/lambda-zip-file-input.js";
-import type { SimSnsScope } from "./subscription-fixture.js";
+import type { SimSnsScope } from "./queue-fixture.js";
 
 /**
  * One record of the event a subscribed function is invoked with.

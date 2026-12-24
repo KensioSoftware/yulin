@@ -69,18 +69,48 @@ export class SimSqsMessageHandles {
     message: SimSqsMessage,
     receiptHandle: string,
   ): void {
-    if (!queue.name.isFifo) {
-      return;
+    if (this.isStaleOnFifo(queue, message, receiptHandle)) {
+      throw invalidHandle(receiptHandle, "The receipt handle has expired");
     }
+  }
 
+  /**
+   * Refuse to change the visibility of a message that is no longer on the
+   * queue, or whose FIFO receipt handle has expired.
+   */
+  assertChangeable(
+    queue: SimSqsQueue,
+    message: SimSqsMessage,
+    receiptHandle: string,
+  ): void {
     if (
-      !message.holdsReceiptHandle(receiptHandle) ||
-      !message.isInFlightAt(this.clock.now())
+      !queue.holdsMessage(message) ||
+      this.isStaleOnFifo(queue, message, receiptHandle)
     ) {
-      throw new SimSqsInvalidParameterValue(
-        `Value ${receiptHandle} for parameter ReceiptHandle is invalid. ` +
-          `Reason: The receipt handle has expired.`,
+      throw invalidHandle(
+        receiptHandle,
+        "Message does not exist or is not available for visibility timeout " +
+          "change",
       );
     }
   }
+
+  private isStaleOnFifo(
+    queue: SimSqsQueue,
+    message: SimSqsMessage,
+    receiptHandle: string,
+  ): boolean {
+    return (
+      queue.name.isFifo &&
+      (!message.holdsReceiptHandle(receiptHandle) ||
+        !message.isInFlightAt(this.clock.now()))
+    );
+  }
+}
+
+function invalidHandle(receiptHandle: string, reason: string): Error {
+  return new SimSqsInvalidParameterValue(
+    `Value ${receiptHandle} for parameter ReceiptHandle is invalid. ` +
+      `Reason: ${reason}.`,
+  );
 }

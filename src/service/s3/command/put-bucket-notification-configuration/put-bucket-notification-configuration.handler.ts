@@ -91,7 +91,10 @@ export class PutBucketNotificationConfigurationCommandHandler implements Command
 
     this.authorizer.authorizeWrite(bucket, options);
 
-    const configuration = this.reader.read(input.NotificationConfiguration);
+    const configuration = this.reader.read(
+      input.NotificationConfiguration,
+      bucket.getAccountRegionScope(),
+    );
 
     if (input.SkipDestinationValidation !== true) {
       this.destinations.check(bucket, configuration);

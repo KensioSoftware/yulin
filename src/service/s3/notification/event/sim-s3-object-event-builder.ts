@@ -5,7 +5,10 @@ import { simS3BucketArn } from "../../bucket/sim-s3-bucket-arn.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
 import type { SimS3Object } from "../../object/s3-object.js";
 import { SimS3ObjectSequencers } from "../sim-s3-object-sequencers.js";
-import { simS3EventPrincipalId } from "./sim-s3-event-principal.js";
+import {
+  simS3EventPrincipalId,
+  simS3EventRequester,
+} from "./sim-s3-event-principal.js";
 import { SimS3ObjectEvent } from "./sim-s3-object-event.js";
 
 /**
@@ -31,8 +34,10 @@ interface SimS3WrittenObjectInput<Event extends SimS3NotificationEvent> {
  * distinguishes: an Object assembled from parts arrives as
  * `s3:ObjectCreated:CompleteMultipartUpload` rather than as a Put.
  */
-export type SimS3ObjectCreatedInput =
-  SimS3WrittenObjectInput<SimS3ObjectCreatedEvent>;
+export interface SimS3ObjectCreatedInput extends SimS3WrittenObjectInput<SimS3ObjectCreatedEvent> {
+  /** The multipart upload the Object was assembled by, if it was. */
+  readonly uploadId?: string | undefined;
+}
 
 /**
  * An Object whose tags a command has just replaced.
@@ -93,6 +98,7 @@ export interface SimS3RaisedObjectEvent {
   readonly size?: number | undefined;
   readonly eTag?: string | undefined;
   readonly versionId?: string | undefined;
+  readonly uploadId?: string | undefined;
 }
 
 interface SimS3ObjectEventBuilderProperties {
@@ -120,7 +126,7 @@ export class SimS3ObjectEventBuilder {
    * size and ETag.
    */
   forCreated(input: SimS3ObjectCreatedInput): SimS3ObjectEvent {
-    return this.forWritten(input);
+    return this.forWritten(input, input.uploadId);
   }
 
   /**
@@ -151,6 +157,7 @@ export class SimS3ObjectEventBuilder {
 
   private forWritten(
     input: SimS3WrittenObjectInput<SimS3NotificationEvent>,
+    uploadId?: string,
   ): SimS3ObjectEvent {
     return this.build({
       bucket: input.bucket,
@@ -160,6 +167,7 @@ export class SimS3ObjectEventBuilder {
       size: input.object.body.length,
       eTag: input.object.etag,
       versionId: input.versionId,
+      uploadId,
     });
   }
 
@@ -176,11 +184,13 @@ export class SimS3ObjectEventBuilder {
       regionName: scope.regionName,
       ownerAccountId: scope.accountId,
       principalId: simS3EventPrincipalId(raised.caller),
+      requester: simS3EventRequester(raised.caller),
       key: raised.key,
       sequencer: this.sequencers.next(bucketName, raised.key),
       size: raised.size,
       eTag: raised.eTag,
       versionId: raised.versionId,
+      uploadId: raised.uploadId,
     });
   }
 }

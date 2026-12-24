@@ -7,10 +7,12 @@ import {
   SimSnsRequestedSubscriptionAttributes,
   type SimSnsSubscriptionAttributeInput,
 } from "./sim-sns-requested-subscription-attributes.js";
+import { SimSnsRedrivePolicy } from "./sim-sns-redrive-policy.js";
 import {
   simSnsFilterPolicyAttributeName,
   simSnsFilterPolicyScopeAttributeName,
   simSnsRawMessageDeliveryAttributeName,
+  simSnsRedrivePolicyAttributeName,
 } from "./sim-sns-subscription-attribute-names.js";
 
 /**
@@ -20,6 +22,24 @@ export interface SimSnsSubscriptionAttributeValues {
   readonly rawMessageDelivery: boolean;
   readonly filterPolicy: SimSnsFilterPolicy | undefined;
   readonly filterPolicyScope: SimSnsFilterPolicyScope;
+  readonly redrivePolicy: SimSnsRedrivePolicy | undefined;
+}
+
+/**
+ * The redrive policy the subscription ends up with. An empty value takes it
+ * off.
+ */
+function changedRedrivePolicy(
+  held: SimSnsSubscriptionAttributeValues,
+  named: SimSnsRequestedSubscriptionAttributes,
+): SimSnsRedrivePolicy | undefined {
+  const value = named.value(simSnsRedrivePolicyAttributeName);
+
+  if (value === undefined) {
+    return held.redrivePolicy;
+  }
+
+  return value === "" ? undefined : SimSnsRedrivePolicy.parse(value);
 }
 
 /**
@@ -86,5 +106,6 @@ export function simSnsChangedSubscriptionAttributes(
       held.rawMessageDelivery,
     filterPolicy: changedPolicy(held, named, scope),
     filterPolicyScope: scope,
+    redrivePolicy: changedRedrivePolicy(held, named),
   };
 }

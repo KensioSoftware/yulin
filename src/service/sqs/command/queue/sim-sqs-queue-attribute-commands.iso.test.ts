@@ -42,7 +42,7 @@ describe("SQS queue attribute commands", () => {
     assertIdentical(read.Attributes["VisibilityTimeout"], "30");
     assertIdentical(read.Attributes["DelaySeconds"], "0");
     assertIdentical(read.Attributes["MessageRetentionPeriod"], "345600");
-    assertIdentical(read.Attributes["MaximumMessageSize"], "262144");
+    assertIdentical(read.Attributes["MaximumMessageSize"], "1048576");
     assertIdentical(read.Attributes["ReceiveMessageWaitTimeSeconds"], "0");
   });
 
@@ -109,11 +109,11 @@ describe("SQS queue attribute commands", () => {
     // Given a queue.
     const { simAws, queueUrl } = await simAwsWithQueue();
 
-    // When a redrive allow policy is asked for.
+    // When an encryption key is asked for.
     const read = await simAws.sqs().getQueueAttributes(
       new GetQueueAttributesCommand({
         QueueUrl: queueUrl,
-        AttributeNames: ["RedriveAllowPolicy"],
+        AttributeNames: ["KmsMasterKeyId"],
       }),
     );
 
@@ -307,15 +307,13 @@ describe("SQS queue attribute commands", () => {
     // Given a queue.
     const { simAws, queueUrl } = await simAwsWithQueue();
 
-    // When a redrive allow policy is set.
+    // When an encryption key is set.
     const error = await assertThrowsErrorAsync(async () => {
       await simAws.sqs().setQueueAttributes(
         new SetQueueAttributesCommand({
           QueueUrl: queueUrl,
           Attributes: {
-            RedriveAllowPolicy: JSON.stringify({
-              redrivePermission: "allowAll",
-            }),
+            KmsMasterKeyId: "alias/aws/sqs",
           },
         }),
       );

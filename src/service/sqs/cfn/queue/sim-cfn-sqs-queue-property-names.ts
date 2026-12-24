@@ -12,8 +12,8 @@ import { validateSimCfnSqsKmsDataKeyReusePeriod } from "./sim-cfn-sqs-queue-encr
  * they are handed to CreateQueue rather than applied here. That leaves the
  * ranges and defaults in one place, the ones simulated SQS already validates.
  *
- * Five of them are amounts. `RedrivePolicy` is a JSON document, and
- * CloudFormation carries it as an object where SQS carries it as a string. The
+ * Five of them are amounts. The redrive policies are JSON documents, and
+ * CloudFormation carries each as an object where SQS carries a string. The
  * FIFO ones are a boolean and two words.
  */
 export const attributePropertyNames: ReadonlySet<string> = new Set([
@@ -24,6 +24,7 @@ export const attributePropertyNames: ReadonlySet<string> = new Set([
   "MaximumMessageSize",
   "MessageRetentionPeriod",
   "ReceiveMessageWaitTimeSeconds",
+  "RedriveAllowPolicy",
   "RedrivePolicy",
   "VisibilityTimeout",
 ]);
@@ -52,11 +53,6 @@ export const unsimulatedPropertyReasons: SimCfnSkippedPropertyRules = new Map<
     },
   ],
   ["KmsMasterKeyId", "simulated SQS does not encrypt message bodies"],
-  [
-    "RedriveAllowPolicy",
-    "nothing enforces which queues may name this one as their dead-letter " +
-      "queue, and setting the attribute through the SQS API is refused",
-  ],
   ["SqsManagedSseEnabled", "simulated SQS does not encrypt message bodies"],
 ]);
 

@@ -85,8 +85,8 @@ function decodeSegment(segment: string): string {
 /**
  * Read the Object a copy takes its bytes from.
  *
- * The caller has already been authorized to read it. That is what keeps a
- * refused caller from learning whether the key exists.
+ * A missing key is raised here. The command handler holds the error until the
+ * caller has been authorized to read the source.
  */
 export async function simS3CopySourceObject(
   bucket: SimS3Bucket,

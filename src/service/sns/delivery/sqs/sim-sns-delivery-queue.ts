@@ -1,7 +1,9 @@
 import type { SimAwsAccountRegionContainer } from "../../../aws/sim-aws-account-region-scope.js";
 import { SimSqsServiceSendAuthorizer } from "../../../sqs/command/authorize/sim-sqs-service-send-authorizer.js";
-import { SimSnsDeliveryNotPermitted } from "../../error/sim-sns-delivery.error.js";
-import { SimSnsNotFoundException } from "../../error/sim-sns.error.js";
+import {
+  SimSnsDeliveryNotPermitted,
+  SimSnsEndpointNotFound,
+} from "../../error/sim-sns-delivery.error.js";
 import type { SimSnsQueueEndpointArn } from "../../subscription/sim-sns-queue-endpoint-arn.js";
 import {
   type SimSnsDeliveryRequest,
@@ -43,7 +45,7 @@ export class SimSnsDeliveryQueue {
    */
   async deliver(request: SimSnsDeliveryRequest): Promise<void> {
     const source = simSnsDeliverySource(request);
-    const endpointArn = request.subscription.endpoint.value;
+    const endpointArn = this.arn.value;
     const queue = this.scope.sqs().findQueue(this.arn.queueName);
 
     if (queue === undefined) {
@@ -51,7 +53,7 @@ export class SimSnsDeliveryQueue {
       // queue. A subscription pointing at nothing is a mistake worth warning
       // about, where a policy saying no is a modelled outcome a test may be
       // asking for on purpose.
-      throw new SimSnsNotFoundException(
+      throw new SimSnsEndpointNotFound(
         `${endpointArn} is not a simulated SQS queue.`,
       );
     }

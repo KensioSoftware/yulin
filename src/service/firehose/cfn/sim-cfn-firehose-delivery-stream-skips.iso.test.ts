@@ -1,4 +1,5 @@
 import {
+  assertArrayEmpty,
   assertArrayLength,
   assertIdentical,
   assertNonNullable,
@@ -77,7 +78,7 @@ describe("What a deployed AWS::KinesisFirehose::DeliveryStream leaves out", () =
 
   it("records the destination properties it delivers without", async () => {
     // Given the destination CDK synthesizes, which always logs to CloudWatch,
-    // alongside a transformation and a partitioning this simulation has no
+    // alongside a processor and a compression this simulation has no
     // behaviour for.
     const simAws = new SimAws();
 
@@ -91,8 +92,14 @@ describe("What a deployed AWS::KinesisFirehose::DeliveryStream leaves out", () =
           LogGroupName: "orders",
           LogStreamName: "S3Destination",
         },
-        ProcessingConfiguration: { Enabled: false },
-        CompressionFormat: "GZIP",
+        ProcessingConfiguration: {
+          Enabled: true,
+          Processors: [
+            { Type: "RecordDeAggregation" },
+            { Type: "AppendDelimiterToRecord" },
+          ],
+        },
+        CompressionFormat: "Snappy",
       },
     });
 
@@ -112,7 +119,7 @@ describe("What a deployed AWS::KinesisFirehose::DeliveryStream leaves out", () =
     assertArrayLength(
       ignoredReasons(
         stack,
-        "ExtendedS3DestinationConfiguration.ProcessingConfiguration",
+        "ExtendedS3DestinationConfiguration.ProcessingConfiguration.Processors.0",
       ),
       1,
     );
@@ -122,6 +129,13 @@ describe("What a deployed AWS::KinesisFirehose::DeliveryStream leaves out", () =
         "ExtendedS3DestinationConfiguration.CompressionFormat",
       )[0] ?? "",
       "UNCOMPRESSED",
+    );
+
+    // And the processor beside the one left out still runs.
+    assertIdentical(
+      simAws.firehose().findDeliveryStream("order-events")?.destination
+        .processing.delimiter,
+      "\n",
     );
   });
 
@@ -165,6 +179,71 @@ describe("What a deployed AWS::KinesisFirehose::DeliveryStream leaves out", () =
     assertNonNullable(hints);
     assertIdentical(hints.sizeInMegabytes, 5);
     assertIdentical(hints.intervalInSeconds, 300);
+  });
+
+  it("deploys partitioning by a jq query without the query", async () => {
+    // Given a destination partitioned by a key read out of each record.
+    const simAws = new SimAws();
+
+    // When it is deployed.
+    const stack = await deploy(simAws, {
+      DeliveryStreamName: "order-events",
+      ExtendedS3DestinationConfiguration: {
+        ...cdkS3Destination,
+        BufferingHints: { SizeInMBs: 64 },
+        Prefix: "customer=!{partitionKeyFromQuery:customer}/",
+        ErrorOutputPrefix: "errors/!{firehose:error-output-type}/",
+        DynamicPartitioningConfiguration: { Enabled: true },
+        ProcessingConfiguration: {
+          Enabled: true,
+          Processors: [{ Type: "MetadataExtraction" }],
+        },
+      },
+    });
+
+    // Then the delivery stream is there, and the query is recorded.
+    assertNonNullable(simAws.firehose().findDeliveryStream("order-events"));
+    assertArrayEmpty(stack.skippedResources);
+    assertStringIncludes(
+      JSON.stringify(stack.ignoredProperties),
+      "ProcessingConfiguration.Processors.0",
+    );
+  });
+
+  it("skips a delivery stream whose function is in another region", async () => {
+    // Given a processor naming a function this simulated Firehose cannot
+    // reach.
+    const simAws = new SimAws();
+
+    // When it is deployed.
+    const stack = await deploy(simAws, {
+      DeliveryStreamName: "order-events",
+      ExtendedS3DestinationConfiguration: {
+        ...cdkS3Destination,
+        ProcessingConfiguration: {
+          Enabled: true,
+          Processors: [
+            {
+              Type: "Lambda",
+              Parameters: [
+                {
+                  ParameterName: "LambdaArn",
+                  ParameterValue:
+                    "arn:aws:lambda:eu-north-1:888888888888:function:cleaner",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    // Then the delivery stream is recorded as skipped, and the rest deploys.
+    assertUndefined(simAws.firehose().findDeliveryStream("order-events"));
+    assertStringIncludes(
+      stack.skippedResources[0]?.skippedReason ?? "",
+      "in its own account and region",
+    );
   });
 
   it("skips a delivery stream whose destination is outside the simulation", async () => {

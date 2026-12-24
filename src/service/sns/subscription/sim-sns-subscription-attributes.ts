@@ -4,6 +4,7 @@ import {
   type SimSnsFilterPolicyScope,
 } from "../filter/sim-sns-filter-policy-scope.js";
 import type { SimSnsPublishedMessage } from "../message/sim-sns-published-message.js";
+import type { SimSnsRedrivePolicy } from "./sim-sns-redrive-policy.js";
 import type { SimSnsSubscriptionAttributeInput } from "./sim-sns-requested-subscription-attributes.js";
 import {
   simSnsChangedSubscriptionAttributes,
@@ -26,11 +27,13 @@ export class SimSnsSubscriptionAttributes {
   public readonly rawMessageDelivery: boolean;
   public readonly filterPolicy: SimSnsFilterPolicy | undefined;
   public readonly filterPolicyScope: SimSnsFilterPolicyScope;
+  public readonly redrivePolicy: SimSnsRedrivePolicy | undefined;
 
   private constructor(values: SimSnsSubscriptionAttributeValues) {
     this.rawMessageDelivery = values.rawMessageDelivery;
     this.filterPolicy = values.filterPolicy;
     this.filterPolicyScope = values.filterPolicyScope;
+    this.redrivePolicy = values.redrivePolicy;
   }
 
   /**
@@ -46,6 +49,7 @@ export class SimSnsSubscriptionAttributes {
       rawMessageDelivery: false,
       filterPolicy: undefined,
       filterPolicyScope: simSnsDefaultFilterPolicyScope,
+      redrivePolicy: undefined,
     });
   }
 
@@ -82,6 +86,8 @@ export class SimSnsSubscriptionAttributes {
       simSnsRawMessageDeliveryAttributeName,
       String(this.rawMessageDelivery),
     );
+
+    this.redrivePolicy?.reportInto(reported);
 
     if (this.filterPolicy === undefined) {
       return;

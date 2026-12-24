@@ -35,7 +35,7 @@ export class GetObjectTaggingCommandHandler implements CommandHandler<
     command: SimGetObjectTaggingCommand,
     options?: SimS3RequestOptions,
   ): Promise<SimGetObjectTaggingCommandOutput> {
-    const { taggable } = await this.access.reach(
+    const taggable = await this.access.reach(
       {
         commandName: "GetObjectTaggingCommand",
         action: "s3:GetObjectTagging",

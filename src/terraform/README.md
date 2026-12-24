@@ -165,9 +165,8 @@ which is a wider input than the plan path `deployPlan` takes.
 
 ### A service refuses properties it cannot act on
 
-Simulated SNS refuses `Tags`, because nothing it models reads a topic tag. It refuses `FifoTopic`
-even when false. CloudWatch Logs refuses a retention of
-0 (Terraform's spelling of "never expire").
+Simulated SNS refuses `FifoThroughputScope` on a standard topic, and a plan writes it there as a
+default. CloudWatch Logs refuses a retention of 0 (Terraform's spelling of "never expire").
 
 Each of these would fail the whole Stack. A mapping therefore has to know what its target service
 accepts, and that is per-type work on top of the rename. Where the service requires a property the

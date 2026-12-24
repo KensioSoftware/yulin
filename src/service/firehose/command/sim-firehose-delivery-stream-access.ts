@@ -50,7 +50,7 @@ export class SimFirehoseDeliveryStreamAccess {
     return this.authorizer.authorizeDeliveryStream(
       action,
       simFirehoseDeliveryStreamArn(this.scope, name),
-      options?.caller,
+      options,
     );
   }
 
@@ -62,7 +62,7 @@ export class SimFirehoseDeliveryStreamAccess {
     action: string,
     options?: SimFirehoseRequestOptions,
   ): SimAwsResolvedCaller {
-    return this.authorizer.authorizeAnyDeliveryStream(action, options?.caller);
+    return this.authorizer.authorizeAnyDeliveryStream(action, options);
   }
 
   /**

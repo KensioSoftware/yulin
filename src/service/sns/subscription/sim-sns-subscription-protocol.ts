@@ -86,6 +86,20 @@ const unsimulatedProtocols = new Map<string, string>([
 ]);
 
 /**
+ * Why a protocol real SNS has is missing here, or nothing for any other
+ * protocol.
+ */
+export function simSnsUnsimulatedProtocolReason(
+  protocol: string,
+): string | undefined {
+  const reason = unsimulatedProtocols.get(protocol);
+
+  return reason === undefined
+    ? undefined
+    : `The ${protocol} subscription protocol is not simulated. ${reason}`;
+}
+
+/**
  * Read the protocol a Subscribe request names, refusing one that delivers
  * nowhere.
  *
@@ -105,11 +119,11 @@ export function requireSimSnsProtocol(
   }
 
   const named = value ?? "(none)";
-  const reason = unsimulatedProtocols.get(named);
+  const reason = simSnsUnsimulatedProtocolReason(named);
 
   if (reason !== undefined) {
     throw new SimSnsUnsimulatedInputException(
-      `The ${named} subscription protocol is not simulated. ${reason} ` +
+      `${reason} ` +
         `Subscribe with the ${simSnsSqsProtocol}, ${simSnsLambdaProtocol} or ` +
         `${simSnsSmsProtocol} protocol instead.`,
     );

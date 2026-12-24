@@ -73,22 +73,6 @@ export class SimEventTargetStore {
   }
 
   /**
-   * Forget every target of a rule, which deleting that rule does.
-   */
-  removeForRule(busName: string, ruleName: string): void {
-    this.byRule.delete(ruleKey(busName, ruleName));
-  }
-
-  /**
-   * Forget the targets of every rule of a bus, which deleting that bus does.
-   */
-  removeForRules(rules: readonly SimEventRule[]): void {
-    for (const rule of rules) {
-      this.removeForRule(rule.busName.value, rule.name.value);
-    }
-  }
-
-  /**
    * Whether any rule of a bus sends events to a target ARN.
    */
   rulesSendingTo(

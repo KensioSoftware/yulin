@@ -9,6 +9,7 @@ interface SimS3ObjectEventProperties {
   readonly regionName: AwsRegionName;
   readonly ownerAccountId: string;
   readonly principalId: string;
+  readonly requester: string;
   readonly key: string;
   readonly sequencer: string;
   readonly size?: number | undefined;
@@ -18,6 +19,8 @@ interface SimS3ObjectEventProperties {
    * without versioning has none, and real S3 leaves the field out for one.
    */
   readonly versionId?: string | undefined;
+  /** The multipart upload an Object was assembled by, if it was. */
+  readonly uploadId?: string | undefined;
 }
 
 /**
@@ -39,11 +42,13 @@ export class SimS3ObjectEvent {
   public readonly regionName: AwsRegionName;
   public readonly ownerAccountId: string;
   public readonly principalId: string;
+  public readonly requester: string;
   public readonly key: string;
   public readonly sequencer: string;
   public readonly size: number | undefined;
   public readonly eTag: string | undefined;
   public readonly versionId: string | undefined;
+  public readonly uploadId: string | undefined;
 
   constructor(properties: SimS3ObjectEventProperties) {
     this.eventName = properties.eventName;
@@ -53,10 +58,12 @@ export class SimS3ObjectEvent {
     this.regionName = properties.regionName;
     this.ownerAccountId = properties.ownerAccountId;
     this.principalId = properties.principalId;
+    this.requester = properties.requester;
     this.key = properties.key;
     this.sequencer = properties.sequencer;
     this.size = properties.size;
     this.eTag = properties.eTag;
     this.versionId = properties.versionId;
+    this.uploadId = properties.uploadId;
   }
 }

@@ -12,7 +12,7 @@ export interface SimSnsFacadeProperties {
 }
 
 /**
- * The commands that tag, untag and list the tags of a topic.
+ * The commands that tag a topic and that share it with other Accounts.
  *
  * `SimSns` extends this, through `SimSnsSms`, so a caller reaches every
  * operation on the one service object the way the real API presents them.
@@ -26,6 +26,28 @@ export abstract class SimSnsTagging {
   protected constructor(properties: SimSnsFacadeProperties) {
     this.commands = properties.commands;
     this.background = properties.background;
+  }
+
+  /**
+   * Handle an AddPermission Command from the SDK.
+   */
+  async addPermission(
+    command: simSnsCommands.SimSnsAddPermissionCommand,
+    options?: SimSnsRequestOptions,
+  ): Promise<simSnsCommands.SimSnsAddPermissionCommandOutput> {
+    await this.background.sequence();
+    return this.commands.permissions.add(command, options);
+  }
+
+  /**
+   * Handle a RemovePermission Command from the SDK.
+   */
+  async removePermission(
+    command: simSnsCommands.SimSnsRemovePermissionCommand,
+    options?: SimSnsRequestOptions,
+  ): Promise<simSnsCommands.SimSnsRemovePermissionCommandOutput> {
+    await this.background.sequence();
+    return this.commands.permissions.remove(command, options);
   }
 
   /**

@@ -56,4 +56,11 @@ export class SimSnsProtocolDeliveryEndpoints implements SimSnsDeliveryEndpoints 
   async deliver(request: SimSnsDeliveryRequest): Promise<void> {
     await this.byProtocol[request.subscription.protocol].deliver(request);
   }
+
+  /**
+   * Deliver one message to a queue, whatever its subscription's protocol.
+   */
+  async deliverToQueue(request: SimSnsDeliveryRequest): Promise<void> {
+    await this.byProtocol.sqs.deliver(request);
+  }
 }

@@ -47,6 +47,38 @@ export class SimFirehoseSdkCommandRouter implements SimSdkCommandRouter {
           ),
       ],
       [
+        "UpdateDestinationCommand",
+        async (command, context): Promise<unknown> =>
+          await simFirehose.updateDestination(
+            command as simFirehoseCommands.SimUpdateDestinationCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "TagDeliveryStreamCommand",
+        async (command, context): Promise<unknown> =>
+          await simFirehose.tagDeliveryStream(
+            command as simFirehoseCommands.SimTagDeliveryStreamCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "UntagDeliveryStreamCommand",
+        async (command, context): Promise<unknown> =>
+          await simFirehose.untagDeliveryStream(
+            command as simFirehoseCommands.SimUntagDeliveryStreamCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ListTagsForDeliveryStreamCommand",
+        async (command, context): Promise<unknown> =>
+          await simFirehose.listTagsForDeliveryStream(
+            command as simFirehoseCommands.SimListTagsForDeliveryStreamCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
         "PutRecordCommand",
         async (command, context): Promise<unknown> =>
           await simFirehose.putRecord(

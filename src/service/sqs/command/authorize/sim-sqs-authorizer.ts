@@ -5,6 +5,7 @@ import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import type { SimSqsQueue } from "../../queue/sim-sqs-queue.js";
 import type { SimSqsRequestOptions } from "../sim-sqs-request-options.js";
 import { simSqsConditionContext } from "./sim-sqs-condition-context.js";
+import { assertSimSqsOwnerAllowed } from "./sim-sqs-owner-only-actions.js";
 import { simSqsQueueResourcePolicies } from "./sim-sqs-queue-resource-policies.js";
 
 /**
@@ -73,12 +74,16 @@ export class SimSqsAuthorizer {
    * have.
    */
   authorizeQueue(input: SimSqsQueueAuthorizationInput): SimAwsResolvedCaller {
-    return this.authorizeResource({
+    const caller = this.authorizeResource({
       action: input.action,
       resource: input.queueArn,
       resourcePolicies: simSqsQueueResourcePolicies(input.queue),
       options: input.options,
     });
+
+    assertSimSqsOwnerAllowed(input.action, input.queueArn, caller);
+
+    return caller;
   }
 
   /**

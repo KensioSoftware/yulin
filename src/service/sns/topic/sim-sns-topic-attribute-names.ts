@@ -2,6 +2,11 @@ import {
   SimSnsInvalidParameterException,
   SimSnsUnsimulatedInputException,
 } from "../error/sim-sns.error.js";
+import {
+  simSnsContentBasedDeduplicationAttributeName,
+  simSnsFifoThroughputScopeAttributeName,
+  simSnsFifoTopicAttributeName,
+} from "./sim-sns-fifo-topic-attributes.js";
 
 /**
  * The topic's display name, which is the only settable attribute with no
@@ -17,6 +22,8 @@ export const simSnsPolicyAttributeName = "Policy";
 const settableAttributeNames = new Set([
   simSnsDisplayNameAttributeName,
   simSnsPolicyAttributeName,
+  simSnsContentBasedDeduplicationAttributeName,
+  simSnsFifoThroughputScopeAttributeName,
 ]);
 
 /**
@@ -34,18 +41,12 @@ const deliveryStatusLoggingPattern =
  *
  * Each is refused by name rather than being taken and ignored. A topic that
  * appeared to accept `KmsMasterKeyId` would look encrypted to the request that
- * set it and be plain to everything else, and a topic that appeared to accept
- * `FifoTopic` would be a standard topic a test believed was ordered.
+ * set it and be plain to everything else.
  */
 const unsimulatedAttributeNames = new Map<string, string>([
-  ["FifoTopic", "FIFO topics are not simulated. Only standard topics are."],
   [
-    "FifoThroughputScope",
-    "FIFO topics are not simulated. Only standard topics are.",
-  ],
-  [
-    "ContentBasedDeduplication",
-    "Message deduplication applies to FIFO topics, which are not simulated.",
+    "MaximumMessageSize",
+    "Every topic takes a message of up to 256 KiB, the AWS default.",
   ],
   ["KmsMasterKeyId", "Server-side encryption is not simulated."],
   [
@@ -89,6 +90,13 @@ export function assertSimSnsSettableAttribute(name: string): void {
   if (reason !== undefined) {
     throw new SimSnsUnsimulatedInputException(
       `The topic attribute ${name} is not simulated. ${reason}`,
+    );
+  }
+
+  if (name === simSnsFifoTopicAttributeName) {
+    throw new SimSnsInvalidParameterException(
+      `Invalid parameter: AttributeName: ${name} is set when a topic is ` +
+        `created, and cannot be changed afterwards`,
     );
   }
 

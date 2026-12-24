@@ -702,7 +702,9 @@ left as the upload found it. An unfinished upload puts no Object anywhere, and i
 invisible to a listing.
 
 `ListMultipartUploadsCommand` reports what a Bucket has in flight, and `ListPartsCommand` reports the
-parts stored against one upload. Both are how a cleanup finds an upload that stalled.
+parts stored against one upload. Both are how a cleanup finds an upload that stalled. Listing the
+uploads of a Bucket requires `s3:ListBucketMultipartUploads` on the Bucket ARN. The other operations
+require `s3:PutObject` on the Object ARN.
 
 ### Event notifications
 
@@ -858,7 +860,7 @@ await simS3.deleteObject(
 
 A copy authorizes as two decisions. `s3:GetObject` on the source Object and `s3:PutObject` on the
 destination Object, each against its own Bucket policy. A caller holding one and not the other gets
-`AccessDenied`.
+`AccessDenied`. Tags the copy carries are granted separately. See [Object tags](#object-tags).
 
 `MetadataDirective` says where the copy's metadata comes from. The default, `COPY`, carries the
 source's content type, cache control and user metadata across. `REPLACE` takes all of it from the
@@ -1147,9 +1149,8 @@ A delete on a versioned Bucket raises `s3:ObjectRemoved:DeleteMarkerCreated` rat
   "Disabled"` is taken, and any other value is refused with `InvalidArgument`.
 - A `versionId` in a `CopySource` is still refused with `NotImplemented`. A copy reads the current
   version.
-- `NoncurrentVersionTransitions` is stored and unread, because storage classes are left out. An
-  `Expiration` rule expires the current version behind a delete marker, as real S3 does, and raises
-  nothing. A `NoncurrentVersionExpiration` rule bounds the history, and `ExpiredObjectDeleteMarker`
+- An `Expiration` rule expires the current version behind a delete marker, as real S3 does, and
+  raises nothing. A `NoncurrentVersionExpiration` rule bounds the history, and `ExpiredObjectDeleteMarker`
   removes a marker left bare. See
   [Bounding the history a versioned Bucket keeps](#bounding-the-history-a-versioned-bucket-keeps).
 - The `?versioning` and `?versions` sub-resources are refused over the served S3 REST endpoint.
@@ -1318,8 +1319,8 @@ Bucket created around the property would report a default retention it never app
 
 ## Event notifications
 
-A simulated bucket can notify Lambda, SQS or SNS when an object is created or removed. Apply the
-configuration with
+A simulated bucket can notify Lambda, SQS, SNS or EventBridge when an object is created, removed or
+tagged. Apply the configuration with
 `PutBucketNotificationConfigurationCommand` and read back with
 `GetBucketNotificationConfigurationCommand`.
 
@@ -1406,9 +1407,13 @@ await simAws.s3().putObject(
 await simAws.backgroundTasksComplete();
 ```
 
-The event types a configuration can name are `s3:ObjectCreated:*`, `s3:ObjectCreated:Put`,
-`s3:ObjectRemoved:*` and `s3:ObjectRemoved:Delete`. Any other S3 event type is refused by name rather
-than stored and never raised.
+The event types a configuration can name are:
+
+- `s3:ObjectCreated:*`, and its `Put`, `Copy` and `CompleteMultipartUpload` members
+- `s3:ObjectRemoved:*`, and its `Delete` and `DeleteMarkerCreated` members
+- `s3:ObjectTagging:*`, and its `Put` and `Delete` members
+
+Any other S3 event type is refused by name.
 
 A CDK [`BucketDeployment`](https://yulinsim.dev/services/cloudformation/#cdk-s3-bucketdeployment) raises
 both. It copies its files in one Object at a time, so each file the deployment writes raises
@@ -1846,6 +1851,80 @@ The publish goes through the ordinary `Publish` path, and the topic's own subscr
 there. That means a topic destination reaches everything the topic reaches, and a subscribed queue is
 two hops from the Object that was written. One `backgroundTasksComplete()` covers both.
 
+### To EventBridge
+
+An `EventBridgeConfiguration` turns EventBridge on for the bucket. It has no settings. Every event
+goes to the default event bus of the bucket's own Account and Region, and the bus's
+[rules](https://yulinsim.dev/services/eventbridge/ "Simulated EventBridge usage docs") choose what
+happens to it. S3 needs no permission to put events there.
+
+```typescript sim-s3-event-bridge-notification
+/**
+ * Object events reaching a simulated EventBridge event bus.
+ */
+
+import { PutRuleCommand } from "@aws-sdk/client-eventbridge";
+import {
+  CreateBucketCommand,
+  PutBucketNotificationConfigurationCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+
+await simAws.s3().createBucket(new CreateBucketCommand({ Bucket: "uploads" }));
+await simAws.s3().putBucketNotificationConfiguration(
+  new PutBucketNotificationConfigurationCommand({
+    Bucket: "uploads",
+    NotificationConfiguration: { EventBridgeConfiguration: {} },
+  }),
+);
+
+await simAws.eventBridge().putRule(
+  new PutRuleCommand({
+    Name: "jpeg-uploads",
+    EventPattern: JSON.stringify({
+      source: ["aws.s3"],
+      "detail-type": ["Object Created"],
+      detail: {
+        bucket: { name: ["uploads"] },
+        object: { key: [{ suffix: ".jpg" }] },
+      },
+    }),
+  }),
+);
+
+await simAws.s3().putObject(
+  new PutObjectCommand({
+    Bucket: "uploads",
+    Key: "raw/red flower.jpg",
+    Body: "flower picture",
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+const [receipt] = simAws.eventBridge().receiptsOn("default");
+console.log(receipt?.event.detailType); // "Object Created"
+console.log(receipt?.matchedRuleNames); // ["jpeg-uploads"]
+```
+
+The events are:
+
+| `detail-type`         | `reason`                                             | `deletion-type`                                  |
+| --------------------- | ---------------------------------------------------- | ------------------------------------------------ |
+| `Object Created`      | `PutObject`, `CopyObject`, `CompleteMultipartUpload` |                                                  |
+| `Object Deleted`      | `DeleteObject`                                       | `Permanently Deleted` or `Delete Marker Created` |
+| `Object Tags Added`   |                                                      |                                                  |
+| `Object Tags Deleted` |                                                      |                                                  |
+
+`detail.object.key` is the key as it was written. A `Records` document form-URL-encodes it, and a
+handler moved from one to the other has to stop decoding.
+
+EventBridge can be on alongside the other destinations, and it takes no part in the rule against
+overlapping event types. The next `PutBucketNotificationConfigurationCommand` turns it off unless it
+states `EventBridgeConfiguration` again.
+
 ### From a CloudFormation template
 
 The `NotificationConfiguration` property of `AWS::S3::Bucket` deploys through the same
@@ -1857,6 +1936,9 @@ where the SDK takes an `Events` list, `Function` for `LambdaFunctionArn`, `Queue
 and `TopicConfigurations` are the names both spell the same way. Yulin reads the CloudFormation names
 and refuses the others, so a template using the SDK spelling fails the stack. An unfiltered
 configuration would deploy otherwise.
+
+`EventBridgeConfiguration` requires `EventBridgeEnabled` in a template. `true` turns EventBridge on,
+and `false` deploys the same as omitting `EventBridgeConfiguration`.
 
 ```typescript sim-s3-cfn-event-notification
 /**
@@ -1965,7 +2047,7 @@ reaches, and a configuration is validated the same way whichever it arrives by.
 `SqsDestination` and `SnsDestination` write their entry into the same resource, alongside the
 `AWS::SQS::QueuePolicy` or `AWS::SNS::TopicPolicy` that grants S3 access. Both of those deploy, as
 does the `AWS::SNS::Topic` beside them. A stack whose Bucket notifies a topic needs nothing set up
-by hand.
+by hand. `eventBridgeEnabled: true` on the Bucket goes into the same resource.
 
 Deploy into an Account and Region matching the ones the CDK app synthesized for. The `SourceAccount`
 on the permission CDK writes beside the notification is a synth-time literal. A stack deployed into
@@ -2014,6 +2096,7 @@ get a managed notification configuration.
 
 A function is invoked with the `Records` document real S3 sends. A queue gets the same document as
 one message body, and a topic gets it as the published `Message`. One event produces one record.
+EventBridge gets [an event of its own shape](#to-eventbridge).
 
 Creation records carry the Object's `size` and its `eTag`, the MD5 of the bytes as it is for an
 Object real S3 stored in one part. Removal records leave both out, because the Object they describe
@@ -2100,18 +2183,21 @@ error from `backgroundTasksComplete()` naming the Bucket.
 
 ### Limitations
 
-- A Lambda function, an SQS queue and an SNS topic are the destinations. EventBridge is refused by
-  name.
 - A destination goes where the group it was declared in says, and its ARN has no say. A queue ARN
   under `LambdaFunctionConfigurations` is refused for failing to be a function ARN, and never
   delivered to as a queue.
-- Six event types are raised: `s3:ObjectCreated:Put`, `s3:ObjectCreated:Copy`,
-  `s3:ObjectCreated:CompleteMultipartUpload`, `s3:ObjectRemoved:Delete`,
-  `s3:ObjectTagging:Put` and `s3:ObjectTagging:Delete`. `Post`, `DeleteMarkerCreated`, the
-  `ObjectRestore:*`, `Replication:*` and `LifecycleExpiration:*` families, `LifecycleTransition`,
-  `IntelligentTiering`, `ObjectAcl:Put` and `ReducedRedundancyLostObject` are refused by name.
-  `s3:ObjectCreated:*` expands to the three creations, `s3:ObjectRemoved:*` to the one removal and
-  `s3:ObjectTagging:*` to the two tagging events.
+- Seven event types are raised, and [Event notifications](#event-notifications) lists them.
+  `s3:ObjectCreated:Post`, the `ObjectRestore:*`, `Replication:*` and `LifecycleExpiration:*`
+  families, `LifecycleTransition`, `IntelligentTiering`, `ObjectAcl:Put`, `ObjectRetention:Put`,
+  `ReducedRedundancyLostObject` and the `MultipartUpload:*` and `ObjectAnnotation:*` families are
+  refused by name.
+- EventBridge gets the same seven events. Real S3 also sends it events for lifecycle expirations and
+  transitions, restores, ACL and retention changes, annotations, and the parts and aborts of a
+  multipart upload. A rule matching one of those is never triggered here.
+- A service control policy denying `events:PutEvents` in the bucket's Account stops the bucket's events
+  reaching EventBridge. Real S3 delivers them whatever the policy says.
+- An EventBridge event leaves out `bucket.aws-generated-tags`, which real S3 adds for a bucket
+  CloudFormation created. `request-id` is generated and matches nothing.
 - `userIdentity.principalId` carries the caller's ARN rather than the `AIDA...` unique id real S3
   puts there. Simulated IAM has no unique-id namespace to draw one from, and an ARN is what a test
   would assert on. `requestParameters.sourceIPAddress` is the loopback address, because the request
@@ -2125,12 +2211,8 @@ error from `backgroundTasksComplete()` naming the Bucket.
 - A notification cannot be configured on a standalone `SimS3`. It has no other simulated services to
   notify, and no shared background scheduler for `backgroundTasksComplete()` to drain. Reach
   simulated S3 through `SimAws` instead.
-- An `EventBridgeConfiguration` in an `AWS::S3::Bucket` `NotificationConfiguration` is refused by
-  name, as it is for an SDK caller.
-- `Managed: false` on a `Custom::S3BucketNotifications` resource is refused outright, and an
-  EventBridge destination in one is refused by name as it is for an SDK caller.
-- A FIFO queue destination is refused by name, as real S3 refuses one. A FIFO topic destination is
-  refused the same way, and simulated SNS has no FIFO topics.
+- `Managed: false` on a `Custom::S3BucketNotifications` resource is refused outright.
+- A FIFO queue or FIFO topic destination is refused by name, as real S3 refuses one.
 - The KMS key policy statement CDK's `SqsDestination` writes for an encrypted queue is ignored.
   Queue encryption is left out.
 - `mountBucketFilesystem(...)` replaces the storage with the directory, and a file written there by
@@ -2546,6 +2628,47 @@ Where the Object is changes nothing about reading it. Real S3 refuses a read of 
 until `RestoreObject` has brought it back, and sim S3 serves every Object whatever class it is in.
 See [Limitations](#limitations).
 
+## Requiring headers on a write
+
+A policy can require what a write states about itself. `PutObject`, `CopyObject` and the operations
+of an upload in parts supply these condition keys, each present only where the request states the
+header:
+
+- `s3:x-amz-server-side-encryption`
+- `s3:x-amz-storage-class`
+- `s3:x-amz-copy-source`
+- `s3:x-amz-metadata-directive`
+- `s3:if-match`
+- `s3:if-none-match`
+
+A Bucket's default encryption supplies no `s3:x-amz-server-side-encryption`. A policy requiring the
+header refuses a write that relied on the default.
+
+`s3:ObjectCreationOperation` is on every write. It is `true` for `PutObject`, `CopyObject` and
+`CompleteMultipartUpload`, and `false` for the other operations of an upload in parts. A policy that
+requires `If-None-Match` uses it to let the parts through, because only the completion can state the
+condition:
+
+```json
+{
+  "Effect": "Deny",
+  "Principal": "*",
+  "Action": "s3:PutObject",
+  "Resource": "arn:aws:s3:::ledger/*",
+  "Condition": {
+    "Null": { "s3:if-none-match": "true" },
+    "Bool": { "s3:ObjectCreationOperation": "true" }
+  }
+}
+```
+
+### Limitations
+
+- The ACL, KMS key and checksum condition keys are left out, as are `s3:VersionId` and the keys that
+  describe how a request was signed.
+- `AbortMultipartUpload` and `ListParts` are granted by `s3:PutObject`. Real S3 grants them by
+  `s3:AbortMultipartUpload` and `s3:ListMultipartUploadParts`.
+
 ## Object tags
 
 An Object carries up to ten tags. `PutObjectTaggingCommand`, `GetObjectTaggingCommand` and
@@ -2602,8 +2725,9 @@ A tag set is put whole, as real S3 puts one. The request above leaves the Object
 `department=legal` and nothing else. An Object nobody has tagged reads back with an empty `TagSet`.
 Having no tags is a different thing from having no Object, and only the second is `NoSuchKey`.
 
-A set of more than ten tags is refused with `InvalidTag`, and so is one stating a key twice. Both
-are checked before anything is written, leaving an Object refused eleven tags carrying none of them.
+A set of more than ten tags is refused with `InvalidTag`, and so is one stating a key twice, a key
+over 128 characters or a value over 256. The whole set is checked before anything is written, leaving
+an Object refused eleven tags carrying none of them.
 
 A copy carries the source Object's tags. `TaggingDirective: REPLACE` puts the request's own
 `Tagging` on the copy and drops the source's.
@@ -2617,19 +2741,88 @@ Tagging an Object raises `s3:ObjectTagging:Put`, and removing its tags raises
 filtering on a tag selects the Objects carrying it. See [What a rule selects](#what-a-rule-selects).
 
 Each of the three operations is granted by a permission of its own, `s3:GetObjectTagging`,
-`s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `s3:PutObject` grants none of them. All three are
+`s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `s3:PutObject` grants none of them. A write that
+carries tags needs `s3:PutObjectTagging` beside `s3:PutObject`. A copy of a tagged Object needs
+`s3:GetObjectTagging` on the source and `s3:PutObjectTagging` on the destination, unless
+`TaggingDirective: REPLACE` leaves the source's tags behind. All three are
 served over the S3 REST endpoint under the `?tagging` sub-resource, so the CLI reaches the same
 handlers an SDK caller does.
+
+### Tags and IAM conditions
+
+A policy can decide on tags. `s3:ExistingObjectTag/<key>` carries a tag already on the Object, on
+`GetObject`, `HeadObject`, the source of a copy and the three tagging operations. A request naming a
+version is decided on the tags of that version. `s3:RequestObjectTag/<key>` and
+`s3:RequestObjectTagKeys` carry the tags a write or a `PutObjectTagging` request states.
+
+```typescript sim-s3-tag-condition
+/**
+ * Letting a Role read only the Objects a scan has tagged as clean.
+ */
+
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import {
+  CreateBucketCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const simS3 = simAws.s3();
+const simIam = simAws.iam();
+
+await simS3.createBucket(new CreateBucketCommand({ Bucket: "uploads" }));
+await simS3.putObject(
+  new PutObjectCommand({ Bucket: "uploads", Key: "waiting.pdf", Body: "..." }),
+);
+
+const { Role } = await simIam.createRole(
+  new CreateRoleCommand({
+    RoleName: "Reader",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { Service: "lambda.amazonaws.com" },
+        Action: "sts:AssumeRole",
+      },
+    }),
+  }),
+);
+await simIam.putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "Reader",
+    PolicyName: "ReadCleanUploads",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Action: "s3:GetObject",
+        Resource: "arn:aws:s3:::uploads/*",
+        Condition: { StringEquals: { "s3:ExistingObjectTag/scan": "clean" } },
+      },
+    }),
+  }),
+);
+
+try {
+  await simS3.getObject(
+    new GetObjectCommand({ Bucket: "uploads", Key: "waiting.pdf" }),
+    { caller: { kind: "arn", arn: Role.Arn } },
+  );
+} catch (error) {
+  console.log((error as Error).name); // AccessDenied
+}
+```
 
 ### Limitations
 
 - Bucket tags are inert. `Tags` on an `AWS::S3::Bucket` is recorded and never read.
-- The `s3:ExistingObjectTag` and `s3:RequestObjectTag` IAM condition keys are left out. A Bucket
-  policy written against either matches no request.
 - `GetObjectAttributes` is left out, and neither `GetObject` nor `HeadObject` reports
   `x-amz-tagging-count`.
-- Tag keys and values are stored as they arrive. Real S3 bounds a key at 128 characters and a value
-  at 256, and sim S3 accepts a longer one of either.
+- The characters of a tag key or value are left unchecked. Real S3 takes letters, numbers, spaces and
+  a few symbols.
 - A Bucket mounted on a filesystem directory rebuilds each Object from the file on every read, and a
   directory holds no tags. Tagging one writes the same bytes back to the file, and the next read
   reports an untagged Object. Use the default in-memory storage to test tagging. See
@@ -4117,8 +4310,7 @@ Sim S3 currently supports:
   endpoint, letting `aws s3 cp` and `aws s3 mv` move an Object between two served Buckets
 - `DeleteObjectCommand` and `DeleteObjectsCommand`, authorized per Object by sim IAM
 - `PutBucketNotificationConfigurationCommand` and `GetBucketNotificationConfigurationCommand`, with
-  Object events delivered to a simulated Lambda function, a simulated SQS queue or a simulated SNS
-  topic
+  Object events delivered to simulated Lambda, SQS, SNS and EventBridge
 - `PutBucketVersioningCommand`, `GetBucketVersioningCommand` and `ListObjectVersionsCommand`, with
   every write of a key kept, a delete writing a marker over it, and a named version readable and
   removable on its own
@@ -4145,6 +4337,7 @@ Sim S3 currently supports:
 - Object tags, taken on a write and on a copy, read and replaced by `PutObjectTaggingCommand`,
   `GetObjectTaggingCommand` and `DeleteObjectTaggingCommand`, filtered on by a lifecycle rule, and
   raising `s3:ObjectTagging:Put` and `s3:ObjectTagging:Delete`
+- IAM condition keys for the tags on an Object, the tags a request states and the headers of a write
 - `PutBucketEncryptionCommand`, `GetBucketEncryptionCommand` and `DeleteBucketEncryptionCommand`,
   and the `BucketEncryption` property of an `AWS::S3::Bucket`, deciding the algorithm an Object
   reports

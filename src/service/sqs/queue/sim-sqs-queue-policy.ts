@@ -2,6 +2,7 @@ import { jsonParse, jsonStringify } from "../../../util/type-guard/json.js";
 import type { SimIamPolicyDocument } from "../../iam/policy/sim-iam-policy.js";
 import { SimIamPolicyDocumentValidator } from "../../iam/validate/sim-iam-policy-document-validator.js";
 import { SimSqsInvalidAttributeValue } from "../error/sim-sqs.error.js";
+import { assertSimSqsQueuePolicyQuotas } from "./sim-sqs-queue-policy-quotas.js";
 import { simSqsQueuePolicyAttributeName } from "./sim-sqs-queue-attribute-specs.js";
 
 const policyValidator: SimIamPolicyDocumentValidator =
@@ -80,7 +81,11 @@ export class SimSqsQueuePolicy {
    * Read a queue policy attribute value, refusing one real SQS would refuse.
    */
   static parse(value: string): SimSqsQueuePolicy {
-    return new this({ value, document: parsedDocument(value) });
+    const document = parsedDocument(value);
+
+    assertSimSqsQueuePolicyQuotas(document);
+
+    return new this({ value, document });
   }
 
   /**

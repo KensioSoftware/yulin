@@ -197,6 +197,7 @@ export class SimAwsServiceFactory {
     });
     this.selfContainedServices = new SimAwsSelfContainedServiceBuilder({
       accountServices: this.accountServices,
+      iamRegistry: this.iamRegistry,
     });
   }
 

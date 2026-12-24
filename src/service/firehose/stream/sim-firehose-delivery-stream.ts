@@ -1,9 +1,22 @@
-import { SimFirehoseBuffer } from "../delivery/sim-firehose-buffer.js";
+import {
+  type SimAwsResourceTags,
+  simAwsTagPairs,
+} from "../../aws/tag/sim-aws-resource-tags.js";
 import type { SimFirehoseS3Destination } from "../destination/sim-firehose-s3-destination.js";
 import type {
   SimFirehoseDeliveryStreamType,
   SimFirehoseSource,
 } from "../source/sim-firehose-source.js";
+import type { SimIamCreateTag } from "../../iam/tag/sim-iam-tag-on-create.js";
+import { simFirehoseTags } from "../tag/sim-firehose-tags.js";
+
+/**
+ * The id real Firehose gives a delivery stream's first destination.
+ *
+ * A delivery stream has one destination, so every simulated delivery stream
+ * reports this one.
+ */
+export const simFirehoseDestinationId = "destinationId-000000000001";
 
 /**
  * The states a delivery stream reports.
@@ -20,35 +33,37 @@ interface SimFirehoseDeliveryStreamProperties {
   readonly destination: SimFirehoseS3Destination;
   readonly source: SimFirehoseSource;
   readonly createdAt: Date;
+  readonly tags?: readonly SimIamCreateTag[] | undefined;
 }
 
 /**
- * One delivery stream, and what it has taken but not yet delivered.
+ * One delivery stream: where its records come from, where they go, and its
+ * tags.
  *
- * A delivery stream is a source, a destination and a buffer. Records arrive
- * from where the source says they do, wait in the buffer until it passes one of
- * its two bounds, and leave as one S3 Object.
- *
- * The version is the `1` in a delivered Object's key. Real Firehose moves it on
- * with every configuration change, and nothing here changes a delivery stream's
- * configuration, so it stays at 1 for the life of the delivery stream.
+ * The version starts at 1 and moves on with every UpdateDestination. It is the
+ * number after the name in a delivered Object's key.
  */
 export class SimFirehoseDeliveryStream {
   public readonly name: string;
   public readonly arn: string;
-  public readonly destination: SimFirehoseS3Destination;
   public readonly source: SimFirehoseSource;
   public readonly createdAt: Date;
-  public readonly buffer = new SimFirehoseBuffer();
-  public readonly versionId = "1";
+  public readonly tags: SimAwsResourceTags = simFirehoseTags();
   public readonly status: SimFirehoseDeliveryStreamStatus = "ACTIVE";
+  #destination: SimFirehoseS3Destination;
+  #version = 1;
 
   constructor(properties: SimFirehoseDeliveryStreamProperties) {
     this.name = properties.name;
     this.arn = properties.arn;
-    this.destination = properties.destination;
+    this.#destination = properties.destination;
     this.source = properties.source;
     this.createdAt = properties.createdAt;
+    this.tags.apply(
+      simAwsTagPairs(
+        (properties.tags ?? []).map(({ Key, Value }) => [Key, Value]),
+      ),
+    );
   }
 
   /**
@@ -59,11 +74,24 @@ export class SimFirehoseDeliveryStream {
   }
 
   /**
-   * Whether the buffer has reached the size that delivers it.
+   * Where this delivery stream delivers.
    */
-  get isBufferFull(): boolean {
-    return (
-      this.buffer.byteLength >= this.destination.bufferingHints.sizeInBytes
-    );
+  get destination(): SimFirehoseS3Destination {
+    return this.#destination;
+  }
+
+  /**
+   * Which version of its configuration this delivery stream is at.
+   */
+  get versionId(): string {
+    return String(this.#version);
+  }
+
+  /**
+   * Deliver somewhere else, or some other way, from now on.
+   */
+  updateDestination(destination: SimFirehoseS3Destination): void {
+    this.#destination = destination;
+    this.#version += 1;
   }
 }
