@@ -107,15 +107,34 @@ describe("How long a Task state waits", () => {
         TimeoutSecondsPath: "$.allowed",
         HeartbeatSecondsPath: "$.quiet",
       },
-      '{"allowed":40,"quiet":50}',
+      '{"allowed":50,"quiet":40}',
     );
 
     // Then the execution failed on the number the input held.
-    assertIdentical(described.error, "States.Timeout");
+    assertIdentical(described.error, "States.HeartbeatTimeout");
     assertIdentical(
       described.stopDate?.toISOString(),
       "2026-07-26T09:00:40.000Z",
     );
+  });
+
+  it("fails a task whose input has the heartbeat outlast it", async () => {
+    // Given an input whose heartbeat is as long as its timeout.
+    const simAws = await givenAFunctionNothingAnswersFor();
+
+    // When the task reads both.
+    const described = await runFor(
+      simAws,
+      {
+        TimeoutSecondsPath: "$.allowed",
+        HeartbeatSecondsPath: "$.quiet",
+      },
+      '{"allowed":40,"quiet":40}',
+    );
+
+    // Then the execution fails before the task starts.
+    assertIdentical(described.error, "States.Runtime");
+    assertStringIncludes(described.cause ?? "", "smaller than the timeout");
   });
 
   it("fails a task whose path holds no timeout", async () => {

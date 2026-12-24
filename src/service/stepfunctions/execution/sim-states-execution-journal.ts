@@ -64,7 +64,7 @@ export abstract class SimStatesExecutionJournal {
     });
   }
 
-  whenAbandoned(listener: () => void): void {
-    this.underWay.add(listener);
+  whenAbandoned(listener: () => void): () => void {
+    return this.underWay.add(listener);
   }
 }

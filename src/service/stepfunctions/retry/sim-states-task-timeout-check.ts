@@ -3,6 +3,7 @@ import { parseSimStatesReadPath } from "../data/sim-states-context-path.js";
 import { SimStatesInvalidDefinition } from "../error/sim-step-functions.error.js";
 import {
   isSimStatesTimeout,
+  simStatesHeartbeatProblem,
   simStatesTimeoutRange,
 } from "./sim-states-task-timeouts.js";
 
@@ -42,6 +43,33 @@ export function checkSimStatesTaskTimeouts(
 
     checkPath(stateName, pathField, path);
   }
+
+  checkHeartbeat(stateName, state);
+}
+
+/**
+ * Check a heartbeat against a timeout where the definition writes both as
+ * numbers. A path is compared when the state runs.
+ */
+function checkHeartbeat(
+  stateName: string,
+  state: Record<string, JSONValue>,
+): void {
+  const { HeartbeatSeconds, TimeoutSeconds } = state;
+  const problem = simStatesHeartbeatProblem({
+    heartbeatSeconds: writtenSeconds(HeartbeatSeconds),
+    timeoutSeconds: writtenSeconds(TimeoutSeconds),
+  });
+
+  if (problem !== undefined) {
+    throw new SimStatesInvalidDefinition(
+      `The Task state ${stateName} cannot run. ${problem}`,
+    );
+  }
+}
+
+function writtenSeconds(written: JSONValue | undefined): number | undefined {
+  return isSimStatesTimeout(written) ? written : undefined;
 }
 
 /**

@@ -5,13 +5,18 @@
  * call that started them.
  */
 export class SimStatesAbandonedWork {
-  readonly #listeners: (() => void)[] = [];
+  readonly #listeners = new Set<() => void>();
 
   /**
-   * Say what to do if the run is given up on.
+   * Say what to do if the run is given up on, and get back the way to forget
+   * it once the work is over.
    */
-  add(listener: () => void): void {
-    this.#listeners.push(listener);
+  add(listener: () => void): () => void {
+    this.#listeners.add(listener);
+
+    return () => {
+      this.#listeners.delete(listener);
+    };
   }
 
   /**

@@ -15,6 +15,10 @@ describe("Step Functions Task state timeout refusals", () => {
         { TimeoutSeconds: 30, TimeoutSecondsPath: "$.allowed" },
         "carries both TimeoutSeconds and TimeoutSecondsPath",
       ],
+      [
+        { TimeoutSeconds: 30, HeartbeatSeconds: 30 },
+        "has to be smaller than the timeout of 30",
+      ],
     ] as const) {
       const refusal = assertThrowsError(() =>
         parseSimStatesDefinition(

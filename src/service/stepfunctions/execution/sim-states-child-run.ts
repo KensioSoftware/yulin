@@ -105,8 +105,8 @@ export class SimStatesChildRun implements SimStatesRunRecord, SimStatesChild {
     this.#parent.child(child);
   }
 
-  whenAbandoned(listener: () => void): void {
-    this.#underWay.add(listener);
+  whenAbandoned(listener: () => void): () => void {
+    return this.#underWay.add(listener);
   }
 
   /**

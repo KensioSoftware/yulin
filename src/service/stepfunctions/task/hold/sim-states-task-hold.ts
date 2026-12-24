@@ -30,6 +30,7 @@ export class SimStatesTaskHold {
   readonly jobs: SimStatesJobStops;
 
   readonly #closing = Promise.withResolvers<undefined>();
+  readonly #closeListeners: (() => void)[] = [];
   #isOpen = true;
   #answer: SimStatesTaskAnswer | undefined;
   #listener: ((answer: SimStatesTaskAnswer) => Promise<void>) | undefined;
@@ -60,10 +61,17 @@ export class SimStatesTaskHold {
   }
 
   /**
-   * How the attempt ended, where it has.
+   * Take how the attempt ended, where it has ended with nothing listening.
+   *
+   * A task token keeps its attempt for as long as the simulation lasts, and
+   * the answer is let go of here.
    */
-  get answer(): SimStatesTaskAnswer | undefined {
-    return this.#answer;
+  takeAnswer(): SimStatesTaskAnswer | undefined {
+    const answer = this.#answer;
+
+    this.#answer = undefined;
+
+    return answer;
   }
 
   /**
@@ -76,10 +84,16 @@ export class SimStatesTaskHold {
       return;
     }
 
-    this.#answer = answer;
+    const listener = this.#listener;
+
     this.#close();
 
-    await this.#listener?.(answer);
+    if (listener === undefined) {
+      this.#answer = answer;
+      return;
+    }
+
+    await listener(answer);
   }
 
   /**
@@ -87,6 +101,13 @@ export class SimStatesTaskHold {
    */
   onAnswer(listener: (answer: SimStatesTaskAnswer) => Promise<void>): void {
     this.#listener = listener;
+  }
+
+  /**
+   * Say what to clear up once the attempt has closed, however it did.
+   */
+  whenClosed(listener: () => void): void {
+    this.#closeListeners.push(listener);
   }
 
   /**
@@ -103,7 +124,11 @@ export class SimStatesTaskHold {
 
   #close(): void {
     this.#isOpen = false;
+    this.#listener = undefined;
     this.timers.stop();
+    this.#closeListeners.splice(0).forEach((listener) => {
+      listener();
+    });
     this.#closing.resolve(undefined);
   }
 }

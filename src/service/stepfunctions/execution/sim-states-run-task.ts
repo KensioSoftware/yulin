@@ -45,17 +45,21 @@ export async function runSimStatesTask(
   const outcome = (answer: SimStatesTaskAnswer): SimStatesSettledOutcome =>
     simStatesTaskOutcome(state, input, answer, context);
 
-  context.record.whenAbandoned(() => {
-    hold.abandon();
-  });
+  hold.whenClosed(
+    context.record.whenAbandoned(() => {
+      hold.abandon();
+    }),
+  );
   hold.timers.start();
 
   // The work can outlast the attempt, where a handler is still running when the
   // timeout fires.
   await Promise.race([startWork(state, payload, hold, context), hold.closed]);
 
-  if (hold.answer !== undefined) {
-    return outcome(hold.answer);
+  const answered = hold.takeAnswer();
+
+  if (answered !== undefined) {
+    return outcome(answered);
   }
 
   hold.onAnswer(async (answer) => {

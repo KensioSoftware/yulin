@@ -1,4 +1,8 @@
-import { assertIdentical, assertStringIncludes } from "@kensio/smartass";
+import {
+  assertArrayEquals,
+  assertIdentical,
+  assertStringIncludes,
+} from "@kensio/smartass";
 import { describe, it } from "vitest";
 
 import { statesExecutionRoleFactory } from "../../../test/stepfunctions/states-execution-role.factory.js";
@@ -140,6 +144,35 @@ describe("A Task state waiting for a job", () => {
       assertStringIncludes(failed.cause ?? "", '"ExitCode":1');
     });
 
+    it("waits for every task a Count starts", async () => {
+      // Given a container that exits badly the second time it runs.
+      const simAws = aStoppedClock();
+      let runs = 0;
+
+      await givenAContainer(simAws, () => {
+        runs += 1;
+
+        if (runs === 2) {
+          throw new Error("No places left");
+        }
+      });
+
+      // When the workflow runs two of it and waits.
+      const executionArn = await run(simAws, "ecs:runTask.sync", {
+        ...parameters,
+        Count: 2,
+      });
+
+      await simAws.backgroundTasksComplete();
+
+      // Then the state fails with the task that went wrong as its cause.
+      const failed = await described(simAws, executionArn);
+
+      assertIdentical(runs, 2);
+      assertIdentical(failed.error, "States.TaskFailed");
+      assertStringIncludes(failed.cause ?? "", '"ExitCode":1');
+    });
+
     it("answers at once without .sync", async () => {
       // Given a container.
       const simAws = aStoppedClock();
@@ -158,19 +191,22 @@ describe("A Task state waiting for a job", () => {
       assertIdentical(output.Tasks[0]?.LastStatus, "PROVISIONING");
     });
 
-    it("stops the task when the execution is stopped", async () => {
-      // Given an execution waiting for a task that has not started.
+    it("stops the tasks when the execution is stopped", async () => {
+      // Given an execution waiting for two tasks that have not started.
       const simAws = aStoppedClock();
 
       await givenAContainer(simAws, () => undefined);
 
-      const executionArn = await run(simAws, "ecs:runTask.sync", parameters);
+      const executionArn = await run(simAws, "ecs:runTask.sync", {
+        ...parameters,
+        Count: 2,
+      });
 
       // When the execution is stopped.
       await simAws.stepFunctions().stopExecution({ input: { executionArn } });
       await simAws.backgroundTasksComplete();
 
-      // Then so is the task.
+      // Then so are the tasks.
       const { taskArns } = await simAws
         .ecs()
         .listTasks({ input: { desiredStatus: "STOPPED" } });
@@ -181,7 +217,10 @@ describe("A Task state waiting for a job", () => {
       const { status } = await described(simAws, executionArn);
 
       assertIdentical(status, "ABORTED");
-      assertIdentical(tasks?.[0]?.stopCode, "UserInitiated");
+      assertArrayEquals(
+        tasks?.map(({ stopCode }) => stopCode),
+        ["UserInitiated", "UserInitiated"],
+      );
     });
   });
 
@@ -271,10 +310,12 @@ describe("A Task state waiting for a job", () => {
       await simAws.stepFunctions().stopExecution({ input: { executionArn } });
       await simAws.backgroundTasksComplete();
 
-      // Then the execution stays stopped, whatever the query came to.
+      // Then so is the query.
       const { status } = await described(simAws, executionArn);
+      const [stopped] = simAws.athena().queryExecutions();
 
       assertIdentical(status, "ABORTED");
+      assertIdentical(stopped?.state, "CANCELLED");
     });
   });
 });

@@ -35,6 +35,11 @@ export function pollSimStatesJob(
   let looks = 0;
 
   const next = (): void => {
+    // The attempt can close while the job is being looked at.
+    if (!hold.isOpen) {
+      return;
+    }
+
     looks += 1;
 
     if (looks <= looksBeforeClock) {
@@ -58,14 +63,17 @@ export function pollSimStatesJob(
 
     const answer = await looked(look);
 
-    if (answer === undefined) {
-      next();
+    if (answer !== undefined) {
+      await hold.settle(answer);
       return;
     }
 
-    await hold.settle(answer);
+    next();
   };
 
+  hold.whenClosed(() => {
+    background.cancelScheduled(poll);
+  });
   next();
 }
 

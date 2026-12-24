@@ -41,15 +41,16 @@ export class SimStatesExecutionList {
 
     checkStatus(statusFilter);
 
-    const listed = this.#properties.executions
-      .forStateMachine(arn)
-      .filter(({ status }) => (statusFilter ?? status) === status);
+    const executions = this.#properties.executions.forStateMachine(arn);
     const from = pageStart(
       nextToken,
-      listed.map((execution) => execution.arn),
+      executions.map((execution) => execution.arn),
     );
-    const page = listed.slice(from, from + pageSize(maxResults));
-    const following = listed.at(from + page.length);
+    const listed = executions
+      .slice(from)
+      .filter(({ status }) => (statusFilter ?? status) === status);
+    const page = listed.slice(0, pageSize(maxResults));
+    const following = listed.at(page.length);
 
     return {
       executions: page.map((execution) => ({
@@ -91,8 +92,11 @@ function pageSize(wanted = 0): number {
 }
 
 /**
- * Where a page starts. A token is the ARN of the first execution on it, which
- * holds while new executions start in front of it.
+ * Where a page starts among all of a state machine's executions.
+ *
+ * A token is the ARN of an execution. It holds while new executions start in
+ * front of that one, and when that one changes to a status the listing leaves
+ * out.
  */
 function pageStart(
   nextToken: string | undefined,

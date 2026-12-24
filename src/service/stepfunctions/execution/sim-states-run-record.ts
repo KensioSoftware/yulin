@@ -55,6 +55,8 @@ export interface SimStatesRunRecord {
    * Say what to do if this run is given up on.
    *
    * A task waiting for something outside the state machine stops waiting here.
+   * What this answers with forgets the listener. A task calls it once its
+   * attempt has closed, and the run holds no response it is finished with.
    */
-  whenAbandoned(listener: () => void): void;
+  whenAbandoned(listener: () => void): () => void;
 }

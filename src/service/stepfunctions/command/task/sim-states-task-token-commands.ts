@@ -1,3 +1,4 @@
+import { checkSimStatesFailureFields } from "../sim-states-failure-fields.js";
 import type { SimStepFunctionsRequestOptions } from "../sim-step-functions-request-options.js";
 import { readSimStatesTaskOutput } from "./sim-states-task-output.js";
 import type { SimStatesTaskTokenLookup } from "./sim-states-task-token-lookup.js";
@@ -42,6 +43,9 @@ export class SimStatesTaskTokenCommands {
     options?: SimStepFunctionsRequestOptions,
   ): Promise<commands.SimSendTaskCommandOutput> {
     const { cause, error = "States.TaskFailed", taskToken } = command.input;
+
+    checkSimStatesFailureFields({ error, cause });
+
     const hold = this.#lookup.open("SendTaskFailure", taskToken, options);
 
     await hold.settle({

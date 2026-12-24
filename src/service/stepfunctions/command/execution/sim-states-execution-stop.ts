@@ -1,5 +1,6 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimStatesExecutionStore } from "../../execution/sim-states-execution-store.js";
+import { checkSimStatesFailureFields } from "../sim-states-failure-fields.js";
 import type {
   SimStopExecutionCommand,
   SimStopExecutionCommandOutput,
@@ -33,6 +34,9 @@ export class SimStatesExecutionStop {
     command: SimStopExecutionCommand,
   ): Promise<SimStopExecutionCommandOutput> {
     const { cause, error, executionArn } = command.input;
+
+    checkSimStatesFailureFields({ error, cause });
+
     const execution = requireSimStatesExecution(
       this.#executions,
       executionArn,

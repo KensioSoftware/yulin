@@ -467,6 +467,10 @@ of its time again.
 path that selects anything other than a whole number from 1 to 99,999,999 fails the execution with
 `States.Runtime`.
 
+The heartbeat has to be smaller than the timeout. A definition that writes both as numbers and breaks
+that is refused when the state machine is created. Values read from the input are compared when the
+state runs, and fail the execution with `States.Runtime`.
+
 A state machine takes a `TimeoutSeconds` of its own, beside `StartAt`. An execution that runs past it
 ends as `TIMED_OUT`.
 
@@ -819,7 +823,8 @@ result describes the finished job, and a job that ended badly fails the state wi
 ECS tasks and Athena queries run as background work. Call `simAws.backgroundTasksComplete()` before
 reading an execution that waits for one.
 
-An ECS task succeeds when its essential container has exited and every exit code is 0. `RunTask`
+An ECS task succeeds when its essential container has exited and every exit code is 0. A state whose
+`Count` starts several tasks waits for all of them, and fails if any one of them failed. `RunTask`
 fields that simulated ECS has no use for (`NetworkConfiguration`, `PlatformVersion` and a container
 override's `Command` among them) are left out of the request.
 
@@ -1481,6 +1486,9 @@ the creation. See [passing a Role to a service](https://yulinsim.dev/services/ia
   execution role (`states:DescribeExecution`, `ecs:DescribeTasks` or `athena:GetQueryExecution`) and
   listens through an EventBridge rule it manages. A role missing those permissions can wait for
   longer on AWS.
+- **A `.sync` state that starts several ECS tasks answers with the first.** The `Cause` of a failure
+  is the first task that failed. The Step Functions documentation does not say what a `Count` above 1
+  answers with.
 - **A nested execution's description leaves out its billing fields.** The rest of what
   `DescribeExecution` answers is there.
 - **A cycle in the states fails the execution** after 25,000 transitions, with `States.Runtime`. Real

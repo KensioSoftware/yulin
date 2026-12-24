@@ -36,7 +36,7 @@ export function simStatesTaskLimits(
   input: JSONValue,
   context: JSONValue,
 ): SimStatesTaskLimits {
-  return {
+  const limits = {
     timeoutSeconds:
       timeouts.TimeoutSeconds ??
       secondsAt(
@@ -54,6 +54,37 @@ export function simStatesTaskLimits(
         context,
       ),
   };
+  const problem = simStatesHeartbeatProblem(limits);
+
+  if (problem !== undefined) {
+    throw new SimStatesRuntimeFailure(problem);
+  }
+
+  return limits;
+}
+
+/**
+ * What is wrong with a heartbeat that leaves no room for a timeout after it.
+ *
+ * Amazon States Language has the heartbeat be the smaller of the two.
+ */
+export function simStatesHeartbeatProblem(
+  limits: SimStatesTaskLimits,
+): string | undefined {
+  const { heartbeatSeconds, timeoutSeconds } = limits;
+
+  if (
+    heartbeatSeconds === undefined ||
+    timeoutSeconds === undefined ||
+    heartbeatSeconds < timeoutSeconds
+  ) {
+    return undefined;
+  }
+
+  return (
+    `The heartbeat of ${String(heartbeatSeconds)} seconds has to be smaller ` +
+    `than the timeout of ${String(timeoutSeconds)}.`
+  );
 }
 
 /**

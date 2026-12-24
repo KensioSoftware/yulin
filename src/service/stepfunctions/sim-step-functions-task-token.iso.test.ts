@@ -242,6 +242,39 @@ describe("A Task state waiting for its token", () => {
     await assertDescribed(waiting, { status: "RUNNING" });
   });
 
+  it("refuses an error or a cause that is too long", async () => {
+    // Given an execution waiting for a decision.
+    const waiting = await givenAWaitingTask();
+    const stepFunctions = waiting.simAws.stepFunctions();
+    const taskToken = firstToken(waiting);
+
+    // When the task is failed with each field one character over its limit.
+    const refusals = await Promise.all(
+      [{ error: "x".repeat(257) }, { cause: "x".repeat(32_769) }].map(
+        async (fields) =>
+          assertThrowsErrorAsync(async () =>
+            stepFunctions.sendTaskFailure({ input: { taskToken, ...fields } }),
+          ),
+      ),
+    );
+
+    // Then each is refused.
+    assertArrayEquals(
+      refusals.map(({ name }) => name),
+      ["ValidationException", "ValidationException"],
+    );
+
+    // And the token still answers, with fields at their limits.
+    await stepFunctions.sendTaskFailure({
+      input: {
+        taskToken,
+        error: "x".repeat(256),
+        cause: "x".repeat(32_768),
+      },
+    });
+    await assertDescribed(waiting, { status: "FAILED" });
+  });
+
   it("authorizes the caller against the state machine", async () => {
     // Given a role allowed nothing.
     const waiting = await givenAWaitingTask();
