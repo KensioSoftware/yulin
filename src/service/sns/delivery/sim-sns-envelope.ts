@@ -36,6 +36,9 @@ export class SimSnsEnvelope {
     return {
       Type: fields.type,
       MessageId: fields.messageId,
+      ...(fields.sequenceNumber !== undefined && {
+        SequenceNumber: fields.sequenceNumber,
+      }),
       TopicArn: fields.topicArn,
       ...(fields.subject !== undefined && { Subject: fields.subject }),
       Message: fields.message,

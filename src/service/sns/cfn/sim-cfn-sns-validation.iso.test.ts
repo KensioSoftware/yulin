@@ -13,10 +13,6 @@ import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/va
 /**
  * Deploy one AWS::SNS::Topic and hand back whatever the deployment failed
  * with.
- *
- * A refusal has to fail the Resource rather than skip it. Sim CloudFormation
- * steps over a Resource whose error reads as unsupported, and stepping over a
- * topic leaves a stack that looks deployed with nothing publishing anywhere.
  */
 async function deployTopic(
   properties: SimCfnTemplateValueRecord,
@@ -64,8 +60,8 @@ async function deploySubscription(
 }
 
 describe("AWS::SNS::Topic validation", () => {
-  it("fails a FIFO topic rather than creating a standard one", async () => {
-    // Given a template asking for a FIFO topic, which is not simulated.
+  it("fails a FIFO topic whose name does not end in .fifo", async () => {
+    // Given a template asking for a FIFO topic under a standard topic's name.
     const error = await deployTopic({ TopicName: "orders", FifoTopic: true });
 
     // Then the Resource is invalid, with SNS's own reason inside it, rather
@@ -74,24 +70,7 @@ describe("AWS::SNS::Topic validation", () => {
       error.message,
       "Invalid AWS::SNS::Topic Resource OrdersTopic",
     );
-    assertStringIncludes(
-      error.message,
-      "The topic attribute FifoTopic is not simulated",
-    );
-  });
-
-  it("fails a topic asking for server-side encryption", async () => {
-    // Given a template naming a KMS key for the topic.
-    const error = await deployTopic({
-      TopicName: "orders",
-      KmsMasterKeyId: "alias/aws/sns",
-    });
-
-    // Then it fails rather than deploying a topic that is not encrypted.
-    assertStringIncludes(
-      error.message,
-      "The topic attribute KmsMasterKeyId is not simulated",
-    );
+    assertStringIncludes(error.message, "names must end with .fifo");
   });
 
   it("creates the topic with the tags it declares", async () => {
@@ -124,22 +103,6 @@ describe("AWS::SNS::Topic validation", () => {
     assertArrayEmpty(stack.getResource("OrdersTopic")?.ignoredProperties ?? []);
   });
 
-  it("fails a topic asking for delivery status logging", async () => {
-    // Given a template configuring delivery status logging, which would become
-    // fifteen separate attributes.
-    const error = await deployTopic({
-      TopicName: "orders",
-      DeliveryStatusLogging: [
-        { Protocol: "sqs", SuccessFeedbackSampleRate: 100 },
-      ],
-    });
-
-    assertStringIncludes(
-      error.message,
-      "DeliveryStatusLogging is a real AWS::SNS::Topic property simulated SNS does not act on",
-    );
-  });
-
   it("fails a topic carrying a property AWS::SNS::Topic does not have", async () => {
     // Given a template with a misspelled property.
     const error = await deployTopic({
@@ -160,15 +123,15 @@ describe("AWS::SNS::Topic validation", () => {
     assertStringIncludes(error.message, "TopicName must be a string");
   });
 
-  it("fails a topic name simulated SNS refuses", async () => {
-    // Given a name ending in .fifo, which names a FIFO topic.
+  it("fails a .fifo name on a topic that is not a FIFO topic", async () => {
+    // Given a name ending in .fifo and no FifoTopic property.
     const error = await deployTopic({ TopicName: "orders.fifo" });
 
     assertStringIncludes(
       error.message,
       "Invalid AWS::SNS::Topic Resource OrdersTopic",
     );
-    assertStringIncludes(error.message, "names a FIFO topic");
+    assertStringIncludes(error.message, "needs the FifoTopic attribute");
   });
 
   it("fails an inline Subscription list that is not a list", async () => {
@@ -274,33 +237,20 @@ describe("AWS::SNS::Subscription validation", () => {
     assertStringIncludes(error.message, "Endpoint must be a string");
   });
 
-  it("fails a subscription naming a Region of its own", async () => {
-    // Given a cross-region subscription, which simulated SNS has nothing to do
-    // with: the topic ARN already says where the topic is.
+  it("fails a subscription whose dead-letter queue is elsewhere", async () => {
+    // Given a redrive policy naming a queue in another Region, which real SNS
+    // refuses.
     const error = await deploySubscription({
       Protocol: "sqs",
       Endpoint: "arn:aws:sqs:us-east-1:123456789012:fulfilment",
-      Region: "us-east-1",
+      RedrivePolicy: {
+        deadLetterTargetArn: "arn:aws:sqs:ap-south-1:123456789012:dlq",
+      },
     });
 
     assertStringIncludes(
       error.message,
-      "Region is a real AWS::SNS::Subscription property simulated SNS does not act on",
-    );
-  });
-
-  it("fails a subscription asking for a dead-letter queue", async () => {
-    // Given a redrive policy, which is a real subscription attribute this
-    // simulation gives no behaviour to.
-    const error = await deploySubscription({
-      Protocol: "sqs",
-      Endpoint: "arn:aws:sqs:us-east-1:123456789012:fulfilment",
-      RedrivePolicy: { deadLetterTargetArn: "arn:aws:sqs:x:y:dlq" },
-    });
-
-    assertStringIncludes(
-      error.message,
-      "The subscription attribute RedrivePolicy is not simulated",
+      "must be in the same Account and Region",
     );
   });
 
@@ -318,18 +268,17 @@ describe("AWS::SNS::Subscription validation", () => {
   });
 
   it("fails a filter policy simulated SNS refuses", async () => {
-    // Given a policy using the cidr operator, which is the one operator real
-    // SNS has that this does not.
+    // Given a policy using an operator SNS does not have.
     const error = await deploySubscription({
       Protocol: "sqs",
       Endpoint: "arn:aws:sqs:eu-west-2:123456789012:fulfilment",
-      FilterPolicy: { source: [{ cidr: "10.0.0.0/24" }] },
+      FilterPolicy: { source: [{ contains: "10.0" }] },
     });
 
     assertStringIncludes(
       error.message,
       "Invalid AWS::SNS::Subscription Resource FulfilmentSubscription",
     );
-    assertStringIncludes(error.message, "cidr");
+    assertStringIncludes(error.message, "contains");
   });
 });

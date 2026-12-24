@@ -57,7 +57,10 @@ export class CompleteMultipartUploadCommandHandler implements CommandHandler<
     assertDefined(Key, "CompleteMultipartUploadCommand.input.Key");
     assertDefined(UploadId, "CompleteMultipartUploadCommand.input.UploadId");
 
-    const { bucket, caller } = await this.access.reach(Bucket, Key, options);
+    const { bucket, caller } = await this.access.reach(Bucket, Key, options, {
+      input: command.input,
+      createsObject: true,
+    });
     const upload = this.access.requireUpload(bucket, UploadId);
 
     const object = simS3CompletedUploadObject({
@@ -79,6 +82,7 @@ export class CompleteMultipartUploadCommandHandler implements CommandHandler<
       caller,
       eventName: "s3:ObjectCreated:CompleteMultipartUpload",
       versionId: version?.versionId,
+      uploadId: UploadId,
     });
 
     return {

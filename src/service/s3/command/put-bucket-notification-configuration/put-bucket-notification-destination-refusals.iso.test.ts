@@ -76,27 +76,6 @@ describe("What a simulated S3 notification destination refuses", () => {
     assertStringIncludes(error.message, "FIFO topic");
   });
 
-  it("refuses an EventBridge destination by name", async () => {
-    // Given a Bucket
-    const simAws = new SimAws();
-    await simAws
-      .s3()
-      .createBucket(new CreateBucketCommand({ Bucket: "uploads" }));
-
-    // When a configuration turns EventBridge on
-    const error = await assertThrowsErrorAsync(async () =>
-      simAws.s3().putBucketNotificationConfiguration(
-        new PutBucketNotificationConfigurationCommand({
-          Bucket: "uploads",
-          NotificationConfiguration: { EventBridgeConfiguration: {} },
-        }),
-      ),
-    );
-
-    // Then the destination it cannot deliver to is named
-    assertStringIncludes(error.message, "EventBridge");
-  });
-
   it("accepts a configuration whose other destination groups are empty", async () => {
     // Given a Bucket
     const simAws = new SimAws();

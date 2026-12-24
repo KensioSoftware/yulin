@@ -126,6 +126,17 @@ leaves the keys out rather than supplying empty strings, so a statement conditio
 match instead of matching an empty value. Sim CloudFront supplies both when an Origin's origin
 access control signs the read.
 
+An action with keys of its own passes them as the `conditions` of `simS3AuthorizeAction`.
+`sim-s3-tag-conditions.ts` builds `s3:ExistingObjectTag`, `s3:RequestObjectTag` and
+`s3:RequestObjectTagKeys`. `sim-s3-write-conditions.ts` builds the keys a write's headers supply.
+`simS3AuthorizeWrite` is the decision every write shares, with `s3:PutObjectTagging` asked for beside
+`s3:PutObject` where the write carries tags.
+
+`s3:ExistingObjectTag` comes from the Object, and the lookup runs before the decision.
+`simS3HoldLookup` in `command/object/` keeps the outcome, including any error, until the caller is
+authorized. The operation then uses the Object the decision was made on. A tag change does all of
+this inside `writeKey`, in turn with the other writes to the key.
+
 It's important that implementation code under `src/` does not depend on real AWS SDK package
 classes. Command types are local structural types with shapes compatible with the AWS SDK. Tests may
 use real AWS SDK command classes to prove compatibility.
@@ -506,8 +517,9 @@ never the thing caching holds on to.
 2. looks up the Bucket locally
 3. throws `SimS3NoSuchBucket` if absent
 4. sequences background work
-5. authorizes `s3:GetObject` against the Object ARN through `GetObjectAuthorizer`
-6. gets the object from Bucket storage
+5. gets the Object from Bucket storage, holding the outcome
+6. authorizes `s3:GetObject` against the Object ARN through `GetObjectAuthorizer`, with the Object's
+   tags as condition keys
 7. authorizes `s3:ListBucket` against the Bucket ARN if the key holds nothing, and throws
    `SimS3NoSuchKey` once that passes
 8. resolves any stated `Range` against the size of the stored body
@@ -516,8 +528,8 @@ never the thing caching holds on to.
 
 The second decision is what real S3 makes for a key that is not there. Admitting the absence tells
 the caller something a listing would have told it. A caller holding no `s3:ListBucket` is answered
-`AccessDenied` for a missing key, and one holding it is answered `NoSuchKey`. `GetObjectLoader`
-answers `undefined` for a key that holds nothing, the way `simS3ReadObjectVersion` answers it, and
+`AccessDenied` for a missing key, and one holding it is answered `NoSuchKey`.
+`simS3ReadObjectVersion` answers `undefined` for a key that holds nothing, and
 `GetObjectCommandHandler` takes the decision from there. An Object that is there comes back before
 any of that, on `s3:GetObject` alone.
 
@@ -640,10 +652,10 @@ happened to arrive would store an Object silently missing its middle.
 
 `command/multipart/` holds what the six operations share. `SimS3MultipartAccess` is the preamble all
 of them run. It finds the Bucket or answers `SimS3NoSuchBucket`, sequences the request, authorizes
-it, and finds the upload or answers `SimS3NoSuchUpload`. `SimS3MultipartAuthorizer` authorizes every one of
-them as `PutObject` is authorized, against the Object ARN under `s3:PutObject`. A role written to let
+it, and finds the upload or answers `SimS3NoSuchUpload`. `SimS3MultipartAuthorizer` authorizes the five
+naming an Object as `PutObject` is authorized, against the Object ARN under `s3:PutObject`. A role written to let
 a caller put an Object therefore lets it put a large one. `ListMultipartUploads` names no Object and
-authorizes against the Bucket.
+authorizes `s3:ListBucketMultipartUploads` against the Bucket.
 
 The six handlers live in a directory each, as the other commands do:
 `create-multipart-upload/`, `upload-part/`, `complete-multipart-upload/`,
@@ -694,8 +706,8 @@ Two rules in there are worth knowing about:
   one notifier is shared across the commands of a scope and the sequence numbers and delivery ceiling
   see every event.
 - `SimS3ObjectEventBuilder` turns something that happened to an Object into a `SimS3ObjectEvent`,
-  which is destination-agnostic. `simS3EventRecordsDocument` is the separate serialisation into the
-  `Records` document, so a later SNS or EventBridge destination can shape it differently.
+  which is destination-agnostic. `simS3EventRecordsDocument` serialises one into the `Records`
+  document, and `simS3EventBridgeEntry` into the entry S3 puts on the default event bus.
 - `SimS3NotificationSchedule` consults the Bucket's configuration and schedules delivery on the
   background scheduler. The event is built only once something wants it, because building one hashes
   the Object's bytes.

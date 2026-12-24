@@ -1,10 +1,12 @@
 import {
+  AddPermissionCommand,
   CreateTopicCommand,
   DeleteTopicCommand,
   GetTopicAttributesCommand,
   ListTopicsCommand,
   PublishBatchCommand,
   PublishCommand,
+  RemovePermissionCommand,
   SetTopicAttributesCommand,
   SNSClient,
 } from "@aws-sdk/client-sns";
@@ -52,6 +54,17 @@ describe("SNS SDK interception", () => {
     const topicArn = created.TopicArn;
 
     // When each of the remaining operations is used.
+    await client.send(
+      new AddPermissionCommand({
+        TopicArn: topicArn,
+        Label: "partners",
+        AWSAccountId: ["222222222222"],
+        ActionName: ["Publish"],
+      }),
+    );
+    await client.send(
+      new RemovePermissionCommand({ TopicArn: topicArn, Label: "partners" }),
+    );
     await client.send(
       new SetTopicAttributesCommand({
         TopicArn: topicArn,

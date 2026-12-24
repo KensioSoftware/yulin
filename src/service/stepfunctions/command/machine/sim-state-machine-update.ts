@@ -1,5 +1,6 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import { parseSimStatesDefinition } from "../../definition/sim-states-definition-parse.js";
+import { checkSimStatesTypeRuns } from "../../definition/sim-states-express-check.js";
 import { SimStatesInvalidRequest } from "../../error/sim-step-functions.error.js";
 import type { SimStateMachineStore } from "../../machine/sim-state-machine-store.js";
 import type {
@@ -45,14 +46,16 @@ export class SimStateMachineUpdate {
       "UpdateStateMachine",
     );
 
-    found.update({
-      roleArn,
-      definition,
-      parsed:
-        definition === undefined
-          ? undefined
-          : parseSimStatesDefinition(definition),
-    });
+    const parsed =
+      definition === undefined
+        ? undefined
+        : parseSimStatesDefinition(definition);
+
+    if (parsed !== undefined) {
+      checkSimStatesTypeRuns(parsed, found.type);
+    }
+
+    found.update({ roleArn, definition, parsed });
 
     return { updateDate: this.#background.now() };
   }

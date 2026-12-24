@@ -12,6 +12,11 @@ import type {
  * filter policy matches against the whole set.
  */
 export class SimSnsMessageAttributes {
+  /**
+   * The attributes of a message that has none.
+   */
+  static readonly none = new SimSnsMessageAttributes([]);
+
   private readonly attributes: readonly SimSnsMessageAttribute[];
 
   private constructor(attributes: readonly SimSnsMessageAttribute[]) {

@@ -24,6 +24,12 @@ export interface SimSnsDeliveryRequest {
   readonly message: SimSnsPublishedMessage;
   readonly topicOwnerAccountId: string;
   readonly notification: SimSnsNotification;
+
+  /**
+   * The queue to deliver to in place of the subscription's own endpoint, for a
+   * message on its way to a dead-letter queue.
+   */
+  readonly queueArn?: string | undefined;
 }
 
 /**

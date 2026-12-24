@@ -1,4 +1,5 @@
 import type { BackgroundScheduler } from "../../../util/background/background.js";
+import type { SimStatesTaskTokens } from "../task/hold/sim-states-task-tokens.js";
 import type { SimStatesTaskTargets } from "../task/sim-states-task-invocation.js";
 import type { SimStatesChildWalks } from "./sim-states-child-walk.js";
 import { SimStatesInterpreter } from "./sim-states-interpreter.js";
@@ -10,6 +11,11 @@ interface SimStatesWalksProperties {
    * Where a `Task` state does its work.
    */
   readonly tasks: SimStatesTaskTargets;
+
+  /**
+   * The task tokens handed out so far.
+   */
+  readonly tokens: SimStatesTaskTokens;
 
   /**
    * The state machine's execution role, which a task assumes.
@@ -37,6 +43,8 @@ export function simStatesWalks(
         record: child.record,
         contextObject: child.contextObject,
         tasks: properties.tasks,
+        tokens: properties.tokens,
+        background: properties.background,
         roleArn: properties.roleArn,
         stateMachineArn: properties.stateMachineArn,
         walkChild: walks,

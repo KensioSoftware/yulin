@@ -8,31 +8,23 @@ import {
 } from "../../error/sim-sns.error.js";
 
 describe("SNS unsimulated publish input", () => {
-  it("refuses the publish inputs that are not simulated", async () => {
+  it("refuses a publish to a mobile push endpoint", async () => {
     // Given a topic.
-    const { simAws, topicArn } = await simAwsWithTopic();
+    const { simAws } = await simAwsWithTopic();
 
-    // When each unsimulated input is used.
-    const refusals = await Promise.all(
-      [
-        { TargetArn: "arn:aws:sns:us-east-1:888888888888:endpoint/APNS/app/1" },
-        { TopicArn: topicArn, MessageStructure: "json" },
-        { TopicArn: topicArn, MessageGroupId: "orders" },
-        { TopicArn: topicArn, MessageDeduplicationId: "order-1" },
-      ].map(async (input) =>
-        assertThrowsErrorAsync(async () => {
-          await simAws
-            .sns()
-            .publish(new PublishCommand({ ...input, Message: "order-1" }));
+    // When a publish names a mobile push endpoint.
+    const error = await assertThrowsErrorAsync(async () => {
+      await simAws.sns().publish(
+        new PublishCommand({
+          TargetArn: "arn:aws:sns:us-east-1:888888888888:endpoint/APNS/app/1",
+          Message: "order-1",
         }),
-      ),
-    );
+      );
+    });
 
-    // Then each is refused rather than answered with a message id for a
-    // message that reached nothing.
-    for (const error of refusals) {
-      assertInstanceOf(error, SimSnsUnsimulatedInputException);
-    }
+    // Then it is refused. A message id would be for a message that reached
+    // nothing.
+    assertInstanceOf(error, SimSnsUnsimulatedInputException);
   });
 
   it("refuses a publish naming both a topic and a phone number", async () => {

@@ -1,4 +1,8 @@
 import {
+  assertSimSnsStandardTopicAttributes,
+  SimSnsFifoTopicAttributes,
+} from "./sim-sns-fifo-topic-attributes.js";
+import {
   assertSimSnsSettableAttribute,
   simSnsDisplayNameAttributeName,
   simSnsPolicyAttributeName,
@@ -15,6 +19,7 @@ export type SimSnsTopicAttributeInput = Readonly<
 interface SimSnsTopicAttributesProperties {
   readonly displayName: string;
   readonly policy: SimSnsTopicPolicy | undefined;
+  readonly fifo: SimSnsFifoTopicAttributes | undefined;
 }
 
 /**
@@ -34,19 +39,34 @@ export class SimSnsTopicAttributes {
   public readonly displayName: string;
   public readonly policy: SimSnsTopicPolicy | undefined;
 
+  /** The attributes only a FIFO topic has, absent on a standard topic. */
+  public readonly fifo: SimSnsFifoTopicAttributes | undefined;
+
   private constructor(properties: SimSnsTopicAttributesProperties) {
     this.displayName = properties.displayName;
     this.policy = properties.policy;
+    this.fifo = properties.fifo;
   }
 
   /**
-   * The attributes a topic has before anything sets one.
+   * The attributes a standard topic has before anything sets one.
    *
    * Real SNS reports an empty display name for a topic created without one,
    * rather than leaving the attribute out.
    */
   static defaults(): SimSnsTopicAttributes {
-    return new this({ displayName: "", policy: undefined });
+    return new this({ displayName: "", policy: undefined, fifo: undefined });
+  }
+
+  /**
+   * The attributes a FIFO topic has before anything sets one.
+   */
+  static fifoDefaults(): SimSnsTopicAttributes {
+    return new this({
+      displayName: "",
+      policy: undefined,
+      fifo: SimSnsFifoTopicAttributes.defaults(),
+    });
   }
 
   /**
@@ -56,17 +76,21 @@ export class SimSnsTopicAttributes {
    * attribute this simulation will not take changes none of them.
    */
   with(requested: SimSnsTopicAttributeInput): SimSnsTopicAttributes {
-    const named = Object.entries(requested).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
+    const named = new Map(
+      Object.entries(requested).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined,
+      ),
     );
 
-    for (const [name] of named) {
+    for (const name of named.keys()) {
       assertSimSnsSettableAttribute(name);
     }
 
     return new SimSnsTopicAttributes({
-      displayName: this.displayNameAfter(named),
+      displayName:
+        named.get(simSnsDisplayNameAttributeName) ?? this.displayName,
       policy: this.policyAfter(named),
+      fifo: this.fifoAfter(named),
     });
   }
 
@@ -83,12 +107,18 @@ export class SimSnsTopicAttributes {
     if (this.policy !== undefined) {
       reported.set(simSnsPolicyAttributeName, this.policy.value);
     }
+
+    this.fifo?.reportInto(reported);
   }
 
-  private displayNameAfter(named: readonly [string, string][]): string {
-    return (
-      this.valueIn(named, simSnsDisplayNameAttributeName) ?? this.displayName
-    );
+  private fifoAfter(
+    named: ReadonlyMap<string, string>,
+  ): SimSnsFifoTopicAttributes | undefined {
+    if (this.fifo === undefined) {
+      assertSimSnsStandardTopicAttributes(named);
+    }
+
+    return this.fifo?.with(named);
   }
 
   /**
@@ -99,9 +129,9 @@ export class SimSnsTopicAttributes {
    * nothing is the only way back to a topic without one.
    */
   private policyAfter(
-    named: readonly [string, string][],
+    named: ReadonlyMap<string, string>,
   ): SimSnsTopicPolicy | undefined {
-    const value = this.valueIn(named, simSnsPolicyAttributeName);
+    const value = named.get(simSnsPolicyAttributeName);
 
     if (value === undefined) {
       return this.policy;
@@ -112,12 +142,5 @@ export class SimSnsTopicAttributes {
     }
 
     return SimSnsTopicPolicy.parse(value);
-  }
-
-  private valueIn(
-    named: readonly [string, string][],
-    name: string,
-  ): string | undefined {
-    return named.find(([key]) => key === name)?.[1];
   }
 }

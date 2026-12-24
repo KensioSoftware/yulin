@@ -1,3 +1,4 @@
+import { simCfnS3EventBridgeConfiguration } from "./sim-cfn-s3-event-bridge-configuration.js";
 import type { SimCfnTemplateValue } from "../../../../cloudformation/template/value/sim-cfn-template-value.js";
 import { SimCfnValueShape } from "../../../../cloudformation/template/value/sim-cfn-value-shape.js";
 import type {
@@ -94,10 +95,8 @@ export class SimCfnS3BucketNotificationConfiguration {
   /**
    * Read a whole notification configuration.
    *
-   * `EventBridgeConfiguration` is carried through untouched, so the command
-   * refuses it by name rather than dropping it. The name happens to match:
-   * CloudFormation and the SDK both spell it that way, as they do
-   * `QueueConfigurations` and `TopicConfigurations`.
+   * `EventBridgeConfiguration` is spelled the same way in the request, but it
+   * is an on switch there and carries `EventBridgeEnabled` here.
    */
   read(value: SimCfnTemplateValue): SimS3NotificationConfigurationInput {
     const record = this.shape.record(value, "NotificationConfiguration");
@@ -123,7 +122,7 @@ export class SimCfnS3BucketNotificationConfiguration {
       EventBridgeConfiguration: this.shape.present(
         record["EventBridgeConfiguration"],
         (configuration) =>
-          this.shape.record(configuration, "EventBridgeConfiguration"),
+          simCfnS3EventBridgeConfiguration(configuration, this.shape),
       ),
     };
   }

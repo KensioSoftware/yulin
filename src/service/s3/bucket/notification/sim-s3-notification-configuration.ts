@@ -1,4 +1,5 @@
 import type { SimS3NotificationConfigurationOutput } from "../../command/get-bucket-notification-configuration/get-bucket-notification-configuration.command.js";
+import type { SimS3EventBridgeNotification } from "./sim-s3-event-bridge-notification.js";
 import type { SimS3LambdaNotification } from "./sim-s3-lambda-notification.js";
 import type { SimS3Notification } from "./sim-s3-notification.js";
 import type { SimS3NotificationEvent } from "./sim-s3-notification-event.js";
@@ -9,6 +10,7 @@ interface SimS3NotificationConfigurationProperties {
   readonly lambdaNotifications?: readonly SimS3LambdaNotification[];
   readonly queueNotifications?: readonly SimS3QueueNotification[];
   readonly topicNotifications?: readonly SimS3TopicNotification[];
+  readonly eventBridge?: SimS3EventBridgeNotification | undefined;
 }
 
 /**
@@ -19,19 +21,26 @@ interface SimS3NotificationConfigurationProperties {
  * way to add one destination without restating the others.
  *
  * The destination groups are held apart because that is how they go in and come
- * back out. Everything that acts on a configuration, the overlap rule, the
- * destination check and delivery, works on `all` instead, since none of them
- * cares which kind of destination it is looking at.
+ * back out. The destination check and delivery work on `all` instead, since
+ * neither cares which kind of destination it is looking at. The rules about ids
+ * and overlapping events work on `filtered`, because EventBridge takes every
+ * event alongside whatever else is configured.
  */
 export class SimS3NotificationConfiguration {
   public readonly lambdaNotifications: readonly SimS3LambdaNotification[];
   public readonly queueNotifications: readonly SimS3QueueNotification[];
   public readonly topicNotifications: readonly SimS3TopicNotification[];
 
+  /**
+   * The EventBridge destination, on a Bucket that has EventBridge turned on.
+   */
+  public readonly eventBridge: SimS3EventBridgeNotification | undefined;
+
   constructor(properties: SimS3NotificationConfigurationProperties = {}) {
     this.lambdaNotifications = properties.lambdaNotifications ?? [];
     this.queueNotifications = properties.queueNotifications ?? [];
     this.topicNotifications = properties.topicNotifications ?? [];
+    this.eventBridge = properties.eventBridge;
   }
 
   /**
@@ -45,6 +54,15 @@ export class SimS3NotificationConfiguration {
    * Every configured destination, whatever kind it is.
    */
   get all(): readonly SimS3Notification[] {
+    return this.eventBridge === undefined
+      ? this.filtered
+      : [...this.filtered, this.eventBridge];
+  }
+
+  /**
+   * The destinations that state which events and keys they want.
+   */
+  get filtered(): readonly SimS3Notification[] {
     return [
       ...this.lambdaNotifications,
       ...this.queueNotifications,
@@ -85,6 +103,7 @@ export class SimS3NotificationConfiguration {
           notification.toOutput(),
         ),
       }),
+      ...(this.eventBridge !== undefined && { EventBridgeConfiguration: {} }),
     };
   }
 }

@@ -4,6 +4,7 @@ import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
 import { simS3BucketResourcePolicies } from "./sim-s3-bucket-resource-policies.js";
 import { simS3ConditionContext } from "./sim-s3-condition-context.js";
+import type { SimS3Conditions } from "./sim-s3-tag-conditions.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 
 /** One S3 request, as the decision to allow it is asked for. */
@@ -16,6 +17,8 @@ export interface SimS3AuthorizedAction {
   /** The Bucket whose own policy is part of the decision. */
   readonly bucket: SimS3Bucket;
   readonly options: SimS3RequestOptions | undefined;
+  /** The condition keys this request supplies beyond the common ones. */
+  readonly conditions?: SimS3Conditions;
 }
 
 /**
@@ -40,7 +43,10 @@ export function simS3AuthorizeAction(
     action,
     resource,
     caller: options?.caller,
-    conditionContext: simS3ConditionContext(options),
+    conditionContext: {
+      ...simS3ConditionContext(options),
+      ...request.conditions,
+    },
     resourcePolicies: simS3BucketResourcePolicies(bucket),
   });
 

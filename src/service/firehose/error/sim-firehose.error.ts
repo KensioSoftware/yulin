@@ -97,3 +97,47 @@ export class SimFirehoseUnsimulatedSource extends SimFirehoseError {
     super(message, { httpStatusCode: 400 });
   }
 }
+
+/**
+ * Simulated Firehose UnsimulatedFeature error.
+ *
+ * This has no counterpart on real Firehose. It refuses a setting that would
+ * change what a delivered Object holds or where it goes, and that nothing here
+ * acts on. Ignoring one would leave a test reading an Object real Firehose
+ * would not have written.
+ */
+export class SimFirehoseUnsimulatedFeature extends SimFirehoseError {
+  public override readonly name = "SimFirehoseUnsimulatedFeature";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated Firehose ConcurrentModificationException error.
+ *
+ * Real Firehose refuses an UpdateDestination naming a version of the delivery
+ * stream that is no longer the current one.
+ */
+export class SimFirehoseConcurrentModificationException extends SimFirehoseError {
+  public override readonly name = "ConcurrentModificationException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated Firehose LimitExceededException error.
+ *
+ * Real Firehose refuses a request leaving a delivery stream with more tags
+ * than it can hold.
+ */
+export class SimFirehoseLimitExceededException extends SimFirehoseError {
+  public override readonly name = "LimitExceededException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}

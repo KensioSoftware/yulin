@@ -1,4 +1,5 @@
 import { SimSqsInvalidParameterValue } from "../error/sim-sqs.error.js";
+import { simSqsJsonMap } from "./sim-sqs-json-map.js";
 import type { SimSqsQueueAttributeInput } from "./sim-sqs-queue-attributes.js";
 import { simSqsRedrivePolicyAttributeName } from "./sim-sqs-queue-attribute-specs.js";
 
@@ -17,25 +18,6 @@ function invalidPolicy(value: string, reason: string): Error {
   return new SimSqsInvalidParameterValue(
     `Value ${value} for parameter RedrivePolicy is invalid. Reason: ${reason}.`,
   );
-}
-
-/**
- * Read a redrive policy string as the JSON map real SQS expects it to be.
- */
-function parsedJsonMap(value: string): Readonly<Record<string, unknown>> {
-  let parsed: unknown;
-
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    throw invalidPolicy(value, "Redrive policy is not valid JSON");
-  }
-
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw invalidPolicy(value, "Redrive policy is not a JSON object");
-  }
-
-  return parsed as Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -126,7 +108,9 @@ export class SimSqsRedrivePolicy {
    * Read a redrive policy attribute value, refusing one real SQS would refuse.
    */
   static parse(value: string): SimSqsRedrivePolicy {
-    const parsed = parsedJsonMap(value);
+    const parsed = simSqsJsonMap(value, "Redrive policy", (reason) =>
+      invalidPolicy(value, reason),
+    );
 
     return new this({
       value,

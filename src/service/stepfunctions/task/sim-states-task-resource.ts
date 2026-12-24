@@ -10,6 +10,11 @@ import {
   SimStatesLambdaInvokeTarget,
   simStatesLambdaInvokeResource,
 } from "./sim-states-lambda-invoke-target.js";
+import {
+  simStatesTokenPattern,
+  splitSimStatesPattern,
+} from "./service/sim-states-pattern.js";
+import { SimStatesTokenTarget } from "./service/sim-states-token-target.js";
 import { parseSimStatesServiceResource } from "./service/sim-states-service-resource.js";
 import type { SimStatesTaskTarget } from "./sim-states-task-target.js";
 
@@ -38,10 +43,10 @@ export function parseSimStatesTaskResource(
     );
   }
 
-  if (resource === simStatesLambdaInvokeResource) {
-    checkSimStatesLambdaInvokeParameters(stateName, state["Parameters"]);
+  const { call, pattern } = splitSimStatesPattern(resource);
 
-    return new SimStatesLambdaInvokeTarget();
+  if (call === simStatesLambdaInvokeResource) {
+    return lambdaInvokeTarget(stateName, state, pattern);
   }
 
   if (parseSimLambdaFunctionArn(resource) !== undefined) {
@@ -62,5 +67,32 @@ export function parseSimStatesTaskResource(
       "function, through a function ARN or " +
       `${simStatesLambdaInvokeResource}, or calls a simulated service ` +
       "through a service integration.",
+  );
+}
+
+/**
+ * Read the integration that invokes a function through the Lambda API.
+ *
+ * It takes a task token, for a function that hands its work on to something
+ * else to finish. An invocation is no job, so there is no `.sync` form.
+ */
+function lambdaInvokeTarget(
+  stateName: string,
+  state: Record<string, JSONValue>,
+  pattern: string,
+): SimStatesTaskTarget {
+  checkSimStatesLambdaInvokeParameters(stateName, state["Parameters"]);
+
+  if (pattern === "") {
+    return new SimStatesLambdaInvokeTarget();
+  }
+
+  if (pattern === simStatesTokenPattern) {
+    return new SimStatesTokenTarget(new SimStatesLambdaInvokeTarget());
+  }
+
+  throw new SimStatesInvalidDefinition(
+    `The Task state ${stateName} invokes a function with ${pattern}, which ` +
+      "Step Functions does not offer on lambda:invoke.",
   );
 }

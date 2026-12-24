@@ -5,7 +5,6 @@ import {
   simStatesRetriesSoFar,
 } from "../retry/sim-states-attempt-state.js";
 import { simStatesRecovered } from "../retry/sim-states-recovered.js";
-import { simStatesTimedOut } from "../retry/sim-states-task-deadline.js";
 import { simStatesFailureFrom } from "./sim-states-failure.js";
 import { simStatesSizedOutcome } from "./sim-states-sized-outcome.js";
 import { runSimStatesState } from "./sim-states-run-state.js";
@@ -87,23 +86,13 @@ export class SimStatesStateRunner {
   }
 
   /**
-   * Run the state itself, or give up on it where its deadline has passed.
+   * Run the state itself, reading whatever it raises as a failure.
    */
   async #ran(
     entry: SimStatesStateEntry,
     attempt: SimStatesAttemptState,
     resume: SimStatesResume,
   ): Promise<SimStatesStateOutcome> {
-    const overdue = simStatesTimedOut(
-      entry.name,
-      attempt,
-      this.#background.now(),
-    );
-
-    if (overdue !== undefined) {
-      return overdue;
-    }
-
     const now = this.#background.now();
 
     try {

@@ -24,6 +24,7 @@ import { SimSnsSubscriptionAttributeCommands } from "./subscription/sim-sns-subs
 import { SimSnsSubscriptionCommands } from "./subscription/sim-sns-subscription-commands.js";
 import { SimSnsSubscriptionListings } from "./subscription/sim-sns-subscription-listings.js";
 import { SimSnsCreateTopic } from "./topic/sim-sns-create-topic.js";
+import { SimSnsPermissionCommands } from "./topic/sim-sns-permission-commands.js";
 import { SimSnsTopicAccess } from "./topic/sim-sns-topic-access.js";
 import { SimSnsTopicAttributeCommands } from "./topic/sim-sns-topic-attribute-commands.js";
 import { SimSnsTopicCommands } from "./topic/sim-sns-topic-commands.js";
@@ -52,6 +53,7 @@ export class SimSnsCommands {
   public readonly topics: SimSnsTopicCommands;
   public readonly topicAttributes: SimSnsTopicAttributeCommands;
   public readonly topicTags: SimSnsTopicTagCommands;
+  public readonly permissions: SimSnsPermissionCommands;
   public readonly subscriptions: SimSnsSubscriptionCommands;
   public readonly subscriptionListings: SimSnsSubscriptionListings;
   public readonly subscriptionAttributes: SimSnsSubscriptionAttributeCommands;
@@ -112,6 +114,7 @@ export class SimSnsCommands {
     });
     this.topics = new SimSnsTopicCommands({ topics, subscriptions, access });
     this.topicTags = new SimSnsTopicTagCommands(access);
+    this.permissions = new SimSnsPermissionCommands(access);
     this.topicAttributes = new SimSnsTopicAttributeCommands({
       access,
       subscriptions,

@@ -5,7 +5,6 @@ import type {
 } from "../execution/sim-states-state-outcome.js";
 import type { SimStatesAttemptState } from "./sim-states-attempt-state.js";
 import { simStatesCatchOutcome } from "./sim-states-catch-outcome.js";
-import { simStatesTimeoutError } from "./sim-states-error-name.js";
 import { simStatesRetryOutcome } from "./sim-states-retry-outcome.js";
 import type { SimStatesErrorHandling } from "./sim-states-error-handling.js";
 
@@ -31,22 +30,14 @@ interface SimStatesRecoverProperties {
  *
  * The retriers are tried first and the catchers after them. A failure neither
  * retried nor caught is left as it was, and ends the execution.
- *
- * A task that ran out of time skips the retriers. The deadline covers the
- * state and not one attempt at it, and another attempt would find the clock
- * past it again.
  */
 export function simStatesRecover(
   properties: SimStatesRecoverProperties,
 ): SimStatesStateOutcome {
   const { attempt, failure, handling, input, now } = properties;
-  const retry =
-    failure.error === simStatesTimeoutError
-      ? undefined
-      : simStatesRetryOutcome(handling.Retry ?? [], failure, attempt, now);
 
   return (
-    retry ??
+    simStatesRetryOutcome(handling.Retry ?? [], failure, attempt, now) ??
     simStatesCatchOutcome(handling.Catch ?? [], failure, input) ??
     failure
   );

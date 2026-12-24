@@ -32,11 +32,12 @@ export class SimAwsSnsDeliveryQueues implements SimSnsDeliveryEndpoints {
   }
 
   /**
-   * Deliver one message to the queue its subscription's endpoint names.
+   * Deliver one message to the queue its subscription's endpoint names, or to
+   * the subscription's dead-letter queue.
    */
   async deliver(request: SimSnsDeliveryRequest): Promise<void> {
     const arn = SimSnsQueueEndpointArn.parse(
-      request.subscription.endpoint.value,
+      request.queueArn ?? request.subscription.endpoint.value,
     );
 
     await new SimSnsDeliveryQueue({

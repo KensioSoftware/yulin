@@ -88,16 +88,15 @@ describe("SNS Subscribe validation", () => {
     }
   });
 
-  it("refuses a FIFO queue endpoint", async () => {
-    // Given a topic.
+  it("refuses a FIFO queue endpoint on a standard topic", async () => {
+    // Given a standard topic.
     // When a FIFO queue is subscribed to it.
     const error = await endpointRefusal(
       "arn:aws:sqs:us-east-1:888888888888:orders.fifo",
     );
 
-    // Then it is refused: only a FIFO topic delivers to a FIFO queue, and
-    // there are no FIFO topics here.
-    assertInstanceOf(error, SimSnsUnsimulatedInputException);
-    assertStringIncludes(error.message, "only a FIFO topic");
+    // Then it is refused, since only a FIFO topic delivers to a FIFO queue.
+    assertInstanceOf(error, SimSnsInvalidParameterException);
+    assertStringIncludes(error.message, "FIFO SQS Queues can not be");
   });
 });

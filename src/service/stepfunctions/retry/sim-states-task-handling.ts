@@ -1,5 +1,5 @@
 import type { SimStatesErrorHandling } from "./sim-states-error-handling.js";
-import type { SimStatesTaskTimeouts } from "./sim-states-task-deadline.js";
+import type { SimStatesTaskTimeouts } from "./sim-states-task-timeouts.js";
 
 /**
  * What a `Task` state says about failing and about running long.

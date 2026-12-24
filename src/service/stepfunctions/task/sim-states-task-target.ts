@@ -2,6 +2,7 @@ import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import type { SimAws } from "../../aws/sim-aws.js";
 import type { JSONValue } from "../../../util/type-guard/json.js";
+import type { SimStatesTaskHold } from "./hold/sim-states-task-hold.js";
 
 /**
  * One `Task` state's work, as the target receives it.
@@ -14,6 +15,12 @@ export interface SimStatesTaskRequest {
    * request the target sends.
    */
   readonly payload: JSONValue;
+
+  /**
+   * The attempt this is the work of. A target that waits for a job answers it
+   * when the job ends.
+   */
+  readonly hold: SimStatesTaskHold;
 
   /**
    * The state machine's execution role, already assumed. Everything the task
@@ -34,6 +41,12 @@ export interface SimStatesTaskRequest {
 }
 
 /**
+ * What ends a task: the response to the call it made, the job that call
+ * started, or the token it sent coming back.
+ */
+export type SimStatesTaskWait = "response" | "job" | "token";
+
+/**
  * What a `Task` state's `Resource` named.
  *
  * The `Resource` forms differ in what they call, what the state gets back and
@@ -42,6 +55,11 @@ export interface SimStatesTaskRequest {
  * and the data-flow fields build the request and shape the result.
  */
 export abstract class SimStatesTaskTarget {
+  /**
+   * What the state waits for once the work has been asked for.
+   */
+  readonly waitsFor: SimStatesTaskWait = "response";
+
   /**
    * Do the task's work, as the execution role, and answer with the result the
    * state carries on with.

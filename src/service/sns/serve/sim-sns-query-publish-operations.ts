@@ -19,7 +19,8 @@ export function simSnsQueryPublishOperations(): SimQueryOperations {
           PhoneNumber: fields.text("PhoneNumber"),
           ...simSnsQueryPublishedFields(fields),
         }),
-        result: (output): string => queryMembers(output, ["MessageId"]),
+        result: (output): string =>
+          queryMembers(output, ["MessageId", "SequenceNumber"]),
       },
     ],
     [
@@ -37,7 +38,7 @@ export function simSnsQueryPublishOperations(): SimQueryOperations {
         }),
         result: (output): string =>
           queryList(output, "Successful", (entry) =>
-            queryMembers(entry, ["Id", "MessageId"]),
+            queryMembers(entry, ["Id", "MessageId", "SequenceNumber"]),
           ) +
           queryList(output, "Failed", (entry) =>
             queryMembers(entry, ["Id", "Code", "Message", "SenderFault"]),

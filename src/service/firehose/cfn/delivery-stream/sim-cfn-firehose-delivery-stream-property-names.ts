@@ -18,6 +18,11 @@ export const s3DestinationPropertyName = "S3DestinationConfiguration";
 export const tagsPropertyName = "Tags";
 
 /**
+ * The source backup inside an extended S3 destination.
+ */
+export const sourceBackupPropertyName = "S3BackupConfiguration";
+
+/**
  * The suffix every Firehose destination configuration property ends in.
  */
 export const destinationPropertySuffix = "DestinationConfiguration";
@@ -83,24 +88,9 @@ export const unsimulatedDestinationPropertyReasons: ReadonlyMap<
   string
 > = new Map([
   [
-    "ProcessingConfiguration",
-    "record transformation through a Lambda is not simulated, and records " +
-      "are delivered as they were put",
-  ],
-  [
-    "DynamicPartitioningConfiguration",
-    "dynamic partitioning reads record content, and a record's bytes are " +
-      "carried here without being read",
-  ],
-  [
     "DataFormatConversionConfiguration",
     "Parquet and ORC conversion is not simulated, and every delivered " +
       "Object holds the bytes that were put",
-  ],
-  [
-    "CompressionFormat",
-    "compression is not simulated, and every destination reports " +
-      "UNCOMPRESSED",
   ],
   [
     "EncryptionConfiguration",
@@ -112,19 +102,4 @@ export const unsimulatedDestinationPropertyReasons: ReadonlyMap<
       "read back through getDeliveryFailures()",
   ],
   ["RetryOptions", "a failed delivery is recorded once rather than retried"],
-  ["S3BackupMode", "the source record backup destination is not simulated"],
-  [
-    "S3BackupConfiguration",
-    "the source record backup destination is not simulated",
-  ],
-  [
-    "FileExtension",
-    "the Object key is built the way real Firehose builds it, with no " +
-      "extension on the end",
-  ],
-  [
-    "CustomTimeZone",
-    "the date path in an Object key is UTC, as it is on real Firehose by " +
-      "default",
-  ],
 ]);

@@ -61,6 +61,7 @@ export class SimAwsStatesTaskTargets implements SimStatesTaskTargets {
     return await target.run({
       stateName,
       payload: invocation.payload,
+      hold: invocation.hold,
       caller,
       simAws: this.#simAws,
       scope: this.#accountRegionScope,

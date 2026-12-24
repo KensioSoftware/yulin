@@ -29,9 +29,8 @@ export interface SimStatesStateContextEntry {
 /**
  * The context object an execution's states read through `$$`.
  *
- * Real Step Functions also carries `$$.Task.Token`, which belongs with the
- * task tokens this simulator has no implementation for. A path reading one
- * selects nothing and fails the state that read it.
+ * `$$.Task.Token` is added by a task that waits for its token, for that task's
+ * own `Parameters` to read.
  */
 export function simStatesContextObject(
   execution: SimStatesExecutionContext,
@@ -83,4 +82,14 @@ export function simStatesMapItemContext(
     ...contextObject,
     Map: { Item: { Index: index, Value: value } },
   };
+}
+
+/**
+ * The same context object with the token a task is waiting for.
+ */
+export function simStatesTokenContext(
+  contextObject: JSONObject,
+  token: string,
+): JSONObject {
+  return { ...contextObject, Task: { Token: token } };
 }

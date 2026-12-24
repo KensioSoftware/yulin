@@ -43,6 +43,25 @@ export async function simAwsWithTopic(
 }
 
 /**
+ * Make a simulated AWS holding one FIFO topic named `orders.fifo`.
+ */
+export async function simAwsWithFifoTopic(
+  attributes?: Record<string, string>,
+): Promise<SimSnsTopicFixture> {
+  const simAws = new SimAws();
+  const created = await simAws.sns().createTopic(
+    new CreateTopicCommand({
+      Name: "orders.fifo",
+      Attributes: { FifoTopic: "true", ...attributes },
+    }),
+  );
+
+  assertNonNullable(created.TopicArn, "CreateTopic answered with a topic ARN");
+
+  return { simAws, topicArn: created.TopicArn };
+}
+
+/**
  * The ARN the `orders` topic has in the default Account and Region.
  */
 export const simSnsOrdersTopicArn = "arn:aws:sns:us-east-1:888888888888:orders";

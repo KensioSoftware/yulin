@@ -1,12 +1,16 @@
 import { PutRecordCommand } from "@aws-sdk/client-firehose";
-import { ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import {
+  assertArrayEmpty,
   assertArrayLength,
   assertIdentical,
+  assertNonNullable,
+  assertStringEndsWith,
   assertStringStartsWith,
   assertTypeString,
 } from "@kensio/smartass";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { describe, it } from "vitest";
 
 /**
@@ -14,6 +18,7 @@ import { describe, it } from "vitest";
  * template file to pass to sim CloudFormation, so the template under test is
  * one CDK actually produced rather than one written by hand.
  */
+import { simS3BodyToBuffer } from "../../../s3/storage/s3-body-buffer.js";
 import { SimAws } from "../../../aws/sim-aws.js";
 import { TestCdkProject } from "../../../../util/filesystem/test-cdk-project.js";
 
@@ -105,5 +110,104 @@ app.synth();
 
     assertArrayLength(Contents ?? [], 1);
     assertStringStartsWith(Contents?.[0]?.Key ?? "", "orders/");
+  });
+
+  it("transforms, compresses and backs up as a CDK destination declares", async () => {
+    // Given a CDK stack whose destination runs a Lambda processor, compresses
+    // with GZIP and backs up the records it was sent.
+    const cdkProject = new TestCdkProject();
+    await cdkProject.writeCdkAppFile(
+      `
+import * as cdk from "aws-cdk-lib/core";
+import * as firehose from "aws-cdk-lib/aws-kinesisfirehose";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as s3 from "aws-cdk-lib/aws-s3";
+
+const app = new cdk.App();
+const stack = new cdk.Stack(app, "TestStack", {
+  env: { account: "111111111111", region: "eu-west-2" },
+});
+
+const orderArchive = new s3.Bucket(stack, "OrderArchive", {
+  bucketName: "cdk-order-archive",
+});
+
+const cleaner = new lambda.Function(stack, "Cleaner", {
+  runtime: lambda.Runtime.NODEJS_24_X,
+  handler: "index.handler",
+  code: lambda.Code.fromInline(
+    "exports.handler = async (event) => ({ records: event.records.map(" +
+      "({ recordId, data }) => ({ recordId, result: 'Ok', data: Buffer.from(" +
+      "Buffer.from(data, 'base64').toString().toUpperCase()).toString('base64') })) });",
+  ),
+});
+
+new firehose.DeliveryStream(stack, "OrderEvents", {
+  deliveryStreamName: "order-events",
+  destination: new firehose.S3Bucket(orderArchive, {
+    dataOutputPrefix: "orders/!{timestamp:yyyy}/",
+    errorOutputPrefix: "errors/!{firehose:error-output-type}/",
+    compression: firehose.Compression.GZIP,
+    processors: [
+      new firehose.LambdaFunctionProcessor(cleaner, {
+        bufferInterval: cdk.Duration.seconds(60),
+        bufferSize: cdk.Size.mebibytes(1),
+        retries: 1,
+      }),
+      new firehose.AppendDelimiterToRecordProcessor(),
+    ],
+    s3Backup: { bucket: orderArchive, dataOutputPrefix: "source/" },
+  }),
+});
+
+app.synth();
+      `,
+    );
+    const cdkOutDirectory = await cdkProject.synth();
+
+    // When it is deployed and a record is put.
+    const simAws = new SimAws();
+    const scoped = simAws.account(accountIdOneOnes).region("eu-west-2");
+    await scoped
+      .cloudFormation()
+      .deployTemplateFile(
+        path.join(cdkOutDirectory, "TestStack.template.json"),
+      );
+    await simAws.backgroundTasksComplete();
+    await scoped.firehose().putRecord(
+      new PutRecordCommand({
+        DeliveryStreamName: "order-events",
+        Record: { Data: new TextEncoder().encode("order-1") },
+      }),
+    );
+    await simAws.clock().advanceBy({ minutes: 11 });
+
+    // Then the Bucket holds the record as the function wrote it, under the
+    // evaluated prefix, and the record as it was put.
+    const { Contents = [] } = await scoped
+      .s3()
+      .listObjectsV2(new ListObjectsV2Command({ Bucket: "cdk-order-archive" }));
+    const keys = Contents.map((object) => object.Key ?? "");
+    const year = String(simAws.clock().now().getUTCFullYear());
+    const delivered = keys.find((key) => key.startsWith(`orders/${year}/`));
+
+    assertArrayLength(keys, 2);
+    assertStringStartsWith(
+      keys.find((key) => key.startsWith("source/")) ?? "",
+      "source/",
+    );
+    assertStringEndsWith(delivered ?? "", ".gz");
+
+    const { Body } = await scoped
+      .s3()
+      .getObject(
+        new GetObjectCommand({ Bucket: "cdk-order-archive", Key: delivered }),
+      );
+    assertNonNullable(Body);
+    assertIdentical(
+      gunzipSync(await simS3BodyToBuffer(Body)).toString("utf8"),
+      "ORDER-1\n",
+    );
+    assertArrayEmpty(scoped.firehose().getTransformationFailures());
   });
 });
