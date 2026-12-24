@@ -52,7 +52,8 @@ describe("Reading what an S3 REST request addressed", () => {
   it("keeps the dots in a Bucket name the hostname spells out", () => {
     // Given a virtual host request for a Bucket whose name contains dots, so
     // that the Bucket is several hostname labels rather than one.
-    const bucketName = `${faker.word.noun()}.${faker.word.noun()}`;
+    const bucketName =
+      `${faker.word.noun()}.${faker.word.noun()}`.toLowerCase();
 
     // When it is read.
     const request = addressed(

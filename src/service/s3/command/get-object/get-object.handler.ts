@@ -91,10 +91,8 @@ export class GetObjectCommandHandler implements CommandHandler<
     const read = await this.authorizer.read(bucket, Key, VersionId, options);
 
     if (read !== undefined) {
-      return this.loader.load(read, command.input.Range);
+      return this.loader.load(read, command.input);
     }
-
-    this.authorizer.authorizeMissingKey(bucket, options);
 
     throw new SimS3NoSuchKey(`No S3 Object named ${Key}`);
   }

@@ -20,6 +20,11 @@ import {
 } from "./sim-s3-api-object-output.js";
 import { simS3ResponseHeaderOverrides } from "../../object/s3-object-response-headers.js";
 
+import {
+  simS3WriteResponse,
+  simS3WriteResponseHeaders,
+} from "../sim-s3-write-response-headers.js";
+
 const xmlContentType = { "content-type": "application/xml" };
 
 /**
@@ -95,24 +100,14 @@ export async function simS3ApiResponse(
       // A copy answers in a document rather than in headers, because real S3
       // holds the connection open while the bytes move and cannot know the
       // ETag by the time it has to send them.
-      return xml(simS3CopyObjectXml(value));
-    }
-    case "PutObjectCommand":
-    case "UploadPartCommand": {
-      return new Response(undefined, {
-        status: 200,
-        headers: etagHeader(value["ETag"]),
-      });
-    }
-    case "CreateBucketCommand": {
-      return new Response(undefined, { status: 200 });
+      return xml(simS3CopyObjectXml(value), simS3WriteResponseHeaders(value));
     }
     default: {
-      // The writes and removals that answer with a status and nothing else,
+      // The writes and removals that answer with a status and headers alone,
       // and the multipart operations, which answer in documents of their own.
       return (
         simS3MultipartResponse(commandName, value) ??
-        new Response(undefined, { status: emptyStatus(commandName) })
+        simS3WriteResponse(emptyStatus(commandName), value)
       );
     }
   }
@@ -133,15 +128,11 @@ function emptyStatus(commandName: string): number {
 }
 
 /**
- * The ETag header a write answers with, when the operation produced one.
- */
-function etagHeader(etag: unknown): Record<string, string> {
-  return typeof etag === "string" ? { etag } : {};
-}
-
-/**
  * An XML response, which is how S3 answers everything that is not an Object.
  */
-function xml(body: string): Response {
-  return new Response(body, { status: 200, headers: xmlContentType });
+function xml(body: string, headers: Record<string, string> = {}): Response {
+  return new Response(body, {
+    status: 200,
+    headers: { ...headers, ...xmlContentType },
+  });
 }

@@ -5,6 +5,8 @@ import type { SimS3RestObjectRoute } from "./sim-s3-route.js";
 import { SimS3RestErrorResponse } from "./sim-s3-rest-error-response.js";
 import { SimS3RestObjectReader } from "./sim-s3-rest-object-reader.js";
 import { simS3RestUploadInput } from "./sim-s3-rest-upload.js";
+import { simS3RestDeleteInput } from "./sim-s3-rest-delete.js";
+import { simS3WriteResponse } from "./sim-s3-write-response-headers.js";
 import type { SimS3 } from "../sim-s3.js";
 
 interface SimS3RestControllerProperties {
@@ -72,12 +74,12 @@ export class SimS3RestController {
     route: SimS3RestObjectRoute,
     serviceRequest: SimAwsServiceRequest,
   ): Promise<Response> {
-    await this.s3For(route).deleteObject(
-      { input: { Bucket: route.bucket.bucketName, Key: route.objectKey } },
+    const output = await this.s3For(route).deleteObject(
+      { input: simS3RestDeleteInput(route, serviceRequest) },
       simS3ServedOptions(serviceRequest),
     );
 
-    return new Response(undefined, { status: 204 });
+    return simS3WriteResponse(204, output);
   }
 
   /**
@@ -87,12 +89,12 @@ export class SimS3RestController {
     route: SimS3RestObjectRoute,
     serviceRequest: SimAwsServiceRequest,
   ): Promise<Response> {
-    await this.s3For(route).putObject(
+    const output = await this.s3For(route).putObject(
       { input: simS3RestUploadInput(route, serviceRequest) },
       simS3ServedOptions(serviceRequest),
     );
 
-    return new Response(undefined, { status: 200 });
+    return simS3WriteResponse(200, output);
   }
 
   private s3For(route: SimS3RestObjectRoute): SimS3 {

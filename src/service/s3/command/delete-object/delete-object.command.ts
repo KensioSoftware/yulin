@@ -28,6 +28,11 @@ export interface SimDeleteObjectCommandInput {
    * nothing for either.
    */
   readonly BypassGovernanceRetention?: boolean | undefined;
+  /**
+   * The ETag the current Object has to carry for the delete to go ahead, or
+   * `*` for any Object at all.
+   */
+  readonly IfMatch?: string | undefined;
 }
 
 /**

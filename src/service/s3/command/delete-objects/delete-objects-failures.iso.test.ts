@@ -18,7 +18,7 @@ import { describe, it } from "vitest";
 import { TemporaryDirectory } from "../../../../util/filesystem/temporary-directory.js";
 import { makeSimAwsAccountId } from "../../../aws/sim-aws-account.js";
 import { SimAws } from "../../../aws/sim-aws.js";
-import { DeleteObjectAttempt } from "./delete-object-attempt.js";
+import type { DeleteObjectAttempt } from "./delete-object-attempt.js";
 import { DeleteObjectsOutcome } from "./delete-objects-outcome.js";
 
 describe("S3 DeleteObjectsCommand partial failures", () => {
@@ -146,10 +146,10 @@ describe("S3 DeleteObjectsCommand partial failures", () => {
 
   it("re-raises a failure that is not an S3 one", () => {
     // Given an attempt that failed for a reason the simulator has no S3 code for
-    const attempt = new DeleteObjectAttempt(
-      "a.txt",
-      new TypeError("something went wrong"),
-    );
+    const attempt: DeleteObjectAttempt = {
+      object: { key: "a.txt", versionId: undefined, ifMatch: undefined },
+      error: new TypeError("something went wrong"),
+    };
 
     // When the outcome is collected
     const error = assertThrowsError(() => {

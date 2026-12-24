@@ -1,30 +1,36 @@
 import type { SimAwsResolvedCaller } from "../../../aws/caller/sim-aws-caller-resolver.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
-import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import { simS3BucketArn } from "../../bucket/sim-s3-bucket-arn.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
-import { simS3BucketResourcePolicies } from "../authorize/sim-s3-bucket-resource-policies.js";
-import { simS3ConditionContext } from "../authorize/sim-s3-condition-context.js";
+import type { SimS3Object } from "../../object/s3-object.js";
+import { simS3AuthorizeAction } from "../authorize/sim-s3-authorize-action.js";
+import { simS3StoredTagConditions } from "../authorize/sim-s3-tag-conditions.js";
+import { simS3IsAnyETag } from "../object/sim-s3-write-precondition.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 
 interface DeleteObjectAuthorizerProperties {
   readonly iam: SimIamInterServiceAuthZ;
 }
 
+interface SimS3DeleteAuthorization {
+  readonly bucket: SimS3Bucket;
+  readonly key: string;
+  readonly versionId: string | undefined;
+  readonly ifMatch: string | undefined;
+  readonly options: SimS3RequestOptions | undefined;
+}
+
 /**
- * Applies IAM authorization to an S3 DeleteObject request.
+ * Applies IAM authorization to one key of a DeleteObject or DeleteObjects
+ * request.
  *
- * DeleteObject is authorized against the target Object ARN rather than the
- * Bucket ARN, as the other Object commands are. An omitted caller is passed
- * through to sim IAM so Account root fallback behaviour remains owned by IAM.
- *
- * DeleteObjects authorizes each key through this same class, because real S3
- * evaluates `s3:DeleteObject` per Object in a batch and reports the keys it
- * refused alongside the ones it removed.
+ * Every decision is made against the Object ARN. Removing a named version is
+ * granted by `s3:DeleteObjectVersion`, and `s3:DeleteObject` has no say in it.
+ * A delete conditional on an ETag also needs `s3:GetObject`, because whether it
+ * succeeds says something about what the Object holds. That decision sees the
+ * tags of the Object the ETag is compared with.
  */
 export class DeleteObjectAuthorizer {
-  private static readonly action = "s3:DeleteObject";
-
   private readonly iam: SimIamInterServiceAuthZ;
 
   constructor(properties: DeleteObjectAuthorizerProperties) {
@@ -32,35 +38,35 @@ export class DeleteObjectAuthorizer {
   }
 
   /**
-   * Ensure the caller may remove the requested S3 Object.
+   * Ensure the caller may remove the requested S3 Object, answering the
+   * principal the event notification has to name.
    *
-   * The resolved caller is returned rather than discarded, because it is the
-   * only place in the request where the principal has been worked out, and an
-   * Object event notification has to say who caused it.
+   * `current` is the Object a condition is about, where the key holds one.
    */
   authorize(
-    bucket: SimS3Bucket,
-    key: string,
-    options?: SimS3RequestOptions,
+    request: SimS3DeleteAuthorization,
+    current: SimS3Object | undefined,
   ): SimAwsResolvedCaller {
-    const resource = `${simS3BucketArn(bucket.bucketName)}/${key}`;
-    const decision = this.iam.authorize({
-      action: DeleteObjectAuthorizer.action,
-      resource,
-      caller: options?.caller,
-      conditionContext: simS3ConditionContext(options),
-      resourcePolicies: simS3BucketResourcePolicies(bucket),
-    });
+    const { bucket, key, versionId, ifMatch, options } = request;
+    const target = {
+      iam: this.iam,
+      resource: `${simS3BucketArn(bucket.bucketName)}/${key}`,
+      bucket,
+      options,
+    };
 
-    if (decision.isDenied) {
-      throw new SimIamAccessDenied({
-        principal: decision.caller.principal,
-        reason: decision.denialReason,
-        action: DeleteObjectAuthorizer.action,
-        resource,
+    if (ifMatch !== undefined && !simS3IsAnyETag(ifMatch)) {
+      simS3AuthorizeAction({
+        ...target,
+        action: "s3:GetObject",
+        conditions: simS3StoredTagConditions(current?.tags),
       });
     }
 
-    return decision.caller;
+    return simS3AuthorizeAction({
+      ...target,
+      action:
+        versionId === undefined ? "s3:DeleteObject" : "s3:DeleteObjectVersion",
+    });
   }
 }

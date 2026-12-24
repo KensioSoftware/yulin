@@ -2,7 +2,11 @@ import { SimS3NotFound } from "../../error/sim-s3.error.js";
 import { simS3QuotedETag } from "../../object/s3-object-etag.js";
 import { simS3ObjectStorageReport } from "../../object/s3-object-storage-report.js";
 import type { SimS3ReadObjectVersion } from "../object/sim-s3-read-object-version.js";
-import type { SimHeadObjectCommandOutput } from "./head-object.command.js";
+import { simS3RequireReadPrecondition } from "../object/sim-s3-read-precondition.js";
+import type {
+  SimHeadObjectCommandInput,
+  SimHeadObjectCommandOutput,
+} from "./head-object.command.js";
 
 /**
  * Describes an authorized S3 Object without reading it out.
@@ -13,17 +17,19 @@ import type { SimHeadObjectCommandOutput } from "./head-object.command.js";
  */
 export class HeadObjectLoader {
   /**
-   * Describe what was read from a key, or refuse a key that held nothing.
+   * Describe what was read, or refuse a key that held nothing or an Object
+   * failing a condition the request stated.
    */
   describe(
-    key: string,
     read: SimS3ReadObjectVersion | undefined,
+    request: SimHeadObjectCommandInput,
   ): SimHeadObjectCommandOutput {
     if (read === undefined) {
-      throw new SimS3NotFound(`No S3 Object named ${key}`);
+      throw new SimS3NotFound(`No S3 Object named ${request.Key}`);
     }
 
     const object = read.object;
+    simS3RequireReadPrecondition(object, request);
 
     return {
       ...object.metadata.system,

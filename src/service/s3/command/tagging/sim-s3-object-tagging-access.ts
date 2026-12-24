@@ -199,6 +199,7 @@ export class SimS3ObjectTaggingAccess {
       request.action,
       bucket,
       key,
+      request.input.VersionId,
       options,
       {
         ...simS3StoredTagConditions(lookup.found?.tagSet),

@@ -1,3 +1,4 @@
+import { simS3BypassesGovernance } from "../sim-s3-served-object-input.js";
 import { readSimS3NotificationConfiguration } from "./sim-s3-api-notification-read.js";
 import { readSimS3EncryptionConfiguration } from "./sim-s3-api-encryption-read.js";
 import {
@@ -152,8 +153,10 @@ export const simS3BucketApiRoutes: readonly SimS3ApiRoute[] = [
     target: "bucket",
     subResource: "delete",
     commandName: "DeleteObjectsCommand",
-    input: (request) =>
-      bucketBodyInput(request, "Delete", readSimS3DeleteRequest),
+    input: (request) => ({
+      ...bucketBodyInput(request, "Delete", readSimS3DeleteRequest),
+      BypassGovernanceRetention: simS3BypassesGovernance(request.headers),
+    }),
   },
   {
     method: "DELETE",

@@ -1,3 +1,4 @@
+import type { SimS3ReadPrecondition } from "../object/sim-s3-read-precondition.js";
 import type { Readable } from "node:stream";
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 import type { SimS3ObjectLockOutput } from "../../bucket/lock/sim-s3-object-lock-output.js";
@@ -14,7 +15,7 @@ export interface SimGetObjectCommand {
 /**
  * Minimal structural sim S3 GetObject input.
  */
-export interface SimGetObjectCommandInput {
+export interface SimGetObjectCommandInput extends SimS3ReadPrecondition {
   readonly Bucket?: string | undefined;
   readonly Key?: string | undefined;
   /**

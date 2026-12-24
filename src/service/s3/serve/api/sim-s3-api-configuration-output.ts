@@ -1,3 +1,7 @@
+import type {
+  SimS3DeletedObject,
+  SimS3DeleteObjectsError,
+} from "../../command/delete-objects/delete-objects.command.js";
 import {
   xmlDocument,
   xmlElement,
@@ -67,29 +71,30 @@ export function encryptionConfigurationXml(
   );
 }
 
-interface DeletedObject {
-  readonly Key?: string | undefined;
-}
-
-interface DeleteError {
-  readonly Key?: string | undefined;
-  readonly Code?: string | undefined;
-  readonly Message?: string | undefined;
-}
-
 /**
  * Write the result of a multi-Object removal.
  */
 export function deleteResultXml(output: Record<string, unknown>): string {
-  const deleted = ((output["Deleted"] ?? []) as readonly DeletedObject[])
-    .map((object) => xmlElement("Deleted", xmlValue("Key", object.Key)))
+  const deleted = ((output["Deleted"] ?? []) as readonly SimS3DeletedObject[])
+    .map((object) =>
+      xmlElement(
+        "Deleted",
+        xmlValue("Key", object.Key) +
+          xmlValue("VersionId", object.VersionId) +
+          xmlValue("DeleteMarker", object.DeleteMarker) +
+          xmlValue("DeleteMarkerVersionId", object.DeleteMarkerVersionId),
+      ),
+    )
     .join("");
 
-  const errors = ((output["Errors"] ?? []) as readonly DeleteError[])
+  const errors = (
+    (output["Errors"] ?? []) as readonly SimS3DeleteObjectsError[]
+  )
     .map((error) =>
       xmlElement(
         "Error",
         xmlValue("Key", error.Key) +
+          xmlValue("VersionId", error.VersionId) +
           xmlValue("Code", error.Code) +
           xmlValue("Message", error.Message),
       ),

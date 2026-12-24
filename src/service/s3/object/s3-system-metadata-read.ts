@@ -97,6 +97,21 @@ export function simS3SystemMetadataHeadersFrom(
 }
 
 /**
+ * The stored headers that say how long a response may be cached.
+ *
+ * A 304 carries these, which lets a client holding the Object renew it.
+ */
+export function simS3CacheHeaders(
+  headers: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(
+      ([name]) => name === "cache-control" || name === "expires",
+    ),
+  );
+}
+
+/**
  * The metadata a caller attached to an Object, under the keys it used.
  *
  * Stored under the `x-amz-meta-` prefix and answered without it, which is what

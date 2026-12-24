@@ -15,7 +15,11 @@ import type {
 } from "../../bucket/sim-s3-bucket.js";
 import type { SimS3ObjectNotifier } from "../../notification/sim-s3-object-notifier.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
-import { DeleteObjectsKeyRemoval } from "./delete-objects-key-removal.js";
+import {
+  DeleteObjectRemoval,
+  type SimS3ObjectRemoval,
+} from "../delete-object/delete-object-removal.js";
+import type { DeleteObjectAttempt } from "./delete-object-attempt.js";
 import { DeleteObjectsOutcome } from "./delete-objects-outcome.js";
 import { DeleteObjectsRequest } from "./delete-objects-request.js";
 import type {
@@ -41,7 +45,7 @@ export class DeleteObjectsCommandHandler implements CommandHandler<
 > {
   private readonly buckets: Map<SimS3BucketName, SimS3Bucket>;
   private readonly background: BackgroundScheduler;
-  private readonly removal: DeleteObjectsKeyRemoval;
+  private readonly removal: DeleteObjectRemoval;
 
   constructor(properties: DeleteObjectsCommandHandlerProperties) {
     const {
@@ -52,7 +56,7 @@ export class DeleteObjectsCommandHandler implements CommandHandler<
 
     this.buckets = buckets;
     this.background = background;
-    this.removal = new DeleteObjectsKeyRemoval({
+    this.removal = new DeleteObjectRemoval({
       iam,
       notifications: properties.notifications,
     });
@@ -78,11 +82,30 @@ export class DeleteObjectsCommandHandler implements CommandHandler<
     await this.background.sequence();
 
     const attempts = await Promise.all(
-      request.keys.map(
-        async (key) => await this.removal.remove(bucket, key, options),
+      request.objects.map(
+        async (object) =>
+          await this.attempt({
+            ...object,
+            bucket,
+            bypassGovernance: command.input.BypassGovernanceRetention,
+            options,
+          }),
       ),
     );
 
     return new DeleteObjectsOutcome(attempts).toOutput(request.quiet);
+  }
+
+  /**
+   * Remove one Object, keeping hold of a failure for the response to report.
+   */
+  private async attempt(
+    object: SimS3ObjectRemoval,
+  ): Promise<DeleteObjectAttempt> {
+    try {
+      return { object, output: await this.removal.remove(object) };
+    } catch (error) {
+      return { object, error };
+    }
   }
 }

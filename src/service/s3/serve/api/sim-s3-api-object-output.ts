@@ -91,6 +91,7 @@ export async function simS3GetObjectResponse(
       serverSideEncryption: output["ServerSideEncryption"] as
         | string
         | undefined,
+      versionId: output["VersionId"] as string | undefined,
     }),
   });
 }

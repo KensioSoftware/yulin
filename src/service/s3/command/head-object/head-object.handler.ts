@@ -30,9 +30,8 @@ interface HeadObjectCommandHandlerProperties {
 /**
  * Simulated S3 HeadObjectCommand handler.
  *
- * A HEAD is a read whose response stops short of the Object, so this
- * authorizes against `s3:GetObject` exactly as GetObject does. Real S3 does
- * the same, which is why a caller allowed to read an Object can also ask
+ * A HEAD is a read whose response stops short of the Object. It is authorized
+ * exactly as GetObject is, and a caller allowed to read an Object can also ask
  * whether it is there.
  *
  * A Bucket that does not exist and an Object that does not exist are both
@@ -77,8 +76,8 @@ export class HeadObjectCommandHandler implements CommandHandler<
     await this.background.sequence();
 
     return this.loader.describe(
-      Key,
       await this.authorizer.read(bucket, Key, VersionId, options),
+      command.input,
     );
   }
 }

@@ -26,7 +26,7 @@ interface SimS3ObjectLockAuthorizerProperties {
  *
  * `s3:BypassGovernanceRetention` is authorized separately from the request it
  * accompanies. A caller deleting a retained version needs both that and
- * `s3:DeleteObject`, and real S3 checks them as two decisions.
+ * `s3:DeleteObjectVersion`, and real S3 checks them as two decisions.
  */
 export class SimS3ObjectLockAuthorizer {
   private readonly iam: SimIamInterServiceAuthZ;

@@ -98,10 +98,10 @@ describe("S3 object tag IAM condition keys", () => {
       new PutObjectCommand({ Bucket, Key, Tagging: "audience=staff" }),
     );
 
-    // And a Role granted the tags of public Objects.
+    // And a Role granted reads of public versions, and of their tags.
     const reader = await roleAllowed(
       simAws,
-      ["s3:GetObjectTagging", "s3:GetObjectVersionTagging"],
+      ["s3:GetObjectVersion", "s3:GetObjectVersionTagging"],
       { StringEquals: { "s3:ExistingObjectTag/audience": "public" } },
     );
 
@@ -121,16 +121,30 @@ describe("S3 object tag IAM condition keys", () => {
       );
     });
 
+    // And reads each version.
+    const head = await simS3.headObject(
+      new HeadObjectCommand({ Bucket, Key, VersionId: first.VersionId }),
+      reader,
+    );
+    const unread = await assertThrowsErrorAsync(async () => {
+      await simS3.getObject(
+        new GetObjectCommand({ Bucket, Key, VersionId: second.VersionId }),
+        reader,
+      );
+    });
+
     // Then only the public version answers.
     assertIdentical(read.TagSet[0]?.Value, "public");
     assertInstanceOf(refused, SimIamAccessDenied);
+    assertIdentical(head.VersionId, first.VersionId);
+    assertInstanceOf(unread, SimIamAccessDenied);
   });
 
   it("holds a version that was never issued to the same decision", async () => {
     // Given a Role granted reads of tagged Objects.
     const simAws = new SimAws();
     const Bucket = await bucketIn(simAws);
-    const reader = await roleAllowed(simAws, ["s3:GetObject"], {
+    const reader = await roleAllowed(simAws, ["s3:GetObjectVersion"], {
       StringEquals: { "s3:ExistingObjectTag/scan": "clean" },
     });
 
