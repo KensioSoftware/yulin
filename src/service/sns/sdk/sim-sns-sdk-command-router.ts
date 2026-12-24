@@ -21,6 +21,10 @@ import type {
   SimUnsubscribeCommand,
 } from "../command/subscription/subscription.command.js";
 import type {
+  SimSnsAddPermissionCommand,
+  SimSnsRemovePermissionCommand,
+} from "../command/topic/permission.command.js";
+import type {
   SimCreateTopicCommand,
   SimDeleteTopicCommand,
   SimGetTopicAttributesCommand,
@@ -127,6 +131,22 @@ export class SimSnsSdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simSns.setSubscriptionAttributes(
             command as SimSetSubscriptionAttributesCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "AddPermissionCommand",
+        async (command, context): Promise<unknown> =>
+          await simSns.addPermission(
+            command as SimSnsAddPermissionCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "RemovePermissionCommand",
+        async (command, context): Promise<unknown> =>
+          await simSns.removePermission(
+            command as SimSnsRemovePermissionCommand,
             simSdkCallerOptions(context),
           ),
       ],

@@ -3,6 +3,7 @@ import { describe, it } from "vitest";
 import { BackgroundTasks } from "../../../util/background/background.js";
 import type { SimStatesDefinition } from "../definition/sim-states-definition.js";
 import type { SimStatesState } from "../definition/sim-states-state.js";
+import { SimStatesTaskTokens } from "../task/hold/sim-states-task-tokens.js";
 import { SimStatesNoTaskTargets } from "../task/sim-states-no-task-targets.js";
 import { SimStatesExecution } from "./sim-states-execution.js";
 import { simStatesWalks } from "./sim-states-walks.js";
@@ -27,6 +28,7 @@ async function runDefinition(
   await simStatesWalks({
     background,
     tasks: new SimStatesNoTaskTargets(),
+    tokens: new SimStatesTaskTokens(),
     stateMachineArn: execution.stateMachineArn,
     roleArn: "arn:aws:iam::123456789012:role/WorkflowRole",
   })({ definition, record: execution, contextObject: {} }).run();

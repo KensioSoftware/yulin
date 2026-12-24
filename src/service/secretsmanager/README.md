@@ -30,11 +30,9 @@ holding its name, but refusing to be read or written.
 resource part from a full or partial ARN names this secret, which is what makes both forms
 interchangeable without each caller knowing the difference.
 
-`SimSecretsManagerSecretName` validates a name. It refuses a name ending in a hyphen and six
-characters, which real AWS only advises against. That is a deliberate divergence and a deliberately
-strict one: such a name cannot be told apart from a full ARN's resource part, so a partial ARN
-naming it could resolve to the wrong secret. The cost is that ordinary-looking names such as
-`app-secret` are refused, which is why the error message explains itself at length.
+`SimSecretsManagerSecretName` validates a name. AWS advises against a name ending in a hyphen and six
+characters, because its partial ARN looks like a full one. The store reads such an ARN as a full ARN
+and finds no secret. The friendly name and the full ARN both resolve.
 
 `SimSecretsManagerSecretVersions` owns the staging label rules, which are the interesting part of
 the data model: a label names exactly one version at a time, and making a version current demotes
@@ -85,9 +83,14 @@ AWS SDK-style operations are implemented under `command/`, grouped by the collab
 rather than one class per command, so the `SimSecretsManager` facade stays a delegation:
 
 - `command/secret/` — `CreateSecret`, `DescribeSecret` and `UpdateSecret`; the deletion lifecycle
-  commands; `ListSecrets`; the shared metadata view both describe and list report
-- `command/value/` — `GetSecretValue` and `PutSecretValue`
-- `command/authorize/` — the shared IAM authorizer
+  commands; `ListSecrets` with its filters; the shared metadata view both describe and list report
+- `command/value/` — `GetSecretValue`, `BatchGetSecretValue` and `PutSecretValue`
+- `command/version/` — `ListSecretVersionIds` and `UpdateSecretVersionStage`
+- `command/rotation/` — `RotateSecret` and `CancelRotateSecret`
+- `command/policy/` — the four resource policy commands
+- `command/tag/` — `TagResource` and `UntagResource`
+- `command/random/` — `GetRandomPassword`
+- `command/authorize/` — the shared IAM authorizer, and the condition keys it supplies
 - `command/sim-secrets-manager-command.types.ts` — the command types gathered for the facade
 
 Input validation that is a rule in its own right lives beside the model it belongs to rather than
@@ -104,8 +107,8 @@ command instances.
 
 - operations on a secret authorize the real IAM action against that secret's full ARN, suffix and
   all;
-- `ListSecrets` authorizes against `*`, because real Secrets Manager gives that action no
-  resource-level permissions, so a policy naming individual secret ARNs grants nothing.
+- `ListSecrets`, `BatchGetSecretValue` and `GetRandomPassword` authorize against `*`. Real Secrets
+  Manager gives those actions no resource-level permissions.
 
 The KMS call a value makes is authorized separately, by KMS, as the same caller. A secret under a
 customer managed key therefore needs `kms:GenerateDataKey` to write and `kms:Decrypt` to read, on top
@@ -114,27 +117,55 @@ because the calls carry `kms:ViaService` and that key's policy admits the accoun
 reaching it through this service. Both are what real AWS asks for, and the second is why the common
 case stays as convenient as it was before anything was encrypted.
 
-There is no resource policy support yet, so unlike KMS this service passes no resource policies into
-the IAM decision. Cross-account access to a secret therefore cannot be granted, which is documented
-as a limitation rather than quietly allowed.
+A secret's resource policy goes into the IAM decision for every request on it. Simulated IAM then
+applies its cross-account rule, and both accounts have to allow the request.
+
+`sdk/` owns the routing of SDK commands. A command whose `SecretId` is an ARN in another account of
+the same region goes to that account's `SimSecretsManager`. The router sends the caller along
+explicitly, because the owner would otherwise take a request with no caller as its own account's.
+A request with no caller goes as the simulation's default caller, or as the requesting account's
+root. Methods called directly on a `SimSecretsManager` stay in their own scope.
+
+## Rotation
+
+Rotation lives under `rotation/`.
+
+- `SimSecretsManagerRotation` is a secret's rotation configuration and state. `lastFailure` is there
+  for tests, because `RotateSecret` answers before the function runs.
+- `SimSecretsManagerRotator` starts rotations, and `SimSecretsManagerRotationRunner` works through
+  the steps on the background scheduler.
+- `SimSecretsManagerRotationTimer` waits for rotation windows on simulated time. It also re-arms a
+  schedule in `AutomaticallyAfterDays` when the current value is written.
+- `SimSecretsManagerRotationRules` and the schedule modules read `RotationRules` and work out when
+  windows open and close.
+- `SimSecretsManagerRotationFunctions` is the interface the rotator invokes functions through. The
+  service factory supplies the simulated Lambda implementation.
+
+`AWSPENDING` on a version without `AWSCURRENT` marks an unfinished rotation. `RotateSecret` refuses to
+start another one, and the next scheduled window resumes that version with the same token.
 
 ## CloudFormation
 
 `cfn/` owns `AWS::SecretsManager::*`, resolved into the CloudFormation engine by
-`sim-cfn-service-resolver.ts`. Only `Secret` is created; the other resource types are reported as
-unsupported, which is what makes the engine skip them rather than fail the stack.
+`sim-cfn-service-resolver.ts`. `cfn/secret/` deploys `Secret`. `cfn/attachment/` deploys
+`RotationSchedule`, `ResourcePolicy` and `SecretTargetAttachment`, each of which sets something on an
+existing secret. A changed attachment is replaced. Deleting the old one takes its setting off the
+secret, and creating the new one puts the changed setting on.
 
-`SimCfnSecretsManagerSecretCreator` goes through the ordinary `CreateSecret` command rather than
+A rotation schedule with no simulated function to run is reported as unsupported, and the engine
+skips it.
+
+`SimCfnSecretsManagerSecretResource` goes through the ordinary `CreateSecret` command rather than
 building a secret directly, so a secret a template deployed is the same thing an SDK caller would
 have got, name validation and ARN suffix included. Property reading lives in
 `SimCfnSecretsManagerSecretProperties`, which owns the one rule worth stating in a single place: a
-template supplies a value or asks for one to be generated, never both and never neither. A secret
-with no `Name` gets one from the stack name and the logical ID, through the shared
+template supplies a value or asks for one to be generated, and declaring both is refused. A template
+declaring neither creates a secret with no versions. A secret with no `Name` gets one from the stack name and the logical ID, through the shared
 `SimCfnGeneratedResourceName`, trimmed to the same 512 characters `SimSecretsManagerSecretName`
 enforces.
 
 Password generation lives in `secret/generate/` rather than in `cfn/`, because it is Secrets Manager
-behaviour rather than CloudFormation behaviour — `GetRandomPassword` would use the same rules under
+behaviour rather than CloudFormation behaviour — `GetRandomPassword` uses the same rules under
 the same option names. `SimSecretsManagerPasswordSpec` validates a request when it is described, so
 a contradiction such as four required character types in a three-character password is refused
 before anything is generated. The randomness is real rather than seedable: a test that wants the
@@ -152,8 +183,7 @@ spread takes the claim back rather than applying the update against a Resource o
 
 Tags and a dropped `KmsKeyId` are applied to the secret directly. CloudFormation applies a template
 as the desired state, and `UpdateSecret` has no way to express that. It treats an omitted field as
-unchanged, and Secrets Manager changes tags through `TagResource` (which this simulation leaves
-out).
+unchanged, and it takes no tags.
 
 `Ref` and `Fn::GetAtt … Id` both give the full ARN, through `SimSecretsManagerSecretCfn`. That
 carries the random suffix, which is what makes a `Ref` into an IAM policy resource behave here the
@@ -175,13 +205,10 @@ segments.
 - A `KmsKeyId` is checked when a version is written under it, not when it is set on its own. An
   `UpdateSecret` that changes only the key accepts a key that does not exist; the next write of a
   value fails.
-- Names ending in a hyphen and six characters are refused, which is stricter than real AWS.
-- `ListSecrets` refuses `Filters` and `SortOrder` rather than ignoring them.
+- A rotation runs as its window opens, and a failed one waits for the next scheduled window.
+- `SecretTargetAttachment` leaves the database's connection details out of the secret.
 - A version that has lost every staging label is kept rather than removed, so it stays readable by
   version id. It is left out of `VersionIdsToStages` either way.
-- An `AWS::SecretsManager::Secret` declaring neither `SecretString` nor `GenerateSecretString` is
-  refused. Real CloudFormation creates an empty secret; a secret with no version is not simulated,
-  and refusing is the fail-closed reading.
 - `ExcludeCharacters` that empties an included character type is refused rather than generating a
   password quietly missing a type it was told to include.
 - A `{{resolve:secretsmanager:...}}` reference is a marker in the resolved string until Secrets

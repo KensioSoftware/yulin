@@ -4585,7 +4585,10 @@ The resource types it creates are:
   `AWS::Route53::DNSSEC`
 - `AWS::S3::Bucket` and `AWS::S3::BucketPolicy`
 - `AWS::Scheduler::Schedule`
+- `AWS::SecretsManager::ResourcePolicy`
+- `AWS::SecretsManager::RotationSchedule`
 - `AWS::SecretsManager::Secret`
+- `AWS::SecretsManager::SecretTargetAttachment`
 - `AWS::SQS::Queue`
 - `AWS::SSM::Parameter`
 - `AWS::StepFunctions::StateMachine`

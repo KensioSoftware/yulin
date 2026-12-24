@@ -37,30 +37,15 @@ export class DeleteObjectTaggingCommandHandler implements CommandHandler<
     command: SimDeleteObjectTaggingCommand,
     options?: SimS3RequestOptions,
   ): Promise<SimDeleteObjectTaggingCommandOutput> {
-    const { bucket, taggable, caller } = await this.access.reach(
+    return await this.access.retag(
       {
         commandName: "DeleteObjectTaggingCommand",
         action: "s3:DeleteObjectTagging",
+        eventName: "s3:ObjectTagging:Delete",
         input: command.input,
+        tags: SimS3ObjectTagSet.empty(),
       },
       options,
     );
-
-    const object = await taggable.retag(SimS3ObjectTagSet.empty());
-
-    this.access.notifications.objectTagged({
-      bucket,
-      object,
-      caller,
-      eventName: "s3:ObjectTagging:Delete",
-      versionId: taggable.versionId,
-    });
-
-    return {
-      ...(taggable.versionId !== undefined && {
-        VersionId: taggable.versionId,
-      }),
-      $metadata: {},
-    };
   }
 }

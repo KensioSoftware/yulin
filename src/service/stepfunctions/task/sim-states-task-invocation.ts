@@ -1,4 +1,5 @@
 import type { JSONValue } from "../../../util/type-guard/json.js";
+import type { SimStatesTaskHold } from "./hold/sim-states-task-hold.js";
 import type { SimStatesTaskTarget } from "./sim-states-task-target.js";
 
 /**
@@ -12,6 +13,12 @@ export interface SimStatesTaskInvocation {
    * What the state's `InputPath` and `Parameters` produced.
    */
   readonly payload: JSONValue;
+
+  /**
+   * The attempt this is the work of. A target that waits for a job answers it
+   * when the job ends.
+   */
+  readonly hold: SimStatesTaskHold;
 
   /**
    * The state machine's execution role, which the execution assumes to do the

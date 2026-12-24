@@ -7,14 +7,18 @@ import type {
 import type { SimCloudFormationResourceInPlaceUpdateContext } from "../../cloudformation/resource/sim-cfn-resource.type.js";
 import { simCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 import type { SimSecretsManager } from "../sim-secrets-manager.js";
-import { SimCfnSecretsManagerSecretCreator } from "./secret/sim-cfn-secrets-manager-secret-creator.js";
-import { SimCfnSecretsManagerSecretDeleter } from "./secret/sim-cfn-secrets-manager-secret-deleter.js";
+import { SimCfnSecretsManagerResourcePolicy } from "./attachment/sim-cfn-secrets-manager-resource-policy.js";
+import { SimCfnSecretsManagerRotationSchedule } from "./attachment/sim-cfn-secrets-manager-rotation-schedule.js";
+import { SimCfnSecretsManagerTargetAttachment } from "./attachment/sim-cfn-secrets-manager-target-attachment.js";
+import { SimCfnSecretsManagerSecretResource } from "./secret/sim-cfn-secrets-manager-secret-resource.js";
 import { SimCfnSecretsManagerSecretUpdater } from "./secret/sim-cfn-secrets-manager-secret-updater.js";
 import { simCfnSecretsManagerSecretReplaced } from "./secret/sim-cfn-secrets-manager-secret-change.js";
 import {
-  isSimCfnSecretsManagerSecret,
-  requireSimCfnSecretsManagerSecret,
+  type SimCfnSecretsManagerResourceType,
+  simCfnSecretsManagerResourceTypeNamed,
 } from "./sim-cfn-secrets-manager-resource-type.js";
+
+const secretResourceTypeName = "Secret";
 
 interface SimSecretsManagerCfnResourceFactoryProperties {
   readonly secretsManager: SimSecretsManager;
@@ -23,27 +27,40 @@ interface SimSecretsManagerCfnResourceFactoryProperties {
 /**
  * CloudFormation Resource factory for simulated Secrets Manager resources.
  *
- * Only `Secret` is deployed. Rotation, resource policies and target
- * attachments are not simulated, so their Resource types are reported as
- * unsupported and skipped rather than quietly treated as deployed.
+ * A Resource type this has no entry for is reported as unsupported, and the
+ * Stack skips it.
  */
 export class SimSecretsManagerCfnResourceFactory implements SimCfnServiceResourceFactory {
-  private readonly secretCreator: SimCfnSecretsManagerSecretCreator;
+  private readonly resourceTypes: ReadonlyMap<
+    string,
+    SimCfnSecretsManagerResourceType
+  >;
   private readonly secretUpdater: SimCfnSecretsManagerSecretUpdater;
-  private readonly secretDeleter: SimCfnSecretsManagerSecretDeleter;
 
   constructor(properties: SimSecretsManagerCfnResourceFactoryProperties) {
     const { secretsManager } = properties;
 
-    this.secretCreator = new SimCfnSecretsManagerSecretCreator({
-      secretsManager,
-    });
     this.secretUpdater = new SimCfnSecretsManagerSecretUpdater({
       secretsManager,
     });
-    this.secretDeleter = new SimCfnSecretsManagerSecretDeleter({
-      secretsManager,
-    });
+    this.resourceTypes = new Map<string, SimCfnSecretsManagerResourceType>([
+      [
+        secretResourceTypeName,
+        new SimCfnSecretsManagerSecretResource(secretsManager),
+      ],
+      [
+        "RotationSchedule",
+        new SimCfnSecretsManagerRotationSchedule(secretsManager),
+      ],
+      [
+        "ResourcePolicy",
+        new SimCfnSecretsManagerResourcePolicy(secretsManager),
+      ],
+      [
+        "SecretTargetAttachment",
+        new SimCfnSecretsManagerTargetAttachment(secretsManager),
+      ],
+    ]);
   }
 
   /**
@@ -55,9 +72,10 @@ export class SimSecretsManagerCfnResourceFactory implements SimCfnServiceResourc
     resource: SimCfnResource,
     context: SimCloudFormationResourceCreateContext,
   ): Promise<object | undefined> {
-    requireSimCfnSecretsManagerSecret(resourceTypeName);
-
-    return await this.secretCreator.create(
+    return await simCfnSecretsManagerResourceTypeNamed(
+      this.resourceTypes,
+      resourceTypeName,
+    ).create(
       resource,
       context.resolvedProperties ?? resource.properties,
       simCfnResourceCallerOptions(context.caller),
@@ -70,6 +88,10 @@ export class SimSecretsManagerCfnResourceFactory implements SimCfnServiceResourc
    * Name is the only property real CloudFormation replaces a secret for.
    * Everything else is applied with no interruption, which is what keeps a
    * generated value across a change to the secret's description or tags.
+   *
+   * A changed Resource of any other type is replaced. Deleting the old one
+   * takes its setting off the secret, and creating the new one puts the
+   * changed setting on.
    */
   updatesInPlace(
     resourceTypeName: string,
@@ -77,7 +99,7 @@ export class SimSecretsManagerCfnResourceFactory implements SimCfnServiceResourc
     updated: SimCfnResource,
   ): boolean {
     return (
-      isSimCfnSecretsManagerSecret(resourceTypeName) &&
+      resourceTypeName === secretResourceTypeName &&
       !simCfnSecretsManagerSecretReplaced(current, updated)
     );
   }
@@ -87,13 +109,11 @@ export class SimSecretsManagerCfnResourceFactory implements SimCfnServiceResourc
    * secret.
    */
   async updateInPlace(
-    resourceTypeName: string,
+    _resourceTypeName: string,
     current: SimCfnResource,
     updated: SimCfnResource,
     context: SimCloudFormationResourceInPlaceUpdateContext,
   ): Promise<object | undefined> {
-    requireSimCfnSecretsManagerSecret(resourceTypeName, "update");
-
     return await this.secretUpdater.update(current, updated, context);
   }
 
@@ -106,11 +126,9 @@ export class SimSecretsManagerCfnResourceFactory implements SimCfnServiceResourc
     resource: SimCfnResource,
     context: SimCloudFormationResourceDeleteContext,
   ): Promise<void> {
-    requireSimCfnSecretsManagerSecret(resourceTypeName, "deletion");
-
-    await this.secretDeleter.delete(
-      resource,
-      simCfnResourceCallerOptions(context.caller),
-    );
+    await simCfnSecretsManagerResourceTypeNamed(
+      this.resourceTypes,
+      resourceTypeName,
+    ).delete(resource, simCfnResourceCallerOptions(context.caller));
   }
 }

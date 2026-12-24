@@ -1,10 +1,10 @@
 import { SimStepFunctionsError } from "../error/sim-step-functions.error.js";
-import type { SimStatesSettledOutcome } from "./sim-states-state-outcome.js";
+import type { SimStatesFailOutcome } from "./sim-states-state-outcome.js";
 
 /**
  * Read the Amazon States Language error name off whatever was raised.
  */
-export function simStatesFailureFrom(error: unknown): SimStatesSettledOutcome {
+export function simStatesFailureFrom(error: unknown): SimStatesFailOutcome {
   if (error instanceof SimStepFunctionsError) {
     return {
       kind: "fail",
@@ -34,7 +34,7 @@ export const simStatesMaximumTransitions = 25_000;
 /**
  * The failure an execution whose states form a cycle ends with.
  */
-export function simStatesCycleFailure(): SimStatesSettledOutcome {
+export function simStatesCycleFailure(): SimStatesFailOutcome {
   return {
     kind: "fail",
     error: "States.Runtime",
@@ -49,7 +49,7 @@ export function simStatesCycleFailure(): SimStatesSettledOutcome {
  */
 export function simStatesUnknownStateFailure(
   name: string,
-): SimStatesSettledOutcome {
+): SimStatesFailOutcome {
   return {
     kind: "fail",
     error: "States.Runtime",

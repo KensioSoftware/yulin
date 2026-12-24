@@ -36,7 +36,7 @@ describe("Step Functions service integration refusals", () => {
     // Given the integrations for services this simulator does not reach.
     // When each is read, each names the Resource and what is on offer.
     for (const resource of [
-      "arn:aws:states:::ecs:runTask",
+      "arn:aws:states:::batch:submitJob.sync",
       "arn:aws:states:::glue:startJobRun",
       "arn:aws:states:::dynamodb:query",
     ]) {
@@ -47,17 +47,19 @@ describe("Step Functions service integration refusals", () => {
     }
   });
 
-  it("refuses the patterns that hold a task open, naming the pattern", () => {
-    // Given the two patterns a Task state waits under.
-    // When each is read, each says which one it was.
-    assertStringIncludes(
-      refusalForResource("arn:aws:states:::ecs:runTask.sync"),
-      ".sync",
-    );
-    assertStringIncludes(
-      refusalForResource("arn:aws:states:::sqs:sendMessage.waitForTaskToken"),
-      ".waitForTaskToken",
-    );
+  it("refuses a pattern the integration is not offered under", () => {
+    // Given integrations asked to wait in a way Step Functions has no form of.
+    // When each is read, each names the pattern and what was called.
+    for (const [call, pattern] of [
+      ["sqs:sendMessage", ".sync"],
+      ["ecs:runTask", ".sync:2"],
+      ["dynamodb:putItem", ".waitForTaskToken"],
+      ["aws-sdk:sqs:sendMessage", ".sync"],
+    ] as const) {
+      const refusal = refusalForResource(`arn:aws:states:::${call}${pattern}`);
+
+      assertStringIncludes(refusal, `does not offer ${pattern} on ${call}`);
+    }
   });
 
   it("refuses an SDK integration that names no operation", () => {

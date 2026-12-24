@@ -62,7 +62,7 @@ async function dataKeyKeyId(
 
   const dataKey = await simAws.kms().decrypt(
     new DecryptCommand({
-      CiphertextBlob: version.value.dataKeyCiphertext,
+      CiphertextBlob: version.value?.dataKeyCiphertext,
       EncryptionContext: {
         SecretARN: secret.arn.value,
         SecretVersionId: version.versionId,
@@ -86,12 +86,13 @@ describe("Secrets Manager value encryption", () => {
     );
 
     // When the stored version is inspected.
-    const version = storedCurrentVersion(simAws, "db-credentials");
+    const { value } = storedCurrentVersion(simAws, "db-credentials");
+    assertNonNullable(value);
 
     // Then the value is a ciphertext, and the key that made it is the AWS
     // managed key Secrets Manager creates on demand.
     assertStringNotIncludes(
-      Buffer.from(version.value.ciphertext).toString("utf8"),
+      Buffer.from(value.ciphertext).toString("utf8"),
       "hunter2",
     );
     assertNonNullable(simAws.kms().findKey("alias/aws/secretsmanager"));
@@ -114,7 +115,7 @@ describe("Secrets Manager value encryption", () => {
     const error = await assertThrowsErrorAsync(async () =>
       simAws.kms().decrypt(
         new DecryptCommand({
-          CiphertextBlob: version.value.dataKeyCiphertext,
+          CiphertextBlob: version.value?.dataKeyCiphertext,
           EncryptionContext: {
             SecretARN: secret.arn.value,
             SecretVersionId: "some-other-version",

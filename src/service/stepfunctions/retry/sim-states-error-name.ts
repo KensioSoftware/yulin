@@ -1,12 +1,13 @@
+import {
+  isSimStatesTimeoutNamed,
+  simStatesHeartbeatTimeoutError,
+  simStatesTimeoutError,
+} from "./sim-states-timeout-error.js";
+
 /**
  * The name that matches whatever a state failed with.
  */
 export const simStatesAllErrors = "States.ALL";
-
-/**
- * The failure a task runs past its `TimeoutSeconds` or `HeartbeatSeconds` with.
- */
-export const simStatesTimeoutError = "States.Timeout";
 
 /**
  * The failure a state that could not run on the data it was given ends with.
@@ -51,7 +52,10 @@ export function simStatesErrorMatches(
   }
 
   return errorEquals.some(
-    (named) => named === error || wildcardMatches(named, error),
+    (named) =>
+      named === error ||
+      isSimStatesTimeoutNamed(named, error) ||
+      wildcardMatches(named, error),
   );
 }
 
@@ -65,6 +69,12 @@ function wildcardMatches(named: string, error: string): boolean {
 
   return (
     named === simStatesAllErrors ||
-    (named === simStatesTaskFailedError && error !== simStatesTimeoutError)
+    (named === simStatesTaskFailedError && !isTimeout(error))
+  );
+}
+
+function isTimeout(error: string): boolean {
+  return (
+    error === simStatesTimeoutError || error === simStatesHeartbeatTimeoutError
   );
 }

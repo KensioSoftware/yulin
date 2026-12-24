@@ -4,6 +4,7 @@ import { SimSecretsManagerDeletionSchedule } from "../../secret/sim-secrets-mana
 import type { SimSecretsManagerSecretExpiry } from "../../secret/sim-secrets-manager-secret-expiry.js";
 import type { SimSecretsManagerSecretStore } from "../../secret/sim-secrets-manager-secret-store.js";
 import type { SimSecretsManagerAuthorizer } from "../authorize/sim-secrets-manager-authorizer.js";
+import { simSecretsManagerConditions } from "../authorize/sim-secrets-manager-conditions.js";
 import type {
   SimDeleteSecretCommand,
   SimDeleteSecretCommandOutput,
@@ -61,6 +62,12 @@ export class SimSecretsManagerLifecycleCommands {
       "secretsmanager:DeleteSecret",
       secret,
       options?.caller,
+      simSecretsManagerConditions({
+        "secretsmanager:ForceDeleteWithoutRecovery":
+          command.input.ForceDeleteWithoutRecovery,
+        "secretsmanager:RecoveryWindowInDays":
+          command.input.RecoveryWindowInDays,
+      }),
     );
 
     const deletionDate = schedule.deletionDateFrom(this.clock.now());

@@ -1,15 +1,11 @@
 import type { JSONValue } from "../../../util/type-guard/json.js";
-import type { SimStatesAttempt } from "./sim-states-attempt.js";
-import type { SimStatesChild } from "./sim-states-child.js";
-import type { SimStatesChildRun } from "./sim-states-child-run.js";
+import {
+  type SimStatesExecutionEnd,
+  SimStatesExecutionEnding,
+} from "./sim-states-execution-ending.js";
+import { SimStatesExecutionJournal } from "./sim-states-execution-journal.js";
+import type { SimStatesExecutionStatus } from "./sim-states-execution-status.js";
 import type { SimStatesRunRecord } from "./sim-states-run-record.js";
-
-export type SimStatesExecutionStatus =
-  | "RUNNING"
-  | "SUCCEEDED"
-  | "FAILED"
-  | "TIMED_OUT"
-  | "ABORTED";
 
 interface SimStatesExecutionProperties {
   readonly arn: string;
@@ -27,23 +23,23 @@ interface SimStatesExecutionProperties {
  * on. Real Step Functions keeps the same record and answers it through
  * `GetExecutionHistory`.
  */
-export class SimStatesExecution implements SimStatesRunRecord {
+export class SimStatesExecution
+  extends SimStatesExecutionJournal
+  implements SimStatesRunRecord
+{
   readonly arn: string;
   readonly name: string;
   readonly stateMachineArn: string;
   readonly input: JSONValue;
   readonly startDate: Date;
 
-  #status: SimStatesExecutionStatus = "RUNNING";
-  #output: JSONValue | undefined;
-  #error: string | undefined;
-  #cause: string | undefined;
-  #stopDate: Date | undefined;
-  readonly #visited: string[] = [];
-  readonly #attempts: SimStatesAttempt[] = [];
-  readonly #children: SimStatesChild[] = [];
+  /**
+   * How the execution ends, and who is told when it does.
+   */
+  readonly ending = new SimStatesExecutionEnding();
 
   constructor(properties: SimStatesExecutionProperties) {
+    super();
     this.arn = properties.arn;
     this.name = properties.name;
     this.stateMachineArn = properties.stateMachineArn;
@@ -52,88 +48,37 @@ export class SimStatesExecution implements SimStatesRunRecord {
   }
 
   get status(): SimStatesExecutionStatus {
-    return this.#status;
+    return this.ending.end?.status ?? "RUNNING";
   }
 
   get output(): JSONValue | undefined {
-    return this.#output;
+    return this.ending.end?.output;
   }
 
   get error(): string | undefined {
-    return this.#error;
+    return this.ending.end?.error;
   }
 
   get cause(): string | undefined {
-    return this.#cause;
+    return this.ending.end?.cause;
   }
 
   get stopDate(): Date | undefined {
-    return this.#stopDate;
+    return this.ending.end?.at;
   }
 
   /**
    * Whether the execution is over, so nothing more of it should run.
    */
   get stopped(): boolean {
-    return this.#status !== "RUNNING";
-  }
-
-  /**
-   * The states this execution has entered, in the order it entered them.
-   */
-  get visitedStates(): readonly string[] {
-    return [...this.#visited];
-  }
-
-  /**
-   * Every run of a state this execution made, in the order it made them.
-   *
-   * A state entered once and retried twice is three attempts and one visit.
-   */
-  get attempts(): readonly SimStatesAttempt[] {
-    return [...this.#attempts];
-  }
-
-  /**
-   * Every branch of every `Parallel` state this execution ran, in the order
-   * they were started.
-   */
-  get children(): readonly SimStatesChild[] {
-    return [...this.#children];
-  }
-
-  /**
-   * Record that the execution has entered a state.
-   */
-  enter(stateName: string): void {
-    this.#visited.push(stateName);
-  }
-
-  /**
-   * Record that the execution ran a state, and what that run failed with.
-   */
-  attempt(stateName: string, error: string | undefined): void {
-    this.#attempts.push({
-      stateName,
-      ...(error !== undefined && { error }),
-    });
-  }
-
-  /**
-   * Record a branch this execution ran, however deeply nested the state
-   * running it is.
-   */
-  child(child: SimStatesChildRun): void {
-    this.#children.push(child);
+    return this.ending.end !== undefined;
   }
 
   /**
    * End the execution with the value its last state produced.
    */
   succeed(output: JSONValue, at: Date): void {
-    this.#status = "SUCCEEDED";
-    this.#output = output;
-    this.#stopDate = at;
+    this.ending.take({ status: "SUCCEEDED", at, output });
   }
 
   /**
@@ -145,9 +90,16 @@ export class SimStatesExecution implements SimStatesRunRecord {
    * caller's `advanceBy`.
    */
   fail(error: string, cause: string | undefined, at: Date): void {
-    this.#status = "FAILED";
-    this.#error = error;
-    this.#cause = cause;
-    this.#stopDate = at;
+    this.ending.take({ status: "FAILED", at, error, cause });
+  }
+
+  /**
+   * End the execution before its states have finished, and give up on whatever
+   * it was in the middle of.
+   */
+  cutShort(end: SimStatesExecutionEnd): void {
+    if (this.ending.take(end)) {
+      this.underWay.abandon();
+    }
   }
 }

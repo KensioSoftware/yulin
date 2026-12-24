@@ -5,6 +5,8 @@ import type { SimSecretsManagerSecretStore } from "../../secret/sim-secrets-mana
 import { SimSecretsManagerSecretValue } from "../../secret/sim-secrets-manager-secret-value.js";
 import type { SimSecretsManagerVersionWriter } from "../../secret/sim-secrets-manager-version-writer.js";
 import type { SimSecretsManagerAuthorizer } from "../authorize/sim-secrets-manager-authorizer.js";
+import { simSecretsManagerMetadataConditions } from "../authorize/sim-secrets-manager-conditions.js";
+import { refuseUnsimulatedSecretsManagerInput } from "../sim-secrets-manager-unsimulated-input.js";
 import { SimSecretsManagerMetadataUpdate } from "./sim-secrets-manager-metadata-update.js";
 import type {
   SimUpdateSecretCommand,
@@ -56,12 +58,16 @@ export class SimSecretsManagerUpdateSecret {
     options?: SimSecretsManagerUpdateSecretOptions,
   ): Promise<SimUpdateSecretCommandOutput> {
     const { input } = command;
+
+    refuseUnsimulatedSecretsManagerInput("UpdateSecret", input, ["Type"]);
+
     const secret = this.secrets.require(input.SecretId);
 
     this.authorizer.authorizeSecret(
       "secretsmanager:UpdateSecret",
       secret,
       options?.caller,
+      simSecretsManagerMetadataConditions(input),
     );
     secret.requireNotScheduledForDeletion();
 

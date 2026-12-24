@@ -50,20 +50,24 @@ describe("Step Functions Task state refusals", () => {
         Type: "Task",
         Resource: "arn:aws:states:::lambda:invoke",
         Parameters: { FunctionName: "check-enrolment" },
-        TimeoutSecondsPath: "$.allowed",
-        End: true,
-      }),
-      "carries TimeoutSecondsPath",
-    );
-    assertStringIncludes(
-      refusalForTask({
-        Type: "Task",
-        Resource: "arn:aws:states:::lambda:invoke",
-        Parameters: { FunctionName: "check-enrolment" },
         Credentials: { RoleArn: "arn:aws:iam::123456789012:role/Other" },
         End: true,
       }),
       "carries Credentials",
+    );
+  });
+
+  it("refuses a Lambda invocation waiting for a job", () => {
+    // Given the Lambda integration written with the pattern for a job.
+    // When it is read, it says there is no such form.
+    assertStringIncludes(
+      refusalForTask({
+        Type: "Task",
+        Resource: "arn:aws:states:::lambda:invoke.sync",
+        Parameters: { FunctionName: "check-enrolment" },
+        End: true,
+      }),
+      "does not offer on lambda:invoke",
     );
   });
 

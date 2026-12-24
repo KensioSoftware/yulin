@@ -90,6 +90,17 @@ export class SimSecretsManagerDecryptionFailure extends SimSecretsManagerError {
 }
 
 /**
+ * Thrown when a request would take a secret past one of its quotas.
+ */
+export class SimSecretsManagerLimitExceededException extends SimSecretsManagerError {
+  public override readonly name = "LimitExceededException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
  * Simulated Secrets Manager InvalidParameterException error.
  *
  * This is the failure a malformed or contradictory request input produces,
@@ -103,3 +114,73 @@ export class SimSecretsManagerInvalidParameterException extends SimSecretsManage
     super(message, { httpStatusCode: 400 });
   }
 }
+
+/**
+ * Simulated Secrets Manager InvalidNextTokenException error.
+ *
+ * A listing answers this way to a NextToken it did not issue.
+ */
+export class SimSecretsManagerInvalidNextTokenException extends SimSecretsManagerError {
+  public override readonly name = "InvalidNextTokenException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated Secrets Manager MalformedPolicyDocumentException error.
+ *
+ * A resource policy IAM could not read is refused when it is attached.
+ */
+export class SimSecretsManagerMalformedPolicyDocumentException extends SimSecretsManagerError {
+  public override readonly name = "MalformedPolicyDocumentException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated Secrets Manager PublicPolicyException error.
+ *
+ * A resource policy granting broad access is refused when the request sets
+ * BlockPublicPolicy.
+ */
+export class SimSecretsManagerPublicPolicyException extends SimSecretsManagerError {
+  public override readonly name = "PublicPolicyException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated Secrets Manager AccessDeniedException error.
+ *
+ * RotateSecret answers this way when Secrets Manager cannot invoke the
+ * rotation function. A caller lacking an IAM permission is denied by simulated
+ * IAM instead.
+ */
+export class SimSecretsManagerAccessDeniedException extends SimSecretsManagerError {
+  public override readonly name = "AccessDeniedException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * The denial for a rotation function the simulation does not hold.
+ *
+ * An SDK caller sees the same AccessDeniedException as for a function whose
+ * policy refuses Secrets Manager. CloudFormation tells the two apart, because
+ * a Stack may name a function the simulation could not deploy.
+ */
+export class SimSecretsManagerRotationFunctionMissing extends SimSecretsManagerAccessDeniedException {}
+
+/**
+ * The refusal of a rotation schedule real Secrets Manager accepts and this
+ * simulation cannot follow.
+ */
+export class SimSecretsManagerUnsimulatedScheduleException extends SimSecretsManagerInvalidParameterException {}

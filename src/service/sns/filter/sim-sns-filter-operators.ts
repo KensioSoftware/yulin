@@ -11,6 +11,10 @@ import {
   SimSnsExistsMatch,
   simSnsExistsOperator,
 } from "./match/sim-sns-exists-match.js";
+import {
+  SimSnsCidrMatch,
+  simSnsCidrOperator,
+} from "./match/sim-sns-cidr-match.js";
 import type { SimSnsFilterMatch } from "./match/sim-sns-filter-match.js";
 import {
   SimSnsNumericMatch,
@@ -24,6 +28,10 @@ import {
   SimSnsSuffixMatch,
   simSnsSuffixOperator,
 } from "./match/sim-sns-suffix-match.js";
+import {
+  SimSnsWildcardMatch,
+  simSnsWildcardOperator,
+} from "./match/sim-sns-wildcard-match.js";
 
 /**
  * How each operator reads the operand it was written with.
@@ -34,9 +42,6 @@ export type SimSnsFilterOperatorReader = (
 
 /**
  * Every operator a match condition can be written with.
- *
- * The one real SNS has that is missing here is `cidr`, which is refused by name
- * rather than left out quietly.
  */
 export const simSnsFilterOperators: ReadonlyMap<
   string,
@@ -66,6 +71,14 @@ export const simSnsFilterOperators: ReadonlyMap<
     simSnsAnythingButOperator,
     (operand): SimSnsFilterMatch => SimSnsAnythingButMatch.of(operand),
   ],
+  [
+    simSnsCidrOperator,
+    (operand): SimSnsFilterMatch => SimSnsCidrMatch.of(operand),
+  ],
+  [
+    simSnsWildcardOperator,
+    (operand): SimSnsFilterMatch => SimSnsWildcardMatch.of(operand),
+  ],
 ]);
 
 /**
@@ -75,7 +88,6 @@ export const simSnsFilterOperators: ReadonlyMap<
  * read as an alternative by real SNS, which is the rule that decides whether a
  * policy is an or at all.
  */
-export const simSnsFilterReservedNames: ReadonlySet<string> = new Set([
-  ...simSnsFilterOperators.keys(),
-  "cidr",
-]);
+export const simSnsFilterReservedNames: ReadonlySet<string> = new Set(
+  simSnsFilterOperators.keys(),
+);

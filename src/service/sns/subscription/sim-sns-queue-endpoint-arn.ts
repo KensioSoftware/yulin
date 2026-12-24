@@ -1,10 +1,7 @@
 import type { SimAwsAccountId } from "../../aws/sim-aws-account-id.js";
 import type { AwsRegionName } from "../../aws/sim-aws-region.js";
 import { sqsQueueUrl } from "../../sqs/queue/sim-sqs-queue-arn.js";
-import {
-  SimSnsInvalidParameterException,
-  SimSnsUnsimulatedInputException,
-} from "../error/sim-sns.error.js";
+import { SimSnsInvalidParameterException } from "../error/sim-sns.error.js";
 
 /**
  * The number of colon separated parts in a queue ARN.
@@ -44,11 +41,13 @@ export class SimSnsQueueEndpointArn {
   /**
    * Read a queue ARN, refusing anything a queue could not be reached by.
    *
-   * A FIFO queue is refused by its name, as real SNS refuses one for a standard
-   * topic: only a FIFO topic delivers to a FIFO queue, and simulated SNS has
-   * no FIFO topics.
+   * `parameter` is the part of the request the ARN came from, for the refusal
+   * to name.
    */
-  static parse(endpoint: string): SimSnsQueueEndpointArn {
+  static parse(
+    endpoint: string,
+    parameter = "Endpoint",
+  ): SimSnsQueueEndpointArn {
     const parts = endpoint.split(":");
     const [prefix, partition, service, regionName, accountId, queueName] =
       parts;
@@ -66,15 +65,8 @@ export class SimSnsQueueEndpointArn {
       parts.length !== queueArnParts
     ) {
       throw new SimSnsInvalidParameterException(
-        `Invalid parameter: Endpoint Reason: ${endpoint} is not an SQS queue ` +
+        `Invalid parameter: ${parameter} Reason: ${endpoint} is not an SQS queue ` +
           `ARN, which is arn:aws:sqs:<region>:<account-id>:<queue-name>`,
-      );
-    }
-
-    if (queueName.endsWith(".fifo")) {
-      throw new SimSnsUnsimulatedInputException(
-        `Cannot subscribe ${endpoint}: only a FIFO topic delivers to a FIFO ` +
-          "queue, and simulated SNS has only standard topics.",
       );
     }
 

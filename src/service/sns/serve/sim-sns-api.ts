@@ -1,6 +1,7 @@
 import type { SimAws } from "../../aws/sim-aws.js";
 import { SimQueryApiEndpoint } from "../../../serve/http/api/query/sim-query-endpoint.js";
 import type { SimQueryOperations } from "../../../serve/http/api/query/sim-query-operation.js";
+import { simSnsQueryPermissionOperations } from "./sim-sns-query-permission-operations.js";
 import { simSnsQueryPublishOperations } from "./sim-sns-query-publish-operations.js";
 import { simSnsQuerySmsOperations } from "./sim-sns-query-sms-operations.js";
 import { simSnsQuerySubscriptionOperations } from "./sim-sns-query-subscription-operations.js";
@@ -34,6 +35,7 @@ export function simSnsApiEndpoint(simAws: SimAws): SimQueryApiEndpoint {
 function simSnsQueryOperations(): SimQueryOperations {
   return new Map([
     ...simSnsQueryTopicOperations(),
+    ...simSnsQueryPermissionOperations(),
     ...simSnsQuerySubscriptionOperations(),
     ...simSnsQueryPublishOperations(),
     ...simSnsQuerySmsOperations(),

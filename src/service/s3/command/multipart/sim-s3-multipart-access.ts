@@ -15,7 +15,10 @@ import { SimS3NoSuchUpload } from "../../error/sim-s3-upload.error.js";
 import type { SimS3MultipartUpload } from "../../upload/sim-s3-multipart-upload.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
-import { SimS3MultipartAuthorizer } from "./sim-s3-multipart-authorizer.js";
+import {
+  SimS3MultipartAuthorizer,
+  type SimS3MultipartWrite,
+} from "./sim-s3-multipart-authorizer.js";
 
 export interface SimS3MultipartAccessProperties {
   readonly buckets: Map<SimS3BucketName, SimS3Bucket>;
@@ -76,6 +79,7 @@ export class SimS3MultipartAccess {
     bucketName: string,
     key: string | undefined,
     options?: SimS3RequestOptions,
+    write?: SimS3MultipartWrite,
   ): Promise<SimS3AuthorizedBucket> {
     const bucket = requireSimS3Bucket(
       this.buckets,
@@ -85,7 +89,10 @@ export class SimS3MultipartAccess {
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();
 
-    return { bucket, caller: this.authorizer.authorize(bucket, key, options) };
+    return {
+      bucket,
+      caller: this.authorizer.authorize(bucket, key, options, write),
+    };
   }
 
   /**

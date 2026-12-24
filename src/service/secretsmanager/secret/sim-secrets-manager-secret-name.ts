@@ -1,5 +1,4 @@
 import { SimSecretsManagerInvalidParameterException } from "../error/sim-secrets-manager.error.js";
-import { secretArnSuffixPattern } from "./sim-secrets-manager-secret-arn.js";
 
 /**
  * The longest name Secrets Manager accepts for a secret.
@@ -43,30 +42,6 @@ export class SimSecretsManagerSecretName {
       );
     }
 
-    this.refuseAmbiguousSuffix(name);
-
     return name;
-  }
-
-  /**
-   * Refuse a name that would be ambiguous with an ARN suffix.
-   *
-   * Real AWS only advises against this rather than refusing it, so this is a
-   * deliberate divergence and a deliberately strict one. A name ending in a
-   * hyphen and six characters cannot be told apart from a full ARN's resource
-   * part, so a partial ARN naming it could resolve to the wrong secret. A
-   * puzzling error at creation is better than a quietly wrong lookup later.
-   */
-  private static refuseAmbiguousSuffix(name: string): void {
-    if (!secretArnSuffixPattern.test(name)) {
-      return;
-    }
-
-    throw new SimSecretsManagerInvalidParameterException(
-      `Secret name '${name}' ends in a hyphen and six characters, which is ` +
-        `ambiguous with the suffix Secrets Manager appends to a secret ARN. ` +
-        `AWS advises against such names because a partial ARN naming one ` +
-        `cannot be resolved reliably; simulated Secrets Manager refuses them.`,
-    );
   }
 }

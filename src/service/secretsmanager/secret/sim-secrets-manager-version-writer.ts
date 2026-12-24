@@ -1,13 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
-import {
-  SimSecretsManagerInvalidParameterException,
-  SimSecretsManagerResourceExistsException,
-} from "../error/sim-secrets-manager.error.js";
-import {
-  SimSecretsManagerSecretVersion,
-  SimSecretsManagerStagingLabel,
-} from "./sim-secrets-manager-secret-version.js";
+import { SimSecretsManagerResourceExistsException } from "../error/sim-secrets-manager.error.js";
+import { SimSecretsManagerSecretVersion } from "./sim-secrets-manager-secret-version.js";
+import type { SimSecretsManagerSecret } from "./sim-secrets-manager-secret.js";
 import type { SimSecretsManagerSecretValue } from "./sim-secrets-manager-secret-value.js";
 import type { SimSecretsManagerValueEncryption } from "./sim-secrets-manager-value-encryption.js";
 import type { SimSecretsManagerVersionWrite } from "./sim-secrets-manager-version-write.js";
@@ -15,6 +10,14 @@ import type { SimSecretsManagerVersionWrite } from "./sim-secrets-manager-versio
 interface SimSecretsManagerVersionWriterProperties {
   readonly clock: SimClock;
   readonly encryption: SimSecretsManagerValueEncryption;
+  readonly changes: SimSecretsManagerValueChanges;
+}
+
+/**
+ * Something that has to know when a secret's current value has been written.
+ */
+export interface SimSecretsManagerValueChanges {
+  valueChanged(secret: SimSecretsManagerSecret): void;
 }
 
 /**
@@ -29,10 +32,12 @@ interface SimSecretsManagerVersionWriterProperties {
 export class SimSecretsManagerVersionWriter {
   private readonly clock: SimClock;
   private readonly encryption: SimSecretsManagerValueEncryption;
+  private readonly changes: SimSecretsManagerValueChanges;
 
   constructor(properties: SimSecretsManagerVersionWriterProperties) {
     this.clock = properties.clock;
     this.encryption = properties.encryption;
+    this.changes = properties.changes;
   }
 
   /**
@@ -45,57 +50,55 @@ export class SimSecretsManagerVersionWriter {
    *
    * The value is encrypted before anything is stored, so a write refused for
    * a key the caller may not use leaves no version behind.
+   *
+   * A version a rotation created without a value takes the value of the first
+   * write carrying its id.
    */
   async write(
     request: SimSecretsManagerVersionWrite,
   ): Promise<SimSecretsManagerSecretVersion> {
-    const { secret, value, input } = request;
+    const { secret, value, input, keyId, caller } = request;
     const versionId = input.ClientRequestToken ?? randomUUID();
     const existing = secret.versions.byId(versionId);
 
-    if (existing !== undefined) {
+    if (existing?.value !== undefined) {
       return this.repeatedWrite(existing, value);
     }
 
-    const version = new SimSecretsManagerSecretVersion({
-      versionId,
+    const encrypted = {
       value: await this.encryption.encrypt(
         { secretArn: secret.arn.value, versionId },
         value,
-        request.keyId,
-        request.caller,
+        keyId,
+        caller,
       ),
-      createdDate: this.clock.now(),
-    });
+      kmsKeyId: keyId,
+      encryptedVersionId: versionId,
+    };
+    // Another write may have finished during the encryption. The labels depend
+    // on whether the secret has a current version now.
+    const stages = secret.versions.stagesToWrite(input.VersionStages);
+    const changed = this.clock.now();
+    const version =
+      existing ??
+      new SimSecretsManagerSecretVersion({ versionId, createdDate: changed });
 
-    secret.versions.add(version, this.stages(input.VersionStages));
-    secret.lastChangedDate = this.clock.now();
+    version.setContent(encrypted);
+    secret.versions.add(version, stages);
+    secret.lastChangedDate = changed;
+
+    if (secret.versions.current === version) {
+      this.changes.valueChanged(secret);
+    }
 
     return version;
-  }
-
-  /**
-   * Resolve the staging labels a new version is written with.
-   */
-  private stages(requested: readonly string[] | undefined): readonly string[] {
-    if (requested === undefined) {
-      return [SimSecretsManagerStagingLabel.Current];
-    }
-
-    if (requested.length === 0) {
-      throw new SimSecretsManagerInvalidParameterException(
-        "VersionStages must name at least one staging label",
-      );
-    }
-
-    return requested;
   }
 
   private repeatedWrite(
     existing: SimSecretsManagerSecretVersion,
     value: SimSecretsManagerSecretValue,
   ): SimSecretsManagerSecretVersion {
-    if (existing.value.holds(value)) {
+    if (existing.value?.holds(value) === true) {
       return existing;
     }
 

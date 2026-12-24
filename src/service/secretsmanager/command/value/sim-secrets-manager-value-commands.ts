@@ -1,10 +1,13 @@
-import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
-import type { SimSecretsManagerSecretStore } from "../../secret/sim-secrets-manager-secret-store.js";
 import { SimSecretsManagerSecretValue } from "../../secret/sim-secrets-manager-secret-value.js";
-import { SimSecretsManagerVersionSelector } from "../../secret/sim-secrets-manager-version-selector.js";
-import type { SimSecretsManagerValueEncryption } from "../../secret/sim-secrets-manager-value-encryption.js";
 import type { SimSecretsManagerVersionWriter } from "../../secret/sim-secrets-manager-version-writer.js";
-import type { SimSecretsManagerAuthorizer } from "../authorize/sim-secrets-manager-authorizer.js";
+import type { SimSecretsManagerCommandOptions } from "../sim-secrets-manager-command-options.js";
+import {
+  type SimSecretsManagerSecretAccess,
+  simSecretsManagerRequestedSecret,
+  simSecretsManagerSecretIdentity,
+} from "../sim-secrets-manager-requested-secret.js";
+import { requireSecretsManagerRotationToken } from "./sim-secrets-manager-rotation-token.js";
+import type { SimSecretsManagerValueReader } from "./sim-secrets-manager-value-reader.js";
 import type {
   SimGetSecretValueCommand,
   SimGetSecretValueCommandOutput,
@@ -12,15 +15,9 @@ import type {
   SimPutSecretValueCommandOutput,
 } from "./value.command.js";
 
-interface SimSecretsManagerValueCommandsProperties {
-  readonly secrets: SimSecretsManagerSecretStore;
+interface SimSecretsManagerValueCommandsProperties extends SimSecretsManagerSecretAccess {
   readonly versionWriter: SimSecretsManagerVersionWriter;
-  readonly encryption: SimSecretsManagerValueEncryption;
-  readonly authorizer: SimSecretsManagerAuthorizer;
-}
-
-interface SimSecretsManagerValueCommandOptions {
-  readonly caller?: SimAwsCaller;
+  readonly reader: SimSecretsManagerValueReader;
 }
 
 /**
@@ -30,17 +27,14 @@ interface SimSecretsManagerValueCommandOptions {
  * fetching a database password on cold start, and whatever put it there.
  */
 export class SimSecretsManagerValueCommands {
-  private readonly secrets: SimSecretsManagerSecretStore;
+  private readonly access: SimSecretsManagerSecretAccess;
   private readonly versionWriter: SimSecretsManagerVersionWriter;
-  private readonly encryption: SimSecretsManagerValueEncryption;
-  private readonly authorizer: SimSecretsManagerAuthorizer;
-  private readonly versionSelector = new SimSecretsManagerVersionSelector();
+  private readonly reader: SimSecretsManagerValueReader;
 
   constructor(properties: SimSecretsManagerValueCommandsProperties) {
-    this.secrets = properties.secrets;
+    this.access = properties;
     this.versionWriter = properties.versionWriter;
-    this.encryption = properties.encryption;
-    this.authorizer = properties.authorizer;
+    this.reader = properties.reader;
   }
 
   /**
@@ -53,34 +47,11 @@ export class SimSecretsManagerValueCommands {
    */
   async get(
     command: SimGetSecretValueCommand,
-    options?: SimSecretsManagerValueCommandOptions,
+    options?: SimSecretsManagerCommandOptions,
   ): Promise<SimGetSecretValueCommandOutput> {
-    const { input } = command;
-    const secret = this.secrets.require(input.SecretId);
-
-    this.authorizer.authorizeSecret(
-      "secretsmanager:GetSecretValue",
-      secret,
-      options?.caller,
-    );
-    secret.requireNotScheduledForDeletion();
-
-    const version = this.versionSelector.select(secret, input);
-    const value = await this.encryption.decrypt(
-      { secretArn: secret.arn.value, versionId: version.versionId },
-      version.value,
-      options?.caller,
-    );
-
     return {
+      ...(await this.reader.read(command.input, options?.caller)),
       $metadata: {},
-      ARN: secret.arn.value,
-      Name: secret.name,
-      VersionId: version.versionId,
-      SecretString: value.secretString,
-      SecretBinary: value.secretBinary,
-      VersionStages: version.stages,
-      CreatedDate: version.createdDate,
     };
   }
 
@@ -92,17 +63,18 @@ export class SimSecretsManagerValueCommands {
    */
   async put(
     command: SimPutSecretValueCommand,
-    options?: SimSecretsManagerValueCommandOptions,
+    options?: SimSecretsManagerCommandOptions,
   ): Promise<SimPutSecretValueCommandOutput> {
     const { input } = command;
-    const secret = this.secrets.require(input.SecretId);
 
-    this.authorizer.authorizeSecret(
-      "secretsmanager:PutSecretValue",
-      secret,
-      options?.caller,
+    requireSecretsManagerRotationToken(input.RotationToken);
+
+    const secret = simSecretsManagerRequestedSecret(
+      this.access,
+      "PutSecretValue",
+      input.SecretId,
+      options,
     );
-    secret.requireNotScheduledForDeletion();
 
     const value = SimSecretsManagerSecretValue.required(input);
     const version = await this.versionWriter.write({
@@ -114,9 +86,7 @@ export class SimSecretsManagerValueCommands {
     });
 
     return {
-      $metadata: {},
-      ARN: secret.arn.value,
-      Name: secret.name,
+      ...simSecretsManagerSecretIdentity(secret),
       VersionId: version.versionId,
       VersionStages: version.stages,
     };

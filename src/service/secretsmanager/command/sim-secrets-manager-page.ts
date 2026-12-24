@@ -1,44 +1,52 @@
-import { SimSecretsManagerInvalidParameterException } from "../../error/sim-secrets-manager.error.js";
-import type { SimSecretsManagerSecret } from "../../secret/sim-secrets-manager-secret.js";
+import {
+  SimSecretsManagerInvalidNextTokenException,
+  SimSecretsManagerInvalidParameterException,
+} from "../error/sim-secrets-manager.error.js";
 
-const defaultMaxResults = 100;
-const maxMaxResults = 100;
+const defaultMaxMaxResults = 100;
 
 /**
- * The paging fields a ListSecrets request carries.
+ * The paging fields a listing request carries.
  */
-export interface SimSecretsManagerSecretPageInput {
+export interface SimSecretsManagerPageInput {
   readonly MaxResults?: number | undefined;
   readonly NextToken?: string | undefined;
 }
 
 /**
- * One page of listed secrets, and the token that reaches the next one.
+ * One page of a listing, and the token that reaches the next one.
+ *
+ * The most results a request may ask for is also how many it gets when it does
+ * not say.
  */
-export class SimSecretsManagerSecretPage {
-  public readonly secrets: readonly SimSecretsManagerSecret[];
+export class SimSecretsManagerPage<Item> {
+  public readonly items: readonly Item[];
   public readonly nextToken: string | undefined;
 
   constructor(
-    listed: readonly SimSecretsManagerSecret[],
-    input: SimSecretsManagerSecretPageInput,
+    listed: readonly Item[],
+    input: SimSecretsManagerPageInput,
+    maxMaxResults: number = defaultMaxMaxResults,
   ) {
-    const maxResults = SimSecretsManagerSecretPage.maxResults(input.MaxResults);
-    const startIndex = SimSecretsManagerSecretPage.startIndex(
+    const maxResults = SimSecretsManagerPage.maxResults(
+      input.MaxResults,
+      maxMaxResults,
+    );
+    const startIndex = SimSecretsManagerPage.startIndex(
       input.NextToken,
       listed.length,
     );
     const nextIndex = startIndex + maxResults;
 
-    this.secrets = listed.slice(startIndex, nextIndex);
-    this.nextToken = SimSecretsManagerSecretPage.tokenFor(
-      nextIndex,
-      listed.length,
-    );
+    this.items = listed.slice(startIndex, nextIndex);
+    this.nextToken = SimSecretsManagerPage.tokenFor(nextIndex, listed.length);
   }
 
-  private static maxResults(requested: number | undefined): number {
-    const maxResults = requested ?? defaultMaxResults;
+  private static maxResults(
+    requested: number | undefined,
+    maxMaxResults: number,
+  ): number {
+    const maxResults = requested ?? maxMaxResults;
 
     if (
       !Number.isSafeInteger(maxResults) ||
@@ -54,7 +62,7 @@ export class SimSecretsManagerSecretPage {
   }
 
   /**
-   * Read a continuation token as its offset into the listed secrets.
+   * Read a continuation token as its offset into the listing.
    *
    * Tokens are the canonical non-negative integer representation this command
    * emits, so anything else is rejected rather than silently starting again
@@ -78,7 +86,7 @@ export class SimSecretsManagerSecretPage {
       startIndex >= listedCount ||
       String(startIndex) !== nextToken
     ) {
-      throw new SimSecretsManagerInvalidParameterException(
+      throw new SimSecretsManagerInvalidNextTokenException(
         "NextToken is not a token this simulation issued",
       );
     }

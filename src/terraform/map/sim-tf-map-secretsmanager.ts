@@ -18,8 +18,8 @@ export function secretsManagerSecret(
 /**
  * The secret value, which Terraform keeps in a resource of its own.
  *
- * CloudFormation carries the value on the `AWS::SecretsManager::Secret`, and
- * simulated Secrets Manager refuses a Secret with no value at all.
+ * CloudFormation carries the value on the `AWS::SecretsManager::Secret`. A
+ * secret with no version resource in the plan is created with no value.
  */
 export const secretsManagerFolds: ReadonlyMap<string, TerraformResourceFold> =
   new Map([

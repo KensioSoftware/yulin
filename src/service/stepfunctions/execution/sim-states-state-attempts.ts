@@ -64,10 +64,7 @@ export class SimStatesStateAttempts {
   async run(
     entry: SimStatesStateEntry,
   ): Promise<SimStatesNextOutcome | undefined> {
-    return await this.#from(
-      entry,
-      simStatesFirstAttempt(entry.state, this.#background.now()),
-    );
+    return await this.#from(entry, simStatesFirstAttempt);
   }
 
   /**

@@ -6,10 +6,8 @@ import {
   SimSnsInvalidBatchEntryIdException,
   SimSnsTooManyEntriesInBatchRequestException,
 } from "../../error/sim-sns.error.js";
-import {
-  simSnsMaximumPublishBytes,
-  type SimSnsPublishedMessage,
-} from "../../message/sim-sns-published-message.js";
+import { simSnsMaximumPublishBytes } from "../../message/sim-sns-message-limit.js";
+import type { SimSnsPublishedMessage } from "../../message/sim-sns-published-message.js";
 import type { SimSnsBatchResultErrorEntry } from "./publish.command.js";
 
 const maximumEntries = 10;

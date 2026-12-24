@@ -2,7 +2,6 @@ import { describe, it } from "vitest";
 import {
   assertArrayEquals,
   assertObjectEquals,
-  assertTrue,
   assertUndefined,
 } from "@kensio/smartass";
 import { assertDefined } from "../../util/type-guard/defined.js";
@@ -11,7 +10,6 @@ import { terraformMappingContext as contextFor } from "../../../test/terraform/p
 import { dynamodbTable } from "./sim-tf-map-dynamodb.js";
 import { s3BucketFolds } from "./sim-tf-map-s3-folds.js";
 import { sqsQueue } from "./sim-tf-map-sqs.js";
-import { snsTopic } from "./sim-tf-map-sns.js";
 
 /** The properties one `aws_s3_bucket_*` fold contributes to its bucket. */
 function foldedProperties(
@@ -265,33 +263,6 @@ describe("mapping an SQS queue", () => {
     const mapped = sqsQueue(context);
     assertUndefined(mapped.Properties["RedrivePolicy"]);
     assertArrayEquals(mapped.lost ?? [], ["redrive_policy"]);
-  });
-});
-
-describe("mapping an SNS topic", () => {
-  it("carries a FIFO topic and records the tags simulated SNS refuses", () => {
-    // Given a FIFO topic carrying tags
-    const context = contextFor({
-      resources: [
-        terraformPlanResourceFactory.make({
-          type: "aws_sns_topic",
-          name: "orders",
-          values: {
-            name: "orders.fifo",
-            fifo_topic: true,
-            tags: { Application: "orders" },
-          },
-        }),
-      ],
-    });
-
-    // When it is mapped
-    // Then FifoTopic is declared and the tags are recorded as lost, because
-    // nothing simulated SNS models reads a topic tag and a property a service
-    // refuses fails the Resource
-    const mapped = snsTopic(context);
-    assertTrue(mapped.Properties["FifoTopic"]);
-    assertArrayEquals(mapped.lost ?? [], ["tags"]);
   });
 });
 

@@ -1,10 +1,6 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimSnsFanOut } from "../../delivery/sim-sns-fan-out.js";
-import {
-  assertSimSnsMessageWithinLimit,
-  SimSnsPublishedMessage,
-} from "../../message/sim-sns-published-message.js";
-import type { SimSnsTopic } from "../../topic/sim-sns-topic.js";
+import { assertSimSnsMessageWithinLimit } from "../../message/sim-sns-message-limit.js";
 import type { SimSnsRequestOptions } from "../sim-sns-request-options.js";
 import type { SimSnsTopicAccess } from "../topic/sim-sns-topic-access.js";
 import {
@@ -12,14 +8,13 @@ import {
   requireSnsBatchEntries,
   runSnsBatch,
 } from "./sim-sns-batch-entries.js";
-import { simSnsPublishedMessageInput } from "./sim-sns-publish-input.js";
+import { SimSnsTopicPublisher } from "./sim-sns-topic-publisher.js";
 import type {
   SimPublishBatchCommand,
   SimPublishBatchCommandOutput,
   SimPublishCommand,
   SimPublishCommandOutput,
   SimSnsPublishBatchResultEntry,
-  SimSnsPublishedFields,
 } from "./publish.command.js";
 
 /**
@@ -48,13 +43,11 @@ interface SimSnsPublishCommandsProperties {
  */
 export class SimSnsPublishCommands {
   private readonly access: SimSnsTopicAccess;
-  private readonly clock: BackgroundScheduler;
-  private readonly fanOut: SimSnsFanOut;
+  private readonly publisher: SimSnsTopicPublisher;
 
   constructor(properties: SimSnsPublishCommandsProperties) {
     this.access = properties.access;
-    this.clock = properties.clock;
-    this.fanOut = properties.fanOut;
+    this.publisher = new SimSnsTopicPublisher(properties);
   }
 
   /**
@@ -71,13 +64,11 @@ export class SimSnsPublishCommands {
       command.input.TopicArn,
       options,
     );
-    const message = this.published(command.input);
+    const message = this.publisher.read(topic, command.input);
 
     assertSimSnsMessageWithinLimit(message.byteSize);
 
-    this.fanOut.publish(topic, message);
-
-    return { $metadata: {}, MessageId: message.messageId };
+    return { $metadata: {}, ...this.publisher.accept(topic, message) };
   }
 
   /**
@@ -103,44 +94,20 @@ export class SimSnsPublishCommands {
     );
     const outcome = runSnsBatch(entries, (entry, id) => ({
       id,
-      message: this.published(entry),
+      message: this.publisher.read(topic, entry),
     }));
 
+    // The whole batch is checked before any of it is accepted, because a batch
+    // over the size limit fails outright, and a message from a failed request
+    // should reach nothing.
     assertSnsBatchWithinSizeLimit(outcome.successful);
-    this.fanOutBatch(topic, outcome.successful);
 
     const successful: readonly SimSnsPublishBatchResultEntry[] =
       outcome.successful.map(({ id, message }) => ({
         Id: id,
-        MessageId: message.messageId,
+        ...this.publisher.accept(topic, message),
       }));
 
     return { $metadata: {}, Successful: successful, Failed: outcome.failed };
-  }
-
-  /**
-   * Hand every message a batch published to the topic's subscriptions.
-   *
-   * The whole batch is checked before any of it is delivered, because a batch
-   * over the size limit fails outright, and a message from a failed request
-   * should reach nothing.
-   */
-  private fanOutBatch(
-    topic: SimSnsTopic,
-    published: readonly { readonly message: SimSnsPublishedMessage }[],
-  ): void {
-    for (const { message } of published) {
-      this.fanOut.publish(topic, message);
-    }
-  }
-
-  /**
-   * Read and check one message a request describes.
-   */
-  private published(published: SimSnsPublishedFields): SimSnsPublishedMessage {
-    return SimSnsPublishedMessage.of(
-      simSnsPublishedMessageInput(published),
-      this.clock.now(),
-    );
   }
 }

@@ -6,7 +6,13 @@ import type { SimEventBridgeElsewhere } from "../../eventbridge/routing/sim-even
 import { SimAwsRekognitionImageObjects } from "../../rekognition/image/s3/sim-aws-rekognition-image-objects.js";
 import { SimAwsSchedulerDeliveryTargets } from "../../scheduler/delivery/sim-aws-scheduler-delivery-targets.js";
 import { SimAwsStatesTaskTargets } from "../../stepfunctions/task/sim-aws-states-task-targets.js";
-import type { SimAwsAccountRegionContainer } from "../sim-aws-account-region-scope.js";
+import type { SimAwsDefaultCaller } from "../caller/sim-aws-caller.js";
+import { SimAwsSecretsManagerRotationFunctions } from "../../secretsmanager/rotation/sim-aws-secrets-manager-rotation-functions.js";
+import { SimAwsSecretsManagerSecretOwners } from "../../secretsmanager/sdk/sim-aws-secrets-manager-secret-owners.js";
+import type {
+  SimAwsAccountRegionContainer,
+  SimAwsAccountRegionScope,
+} from "../sim-aws-account-region-scope.js";
 import type { SimAwsAccountId } from "../sim-aws-account.js";
 import type { AwsRegionName } from "../sim-aws-region.js";
 import type { SimAws } from "../sim-aws.js";
@@ -126,4 +132,28 @@ export function simAwsRekognitionImages(
     simAws,
     accountRegionScope: scope.accountRegionScope,
   });
+}
+
+/**
+ * What a simulated Secrets Manager reaches outside its own scope.
+ *
+ * A secret can be rotated by a function in another Account, and an SDK caller
+ * can name a secret another Account shares with it.
+ */
+export function simAwsSecretsManagerCollaborators(
+  simAws: SimAws,
+  accountRegionScope: SimAwsAccountRegionScope,
+  defaultCaller: SimAwsDefaultCaller | undefined,
+): {
+  readonly rotationFunctions: SimAwsSecretsManagerRotationFunctions;
+  readonly secretOwners: SimAwsSecretsManagerSecretOwners;
+} {
+  return {
+    rotationFunctions: new SimAwsSecretsManagerRotationFunctions(simAws),
+    secretOwners: new SimAwsSecretsManagerSecretOwners({
+      simAws,
+      accountRegionScope,
+      defaultCaller,
+    }),
+  };
 }

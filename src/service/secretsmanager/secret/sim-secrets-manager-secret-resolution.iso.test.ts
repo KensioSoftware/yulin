@@ -166,6 +166,49 @@ describe("Secrets Manager SecretId resolution", () => {
   });
 });
 
+describe("A secret name that ends like an ARN suffix", () => {
+  it("is found by name and by full ARN", async () => {
+    // Given a secret whose name ends in a hyphen and six characters.
+    const secretsManager = new SimAws().secretsManager();
+    const created = await secretsManager.createSecret(
+      new CreateSecretCommand({ Name: "app-secret", SecretString: "hunter2" }),
+    );
+    assertNonNullable(created.ARN);
+
+    // When it is read by its name and by its full ARN.
+    const byName = await secretsManager.getSecretValue(
+      new GetSecretValueCommand({ SecretId: "app-secret" }),
+    );
+    const byArn = await secretsManager.getSecretValue(
+      new GetSecretValueCommand({ SecretId: created.ARN }),
+    );
+
+    // Then both find it.
+    assertIdentical(byName.SecretString, "hunter2");
+    assertIdentical(byArn.SecretString, "hunter2");
+  });
+
+  it("is not found by an ARN without the random suffix", async () => {
+    // Given the same kind of secret.
+    const secretsManager = new SimAws().secretsManager();
+    const created = await secretsManager.createSecret(
+      new CreateSecretCommand({ Name: "app-secret", SecretString: "hunter2" }),
+    );
+    assertNonNullable(created.ARN);
+
+    // When it is read by its ARN with the random suffix left off.
+    const error = await assertThrowsErrorAsync(async () =>
+      secretsManager.getSecretValue(
+        new GetSecretValueCommand({ SecretId: created.ARN?.slice(0, -7) }),
+      ),
+    );
+
+    // Then the name's own ending is taken for the suffix, and nothing is
+    // found.
+    assertInstanceOf(error, SimSecretsManagerResourceNotFoundException);
+  });
+});
+
 describe("Secrets Manager scoping", () => {
   it("keeps secrets to their own Account and Region", async () => {
     // Given a secret created in one Account and Region.
