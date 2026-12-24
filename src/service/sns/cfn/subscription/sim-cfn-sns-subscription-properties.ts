@@ -26,11 +26,12 @@ interface SimCfnSnsSubscriptionPropertiesProperties {
  * Reads AWS::SNS::Subscription CloudFormation properties into the shape
  * Subscribe takes.
  *
- * The three settings this simulation acts on, `RawMessageDelivery`, the filter
- * policy and its scope, are attributes of the same name, so they go through as
- * attributes and are validated exactly as an SDK caller's are. A filter policy
- * is written as an object in a template and set as a JSON string through the
- * API, which is the only conversion needed on the way.
+ * The settings this simulation acts on are attributes of the same name, so
+ * they go through as attributes and are validated exactly as an SDK caller's
+ * are. A filter policy and a redrive policy are written as objects in a
+ * template and set as JSON strings through the API. A real property simulated
+ * SNS does not model is recorded against the Resource, and the subscription is
+ * created without it.
  */
 export class SimCfnSnsSubscriptionProperties {
   private readonly resource: SimCfnResource;
@@ -89,9 +90,9 @@ export class SimCfnSnsSubscriptionProperties {
   /**
    * Whether a property is handed to Subscribe as an attribute.
    *
-   * The properties naming the subscription itself are not. Anything else with
-   * no attribute behind it is refused, rather than deployed as a subscription
-   * quietly missing whatever it asked for.
+   * The properties naming the subscription itself are not, and neither is one
+   * simulated SNS does not model, which is recorded as it is reached. Anything
+   * else is refused as a property AWS::SNS::Subscription does not have.
    */
   private isAttributeProperty(name: string): boolean {
     if (subscriptionPropertyNames.has(name)) {
@@ -105,10 +106,13 @@ export class SimCfnSnsSubscriptionProperties {
     const unsimulatedReason = unsimulatedPropertyReasons.get(name);
 
     if (unsimulatedReason !== undefined) {
-      throw this.propertyError(
+      this.resource.ignoreProperty(
+        name,
         `${name} is a real ${snsSubscriptionResourceType} property simulated ` +
           `SNS does not act on: ${unsimulatedReason}`,
       );
+
+      return false;
     }
 
     throw this.propertyError(

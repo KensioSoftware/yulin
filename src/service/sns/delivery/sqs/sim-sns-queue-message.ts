@@ -1,4 +1,6 @@
 import type { SimSendMessageCommand } from "../../../sqs/command/message/send.command.js";
+import { isSimSnsFifoName } from "../../topic/sim-sns-topic-name.js";
+import { simSnsDeliveredAttributes } from "../sim-sns-delivered-attributes.js";
 import type { SimSnsDeliveryRequest } from "../sim-sns-delivery.js";
 import { SimSnsEnvelope } from "../sim-sns-envelope.js";
 
@@ -28,17 +30,48 @@ export class SimSnsQueueMessage {
   sendMessageInput(queueUrl: string): SimSendMessageCommand["input"] {
     const { subscription, message, notification } = this.request;
 
+    const ordering = this.orderingFor(queueUrl);
+
     if (subscription.attributes.rawMessageDelivery) {
       return {
         QueueUrl: queueUrl,
         MessageBody: message.body.value,
-        MessageAttributes: message.attributes.asSqsAttributes(),
+        MessageAttributes: simSnsDeliveredAttributes(message).asSqsAttributes(),
+        ...ordering,
       };
     }
 
     return {
       QueueUrl: queueUrl,
       MessageBody: new SimSnsEnvelope({ notification }).body,
+      ...ordering,
     };
+  }
+
+  /**
+   * What the queue is told about the message's order.
+   *
+   * A FIFO queue takes the group and the deduplication id the topic had. A
+   * standard queue takes the group of a message from a standard topic, for
+   * fair queueing. A FIFO topic passes it neither.
+   */
+  private orderingFor(
+    queueUrl: string,
+  ): Pick<
+    SimSendMessageCommand["input"],
+    "MessageGroupId" | "MessageDeduplicationId"
+  > {
+    const { messageGroupId, deduplicationId } = this.request.message.ordering;
+
+    if (isSimSnsFifoName(queueUrl)) {
+      return {
+        MessageGroupId: messageGroupId,
+        MessageDeduplicationId: deduplicationId,
+      };
+    }
+
+    return deduplicationId === undefined
+      ? { MessageGroupId: messageGroupId }
+      : {};
   }
 }

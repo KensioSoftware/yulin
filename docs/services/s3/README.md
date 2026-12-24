@@ -2212,8 +2212,7 @@ error from `backgroundTasksComplete()` naming the Bucket.
   notify, and no shared background scheduler for `backgroundTasksComplete()` to drain. Reach
   simulated S3 through `SimAws` instead.
 - `Managed: false` on a `Custom::S3BucketNotifications` resource is refused outright.
-- A FIFO queue destination is refused by name, as real S3 refuses one. A FIFO topic destination is
-  refused the same way, and simulated SNS has no FIFO topics.
+- A FIFO queue or FIFO topic destination is refused by name, as real S3 refuses one.
 - The KMS key policy statement CDK's `SqsDestination` writes for an encrypted queue is ignored.
   Queue encryption is left out.
 - `mountBucketFilesystem(...)` replaces the storage with the directory, and a file written there by

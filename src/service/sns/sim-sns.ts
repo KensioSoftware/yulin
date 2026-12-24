@@ -50,8 +50,6 @@ interface SimSnsProperties {
  * Topics are scoped to an account and region, as they are on real AWS: a topic
  * name is unique within one of those scopes, and the ARN a request reaches a
  * topic by names the region.
- *
- * Only standard topics are simulated. FIFO topics are not.
  */
 export class SimSns extends SimSnsSms {
   private readonly topics: SimSnsTopicStore;
@@ -103,9 +101,8 @@ export class SimSns extends SimSnsSms {
   /**
    * The certificate a delivered message's `SigningCertURL` names.
    *
-   * The URL cannot be fetched, because simulated SNS is not served over HTTP,
-   * so this is how a verifier gets at the certificate to check a signature
-   * with. A URL this scope did not issue answers with nothing.
+   * The URL names a reserved host and cannot be fetched. This is how a verifier
+   * gets the certificate to check a signature with. A URL this scope did not issue answers with nothing.
    */
   signingCertificate(signingCertUrl: string): string | undefined {
     return this.commands.signer.certificateFor(signingCertUrl);

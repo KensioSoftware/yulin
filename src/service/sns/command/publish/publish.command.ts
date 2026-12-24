@@ -34,6 +34,10 @@ export interface SimPublishCommandInput extends SimSnsPublishedFields {
 
 export interface SimPublishCommandOutput {
   readonly MessageId?: string | undefined;
+
+  /** The place a FIFO topic gave the message. */
+  readonly SequenceNumber?: string | undefined;
+
   readonly $metadata: SimResponseMetadata;
 }
 
@@ -63,6 +67,7 @@ export interface SimPublishBatchCommandInput {
 export interface SimSnsPublishBatchResultEntry {
   readonly Id: string;
   readonly MessageId: string;
+  readonly SequenceNumber?: string | undefined;
 }
 
 /**

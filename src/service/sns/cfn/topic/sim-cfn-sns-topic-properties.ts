@@ -16,7 +16,7 @@ import {
   attributePropertyNames,
   topicNamePropertyName,
   topicSubscriptionPropertyName,
-  topicTagsPropertyName,
+  templateOnlyPropertyNames,
   unsimulatedPropertyReasons,
 } from "./sim-cfn-sns-topic-property-names.js";
 
@@ -29,12 +29,9 @@ interface SimCfnSnsTopicPropertiesProperties {
  * Reads AWS::SNS::Topic CloudFormation properties into the shape CreateTopic
  * takes.
  *
- * Most of what a template can say about a topic is a topic attribute of the
- * same name, so those are passed straight through and simulated SNS decides
- * what it will take. A property that is not an attribute, and that this
- * simulation gives no behaviour to, is refused here instead. Refusing rather
- * than dropping is the point: a topic deployed without its data protection
- * policy looks protected to the template that wrote it and redacts nothing.
+ * A property naming a simulated topic attribute is passed straight through for
+ * simulated SNS to validate. A real property simulated SNS does not model is
+ * recorded against the Resource, and the topic is created without it.
  */
 export class SimCfnSnsTopicProperties {
   private readonly resource: SimCfnResource;
@@ -55,9 +52,12 @@ export class SimCfnSnsTopicProperties {
     const name = this.properties.get(topicNamePropertyName);
 
     if (name === undefined) {
+      const { FifoTopic: fifoTopic } = this.attributes();
+
       return new SimCfnSnsTopicName({
         stackName: this.resource.stackName,
         logicalId: this.resource.logicalId,
+        fifo: fifoTopic === "true",
       }).value;
     }
 
@@ -71,12 +71,6 @@ export class SimCfnSnsTopicProperties {
   /**
    * The topic attributes the template sets, in the string form CreateTopic
    * takes them in.
-   *
-   * The ones simulated SNS gives no behaviour to are passed on with the rest,
-   * because refusing them is SNS's own answer and it already carries the reason
-   * each one is missing. `FifoTopic` is the one that matters most: only
-   * standard topics are simulated, and a topic that appeared to accept the
-   * property would be a standard topic a test believed was ordered.
    */
   attributes(): SimSnsTopicAttributeInput {
     return Object.fromEntries(
@@ -100,19 +94,13 @@ export class SimCfnSnsTopicProperties {
   /**
    * Whether a property is handed to CreateTopic as an attribute.
    *
-   * The three properties the CloudFormation layer reads itself are not. The
-   * rest are refused as they are reached: the ones with a reason of their own with that reason, and
-   * anything else as a property AWS::SNS::Topic does not have, which is how
-   * real CloudFormation answers one too.
+   * The three properties the CloudFormation layer reads itself are not, and
+   * neither is one simulated SNS does not model, which is recorded as it is
+   * reached. Anything else is refused as a property AWS::SNS::Topic does not
+   * have, as real CloudFormation refuses it.
    */
   private isAttributeProperty(name: string): boolean {
-    if (
-      [
-        topicNamePropertyName,
-        topicSubscriptionPropertyName,
-        topicTagsPropertyName,
-      ].includes(name)
-    ) {
+    if (templateOnlyPropertyNames.has(name)) {
       return false;
     }
 
@@ -123,10 +111,13 @@ export class SimCfnSnsTopicProperties {
     const unsimulatedReason = unsimulatedPropertyReasons.get(name);
 
     if (unsimulatedReason !== undefined) {
-      throw this.propertyError(
+      this.resource.ignoreProperty(
+        name,
         `${name} is a real ${snsTopicResourceType} property simulated SNS ` +
           `does not act on: ${unsimulatedReason}`,
       );
+
+      return false;
     }
 
     throw this.propertyError(

@@ -1,4 +1,7 @@
-import { SimSnsError } from "../error/sim-sns.error.js";
+import {
+  SimSnsError,
+  SimSnsUnsimulatedInputException,
+} from "../error/sim-sns.error.js";
 
 /**
  * Build the error a Resource of a simulated SNS type is refused with.
@@ -27,10 +30,14 @@ export function simCfnSnsResourceError(
  * Every Resource type here goes through the ordinary SNS commands, so what a
  * template may ask for is decided once, by simulated SNS, rather than again in
  * the CloudFormation layer. What that leaves out is where the request came
- * from: a deployment failing with `The topic attribute FifoTopic is not
- * simulated` says nothing about which Resource asked for it. Only SNS's own
+ * from: a deployment failing with `Invalid parameter: Topic Name`
+ * says nothing about which Resource asked for it. Only SNS's own
  * errors are renamed, so a refusal the CloudFormation layer decided keeps the
  * wording it was written with.
+ *
+ * A request real SNS would take and this simulation does not, such as a
+ * subscription over `email`, reads as unsupported. Sim CloudFormation records
+ * that Resource as skipped and deploys the rest of the Stack.
  */
 export async function simCfnSnsResourceCreation<T>(
   resourceType: string,
@@ -40,6 +47,14 @@ export async function simCfnSnsResourceCreation<T>(
   try {
     return await create();
   } catch (error) {
+    if (error instanceof SimSnsUnsimulatedInputException) {
+      throw new TypeError(
+        `Unsupported sim SNS CloudFormation Resource ${resourceType} ` +
+          `${logicalId}: ${error.message}`,
+        { cause: error },
+      );
+    }
+
     if (error instanceof SimSnsError) {
       throw simCfnSnsResourceError(
         resourceType,

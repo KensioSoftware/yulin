@@ -5,47 +5,14 @@ import {
   simSnsFilterPolicyRefusal,
 } from "../sim-sns-filter-refusals.js";
 import type { SimSnsFilterValue } from "../sim-sns-filter-value.js";
-import {
-  SimSnsEqualsIgnoreCaseMatch,
-  simSnsEqualsIgnoreCaseOperator,
-} from "./sim-sns-equals-ignore-case-match.js";
 import { SimSnsExactMatch } from "./sim-sns-exact-match.js";
+import { simSnsExcludableMatches } from "./sim-sns-excludable-matches.js";
 import { SimSnsFilterMatch } from "./sim-sns-filter-match.js";
-import {
-  SimSnsPrefixMatch,
-  simSnsPrefixOperator,
-} from "./sim-sns-prefix-match.js";
-import {
-  SimSnsSuffixMatch,
-  simSnsSuffixOperator,
-} from "./sim-sns-suffix-match.js";
 
 /**
  * The operator name real SNS gives this match.
  */
 export const simSnsAnythingButOperator = "anything-but";
-
-/**
- * The operators real SNS lets a policy write inside `anything-but`.
- *
- * These are the string matches, which is what excluding by shape rather than by
- * value needs. `numeric` and `exists` are not among them, and neither is a
- * second `anything-but`.
- */
-const excludable = new Map<string, (operand: JSONValue) => SimSnsFilterMatch>([
-  [
-    simSnsPrefixOperator,
-    (operand): SimSnsFilterMatch => SimSnsPrefixMatch.of(operand),
-  ],
-  [
-    simSnsSuffixOperator,
-    (operand): SimSnsFilterMatch => SimSnsSuffixMatch.of(operand),
-  ],
-  [
-    simSnsEqualsIgnoreCaseOperator,
-    (operand): SimSnsFilterMatch => SimSnsEqualsIgnoreCaseMatch.of(operand),
-  ],
-]);
 
 /**
  * Read what an `anything-but` excludes, whichever form it was written in.
@@ -63,12 +30,12 @@ function excluded(operand: JSONValue): readonly SimSnsFilterMatch[] {
   }
 
   const { name, operand: excludes } = filterPolicyOperator(operand);
-  const inner = excludable.get(name);
+  const inner = simSnsExcludableMatches.get(name);
 
   if (inner === undefined) {
     throw simSnsFilterPolicyRefusal(
-      `anything-but takes a value, a list of values, or a prefix, suffix or ` +
-        `equals-ignore-case match, and this one takes ${name}`,
+      `anything-but takes a value, a list of values, or a prefix, suffix, ` +
+        `wildcard or equals-ignore-case match, and this one takes ${name}`,
     );
   }
 

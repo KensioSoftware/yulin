@@ -19,46 +19,48 @@ export const topicSubscriptionPropertyName = "Subscription";
 export const topicTagsPropertyName = "Tags";
 
 /**
+ * The properties read by the CloudFormation layer itself.
+ */
+export const templateOnlyPropertyNames: ReadonlySet<string> = new Set([
+  topicNamePropertyName,
+  topicSubscriptionPropertyName,
+  topicTagsPropertyName,
+]);
+
+/**
  * The AWS::SNS::Topic properties carrying a topic attribute of the same name.
  *
  * CloudFormation names these exactly as the SNS API names the attributes, so
- * they are handed to CreateTopic rather than read here. Simulated SNS takes
- * `DisplayName` and refuses the rest by name with the reason each one is
- * missing, which is the same refusal an SDK caller setting the attribute gets.
- * Keeping that decision in one place is what stops a template quietly accepting
- * something the SDK path would not.
+ * they are handed to CreateTopic, which validates them as it does an SDK
+ * caller's.
  */
 export const attributePropertyNames: ReadonlySet<string> = new Set([
-  "ArchivePolicy",
   "ContentBasedDeduplication",
   "DisplayName",
   "FifoThroughputScope",
   "FifoTopic",
-  "KmsMasterKeyId",
-  "SignatureVersion",
-  "TracingConfig",
 ]);
 
 /**
- * The real AWS::SNS::Topic properties this simulation has no behaviour for and
- * no single topic attribute to hand them to.
- *
- * The rest of the unsimulated properties are attributes of the same name, so
- * SNS refuses those itself. These three are not: two are inputs of their own on
- * a CreateTopic request, and `DeliveryStatusLogging` is a list that would
- * become fifteen separate attributes.
+ * The real AWS::SNS::Topic properties simulated SNS does not model, with what
+ * is missing from a topic deployed without each of them.
  */
 export const unsimulatedPropertyReasons: ReadonlyMap<string, string> = new Map([
+  ["ArchivePolicy", "message archiving and replay are not simulated"],
   [
     "DataProtectionPolicy",
-    "data protection policies are not simulated, so a topic deployed with one " +
-      "would redact nothing while a test believed it was protecting the " +
-      "messages going through the topic",
+    "data protection policies are not simulated, and the topic redacts nothing",
   ],
   [
     "DeliveryStatusLogging",
-    "delivery status logging writes to CloudWatch Logs, which is not simulated",
+    "simulated SNS writes no delivery status to CloudWatch Logs",
   ],
+  ["KmsMasterKeyId", "simulated SNS does not encrypt messages"],
+  [
+    "SignatureVersion",
+    "every message is signed with signature version 1, the AWS default",
+  ],
+  ["TracingConfig", "X-Ray tracing is not simulated"],
 ]);
 
 /**

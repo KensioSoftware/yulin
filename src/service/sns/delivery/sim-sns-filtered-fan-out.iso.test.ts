@@ -16,10 +16,8 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { simSnsSubscribedFunction } from "../../../../test/sns/function-fixture.js";
-import {
-  simSnsDeliveredMessage,
-  simSnsQueuePolicy,
-} from "../../../../test/sns/subscription-fixture.js";
+import { simSnsQueuePolicy } from "../../../../test/sns/queue-fixture.js";
+import { simSnsDeliveredMessage } from "../../../../test/sns/subscription-fixture.js";
 import { simAwsWithTopic } from "../../../../test/sns/topic-fixture.js";
 import type { SimAws } from "../../aws/sim-aws.js";
 

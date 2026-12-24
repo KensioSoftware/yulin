@@ -8,6 +8,7 @@ import {
   requireSimSnsSubscriptionEndpoint,
   type SimSnsSubscriptionEndpoint,
 } from "./sim-sns-subscription-endpoint.js";
+import { assertSimSnsTopicReaches } from "./sim-sns-subscription-type-rules.js";
 import type { SimSnsSubscriptionProtocol } from "./sim-sns-subscription-protocol.js";
 
 const subscriptionArnAttributeName = "SubscriptionArn";
@@ -90,17 +91,20 @@ export class SimSnsSubscription {
    * and a permission taken away after subscribing stops delivery.
    */
   static of(input: SimSnsSubscriptionInput): SimSnsSubscription {
-    const arn = SimSnsSubscriptionArn.forTopic(input.topicArn);
+    const endpoint = requireSimSnsSubscriptionEndpoint(
+      input.protocol,
+      input.endpoint,
+    );
+
+    assertSimSnsTopicReaches({ ...input, endpoint: endpoint.value });
+    input.attributes.redrivePolicy?.assertServes(input);
 
     return new this({
-      arn,
+      arn: SimSnsSubscriptionArn.forTopic(input.topicArn),
       topicArn: input.topicArn,
       topicName: input.topicName,
       protocol: input.protocol,
-      endpoint: requireSimSnsSubscriptionEndpoint(
-        input.protocol,
-        input.endpoint,
-      ),
+      endpoint,
       owner: input.owner,
       attributes: input.attributes,
     });
@@ -132,7 +136,10 @@ export class SimSnsSubscription {
    * take.
    */
   applyAttributes(requested: SimSnsSubscriptionAttributeInput): void {
-    this.held = this.held.with(requested);
+    const changed = this.held.with(requested);
+
+    changed.redrivePolicy?.assertServes(this);
+    this.held = changed;
   }
 
   /**

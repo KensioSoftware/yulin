@@ -1,4 +1,5 @@
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
+import type { SimSnsPublishedMessage } from "../message/sim-sns-published-message.js";
 import type { SimSnsSubscriptionCounts } from "../subscription/sim-sns-subscription-store.js";
 import { SimSnsTopicArn } from "./sim-sns-topic-arn.js";
 import type {
@@ -6,6 +7,10 @@ import type {
   SimSnsTopicAttributes,
 } from "./sim-sns-topic-attributes.js";
 import type { SimSnsTopicName } from "./sim-sns-topic-name.js";
+import {
+  type SimSnsAcceptedPublish,
+  SimSnsTopicIntake,
+} from "./sim-sns-topic-intake.js";
 import { SimSnsTopicTags } from "./sim-sns-topic-tags.js";
 
 /**
@@ -43,11 +48,12 @@ interface SimSnsTopicProperties {
 }
 
 /**
- * One simulated standard topic.
+ * One simulated topic.
  *
  * A topic holds almost nothing: its name, the ARN that name implies, and the
  * attributes a request has set. Publishing to it changes none of that, because
- * a topic keeps no messages. What a message reaches is the topic's
+ * a topic keeps no messages. A FIFO topic remembers the deduplication ids of
+ * the last five minutes. What a message reaches is the topic's
  * subscriptions, and those are held in their own store rather than here, since
  * an Unsubscribe reaches one by ARN without naming a topic at all.
  */
@@ -66,6 +72,7 @@ export class SimSnsTopic {
    */
   public readonly tags: SimSnsTopicTags;
 
+  private readonly intake = new SimSnsTopicIntake();
   private held: SimSnsTopicAttributes;
 
   constructor(properties: SimSnsTopicProperties) {
@@ -92,6 +99,16 @@ export class SimSnsTopic {
    */
   applyAttributes(requested: SimSnsTopicAttributeInput): void {
     this.held = this.held.with(requested);
+  }
+
+  /**
+   * Take in a message published to this topic.
+   */
+  accept(
+    message: SimSnsPublishedMessage,
+    instant: Date,
+  ): SimSnsAcceptedPublish {
+    return this.intake.accept(message, instant);
   }
 
   /**
