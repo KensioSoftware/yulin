@@ -3,6 +3,7 @@ import { SimSnsSubscriptionAttributes } from "../../subscription/sim-sns-subscri
 import { requireSimSnsProtocol } from "../../subscription/sim-sns-subscription-protocol.js";
 import type { SimSnsSubscriptionStore } from "../../subscription/sim-sns-subscription-store.js";
 import type { SimSnsTopic } from "../../topic/sim-sns-topic.js";
+import { simSnsSubscribeOptions } from "../authorize/sim-sns-subscribe-conditions.js";
 import type { SimSnsRequestOptions } from "../sim-sns-request-options.js";
 import type { SimSnsTopicAccess } from "../topic/sim-sns-topic-access.js";
 import type { SimSnsSubscriptionAccess } from "./sim-sns-subscription-access.js";
@@ -48,7 +49,7 @@ export class SimSnsSubscriptionCommands {
     const { topic, caller } = this.topicAccess.requireByArnForCaller(
       "sns:Subscribe",
       command.input.TopicArn,
-      options,
+      simSnsSubscribeOptions(command.input, options),
     );
 
     // The attributes are read whether or not they end up applied, so a

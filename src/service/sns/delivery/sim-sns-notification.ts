@@ -6,6 +6,7 @@ import type {
   SimSnsSignatureFields,
 } from "../signature/sim-sns-message-signer.js";
 import type { SimSnsSubscription } from "../subscription/sim-sns-subscription.js";
+import { simSnsDeliveredAttributes } from "./sim-sns-delivered-attributes.js";
 import { simSnsCanonicalMessage } from "./sim-sns-canonical-message.js";
 
 /**
@@ -28,6 +29,10 @@ const notificationType = "Notification";
 export interface SimSnsNotificationFields {
   readonly type: string;
   readonly messageId: string;
+
+  /** The place a FIFO topic gave the message, absent for a standard topic. */
+  readonly sequenceNumber: string | undefined;
+
   readonly topicArn: string;
   readonly subject: string | undefined;
   readonly message: string;
@@ -79,7 +84,7 @@ export class SimSnsNotification {
   }
 
   private build(): SimSnsNotificationFields {
-    const attributes = this.message.attributes;
+    const attributes = simSnsDeliveredAttributes(this.message);
     const subject = this.message.subject?.value;
     const timestamp = this.message.publishedAt.toISOString();
     const topicArn = this.subscription.topicArn;
@@ -89,6 +94,7 @@ export class SimSnsNotification {
     return {
       type: notificationType,
       messageId,
+      sequenceNumber: this.message.ordering.sequenceNumber,
       topicArn,
       subject,
       message,

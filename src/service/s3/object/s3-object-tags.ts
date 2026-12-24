@@ -5,6 +5,12 @@ import { SimS3InvalidTag } from "../error/sim-s3.error.js";
  */
 const simS3MaxObjectTags = 10;
 
+/** The most UTF-16 code units real S3 takes in a tag key. */
+const simS3MaxTagKeyLength = 128;
+
+/** The most UTF-16 code units real S3 takes in a tag value. */
+const simS3MaxTagValueLength = 256;
+
 /**
  * One tag on an Object, in the form a request states it and a read hands it
  * back.
@@ -88,10 +94,17 @@ export class SimS3ObjectTagSet {
         );
       }
 
-      held.set(key, tag.Value ?? "");
+      const value = tag.Value ?? "";
+      requireTagLength(key, value, context);
+      held.set(key, value);
     }
 
     return new SimS3ObjectTagSet(held);
+  }
+
+  /** Whether this set holds no tags. */
+  get isEmpty(): boolean {
+    return this.held.size === 0;
   }
 
   /**
@@ -113,5 +126,24 @@ export class SimS3ObjectTagSet {
    */
   has(key: string, value: string): boolean {
     return this.held.get(key) === value;
+  }
+}
+
+/**
+ * Refuse a tag longer than real S3 holds.
+ */
+function requireTagLength(key: string, value: string, context: string): void {
+  if (key.length > simS3MaxTagKeyLength) {
+    throw new SimS3InvalidTag(
+      `A tag key of ${context} is ${key.length} characters long. S3 takes at ` +
+        `most ${simS3MaxTagKeyLength}.`,
+    );
+  }
+
+  if (value.length > simS3MaxTagValueLength) {
+    throw new SimS3InvalidTag(
+      `The value of the tag ${key} of ${context} is ${value.length} ` +
+        `characters long. S3 takes at most ${simS3MaxTagValueLength}.`,
+    );
   }
 }

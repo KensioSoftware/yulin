@@ -45,7 +45,11 @@ export class CreateMultipartUploadCommandHandler implements CommandHandler<
     assertDefined(Bucket, "CreateMultipartUploadCommand.input.Bucket");
     assertDefined(Key, "CreateMultipartUploadCommand.input.Key");
 
-    const { bucket } = await this.access.reach(Bucket, Key, options);
+    const tags = simS3WriteTags(command.input, "CreateMultipartUploadCommand");
+    const { bucket } = await this.access.reach(Bucket, Key, options, {
+      input: command.input,
+      tags,
+    });
 
     const storageClass = simS3WriteStorageClass(
       command.input,
@@ -55,7 +59,7 @@ export class CreateMultipartUploadCommandHandler implements CommandHandler<
     const upload = bucket.getMultipartUploads().start({
       key: Key,
       metadata: simS3WriteMetadata(command.input),
-      tags: simS3WriteTags(command.input, "CreateMultipartUploadCommand"),
+      tags,
       initiated: this.access.now(),
       ...(storageClass !== undefined && { storageClass }),
       serverSideEncryption: simS3WriteEncryption(

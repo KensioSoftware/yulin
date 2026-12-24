@@ -5,6 +5,9 @@ const maximumNameLength = 256;
 interface SimCfnSnsTopicNameProperties {
   readonly stackName: string | undefined;
   readonly logicalId: string;
+
+  /** Whether the topic is a FIFO topic, whose name has to end in `.fifo`. */
+  readonly fifo: boolean;
 }
 
 /**
@@ -17,12 +20,14 @@ interface SimCfnSnsTopicNameProperties {
  */
 export class SimCfnSnsTopicName {
   private readonly generated: SimCfnGeneratedResourceName;
+  private readonly suffix: string;
 
   constructor(properties: SimCfnSnsTopicNameProperties) {
+    this.suffix = properties.fifo ? ".fifo" : "";
     this.generated = new SimCfnGeneratedResourceName({
       stackName: properties.stackName,
       logicalId: properties.logicalId,
-      maximumLength: maximumNameLength,
+      maximumLength: maximumNameLength - this.suffix.length,
     });
   }
 
@@ -30,6 +35,6 @@ export class SimCfnSnsTopicName {
    * The generated topic name.
    */
   get value(): string {
-    return this.generated.value;
+    return this.generated.value + this.suffix;
   }
 }

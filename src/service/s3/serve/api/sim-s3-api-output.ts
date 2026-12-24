@@ -1,7 +1,7 @@
+import { notificationConfigurationXml } from "./sim-s3-api-notification-output.js";
 import {
   deleteResultXml,
   encryptionConfigurationXml,
-  notificationConfigurationXml,
   publicAccessBlockXml,
 } from "./sim-s3-api-configuration-output.js";
 import {

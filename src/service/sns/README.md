@@ -1,6 +1,6 @@
 # Simulated SNS implementation
 
-This directory contains the simulated SNS service implementation. Standard topics only.
+This directory contains the simulated SNS service implementation, for standard and FIFO topics.
 
 A topic holds almost nothing. Its name, the ARN that name implies, and the attributes a request has
 set are the whole of it, because real SNS keeps no messages: a publish is handed to the topic's
@@ -32,8 +32,13 @@ with the subscription id added as a seventh part, and reading one as a topic ARN
 that is not being named.
 
 `SimSnsTopicName` holds the name rules real SNS holds: up to 256 characters of alphanumerics,
-hyphens and underscores. A name ending in `.fifo` is refused, since only standard topics are
-simulated and a FIFO topic is named that way.
+hyphens and underscores, with a `.fifo` suffix on a FIFO topic. `sim-sns-topic-kind.ts` decides which
+kind a `CreateTopic` request asks for, and refuses a suffix and a `FifoTopic` attribute that disagree.
+
+`SimSnsFifoTopicAttributes` holds the settings only a FIFO topic has. `SimSnsTopicIntake` applies them
+as a message is published, dropping a duplicate and numbering the rest. It uses the deduplication
+window and sequence numbers of simulated SQS, whose FIFO rules are the same. `SimSnsDeliveryOrder`
+holds back each delivery to a subscription until the one before it is done.
 
 `SimSnsTopicAttributes` holds the two attributes this simulation gives behaviour to, the display name
 and the policy. Applying a request makes a new set rather than changing the one the topic holds, so a
@@ -155,9 +160,7 @@ the negation of the matches inside it rather than an operator of its own, which 
 `anything-but` with a `prefix` in it work without a second implementation of `prefix`.
 
 `sim-sns-filter-matches.ts` reads one match condition, and `sim-sns-filter-operators.ts` is the
-operator table it reads with. `cidr` is refused there by name: it is the one operator real SNS has
-that this does not, and a policy holding it would otherwise be accepted and then match nothing, which
-looks exactly like filtering that worked.
+operator table it reads with. An operator missing from the table is refused when the policy is set.
 
 ## Message model
 
@@ -456,19 +459,16 @@ here, it does not make another Account's topics reachable through this one.
 - The certificate is minimal: a version, a serial number derived from the key, one common name as
   both issuer and subject, a validity window fixed at 2000 to 2049, and the public key. There are no
   extensions, because nothing verifying an SNS message looks at any.
-- Delivery retry policies, subscription dead-letter queues and delivery status logging are not
-  simulated, so a delivery that fails is recorded once rather than retried.
-- The `cidr` filter policy operator is not simulated, and is refused when the policy is set.
+- Delivery retry policies and delivery status logging are not simulated. A delivery that fails is
+  recorded and sent to the subscription's dead-letter queue at once. `SimSnsDeliveries` does both.
 - An `$or` real SNS would read as an ordinary attribute name, because it holds fewer than two objects
   or names a reserved keyword, is refused when the policy is set rather than matched as that
   attribute.
 - A filter policy is reported back as the string it was set with, rather than the re-serialised
   document real SNS answers with.
-- Delivery retry policies, dead-letter queues and replay are not simulated, so `DeliveryPolicy`,
-  `RedrivePolicy`, `SubscriptionRoleArn` and `ReplayPolicy` are refused.
+- The `DeliveryPolicy`, `SubscriptionRoleArn` and `ReplayPolicy` subscription attributes are refused.
 - `Unsubscribe` of an ARN naming no subscription is a `NotFoundException`, which is the error real
   SNS documents for it.
-- A topic name ending in `.fifo` is refused, as are `FifoTopic` and the other FIFO attributes.
 - Message attributes are counted against the 256 KB publish limit alongside the body, as real SNS
   counts them. The exact accounting AWS uses for one attribute is not documented, so this counts the
   bytes of the name, the data type and the value.
@@ -482,17 +482,13 @@ here, it does not make another Account's topics reachable through this one.
   protocol simulated needs a confirmation.
 - Data protection policies and encryption are refused rather than ignored, whether by
   `CreateTopic` or by `SetTopicAttributes`.
-- `MessageStructure` is refused, because a `json` structure picks a different body per protocol and
-  picking one is not simulated.
 - Publishing to a `TargetArn` is refused, since mobile application endpoints are not simulated. A
   publish reaches a topic or a phone number, and one naming both is refused.
 - An SMS is recorded and never delivered. Message part splitting, delivery receipts, pricing and
   throughput limits are all absent, and so is the SMS sandbox. `AWS.SNS.SMS.MaxPrice` and the other
   reserved attributes with behaviour behind them are refused rather than recorded.
-- `AddPermission` and `RemovePermission`, which are shorthands for writing one statement of the topic
-  policy, are not implemented. The policy is set through the `Policy` attribute only.
-- A CloudFormation property with no simulated behaviour fails the Resource rather than being recorded
-  and stepped over, which is what simulated SQS does with most of its own. SNS refuses these to an
-  SDK caller too, and going through the commands is what keeps the two answers the same.
+- A real CloudFormation property with no simulated behaviour is recorded against the Resource, which is
+  created without it. A subscription over a protocol that is not simulated is skipped. An SDK caller
+  is refused in both cases.
 
 The full list is in [docs/services/sns](../../../docs/services/sns/).

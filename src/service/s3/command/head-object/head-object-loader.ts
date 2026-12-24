@@ -1,7 +1,7 @@
-import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
+import { SimS3NotFound } from "../../error/sim-s3.error.js";
 import { simS3QuotedETag } from "../../object/s3-object-etag.js";
 import { simS3ObjectStorageReport } from "../../object/s3-object-storage-report.js";
-import { simS3ReadObjectVersion } from "../object/sim-s3-read-object-version.js";
+import type { SimS3ReadObjectVersion } from "../object/sim-s3-read-object-version.js";
 import { simS3RequireReadPrecondition } from "../object/sim-s3-read-precondition.js";
 import type {
   SimHeadObjectCommandInput,
@@ -11,24 +11,21 @@ import type {
 /**
  * Describes an authorized S3 Object without reading it out.
  *
- * The command handler authorizes before calling this, which is what keeps a
- * denied caller from learning whether a key exists. What comes back is what a
- * read would have said about the Object, with the length it would have sent in
- * place of the body itself.
+ * The command handler reads the Object and authorizes the caller before calling
+ * this. What comes back is what a read would have said about the Object, with
+ * the length it would have sent in place of the body itself.
  */
 export class HeadObjectLoader {
   /**
-   * Describe an Object in the resolved Bucket, or answer `undefined` where the
-   * key holds nothing.
+   * Describe what was read, or refuse a key that held nothing or an Object
+   * failing a condition the request stated.
    */
-  async describe(
-    bucket: SimS3Bucket,
-    key: string,
+  describe(
+    read: SimS3ReadObjectVersion | undefined,
     request: SimHeadObjectCommandInput,
-  ): Promise<SimHeadObjectCommandOutput | undefined> {
-    const read = await simS3ReadObjectVersion(bucket, key, request.VersionId);
+  ): SimHeadObjectCommandOutput {
     if (read === undefined) {
-      return undefined;
+      throw new SimS3NotFound(`No S3 Object named ${request.Key}`);
     }
 
     const object = read.object;

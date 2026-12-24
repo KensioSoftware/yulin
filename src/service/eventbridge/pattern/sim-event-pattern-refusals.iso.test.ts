@@ -149,7 +149,7 @@ describe("EventBridge event pattern refusals", () => {
     // Then it is refused rather than kept and compared by reference, which
     // would exclude nothing and leave the rule matching everything.
     assertInstanceOf(error, SimEventBridgeInvalidEventPatternException);
-    assertStringIncludes(error.message, "excludes plain values");
+    assertStringIncludes(error.message, "excludes strings or numbers");
   });
 
   it("refuses a numeric condition with more than a range in it", async () => {

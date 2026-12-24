@@ -21,3 +21,13 @@ export function simS3EventPrincipalId(caller: SimAwsResolvedCaller): string {
 
   return "anonymous";
 }
+
+/**
+ * The requester an event on an event bus says caused it.
+ *
+ * Real S3 puts an Account id here, or the name of the AWS service that made
+ * the request.
+ */
+export function simS3EventRequester(caller: SimAwsResolvedCaller): string {
+  return caller.accountId ?? caller.service ?? "anonymous";
+}

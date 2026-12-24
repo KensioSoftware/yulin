@@ -1,11 +1,12 @@
 import type { SimS3NotificationConfigurationInput } from "../../command/put-bucket-notification-configuration/put-bucket-notification-configuration.command.js";
+import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import { SimS3EventBridgeNotification } from "./sim-s3-event-bridge-notification.js";
 import { SimS3LambdaNotification } from "./sim-s3-lambda-notification.js";
 import { SimS3NotificationConfiguration } from "./sim-s3-notification-configuration.js";
 import { simS3AssertNotificationIdsAreUnique } from "./sim-s3-notification-ids.js";
 import { simS3AssertNoNotificationOverlap } from "./sim-s3-notification-overlap.js";
 import { SimS3QueueNotification } from "./sim-s3-queue-notification.js";
 import { SimS3TopicNotification } from "./sim-s3-topic-notification.js";
-import { simS3RefuseUnsimulatedDestinations } from "./sim-s3-unsimulated-notification-destinations.js";
 
 /**
  * Reads a PutBucketNotificationConfiguration request into a Bucket's stored
@@ -24,12 +25,15 @@ import { simS3RefuseUnsimulatedDestinations } from "./sim-s3-unsimulated-notific
 export class SimS3NotificationConfigurationReader {
   /**
    * Read a whole notification configuration.
+   *
+   * An `EventBridgeConfiguration` has no members, so stating one is what turns
+   * EventBridge on and leaving it out is what turns it off. The scope is the
+   * Bucket's, whose default bus the events go to.
    */
   read(
     input: SimS3NotificationConfigurationInput,
+    scope: SimAwsAccountRegionScope,
   ): SimS3NotificationConfiguration {
-    simS3RefuseUnsimulatedDestinations(input);
-
     const configuration = new SimS3NotificationConfiguration({
       lambdaNotifications: (input.LambdaFunctionConfigurations ?? []).map(
         (entry) => SimS3LambdaNotification.fromInput(entry),
@@ -40,10 +44,13 @@ export class SimS3NotificationConfigurationReader {
       topicNotifications: (input.TopicConfigurations ?? []).map((entry) =>
         SimS3TopicNotification.fromInput(entry),
       ),
+      ...(input.EventBridgeConfiguration !== undefined && {
+        eventBridge: new SimS3EventBridgeNotification(scope),
+      }),
     });
 
-    simS3AssertNotificationIdsAreUnique(configuration.all);
-    simS3AssertNoNotificationOverlap(configuration.all);
+    simS3AssertNotificationIdsAreUnique(configuration.filtered);
+    simS3AssertNoNotificationOverlap(configuration.filtered);
 
     return configuration;
   }

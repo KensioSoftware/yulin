@@ -13,6 +13,11 @@ import type { SimFirehoseRequestOptions } from "./command/sim-firehose-request-o
 import { SimFirehoseCfnResourceFactory } from "./cfn/sim-firehose-cfn-resource-factory.js";
 import type { SimFirehoseDeliveryFailure } from "./delivery/sim-firehose-delivery-failures.js";
 import { SimFirehoseFailures } from "./failure/sim-firehose-failures.js";
+import {
+  type SimFirehoseFunctions,
+  SimFirehoseNoFunctions,
+} from "./processing/sim-firehose-functions.js";
+import type { SimFirehoseTransformationFailure } from "./processing/sim-firehose-transformation-failures.js";
 import type { SimFirehoseObjectDestination } from "./delivery/sim-firehose-object-writer.js";
 import {
   SimFirehoseNoRecordSource,
@@ -36,6 +41,14 @@ interface SimFirehoseProperties {
    * to read for a delivery stream created with a Kinesis source.
    */
   readonly kinesis?: SimFirehoseRecordSource;
+
+  /**
+   * The simulated Lambda a delivery stream transforms its records with.
+   *
+   * A SimFirehose built without one delivers records that needed transforming
+   * under the error output prefix.
+   */
+  readonly functions?: SimFirehoseFunctions;
 }
 
 /**
@@ -50,7 +63,8 @@ interface SimFirehoseProperties {
  * PutRecord and PutRecordBatch, wait in the buffer until it passes its size or
  * its interval, and leave as one S3 Object written as the delivery stream's
  * `RoleARN`. Advancing simulated time past the interval is what makes a test's
- * records land in the Bucket.
+ * records land in the Bucket. A destination can put its records through a
+ * Lambda function on the way.
  *
  * A delivery stream can read its records off a simulated Kinesis stream
  * instead, as the source `RoleARN`. It starts at the end of the stream, so
@@ -66,6 +80,8 @@ export class SimFirehose {
     new SimFirehoseFailures<SimFirehoseDeliveryFailure>();
   private readonly sourceFailures =
     new SimFirehoseFailures<SimFirehoseSourceFailure>();
+  private readonly transformationFailures =
+    new SimFirehoseFailures<SimFirehoseTransformationFailure>();
   private readonly commands: SimFirehoseCommands;
   private readonly background: BackgroundScheduler;
   private readonly sdkRouter = new SimFirehoseSdkCommandRouter(this);
@@ -78,6 +94,7 @@ export class SimFirehose {
       accountRegionScope = simAwsAccountRegionScopeFactory.make(),
       background = new BackgroundTasks(),
       kinesis = new SimFirehoseNoRecordSource(),
+      functions = new SimFirehoseNoFunctions(),
     } = properties;
 
     const iam = simIamInRegion(properties.iam, accountRegionScope.regionName);
@@ -87,8 +104,10 @@ export class SimFirehose {
       deliveryStreams: this.deliveryStreams,
       failures: this.failures,
       sourceFailures: this.sourceFailures,
+      transformationFailures: this.transformationFailures,
       s3: properties.s3,
       kinesis,
+      functions,
       iam,
       background,
       accountRegionScope,
@@ -129,6 +148,17 @@ export class SimFirehose {
     return this.sourceFailures.all;
   }
 
+  /**
+   * Get the batches of records a transformation function did not process,
+   * because it could not be invoked, threw, or answered with something Firehose
+   * could not read.
+   *
+   * The records are delivered under the error output prefix as well.
+   */
+  getTransformationFailures(): readonly SimFirehoseTransformationFailure[] {
+    return this.transformationFailures.all;
+  }
+
   /** Handle a CreateDeliveryStream Command from the SDK. */
   async createDeliveryStream(
     command: simFirehoseCommands.SimCreateDeliveryStreamCommand,
@@ -166,6 +196,42 @@ export class SimFirehose {
       command,
       options,
     );
+  }
+
+  /** Handle an UpdateDestination Command from the SDK. */
+  async updateDestination(
+    command: simFirehoseCommands.SimUpdateDestinationCommand,
+    options?: SimFirehoseRequestOptions,
+  ): Promise<simFirehoseCommands.SimUpdateDestinationCommandOutput> {
+    await this.background.sequence();
+    return this.commands.destinations.handle(command, options);
+  }
+
+  /** Handle a TagDeliveryStream Command from the SDK. */
+  async tagDeliveryStream(
+    command: simFirehoseCommands.SimTagDeliveryStreamCommand,
+    options?: SimFirehoseRequestOptions,
+  ): Promise<simFirehoseCommands.SimTagDeliveryStreamCommandOutput> {
+    await this.background.sequence();
+    return this.commands.tags.tag(command, options);
+  }
+
+  /** Handle an UntagDeliveryStream Command from the SDK. */
+  async untagDeliveryStream(
+    command: simFirehoseCommands.SimUntagDeliveryStreamCommand,
+    options?: SimFirehoseRequestOptions,
+  ): Promise<simFirehoseCommands.SimUntagDeliveryStreamCommandOutput> {
+    await this.background.sequence();
+    return this.commands.tags.untag(command, options);
+  }
+
+  /** Handle a ListTagsForDeliveryStream Command from the SDK. */
+  async listTagsForDeliveryStream(
+    command: simFirehoseCommands.SimListTagsForDeliveryStreamCommand,
+    options?: SimFirehoseRequestOptions,
+  ): Promise<simFirehoseCommands.SimListTagsForDeliveryStreamCommandOutput> {
+    await this.background.sequence();
+    return this.commands.tags.list(command, options);
   }
 
   /** Handle a PutRecord Command from the SDK. */

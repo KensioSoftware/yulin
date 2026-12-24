@@ -28,4 +28,11 @@ export class SimSnsMessageBody {
 
     return new this(value);
   }
+
+  /**
+   * The body a structured message has for one protocol, which may be empty.
+   */
+  static chosen(value: string): SimSnsMessageBody {
+    return new this(value);
+  }
 }

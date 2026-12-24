@@ -58,12 +58,12 @@ export class SimFirehosePutCommands {
 
     deliveryStream.source.requirePut("PutRecord", deliveryStream.name);
 
-    this.delivery.accept(
-      deliveryStream,
-      simFirehoseRecordData(command.input.Record),
-    );
+    const data = simFirehoseRecordData(command.input.Record);
+    const recordId = randomUUID();
 
-    return { $metadata: {}, RecordId: randomUUID(), Encrypted: false };
+    this.delivery.accept(deliveryStream, { recordId, data });
+
+    return { $metadata: {}, RecordId: recordId, Encrypted: false };
   }
 
   /**
@@ -89,8 +89,10 @@ export class SimFirehosePutCommands {
     const responses: SimFirehosePutRecordBatchResponseEntry[] = [];
 
     for (const record of data) {
-      this.delivery.accept(deliveryStream, record);
-      responses.push({ RecordId: randomUUID() });
+      const recordId = randomUUID();
+
+      this.delivery.accept(deliveryStream, { recordId, data: record });
+      responses.push({ RecordId: recordId });
     }
 
     return {

@@ -1,6 +1,12 @@
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
 import { simS3AuthorizeAction } from "../authorize/sim-s3-authorize-action.js";
+import { simS3StoredTagConditions } from "../authorize/sim-s3-tag-conditions.js";
+import { simS3HoldLookup } from "../object/sim-s3-held-lookup.js";
+import {
+  type SimS3ReadObjectVersion,
+  simS3ReadObjectVersion,
+} from "../object/sim-s3-read-object-version.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 
 interface GetObjectAuthorizerProperties {
@@ -24,22 +30,43 @@ export class GetObjectAuthorizer {
   }
 
   /**
-   * Ensure the caller may read the requested S3 Object, or the version of it
-   * the request named.
+   * Read an Object, or the version of it the request named, for a caller
+   * allowed to read it.
+   *
+   * The decision can depend on the Object's tags, and the lookup comes first.
+   * How it went is held until the caller is authorized. A denied caller cannot
+   * learn whether the Object exists, and an allowed one is answered with the
+   * Object the decision was made on.
+   *
+   * Answering `undefined` means the key holds nothing, and that the caller may
+   * be told so.
    */
-  authorize(
+  async read(
     bucket: SimS3Bucket,
     key: string,
     versionId: string | undefined,
     options?: SimS3RequestOptions,
-  ): void {
+  ): Promise<SimS3ReadObjectVersion | undefined> {
+    const lookup = await simS3HoldLookup(
+      async () => await simS3ReadObjectVersion(bucket, key, versionId),
+    );
+
     simS3AuthorizeAction({
       iam: this.iam,
       action: versionId === undefined ? "s3:GetObject" : "s3:GetObjectVersion",
       resource: `arn:aws:s3:::${bucket.bucketName}/${key}`,
       bucket,
       options,
+      conditions: simS3StoredTagConditions(lookup.found?.object.tags),
     });
+
+    const read = lookup.reveal();
+
+    if (read === undefined) {
+      this.authorizeMissingKey(bucket, options);
+    }
+
+    return read;
   }
 
   /**
@@ -49,7 +76,7 @@ export class GetObjectAuthorizer {
    * absence only to a caller holding `s3:ListBucket` on the Bucket. Everyone
    * else gets the same AccessDenied whether the key is there or not.
    */
-  authorizeMissingKey(
+  private authorizeMissingKey(
     bucket: SimS3Bucket,
     options?: SimS3RequestOptions,
   ): void {

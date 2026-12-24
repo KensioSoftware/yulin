@@ -54,9 +54,9 @@ attribute and reports none. The FIFO one holds `ContentBasedDeduplication`, `Ded
 `FifoThroughputLimit`. Callers read `fifo` off the attributes, and it is undefined for a
 standard queue.
 
-`SimSqsRedrivePolicy` and `SimSqsQueuePolicy` are held apart from the numeric attributes, because they
-are JSON documents and because a queue has neither until one is set. Both keep the string they were
-parsed from, so `GetQueueAttributes` reports back what was set rather than a re-serialised version of
+`SimSqsRedrivePolicy`, `SimSqsRedriveAllowPolicy` and `SimSqsQueuePolicy` are held apart from the
+numeric attributes, because they are JSON documents and because a queue has none of them until one is
+set. Each keeps the string it was parsed from, so `GetQueueAttributes` reports back what was set rather than a re-serialised version of
 it. `SimSqsQueuePolicy` validates through sim IAM's own `SimIamPolicyDocumentValidator`, so a queue
 policy is held to the same rules as any other policy document, and it is held to them when the
 attribute is set rather than when the policy is first evaluated.
@@ -189,14 +189,24 @@ started watching a queue whose messages were all in flight asks that rather than
 announcement that has already been made. A Lambda event source mapping is the one thing using either
 (see [the Lambda service README](../lambda/README.md)).
 
+## Message move tasks
+
+`redrive/` holds the tasks that drain a dead-letter queue. `SimSqsMessageMoveTask` schedules its first
+run in the background, and with a rate it schedules another on the simulation's clock a second later
+while there are messages left. `SimSqsMessageMoveDestinations` picks the queue for each message and
+authorizes `sqs:SendMessage` on it as the caller that started the task. It asks once before the task
+starts, and again for every message. `SimSqsMessageMoveTasks` holds the tasks by queue object, and a
+queue recreated under the same name therefore starts with none.
+
 ## Command handling
 
 AWS SDK-style operations are implemented under `command/`, grouped by the collaborators they share
 rather than one class per command, so the `SimSqs` facade stays a delegation:
 
 - `command/queue/` — `CreateQueue`, `GetQueueUrl`, `ListQueues`, `DeleteQueue`, the attribute
-  commands and `PurgeQueue`
+  commands, `PurgeQueue` and the permission commands
 - `command/message/` — the send, receive, delete and visibility commands
+- `command/redrive/` — `ListDeadLetterSourceQueues` and the message move task commands
 - `command/authorize/` — the shared IAM authorizer
 - `command/sim-sqs-command.types.ts` — the command types gathered for the facade
 
@@ -303,15 +313,11 @@ here, it does not make another Account's queues reachable through this one.
   The 60 second hold on a deleted queue's name is simulated.
 - FIFO throughput is unlimited, and `FifoThroughputLimit` is held and validated only. `ReceiveRequestAttemptId`
   is refused on a standard queue.
-- `SenderId` is not reported, because a simulated principal has no user or role id to report it as.
-- `RedriveAllowPolicy` and the encryption attributes are refused rather than ignored when a
-  request sets them, and recorded against the Resource when a CloudFormation template declares them.
-- A queue policy is set through the `Policy` attribute only. `AddPermission` and `RemovePermission`,
-  which are shorthands for writing one statement of it, are not implemented.
+- The encryption attributes are refused when a request sets them, and recorded against the Resource
+  when a CloudFormation template declares them.
 - `GetQueueAttributes` reports the `Policy` string that was set. Real SQS re-serialises the document
   and adds an `Id` and a `Sid`, so what comes back there is not byte for byte what went in.
-- A message moved to a dead-letter queue keeps its sent timestamp, which is documented AWS behaviour,
-  and starts its receive count again, which is not documented either way.
+- `RedriveAllowPolicy` is checked when a `RedrivePolicy` is set, and never again for that queue.
 - A Lambda event source mapping polls one batch at a time, where real Lambda runs several pollers and
   scales them with the queue.
 - An S3 event notification arrives as one ordinary message with no message attributes. The

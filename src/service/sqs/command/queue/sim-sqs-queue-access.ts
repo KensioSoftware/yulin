@@ -1,30 +1,29 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
+import type { SimAwsResolvedCaller } from "../../../aws/caller/sim-aws-caller-resolver.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
-import {
-  SimSqsInvalidAddress,
-  SimSqsQueueDoesNotExist,
-  SimSqsValidationException,
-} from "../../error/sim-sqs.error.js";
 import type { SimSqsQueue } from "../../queue/sim-sqs-queue.js";
 import { sqsQueueArnPrefix } from "../../queue/sim-sqs-queue-arn.js";
 import type { SimSqsQueueStore } from "../../queue/sim-sqs-queue-store.js";
-import { SimSqsQueueUrl } from "../../queue/sim-sqs-queue-url.js";
+import {
+  simSqsLocalQueueName,
+  simSqsRequiredQueueName,
+} from "./sim-sqs-local-queue-name.js";
 import type { SimSqsAuthorizer } from "../authorize/sim-sqs-authorizer.js";
 import type { SimSqsRequestOptions } from "../sim-sqs-request-options.js";
-
-/**
- * The operation an IAM action names, for a message about a missing request
- * input.
- */
-function operationName(action: string): string {
-  return action.replace("sqs:", "");
-}
 
 interface SimSqsQueueAccessProperties {
   readonly queues: SimSqsQueueStore;
   readonly authorizer: SimSqsAuthorizer;
   readonly accountRegionScope: SimAwsAccountRegionScope;
   readonly clock: BackgroundScheduler;
+}
+
+/**
+ * The queue a request reached, and who is making the request.
+ */
+export interface SimSqsReachedQueue {
+  readonly queue: SimSqsQueue;
+  readonly caller: SimAwsResolvedCaller;
 }
 
 /**
@@ -64,8 +63,8 @@ export class SimSqsQueueAccess {
     action: string,
     name: string,
     options?: SimSqsRequestOptions,
-  ): void {
-    this.authorizer.authorizeQueue({
+  ): SimAwsResolvedCaller {
+    return this.authorizer.authorizeQueue({
       action,
       queueArn: sqsQueueArnPrefix(this.accountRegionScope) + name,
       queue: this.queues.find(name),
@@ -88,13 +87,11 @@ export class SimSqsQueueAccess {
     name: string | undefined,
     options?: SimSqsRequestOptions,
   ): SimSqsQueue {
-    if (name === undefined || name === "") {
-      throw new SimSqsValidationException(
-        `${operationName(action)} requires a QueueName`,
-      );
-    }
-
-    return this.authorized(action, name, options);
+    return this.authorized(
+      action,
+      simSqsRequiredQueueName(action, name),
+      options,
+    ).queue;
   }
 
   /**
@@ -105,7 +102,23 @@ export class SimSqsQueueAccess {
     queueUrl: string | undefined,
     options?: SimSqsRequestOptions,
   ): SimSqsQueue {
-    return this.authorized(action, this.nameFromUrl(action, queueUrl), options);
+    return this.reachByUrl(action, queueUrl, options).queue;
+  }
+
+  /**
+   * Resolve the queue a request names by URL and who is making the request,
+   * authorizing the action first.
+   */
+  reachByUrl(
+    action: string,
+    queueUrl: string | undefined,
+    options?: SimSqsRequestOptions,
+  ): SimSqsReachedQueue {
+    return this.authorized(
+      action,
+      simSqsLocalQueueName(action, queueUrl, this.accountRegionScope),
+      options,
+    );
   }
 
   /**
@@ -119,47 +132,11 @@ export class SimSqsQueueAccess {
     action: string,
     name: string,
     options: SimSqsRequestOptions | undefined,
-  ): SimSqsQueue {
+  ): SimSqsReachedQueue {
     this.queues.applyLifecycle(this.clock.now());
-    this.authorizeName(action, name, options);
 
-    return this.queues.require(name);
-  }
+    const caller = this.authorizeName(action, name, options);
 
-  /**
-   * Read the queue name out of the URL a request carries.
-   *
-   * A URL naming another account or region reaches nothing, rather than having
-   * its name read out and looked up locally. A queue URL is scoped, and treating
-   * a foreign one as local would let a test pass while the real call crossed an
-   * account boundary it has no permission for.
-   */
-  private nameFromUrl(action: string, queueUrl: string | undefined): string {
-    if (queueUrl === undefined || queueUrl === "") {
-      throw new SimSqsValidationException(
-        `${operationName(action)} requires a QueueUrl`,
-      );
-    }
-
-    const parts = SimSqsQueueUrl.parse(queueUrl);
-
-    if (parts === undefined) {
-      throw new SimSqsInvalidAddress(
-        `The address ${queueUrl} is not valid for this endpoint: a queue URL ` +
-          `is https://sqs.<region>.amazonaws.com/<account-id>/<queue-name>`,
-      );
-    }
-
-    const { accountId, regionName } = this.accountRegionScope;
-
-    if (parts.accountId !== accountId || parts.regionName !== regionName) {
-      throw new SimSqsQueueDoesNotExist(
-        `The specified queue does not exist: ${queueUrl} names Account ` +
-          `${parts.accountId} in ${parts.regionName}, and this simulated SQS ` +
-          `is Account ${accountId} in ${regionName}`,
-      );
-    }
-
-    return parts.name;
+    return { queue: this.queues.require(name), caller };
   }
 }

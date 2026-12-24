@@ -1,16 +1,20 @@
-import {
-  SimSnsInvalidParameterException,
-  SimSnsUnsimulatedInputException,
-} from "../error/sim-sns.error.js";
+import { SimSnsInvalidParameterException } from "../error/sim-sns.error.js";
 
 /**
  * Real SNS allows alphanumeric characters, hyphens and underscores, up to 256
  * characters. A FIFO topic name additionally ends in `.fifo`, which is the only
  * way a period gets into a name.
  */
-const topicNamePattern = /^[\w-]{1,256}$/;
+const topicNamePattern = /^(?=.{1,256}$)[\w-]+(?:\.fifo)?$/;
 
 const fifoSuffix = ".fifo";
+
+/**
+ * Whether a topic name or ARN, or a queue name or ARN, names a FIFO one.
+ */
+export function isSimSnsFifoName(value: string): boolean {
+  return value.endsWith(fifoSuffix);
+}
 
 /**
  * The name of one simulated topic.
@@ -44,13 +48,6 @@ export class SimSnsTopicName {
    * Read a topic name from request input, refusing one real SNS would refuse.
    */
   static of(value: string): SimSnsTopicName {
-    if (value.endsWith(fifoSuffix)) {
-      throw new SimSnsUnsimulatedInputException(
-        `Topic name '${value}' names a FIFO topic, which simulated SNS does ` +
-          `not support. Only standard topics are simulated.`,
-      );
-    }
-
     if (!topicNamePattern.test(value)) {
       throw new SimSnsInvalidParameterException(
         `Invalid parameter: Topic Name '${value}' is invalid. Topic names ` +
@@ -61,5 +58,12 @@ export class SimSnsTopicName {
     }
 
     return new this(value);
+  }
+
+  /**
+   * Whether the name is one only a FIFO topic can have.
+   */
+  get isFifo(): boolean {
+    return isSimSnsFifoName(this.value);
   }
 }

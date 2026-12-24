@@ -14,11 +14,12 @@ import type {
 } from "../../bucket/sim-s3-bucket.js";
 import type { SimS3ObjectNotifier } from "../../notification/sim-s3-object-notifier.js";
 import { simS3QuotedETag } from "../../object/s3-object-etag.js";
-import { GetObjectAuthorizer } from "../get-object/get-object-authorizer.js";
-import { PutObjectAuthorizer } from "../put-object/put-object-authorizer.js";
+import { simS3HoldLookup } from "../object/sim-s3-held-lookup.js";
 import { simS3RequireWritePrecondition } from "../object/sim-s3-write-precondition.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
+import { CopyObjectAuthorizer } from "./copy-object-authorizer.js";
+import { simS3AuthorizeCopiedTags } from "./copy-object-tag-authorization.js";
 import { CopyObjectBuilder } from "./copy-object-builder.js";
 import { simS3RequireCopySourcePrecondition } from "./copy-object-precondition.js";
 import {
@@ -48,8 +49,8 @@ export class CopyObjectCommandHandler implements CommandHandler<
   SimCopyObjectCommandOutput
 > {
   private readonly buckets: Map<SimS3BucketName, SimS3Bucket>;
-  private readonly sourceAuthorizer: GetObjectAuthorizer;
-  private readonly destinationAuthorizer: PutObjectAuthorizer;
+  private readonly iam: SimIamInterServiceAuthZ;
+  private readonly authorizer: CopyObjectAuthorizer;
   private readonly objectBuilder: CopyObjectBuilder;
   private readonly background: BackgroundScheduler;
   private readonly notifications: SimS3ObjectNotifier;
@@ -62,8 +63,8 @@ export class CopyObjectCommandHandler implements CommandHandler<
     } = properties;
 
     this.buckets = buckets;
-    this.sourceAuthorizer = new GetObjectAuthorizer({ iam });
-    this.destinationAuthorizer = new PutObjectAuthorizer({ iam });
+    this.iam = iam;
+    this.authorizer = new CopyObjectAuthorizer({ iam });
     this.background = background;
     this.objectBuilder = new CopyObjectBuilder({ clock: background });
     this.notifications = properties.notifications;
@@ -75,12 +76,14 @@ export class CopyObjectCommandHandler implements CommandHandler<
    * A copy is a read and a write in one request, and it authorizes as both.
    * `s3:GetObject` on the source and `s3:PutObject` on the destination are
    * separate decisions against separate Bucket policies. A caller holding one
-   * and not the other is refused.
+   * and not the other is refused. Carrying the source's tags across is granted
+   * apart from both.
    *
    * Both Buckets are found and the request checked for sense before either
    * decision. That keeps a malformed request and a missing Bucket answering
-   * what real S3 answers. The source Object is read after authorization, which
-   * leaves a refused caller knowing nothing about which keys exist.
+   * what real S3 answers. The source Object is read once, before the decision
+   * on its tags, and the copy is made from that read. How the read went is
+   * held until the caller is allowed to know.
    *
    * The conditions on the source are checked once it has been read, and the
    * conditions on the destination after that. Either one failing refuses the
@@ -112,14 +115,21 @@ export class CopyObjectCommandHandler implements CommandHandler<
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();
 
-    this.sourceAuthorizer.authorize(source, from.key, undefined, options);
-    const caller = this.destinationAuthorizer.authorize(
+    const copy = {
+      source,
+      sourceKey: from.key,
       destination,
       key,
+      input: command.input,
       options,
+    };
+    const lookup = await simS3HoldLookup(
+      async () => await simS3CopySourceObject(source, from.key),
     );
+    const caller = this.authorizer.authorize(copy, lookup.found);
 
-    const stored = await simS3CopySourceObject(source, from.key);
+    const stored = lookup.reveal();
+    simS3AuthorizeCopiedTags(this.iam, copy, stored);
     simS3RequireCopySourcePrecondition(stored, command.input);
 
     const object = this.objectBuilder.build(

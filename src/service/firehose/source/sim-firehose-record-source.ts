@@ -29,12 +29,14 @@ export interface SimFirehoseSourceStreamDescription {
 /**
  * One record as a stream hands it to a delivery stream.
  *
- * The bytes are the whole of it. A Kinesis-sourced delivery stream writes the
- * record's data into the Object and nothing else about the record, which is
- * why the sequence number and the partition key are absent here.
+ * Only the bytes reach an Object. A transformation function is told the rest,
+ * which says where on the stream the record was.
  */
 export interface SimFirehoseSourceRecord {
   readonly Data: Uint8Array;
+  readonly SequenceNumber: string;
+  readonly PartitionKey: string;
+  readonly ApproximateArrivalTimestamp: Date;
 }
 
 /**

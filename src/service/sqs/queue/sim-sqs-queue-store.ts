@@ -55,6 +55,18 @@ export class SimSqsQueueStore {
   }
 
   /**
+   * The queues whose redrive policy names a dead-letter queue, in creation
+   * order.
+   */
+  redrivingTo(deadLetterQueueArn: string): readonly SimSqsQueue[] {
+    return this.all.filter(
+      (queue) =>
+        queue.attributes.redrivePolicy?.deadLetterTargetArn ===
+        deadLetterQueueArn,
+    );
+  }
+
+  /**
    * Bring every queue in this scope up to date at an instant.
    *
    * A message moves to its dead-letter queue when the source queue notices its

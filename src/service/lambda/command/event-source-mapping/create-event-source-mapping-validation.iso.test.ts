@@ -266,20 +266,40 @@ describe("sim Lambda CreateEventSourceMapping validation", () => {
     assertStringIncludes(error.message, "messageId");
   });
 
-  it("refuses a filter pattern the simulated matcher cannot evaluate", async () => {
+  it("refuses a filter operator that only EventBridge has", async () => {
     // Given a queue and a function.
     const ready = await simAwsReadyToMap();
 
-    // When a mapping asks for an operator this simulation has no behaviour for.
-    const error = await refusedMapping(ready, {
+    // When a mapping asks for one, on its own, in an $or and inside another
+    // operator.
+    const wildcard = await refusedMapping(ready, {
       FilterCriteria: {
         Filters: [{ Pattern: '{"body":[{"wildcard":"order-*"}]}' }],
       },
     });
+    const cidr = await refusedMapping(ready, {
+      FilterCriteria: {
+        Filters: [
+          {
+            Pattern:
+              '{"body":{"$or":[{"ip":[{"cidr":"10.0.0.0/8"}]},{"id":["a"]}]}}',
+          },
+        ],
+      },
+    });
+    const nested = await refusedMapping(ready, {
+      FilterCriteria: {
+        Filters: [
+          { Pattern: '{"body":[{"anything-but":{"wildcard":"order-*"}}]}' },
+        ],
+      },
+    });
 
-    // Then it is refused by name rather than matching nothing.
-    assertStringIncludes(error.message, "FilterCriteria");
-    assertStringIncludes(error.message, "wildcard");
+    // Then each is refused by name.
+    assertStringIncludes(wildcard.message, "FilterCriteria");
+    assertStringIncludes(wildcard.message, "has no wildcard operator");
+    assertStringIncludes(cidr.message, "has no cidr operator");
+    assertStringIncludes(nested.message, "has no wildcard operator");
   });
 
   it("refuses more filters than a mapping takes", async () => {

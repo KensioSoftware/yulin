@@ -4,6 +4,7 @@ import {
   type SimSdkCommandRouter,
 } from "../../../sdk/index.js";
 import type {
+  SimChangeMessageVisibilityBatchCommand,
   SimChangeMessageVisibilityCommand,
   SimDeleteMessageBatchCommand,
   SimDeleteMessageCommand,
@@ -27,6 +28,7 @@ import type {
   SimTagQueueCommand,
   SimUntagQueueCommand,
 } from "../command/queue/tag.command.js";
+import { simSqsAdministrationRoutes } from "./sim-sqs-sdk-administration-routes.js";
 import type { SimSqs } from "../sim-sqs.js";
 
 /**
@@ -165,6 +167,15 @@ export class SimSqsSdkCommandRouter implements SimSdkCommandRouter {
             simSdkCallerOptions(context),
           ),
       ],
+      [
+        "ChangeMessageVisibilityBatchCommand",
+        async (command, context): Promise<unknown> =>
+          await simSqs.changeMessageVisibilityBatch(
+            command as SimChangeMessageVisibilityBatchCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      ...simSqsAdministrationRoutes(simSqs),
     ]);
   }
 

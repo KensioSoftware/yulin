@@ -1,7 +1,9 @@
 import type { SimAwsAccountRegionContainer } from "../../../aws/sim-aws-account-region-scope.js";
 import { SimLambdaServiceInvokeAuthorizer } from "../../../lambda/command/authorize/sim-lambda-service-invoke-authorizer.js";
-import { SimSnsDeliveryNotPermitted } from "../../error/sim-sns-delivery.error.js";
-import { SimSnsNotFoundException } from "../../error/sim-sns.error.js";
+import {
+  SimSnsDeliveryNotPermitted,
+  SimSnsEndpointNotFound,
+} from "../../error/sim-sns-delivery.error.js";
 import type { SimSnsFunctionEndpointArn } from "../../subscription/sim-sns-function-endpoint-arn.js";
 import {
   type SimSnsDeliveryRequest,
@@ -55,7 +57,7 @@ export class SimSnsDeliveryFunction {
       // warning about, where a policy saying no is a modelled outcome a test
       // may be asking for on purpose. A qualified endpoint reaches here for a
       // version or alias that is not there as well.
-      throw new SimSnsNotFoundException(
+      throw new SimSnsEndpointNotFound(
         this.arn.qualifier === undefined
           ? `${endpointArn} is not a simulated Lambda function.`
           : `${endpointArn} names no simulated Lambda function version or ` +

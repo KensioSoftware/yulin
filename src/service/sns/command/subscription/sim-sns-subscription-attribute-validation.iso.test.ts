@@ -27,7 +27,6 @@ describe("SNS subscription attribute validation", () => {
     const refusals = await Promise.all(
       [
         { DeliveryPolicy: JSON.stringify({ healthyRetryPolicy: {} }) },
-        { RedrivePolicy: JSON.stringify({ deadLetterTargetArn: queueArn }) },
         { SubscriptionRoleArn: "arn:aws:iam::888888888888:role/Firehose" },
         { ReplayPolicy: JSON.stringify({}) },
       ].map(async (attributes) => refusalFor(attributes)),

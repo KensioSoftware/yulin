@@ -132,12 +132,15 @@ export const simS3BucketApiRoutes: readonly SimS3ApiRoute[] = [
     target: "bucket",
     subResource: "notification",
     commandName: "PutBucketNotificationConfigurationCommand",
-    input: (request) =>
-      bucketBodyInput(
+    input: (request) => ({
+      ...bucketBodyInput(
         request,
         "NotificationConfiguration",
         readSimS3NotificationConfiguration,
       ),
+      SkipDestinationValidation:
+        request.headers.get("x-amz-skip-destination-validation") === "true",
+    }),
   },
   {
     method: "PUT",

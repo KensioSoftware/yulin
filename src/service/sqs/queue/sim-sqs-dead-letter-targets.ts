@@ -13,6 +13,14 @@ interface SimSqsDeadLetterTargetsProperties {
 }
 
 /**
+ * The queue a redrive policy is being set on.
+ */
+export interface SimSqsDeadLetterSource {
+  readonly arn: string;
+  readonly isFifo: boolean;
+}
+
+/**
  * One queue's messages at an instant, as the thing a move works on.
  */
 export interface SimSqsDeadLetterMove {
@@ -39,8 +47,8 @@ export class SimSqsDeadLetterTargets {
   }
 
   /**
-   * Refuse a request whose redrive policy names a queue that is not there, or
-   * one of the other type.
+   * Refuse a request whose redrive policy names a queue that is not there, one
+   * of the other type, or one whose redrive allow policy leaves the source out.
    *
    * Real SQS requires a FIFO queue's dead-letter queue to be a FIFO queue, and
    * a standard queue's to be a standard queue. A request setting no redrive
@@ -48,7 +56,7 @@ export class SimSqsDeadLetterTargets {
    */
   assertRequestedTarget(
     requested: SimSqsQueueAttributeInput,
-    sourceIsFifo: boolean,
+    source: SimSqsDeadLetterSource,
   ): void {
     const policy = simSqsRedrivePolicyIn(requested);
 
@@ -67,12 +75,20 @@ export class SimSqsDeadLetterTargets {
       );
     }
 
-    if (target.name.isFifo !== sourceIsFifo) {
+    if (target.name.isFifo !== source.isFifo) {
       throw new SimSqsInvalidParameterValue(
         `Value ${policy.value} for parameter RedrivePolicy is invalid. ` +
           `Reason: The dead-letter queue of a FIFO queue must also be a FIFO ` +
           `queue, and the dead-letter queue of a standard queue must also be ` +
           `a standard queue.`,
+      );
+    }
+
+    if (target.attributes.redriveAllowPolicy?.permits(source.arn) === false) {
+      throw new SimSqsInvalidParameterValue(
+        `Value ${policy.value} for parameter RedrivePolicy is invalid. ` +
+          `Reason: The RedriveAllowPolicy of ${policy.deadLetterTargetArn} ` +
+          `does not allow ${source.arn} to use it as a dead-letter queue.`,
       );
     }
   }

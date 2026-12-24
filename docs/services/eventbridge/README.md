@@ -253,7 +253,7 @@ so omitting the description clears it.
 
 `DisableRule` stops a rule matching, and `EnableRule` starts it again. A rule that was off picks up
 from the next event and leaves what it missed behind. `DeleteRule` on a rule that was never there
-succeeds. Deleting a bus deletes its rules with it.
+succeeds. `DeleteEventBus` refuses a bus that still has rules on it.
 
 `receiptsOn(...)` is a simulator accessor. It reports what a bus received and which rules each event
 matched. A test can assert on routing before there are targets to watch.
@@ -274,6 +274,9 @@ Supported conditions:
 | Ends with                      | `"FileName": [{ "suffix": ".png" }]`                     |
 | Equals, ignoring case          | `"source": [{ "equals-ignore-case": "Orders.Service" }]` |
 | Anything but                   | `"state": [{ "anything-but": ["stopped", "failed"] }]`   |
+| Anything but a shape           | `"state": [{ "anything-but": { "prefix": "init" } }]`    |
+| Wildcard                       | `"key": [{ "wildcard": "uploads/*.png" }]`               |
+| IP address range               | `"sourceIp": [{ "cidr": "10.0.0.0/24" }]`                |
 | Numeric, and ranges            | `"total": [{ "numeric": [">", 0, "<=", 5000] }]`         |
 | Field is or is not there       | `"refundId": [{ "exists": false }]`                      |
 
@@ -289,8 +292,12 @@ as in `[{ "prefix": { "equals-ignore-case": "us-" } }]`.
 `$or` sits where a field name would and lists two or more patterns for the same object. The object
 matches when any one of them does, alongside every other key beside the `$or`.
 
-`PutRule` rejects unsupported operators instead of storing a pattern that can never match. These
-are `cidr`, `wildcard` and the nested forms of `anything-but`.
+`anything-but` takes strings or numbers, or one nested `prefix`, `suffix`, `equals-ignore-case` or
+`wildcard` holding a string or a list of strings. A list mixing strings and numbers is refused.
+
+An asterisk in a `wildcard` stands for any run of characters. `\*` is a literal asterisk and `\\` a
+literal backslash (each backslash is doubled again inside JSON). Two asterisks together are refused.
+`cidr` takes an IPv4 or IPv6 range, and an event value that is not an IP address matches no range.
 
 ## Testing a pattern without a rule
 
@@ -420,7 +427,8 @@ happened.
 
 A rule has at most five targets, and a target id is unique within one rule. `PutTargets` replaces a
 target of the same id, and never adds a second beside it. `RemoveTargets` reports an unknown id as a
-failed entry and lets the request itself succeed. Deleting a rule takes its targets with it.
+failed entry and lets the request itself succeed. `DeleteRule` refuses a rule that still has targets,
+whether or not the request carries `Force`.
 
 `ListTargetsByRule` reports a rule's targets, and `ListRuleNamesByTarget` reports the rules of a bus
 that send to one target ARN.
@@ -1373,8 +1381,8 @@ no permission for.
   IAM as `aws:ResourceTag/<key>`.
 - Scheduled rules, with a `rate(...)` or six-field `cron(...)` `ScheduleExpression`, fired by
   advancing the simulation's clock.
-- Event pattern matching on exact values, nested fields, lists, `prefix`, `suffix`, `anything-but`,
-  `numeric` and `exists`.
+- Event pattern matching on exact values, nested fields, lists, `prefix`, `suffix`,
+  `equals-ignore-case`, `anything-but`, `wildcard`, `cidr`, `numeric`, `exists` and `$or`.
 - `PutTargets`, `RemoveTargets`, `ListTargetsByRule` and `ListRuleNamesByTarget`, with delivery to a
   simulated Lambda function, SQS queue or SNS topic, authorized by the target's own resource policy.
 - ECS targets, running a simulated task through the target's `RoleArn` with the task definition and
@@ -1417,8 +1425,8 @@ no permission for.
 - Numbers are compared after JSON parsing, so `300`, `300.0` and `3.0e2` are one value here. Real
   EventBridge compares the JSON token when matching an exact value, and so may tell those forms
   apart. Use `numeric` to compare numbers. That is what it is for.
-- The `cidr` and `wildcard` pattern operators are refused at `PutRule`, as are the nested forms of
-  `anything-but`.
+- The complexity of a pattern is unchecked. Real EventBridge refuses a pattern whose `wildcard`
+  conditions are too complex together, and one whose `$or` lists expand to over 1,000 combinations.
 - A rule needs an `EventPattern`, a `ScheduleExpression` or both. Real EventBridge takes a rule with
   neither, which matches nothing and fires never. Here that rule is refused.
 - A scheduled rule only fires while a test advances the simulation's clock. Nothing runs on the
@@ -1431,8 +1439,6 @@ no permission for.
   [simulated Scheduler](https://yulinsim.dev/services/scheduler/).
 - A rule `RoleArn`, managed rules and the `ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS` state are
   all refused at `PutRule`.
-- Deleting an event bus deletes its rules, and deleting a rule deletes its targets. Real EventBridge
-  refuses to delete either while it still has what hangs off it.
 - `AWS::Events::EventBusPolicy`, `AWS::Events::Archive`, `AWS::Events::Connection` and
   `AWS::Events::ApiDestination` are absent as CloudFormation resource types. `AWS::Events::EventBus`
   and `AWS::Events::Rule` are there. See

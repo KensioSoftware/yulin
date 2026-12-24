@@ -7,7 +7,7 @@ import {
 import { describe, it } from "vitest";
 import { simAwsWithTopic } from "../../../../../test/sns/topic-fixture.js";
 import { SimSnsInvalidParameterException } from "../../error/sim-sns.error.js";
-import { simSnsMaximumPublishBytes } from "../../message/sim-sns-published-message.js";
+import { simSnsMaximumPublishBytes } from "../../message/sim-sns-message-limit.js";
 
 describe("SNS publish size limit", () => {
   it("refuses a message over the publish size limit", async () => {

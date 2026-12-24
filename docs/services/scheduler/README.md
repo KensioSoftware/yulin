@@ -919,8 +919,8 @@ Resources of the same stack.
   the schedule is created, ahead of the first due instant.
 - A target `EventBridgeParameters`, `KinesisParameters`, `SageMakerPipelineParameters` and
   `SqsParameters` are refused outright, as is `EcsParameters` on a target whose ARN names something
-  other than an ECS cluster. A `DeadLetterConfig` must name a standard SQS queue because simulated
-  SQS supports only standard queues.
+  other than an ECS cluster. A `DeadLetterConfig` must name a standard SQS queue, as EventBridge
+  Scheduler requires.
 - An ECS target's `EcsParameters` takes `TaskDefinitionArn` and `TaskCount`, and takes and ignores
   `LaunchType`, `PlatformVersion`, `NetworkConfiguration` and `CapacityProviderStrategy`, since
   there is no placement and no network here for them to apply to. Anything else it can carry, such

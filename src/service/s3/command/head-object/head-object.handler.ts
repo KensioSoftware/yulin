@@ -75,26 +75,9 @@ export class HeadObjectCommandHandler implements CommandHandler<
 
     await this.background.sequence();
 
-    // Authorization runs before the key is looked up, so a denied caller
-    // cannot learn whether an Object exists.
-    this.authorizer.authorize(bucket, Key, VersionId, options);
-
-    return (
-      (await this.loader.describe(bucket, Key, command.input)) ??
-      this.missing(bucket, Key, options)
+    return this.loader.describe(
+      await this.authorizer.read(bucket, Key, VersionId, options),
+      command.input,
     );
-  }
-
-  /**
-   * Refuse a key that holds nothing. A caller that may not list the Bucket is
-   * told it was denied, as it is on a read.
-   */
-  private missing(
-    bucket: SimS3Bucket,
-    key: string,
-    options?: SimS3RequestOptions,
-  ): never {
-    this.authorizer.authorizeMissingKey(bucket, options);
-    throw new SimS3NotFound(`No S3 Object named ${key}`);
   }
 }

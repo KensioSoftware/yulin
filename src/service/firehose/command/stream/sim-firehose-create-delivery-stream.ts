@@ -10,6 +10,7 @@ import { SimFirehoseDeliveryStream } from "../../stream/sim-firehose-delivery-st
 import type { SimFirehoseDeliveryStreamStore } from "../../stream/sim-firehose-delivery-stream-store.js";
 import type { SimFirehoseDeliveryStreamAccess } from "../sim-firehose-delivery-stream-access.js";
 import type { SimFirehoseRequestOptions } from "../sim-firehose-request-options.js";
+import { authorizeSimFirehoseCreation } from "./sim-firehose-create-authorization.js";
 import type {
   SimCreateDeliveryStreamCommand,
   SimCreateDeliveryStreamCommandOutput,
@@ -65,15 +66,15 @@ export class SimFirehoseCreateDeliveryStream {
     const { input } = command;
     const name = requireSimFirehoseDeliveryStreamName(input.DeliveryStreamName);
 
-    this.access.authorizeName("firehose:CreateDeliveryStream", name, options);
+    authorizeSimFirehoseCreation(this.access, name, input.Tags, options);
     this.requireNameFree(name);
 
     const createdAt = this.background.now();
     const source = simFirehoseSourceOf(input, this.scope, createdAt);
-    const destination = simFirehoseDestinationOf(input);
+    const destination = simFirehoseDestinationOf(input, this.scope);
 
     this.access.authorizePassRole(
-      [destination.roleArn, source.roleArn],
+      [...destination.roleArns, source.roleArn],
       options,
     );
 
@@ -84,6 +85,7 @@ export class SimFirehoseCreateDeliveryStream {
       destination,
       source,
       createdAt,
+      tags: input.Tags,
     });
 
     this.deliveryStreams.add(deliveryStream);

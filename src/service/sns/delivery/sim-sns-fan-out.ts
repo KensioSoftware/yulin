@@ -1,16 +1,16 @@
 import type { BackgroundScheduler } from "../../../util/background/background.js";
 import type { SimSnsPublishedMessage } from "../message/sim-sns-published-message.js";
-import type { SimSnsSubscription } from "../subscription/sim-sns-subscription.js";
 import type { SimSnsSubscriptionStore } from "../subscription/sim-sns-subscription-store.js";
 import type { SimSnsTopic } from "../topic/sim-sns-topic.js";
-import type { SimSnsDeliveryEndpoints } from "./sim-sns-delivery.js";
+import { SimSnsDeliveries } from "./sim-sns-deliveries.js";
+import { SimSnsDeliveryOrder } from "./sim-sns-delivery-order.js";
 import type { SimSnsDeliveryRequests } from "./sim-sns-delivery-request.js";
 import type { SimSnsDeliveryFailure } from "./sim-sns-delivery-failures.js";
-import { SimSnsDeliveryFailures } from "./sim-sns-delivery-failures.js";
+import type { SimSnsProtocolDeliveryEndpoints } from "./sim-sns-protocol-delivery-endpoints.js";
 
 interface SimSnsFanOutProperties {
   readonly subscriptions: SimSnsSubscriptionStore;
-  readonly endpoints: SimSnsDeliveryEndpoints;
+  readonly endpoints: SimSnsProtocolDeliveryEndpoints;
   readonly requests: SimSnsDeliveryRequests;
   readonly background: BackgroundScheduler;
 }
@@ -25,14 +25,14 @@ interface SimSnsFanOutProperties {
  */
 export class SimSnsFanOut {
   private readonly subscriptions: SimSnsSubscriptionStore;
-  private readonly endpoints: SimSnsDeliveryEndpoints;
   private readonly requests: SimSnsDeliveryRequests;
   private readonly background: BackgroundScheduler;
-  private readonly failures = new SimSnsDeliveryFailures();
+  private readonly deliveries: SimSnsDeliveries;
+  private readonly order = new SimSnsDeliveryOrder();
 
   constructor(properties: SimSnsFanOutProperties) {
     this.subscriptions = properties.subscriptions;
-    this.endpoints = properties.endpoints;
+    this.deliveries = new SimSnsDeliveries(properties.endpoints);
     this.requests = properties.requests;
     this.background = properties.background;
   }
@@ -41,7 +41,7 @@ export class SimSnsFanOut {
    * Every message this scope could not deliver.
    */
   get deliveryFailures(): readonly SimSnsDeliveryFailure[] {
-    return this.failures.all;
+    return this.deliveries.failed;
   }
 
   /**
@@ -52,41 +52,29 @@ export class SimSnsFanOut {
    * subscription whose filter policy does not match the message is left out,
    * and asking each one separately is what keeps one subscriber's policy from
    * having anything to do with what another receives.
+   *
+   * A FIFO topic delivers to each subscription in the order it was published
+   * to.
    */
   publish(topic: SimSnsTopic, message: SimSnsPublishedMessage): void {
-    const subscribed = this.subscriptions
-      .forTopic(topic.name.value)
-      .filter((subscription) => subscription.accepts(message));
+    for (const subscription of this.subscriptions.forTopic(topic.name.value)) {
+      const received = message.forProtocol(subscription.protocol);
 
-    for (const subscription of subscribed) {
-      this.background.schedule(async () => {
-        await this.deliver(topic, subscription, message);
-      });
-    }
-  }
+      if (!subscription.accepts(received)) {
+        continue;
+      }
 
-  /**
-   * Deliver one message to one subscription, keeping whatever went wrong.
-   *
-   * A failure is recorded rather than thrown, because a background task left
-   * rejected would fail an unrelated `backgroundTasksComplete()`, and real SNS
-   * never reports a delivery failure to the caller who published.
-   */
-  private async deliver(
-    topic: SimSnsTopic,
-    subscription: SimSnsSubscription,
-    message: SimSnsPublishedMessage,
-  ): Promise<void> {
-    try {
-      await this.endpoints.deliver(this.requests.for(subscription, message));
-    } catch (error) {
-      this.failures.record({
-        topicArn: topic.arn.value,
-        subscriptionArn: subscription.arn.value,
-        endpointArn: subscription.endpoint.value,
-        messageId: message.messageId,
-        error,
-      });
+      const deliver = async (): Promise<void> => {
+        await this.deliveries.deliver(
+          this.requests.for(subscription, received),
+        );
+      };
+
+      this.background.schedule(
+        topic.name.isFifo
+          ? this.order.next(subscription.arn.value, deliver)
+          : deliver,
+      );
     }
   }
 }
