@@ -47,3 +47,21 @@ export function filledSimEventInputTemplate(
     return isQuoted ? quotedText(value) : JSON.stringify(value);
   });
 }
+
+/**
+ * What a template builds with every variable filled in, or `undefined` where
+ * that is not JSON.
+ *
+ * It says which fields a template writes before there is an event.
+ */
+export function simEventInputTemplateShape(template: string): unknown {
+  const names = template
+    .matchAll(templatePiece)
+    .map(({ groups }) => [groups?.["name"] ?? "", ""] as const);
+
+  try {
+    return JSON.parse(filledSimEventInputTemplate(template, new Map(names)));
+  } catch {
+    return undefined;
+  }
+}

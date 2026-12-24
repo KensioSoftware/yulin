@@ -1,9 +1,9 @@
+import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
-import type { SimIamPolicyDocument } from "../../../iam/policy/sim-iam-policy.js";
 import { isRecord } from "../../../../util/type-guard/record.js";
 import { SimEventBusName } from "../../bus/sim-event-bus-name.js";
-import { simEventBusPolicyStatements } from "../../bus/sim-event-bus-policy.js";
+import type { SimEventBridge } from "../../sim-event-bridge.js";
 import { simCfnEventBridgeResourceError } from "../sim-cfn-event-bridge-resource-error.js";
 import { eventBusPolicyResourceType } from "../sim-cfn-event-bridge-resource-types.js";
 
@@ -39,42 +39,32 @@ export function simCfnEventBusPolicyStatement(
 }
 
 /**
- * What PutPermission is asked for.
+ * Put the statement a Resource describes on its bus.
  *
- * A `Statement` joins the statements the bus already has, since PutPermission
- * takes a whole policy. The older `Action`, `Principal` and `Condition` are
- * the arguments PutPermission takes for one statement.
+ * A `Statement` is a whole policy statement. The older `Action`, `Principal`
+ * and `Condition` are the arguments PutPermission takes for one.
  */
-export function simCfnEventBusPermission(
+export async function putSimCfnEventBusPermission(
+  eventBridge: SimEventBridge,
   properties: SimCfnTemplateValueRecord,
-  statementId: string,
-  held: SimIamPolicyDocument | undefined,
-): Record<string, unknown> {
-  const {
-    Statement: statement,
-    Action: action,
-    Principal: principal,
-    Condition: condition,
-  } = properties;
+  named: SimCfnEventBusPolicyStatement,
+  options: SimCfnResourceCallerOptions | undefined,
+): Promise<void> {
+  const { Statement: statement, Action, Principal, Condition } = properties;
 
-  if (!isRecord(statement)) {
-    return {
-      StatementId: statementId,
-      Action: action,
-      Principal: principal,
-      Condition: condition,
-    };
+  if (isRecord(statement)) {
+    await eventBridge.putPolicyStatement({ ...named, statement }, options);
+
+    return;
   }
 
-  const others = simEventBusPolicyStatements(held).filter(
-    ({ Sid: sid }) => sid !== statementId,
-  );
-
-  return {
-    Policy: JSON.stringify({
-      Version: "2012-10-17",
-      ...held,
-      Statement: [...others, { ...statement, Sid: statementId }],
-    }),
+  const input: Record<string, unknown> = {
+    EventBusName: named.busName,
+    StatementId: named.statementId,
+    Action,
+    Principal,
+    Condition,
   };
+
+  await eventBridge.putPermission({ input }, options);
 }

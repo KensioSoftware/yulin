@@ -184,14 +184,23 @@ describe("EventBridge bus permissions", () => {
         }),
       ),
     );
+    const malformed = await assertThrowsErrorAsync(async () =>
+      eventBridge.removePermission(
+        new RemovePermissionCommand({
+          EventBusName: "orders",
+          StatementId: "not an id",
+        }),
+      ),
+    );
     const unnamed = await assertThrowsErrorAsync(async () =>
       eventBridge.removePermission(
         new RemovePermissionCommand({ EventBusName: "orders" }),
       ),
     );
 
-    // Then the first is not found and the second is not a request.
+    // Then the first is not found and the others are not requests.
     assertInstanceOf(missing, SimEventBridgeResourceNotFoundException);
+    assertInstanceOf(malformed, SimEventBridgeValidationException);
     assertInstanceOf(unnamed, SimEventBridgeValidationException);
   });
 
@@ -216,6 +225,18 @@ describe("EventBridge bus permissions", () => {
         "Condition",
       ],
       [{ Policy: "not json" }, "Policy"],
+      [
+        {
+          Policy: JSON.stringify({
+            Statement: {
+              Effect: "Allow",
+              Action: "events:PutEvents",
+              Resource: busArn,
+            },
+          }),
+        },
+        "Principal",
+      ],
     ];
 
     for (const [change, named] of cases) {

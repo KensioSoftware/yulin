@@ -1,6 +1,4 @@
-import { jsonParse } from "../../../../util/type-guard/json.js";
-import type { SimIamPolicyDocument } from "../../../iam/policy/sim-iam-policy.js";
-import { SimIamPolicyDocumentValidator } from "../../../iam/validate/sim-iam-policy-document-validator.js";
+import { simEventBusPolicyStatements } from "../../bus/sim-event-bus-policy.js";
 import {
   SimEventBridgeResourceNotFoundException,
   SimEventBridgeValidationException,
@@ -13,24 +11,19 @@ import type {
   SimRemovePermissionCommand,
   SimRemovePermissionCommandOutput,
 } from "./permission.command.js";
-import { simEventBridgePermissionStatement } from "./sim-event-bridge-permission-statement.js";
-
-const policyValidator: SimIamPolicyDocumentValidator =
-  new SimIamPolicyDocumentValidator();
+import {
+  simEventBridgePermissionStatement,
+  simEventBridgeStatementId,
+} from "./sim-event-bridge-permission-statement.js";
+import { simEventBridgePolicyDocument } from "./sim-event-bridge-policy-document.js";
 
 /**
- * Read a whole policy, refusing a document IAM would not take.
+ * One statement of a bus's policy, written out in full.
  */
-function policyDocument(policy: string): SimIamPolicyDocument {
-  try {
-    policyValidator.validateRequired(policy);
-
-    return jsonParse(policy);
-  } catch (error) {
-    throw new SimEventBridgeValidationException(
-      `Invalid parameter: Policy Reason: ${String(error)}`,
-    );
-  }
+export interface SimEventBusPolicyStatementInput {
+  readonly busName: string;
+  readonly statementId: string;
+  readonly statement: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -60,10 +53,31 @@ export class SimEventBridgePermissionCommands {
     if (input.Policy === undefined) {
       bus.policy.put(simEventBridgePermissionStatement(input, bus.arn.value));
     } else {
-      bus.policy.replace(policyDocument(input.Policy));
+      bus.policy.replace(simEventBridgePolicyDocument(input.Policy));
     }
 
     return { $metadata: {} };
+  }
+
+  /**
+   * Put one whole statement on a bus, beside the statements it already has.
+   *
+   * CloudFormation describes a statement this way, and PutPermission only
+   * takes one inside a policy replacing the bus's own.
+   */
+  putStatement(
+    { busName, statementId, statement }: SimEventBusPolicyStatementInput,
+    options?: SimEventBridgeRequestOptions,
+  ): void {
+    const bus = this.access.require("events:PutPermission", busName, options);
+    const Sid = simEventBridgeStatementId(statementId);
+    const document = simEventBridgePolicyDocument(
+      JSON.stringify({ Statement: [{ ...statement, Sid }] }),
+    );
+
+    for (const read of simEventBusPolicyStatements(document)) {
+      bus.policy.put(read);
+    }
   }
 
   /**
@@ -93,7 +107,7 @@ export class SimEventBridgePermissionCommands {
       );
     }
 
-    if (!bus.policy.remove(StatementId)) {
+    if (!bus.policy.remove(simEventBridgeStatementId(StatementId))) {
       throw new SimEventBridgeResourceNotFoundException(
         `Event bus ${bus.name.value} has no policy statement ${StatementId}.`,
       );

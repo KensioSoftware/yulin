@@ -164,6 +164,14 @@ describe("What a rule's target receives", () => {
       ],
       [{ InputTemplate: "a", InputPathsMap: manyPaths }, "at most 100"],
       [{ InputTemplate: "a", InputPathsMap: { id: 3 } }, "a JSON path"],
+      [
+        { InputTemplate: "a", InputPathsMap: { id: "$".padEnd(257, "x") } },
+        "at most 256",
+      ],
+      [
+        { InputTemplate: "a", InputPathsMap: { "order.id": "$.id" } },
+        "the variable name order.id",
+      ],
       [{ InputTemplate: "a", InputPathsMap: "$.id" }, "an object of names"],
     ];
 
@@ -171,5 +179,14 @@ describe("What a rule's target receives", () => {
     for (const [InputTransformer, reason] of cases) {
       assertStringIncludes(refusal({ InputTransformer }), reason);
     }
+  });
+
+  it("refuses an InputPath over the length EventBridge takes", () => {
+    // Given paths of 256 and 257 characters.
+    const longest = "$.detail.".padEnd(256, "x");
+
+    // Then the longer one is refused where it was written.
+    assertIdentical(received({ InputPath: longest }), "null");
+    assertStringIncludes(refusal({ InputPath: `${longest}x` }), "at most 256");
   });
 });

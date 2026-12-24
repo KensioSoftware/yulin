@@ -91,7 +91,7 @@ export class SimEventBridgeTargetCommands {
     );
     const listed: readonly SimEventBridgeTarget[] = this.targets
       .forRule(rule.busName.value, rule.name.value)
-      .map((target) => target.declared);
+      .map((target) => structuredClone(target.declared));
     const page = new SimEventBridgePage(listed, input.Limit, input.NextToken);
 
     return {

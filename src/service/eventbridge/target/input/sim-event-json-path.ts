@@ -1,6 +1,11 @@
 import { isRecord } from "../../../../util/type-guard/record.js";
 
 /**
+ * The longest path a target takes, in characters.
+ */
+export const simEventMaximumPathLength = 256;
+
+/**
  * One step of a path: a field by dot or in quoted brackets, an array index, or
  * a wildcard.
  */

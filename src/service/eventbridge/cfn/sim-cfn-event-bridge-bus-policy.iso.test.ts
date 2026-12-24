@@ -195,4 +195,58 @@ describe("EventBridge CloudFormation bus policies", () => {
     assertStringIncludes(error.message, "Audit");
     assertStringIncludes(error.message, "StatementId is required");
   });
+
+  it("keeps a statement added while a policy Resource deploys", async () => {
+    // Given a bus, and a stack putting a whole statement on it.
+    const simAws = new SimAws();
+    const eventBridge = simAws.eventBridge();
+    const statement = {
+      Effect: "Allow",
+      Principal: "*",
+      Action: "events:PutEvents",
+      Resource: "arn:aws:events:us-east-1:888888888888:event-bus/orders",
+    };
+
+    await eventBridge.createEventBus({ input: { Name: "orders" } });
+
+    // When two statements go on at once.
+    await Promise.all(
+      ["partner", "audit"].map(async (statementId) =>
+        eventBridge.putPolicyStatement({
+          busName: "orders",
+          statementId,
+          statement,
+        }),
+      ),
+    );
+
+    // Then the bus has both.
+    assertArrayEquals(statementIds(simAws), ["audit", "partner"]);
+  });
+
+  it("leaves no bus behind a Policy it could not put on", async () => {
+    // Given a bus whose policy names nobody.
+    const simAws = new SimAws();
+
+    // When it is deployed.
+    const error = await assertThrowsErrorAsync(async () =>
+      deploy(simAws, {
+        OrdersBus: {
+          ...ordersBus,
+          Properties: {
+            Name: "orders",
+            Policy: {
+              Statement: [
+                { Effect: "Allow", Action: "events:PutEvents", Resource: "*" },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    // Then the deployment says why, and the bus is gone.
+    assertStringIncludes(error.message, "Principal");
+    assertUndefined(simAws.eventBridge().findEventBus("orders"));
+  });
 });

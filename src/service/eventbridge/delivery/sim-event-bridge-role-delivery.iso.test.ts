@@ -228,4 +228,39 @@ describe("EventBridge delivery as a target's role", () => {
     assertNonNullable(object.Body);
     assertStringIncludes(await text(object.Body), orderId);
   });
+
+  it("gives up at once on overrides an event cannot fill in", async () => {
+    // Given ECS targets reading overrides the order event does not carry.
+    const inputs = [
+      { InputPath: "$.detail.overrides" },
+      {
+        InputTransformer: {
+          InputPathsMap: { overrides: "$.detail.overrides" },
+          InputTemplate: "<overrides>",
+        },
+      },
+    ];
+
+    for (const input of inputs) {
+      const simAws = new SimAws();
+      // oxlint-disable-next-line no-await-in-loop
+      const RoleArn = await eventsRole(simAws, "ecs:RunTask");
+
+      // When an order is delivered to a target allowing retries.
+      // oxlint-disable-next-line no-await-in-loop
+      await deliverOrder(simAws, {
+        Arn: `arn:aws:ecs:${scope}:cluster/default`,
+        RoleArn,
+        EcsParameters: { TaskDefinitionArn: "nightly" },
+        RetryPolicy: { MaximumRetryAttempts: 3 },
+        ...input,
+      });
+
+      // Then the delivery has failed already, with no retry to wait for.
+      const [failure] = simAws.eventBridge().deliveryFailures;
+
+      assertNonNullable(failure);
+      assertStringIncludes(failure.message, "overrides an ECS task runs with");
+    }
+  });
 });

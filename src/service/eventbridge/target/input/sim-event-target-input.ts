@@ -4,7 +4,10 @@ import {
   type SimEventInputTransformerType,
   type SimEventTargetInputSource,
 } from "./sim-event-input-transformer.js";
-import { simEventJsonPathValue } from "./sim-event-json-path.js";
+import {
+  simEventJsonPathValue,
+  simEventMaximumPathLength,
+} from "./sim-event-json-path.js";
 
 /**
  * The three ways a target says what it receives.
@@ -42,6 +45,13 @@ function fixedInput(input: string): SimEventTargetInput {
  * Send the part of the event a path finds, or `null` where it finds nothing.
  */
 function inputAtPath(path: string): SimEventTargetInput {
+  if (path.length > simEventMaximumPathLength) {
+    throw new SimEventBridgeValidationException(
+      `Invalid parameter: Target InputPath Reason: a path is at most ` +
+        `${String(simEventMaximumPathLength)} characters`,
+    );
+  }
+
   return ({ envelope }) =>
     JSON.stringify(simEventJsonPathValue(envelope, path) ?? null);
 }

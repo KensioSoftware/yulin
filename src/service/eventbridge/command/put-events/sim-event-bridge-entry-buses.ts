@@ -4,14 +4,15 @@ import {
   parseEventBusArn,
   type SimEventBusLocation,
 } from "../../bus/sim-event-bus-arn.js";
-import { SimEventBridgeValidationException } from "../../error/sim-event-bridge.error.js";
 import type {
   SimEventBridgeBusEntrance,
   SimEventBridgeElsewhere,
 } from "../../routing/sim-event-bridge-inbound-events.js";
 import type { SimEventBridgeRouter } from "../../routing/sim-event-bridge-router.js";
 import type { SimEventBridgeBusAccess } from "../bus/sim-event-bridge-bus-access.js";
+import { SimEventBusName } from "../../bus/sim-event-bus-name.js";
 import type { SimEventBridgeRequestOptions } from "../sim-event-bridge-request-options.js";
+import { refusePartnerBus } from "./sim-event-bridge-partner-bus-refusal.js";
 
 const putEvents = "events:PutEvents";
 
@@ -41,7 +42,7 @@ export class SimEventBridgeEntryBuses {
    */
   admit(
     requested: string | undefined,
-    options: SimEventBridgeRequestOptions | undefined,
+    options: SimEventBridgeRequestOptions,
   ): SimEventBridgeBusEntrance {
     const location = parseEventBusArn(requested ?? "");
 
@@ -55,16 +56,7 @@ export class SimEventBridgeEntryBuses {
 
     const busName = this.access.requestedName(requested);
 
-    // PutEvents takes no `/` in a bus name or ARN, so it cannot name a partner
-    // event bus. Only the partner that owns the bus's event source sends
-    // events to it.
-    if (busName.isPartner) {
-      throw new SimEventBridgeValidationException(
-        `Invalid parameter: EventBusName Reason: '${busName.value}' is a ` +
-          `partner event bus, and only its partner sends events to it.`,
-      );
-    }
-
+    refusePartnerBus(busName);
     this.access.authorizeName(putEvents, busName, options);
 
     return (event) => {
@@ -82,14 +74,19 @@ export class SimEventBridgeEntryBuses {
     elsewhere: SimEventBridgeElsewhere,
     location: SimEventBusLocation,
     requested: string | undefined,
-    options: SimEventBridgeRequestOptions | undefined,
+    options: SimEventBridgeRequestOptions,
   ): SimEventBridgeBusEntrance {
+    refusePartnerBus(SimEventBusName.of(location.name));
+
     const caller = this.access.authorizer.callerOf(
       putEvents,
       String(requested),
       options,
     );
 
-    return elsewhere(location).admit(location.name, simAwsCallerFor(caller));
+    return elsewhere(location).admit(location.name, {
+      ...options,
+      caller: simAwsCallerFor(caller),
+    });
   }
 }

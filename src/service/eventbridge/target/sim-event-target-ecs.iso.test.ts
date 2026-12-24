@@ -244,4 +244,28 @@ describe("EventBridge ECS target validation", () => {
     assertInstanceOf(error, SimEventBridgeValidationException);
     assertStringIncludes(error.message, "EcsParameters is not supported");
   });
+
+  it("lists a target as a copy the caller can change", async () => {
+    // Given a listed target.
+    const simAws = await simulationWithRule();
+    const eventBridge = simAws.eventBridge();
+    const list = new ListTargetsByRuleCommand({ Rule: "orders" });
+
+    await eventBridge.putTargets(
+      new PutTargetsCommand({
+        Rule: "orders",
+        Targets: [ecsTarget({ TaskDefinitionArn: "nightly" })],
+      }),
+    );
+
+    const { Targets: first = [] } = await eventBridge.listTargetsByRule(list);
+
+    // When the caller changes what it was given.
+    Object.assign(first[0] ?? {}, { Id: "changed" });
+
+    // Then the rule still has the target it was put with.
+    const { Targets: second = [] } = await eventBridge.listTargetsByRule(list);
+
+    assertIdentical(second[0]?.Id, "import");
+  });
 });

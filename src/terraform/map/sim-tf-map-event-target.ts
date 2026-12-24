@@ -30,9 +30,14 @@ function blockEntry(
  */
 function blockProperty(
   context: TerraformMappingContext,
-  { block, names }: TerraformEventTargetBlock,
+  { block, names, needs }: TerraformEventTargetBlock,
 ): Record<string, SimCfnTemplateValue> | undefined {
   const values = new Map(Object.entries(blockEntry(context, block) ?? {}));
+
+  if (needs !== undefined && typeof values.get(needs) !== "string") {
+    return undefined;
+  }
+
   const carried = Object.entries(names).flatMap(([name, property]) => {
     const value = values.get(name);
 

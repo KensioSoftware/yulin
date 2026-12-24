@@ -662,6 +662,10 @@ account and region, or in another. The event keeps its id, and its `account` and
 the ones it was first put in. A forwarded event goes no further than the bus it was forwarded to. A
 rule there that names a third bus records a failed delivery.
 
+A policy statement can hold what it admits to one kind of event with `events:source` and
+`events:detail-type`. For an event a rule forwarded, `aws:SourceArn` is the rule's ARN and
+`aws:SourceAccount` is the account the rule is in.
+
 `RemovePermission` takes one statement away, or all of them with `RemoveAllPermissions`.
 `DescribeEventBus` and `ListEventBuses` report the policy.
 

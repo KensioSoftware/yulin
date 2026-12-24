@@ -1,4 +1,5 @@
 import type { SimEventBridgeBusEntrance } from "../../routing/sim-event-bridge-inbound-events.js";
+import { simEventBridgeEventConditions } from "../authorize/sim-event-bridge-event-conditions.js";
 import type { SimEventBridgeRequestOptions } from "../sim-event-bridge-request-options.js";
 import type { SimPutEventsRequestEntry } from "./put-events.command.js";
 import type { SimEventBridgeEntryBuses } from "./sim-event-bridge-entry-buses.js";
@@ -27,6 +28,15 @@ export function authorizedEntries(
 ): readonly SimEventBridgeAuthorizedEntry[] {
   return entries.map((entry) => ({
     entry,
-    deliver: buses.admit(entry.EventBusName, options),
+    deliver: buses.admit(entry.EventBusName, {
+      ...options,
+      requestConditions: {
+        ...options?.requestConditions,
+        ...simEventBridgeEventConditions({
+          source: entry.Source,
+          detailType: entry.DetailType,
+        }),
+      },
+    }),
   }));
 }

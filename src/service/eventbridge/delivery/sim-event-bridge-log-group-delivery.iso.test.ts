@@ -11,6 +11,7 @@ import {
 import { describe, it } from "vitest";
 
 import { deliverOrder } from "../../../../test/eventbridge/delivered-order.js";
+import { refusedTargets } from "../../../../test/eventbridge/refused-targets.js";
 import { SimAws } from "../../aws/sim-aws.js";
 
 describe("EventBridge delivery to a log group", () => {
@@ -80,5 +81,28 @@ describe("EventBridge delivery to a log group", () => {
 
     assertNonNullable(failure);
     assertStringIncludes(failure.message, "not a simulated CloudWatch Logs");
+  });
+
+  it("refuses a template that builds no timestamp and message", async () => {
+    // Given templates holding both words without both fields.
+    const templates = [
+      '{"meta": ["timestamp", "message"]}',
+      '{"timestamp": <at>, "other": "message"}',
+      '"timestamp" "message"',
+    ];
+
+    for (const InputTemplate of templates) {
+      // oxlint-disable-next-line no-await-in-loop
+      const error = await refusedTargets([
+        {
+          Id: "log",
+          Arn: `arn:aws:logs:${scope}:log-group:/aws/events/orders`,
+          InputTransformer: { InputPathsMap: { at: "$.time" }, InputTemplate },
+        },
+      ]);
+
+      // Then each is refused when the target is added.
+      assertStringIncludes(error.message, "log group target");
+    }
   });
 });

@@ -255,6 +255,7 @@ describe("EventBridge CloudFormation rule targets", () => {
       [{ Id: "t", Arn, InputPath: 3 }, "InputPath must be a string"],
       [{ Id: "t", Arn, SqsParameters: "g" }, "SqsParameters must be an object"],
       [{ Id: "t" }, "needs an Arn"],
+      [{ Id: "t", Arn: "arn:aws:batch" }, "is not an ARN"],
       [{ Arn }, "needs an Id"],
     ];
 

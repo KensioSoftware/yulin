@@ -2,7 +2,10 @@ import { isRecord } from "../../../../util/type-guard/record.js";
 import { SimEventBridgeValidationException } from "../../error/sim-event-bridge.error.js";
 import type { SimEventBridgeEnvelope } from "../../event/sim-event-bridge-event.js";
 import { filledSimEventInputTemplate } from "./sim-event-input-template.js";
-import { simEventJsonPathValue } from "./sim-event-json-path.js";
+import {
+  simEventJsonPathValue,
+  simEventMaximumPathLength,
+} from "./sim-event-json-path.js";
 
 const maximumVariables = 100;
 
@@ -12,6 +15,11 @@ const maximumTemplateLength = 8192;
  * The names EventBridge keeps for the variables it defines itself.
  */
 const reservedName = /^aws\./iu;
+
+/**
+ * What a variable of an `InputPathsMap` can be called.
+ */
+const variableName = /^[\w-]{1,256}$/u;
 
 /**
  * An `InputTransformer`, as a target request carries it.
@@ -57,7 +65,9 @@ function refusal(reason: string): SimEventBridgeValidationException {
 }
 
 /**
- * Read an `InputPathsMap`, whose paths EventBridge does not check.
+ * Read an `InputPathsMap`.
+ *
+ * EventBridge holds a path to a length and does not check what it says.
  */
 function pathsIn(paths: unknown): readonly (readonly [string, string])[] {
   if (!isRecord(paths)) {
@@ -77,8 +87,18 @@ function pathsIn(paths: unknown): readonly (readonly [string, string])[] {
       throw refusal(`the variable name ${name} is reserved for EventBridge`);
     }
 
-    if (typeof path !== "string") {
-      throw refusal(`the variable ${name} is defined with a JSON path`);
+    if (!variableName.test(name)) {
+      throw refusal(
+        `the variable name ${name} is 1 to 256 letters, numbers, hyphens ` +
+          `and underscores`,
+      );
+    }
+
+    if (typeof path !== "string" || path.length > simEventMaximumPathLength) {
+      throw refusal(
+        `the variable ${name} is defined with a JSON path of at most ` +
+          `${String(simEventMaximumPathLength)} characters`,
+      );
     }
 
     return [name, path];

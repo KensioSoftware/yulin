@@ -6,6 +6,9 @@ export interface TerraformEventTargetBlock {
   readonly block: string;
   readonly property: string;
   readonly names: Readonly<Record<string, string>>;
+
+  /** The value the block is no use without, where it has others too. */
+  readonly needs?: string;
 }
 
 /**
@@ -17,6 +20,7 @@ export const eventTargetBlocks: readonly TerraformEventTargetBlock[] = [
     block: "input_transformer",
     property: "InputTransformer",
     names: { input_paths: "InputPathsMap", input_template: "InputTemplate" },
+    needs: "input_template",
   },
   {
     block: "retry_policy",

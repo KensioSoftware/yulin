@@ -359,8 +359,8 @@ describe("mapping an EventBridge rule", () => {
   });
 
   it("records the target settings that do not reach the rule", () => {
-    // Given a target with an ECS block, and a dead-letter queue whose ARN the
-    // plan could not resolve
+    // Given a target with an ECS block, and a transformer's template and a
+    // dead-letter queue's ARN that the plan could not resolve
     const context = contextFor({
       resources: [
         terraformPlanResourceFactory.make({
@@ -371,7 +371,7 @@ describe("mapping an EventBridge rule", () => {
             target_id: "processor",
             arn: "a",
             input_path: "$.detail",
-            input_transformer: [],
+            input_transformer: [{ input_paths: { id: "$.id" } }],
             dead_letter_config: [{}],
             ecs_target: [{ task_count: 1 }],
             retry_policy: [],
@@ -385,8 +385,9 @@ describe("mapping an EventBridge rule", () => {
     assertDefined(fold, "A fold for aws_cloudwatch_event_target");
 
     // When it is folded
-    // Then both blocks are recorded, and the empty ones are not
+    // Then those blocks are recorded, and the empty ones are not
     assertArrayEquals(fold.lost?.(context) ?? [], [
+      "input_transformer",
       "dead_letter_config",
       "ecs_target",
     ]);

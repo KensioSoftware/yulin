@@ -16,18 +16,18 @@ export function simEventBridgeDeliveryText(
 }
 
 /**
- * What a target receives, as the value a Lambda handler is handed.
+ * What a target receives, as text known to be JSON.
  *
  * Only an `InputTransformer` can build text that is not JSON, and a target
  * that takes JSON does not receive it.
  */
-export function simEventBridgeDeliveryDocument(
+export function simEventBridgeDeliveryJson(
   request: SimEventBridgeDeliveryRequest,
-): unknown {
+): string {
   const text = simEventBridgeDeliveryText(request);
 
   try {
-    return JSON.parse(text);
+    JSON.parse(text);
   } catch {
     throw new SimEventBridgeTargetInputInvalid(
       `The input of target ${request.target.id} on rule ` +
@@ -35,4 +35,15 @@ export function simEventBridgeDeliveryDocument(
         `takes JSON. It is ${text}`,
     );
   }
+
+  return text;
+}
+
+/**
+ * What a target receives, as the value a Lambda handler is handed.
+ */
+export function simEventBridgeDeliveryDocument(
+  request: SimEventBridgeDeliveryRequest,
+): unknown {
+  return JSON.parse(simEventBridgeDeliveryJson(request));
 }

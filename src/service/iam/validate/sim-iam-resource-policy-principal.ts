@@ -1,4 +1,4 @@
-import type { SimIamPolicyDocumentStatement } from "../../iam/policy/sim-iam-policy.js";
+import type { SimIamPolicyDocumentStatement } from "../policy/sim-iam-policy.js";
 
 const principalTypes = new Set([
   "AWS",
@@ -35,7 +35,7 @@ function isPrincipal(value: unknown): boolean {
  * An identity policy has no principal, and the shared policy document
  * validation leaves the element alone.
  */
-export function requireSecretsManagerPolicyPrincipal(
+export function requireSimIamResourcePolicyPrincipal(
   statement: SimIamPolicyDocumentStatement,
 ): void {
   const { Principal: principal, NotPrincipal: notPrincipal } = statement;

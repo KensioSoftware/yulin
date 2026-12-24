@@ -24,6 +24,19 @@ function refusal(reason: string): SimEventBridgeValidationException {
 }
 
 /**
+ * Read a statement id, which AWS holds to the same shape wherever it is named.
+ */
+export function simEventBridgeStatementId(sid: string | undefined): string {
+  if (sid === undefined || !statementIdPattern.test(sid)) {
+    throw refusal(
+      "StatementId is 1 to 64 letters, numbers, hyphens and underscores",
+    );
+  }
+
+  return sid;
+}
+
+/**
  * Read the one condition AWS takes here, which names an organization.
  */
 function statementCondition(
@@ -58,13 +71,7 @@ export function simEventBridgePermissionStatement(
   input: SimPutPermissionCommandInput,
   busArn: string,
 ): SimIamPolicyDocumentStatement {
-  const { StatementId: sid, Principal: principal, Action: action } = input;
-
-  if (sid === undefined || !statementIdPattern.test(sid)) {
-    throw refusal(
-      "StatementId is 1 to 64 letters, numbers, hyphens and underscores",
-    );
-  }
+  const { Principal: principal, Action: action } = input;
 
   if (principal === undefined || !principalPattern.test(principal)) {
     throw refusal("Principal is a 12 digit Account id or *");
@@ -77,7 +84,7 @@ export function simEventBridgePermissionStatement(
   const condition = statementCondition(input.Condition);
 
   return {
-    Sid: sid,
+    Sid: simEventBridgeStatementId(input.StatementId),
     Effect: "Allow",
     Principal:
       principal === everyone

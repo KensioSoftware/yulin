@@ -1,4 +1,6 @@
 import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
+import { simServiceRoleConditionContext } from "../../sts/service-role/sim-service-role-source.js";
+import { simEventBridgeEventConditions } from "../command/authorize/sim-event-bridge-event-conditions.js";
 import {
   SimEventBridgeDeliveryNotPermitted,
   SimEventBridgeTargetNotFound,
@@ -38,7 +40,8 @@ export function deliverToBus(delivery: SimEventBridgeAssumedDelivery): void {
  * Ask the target bus to admit the rule.
  *
  * A rule with a role is admitted as that role. A rule without one is admitted
- * as its own Account, which is who a bus policy grants to.
+ * as its own Account, which is who a bus policy grants to. The policy can hold
+ * either to one rule with `aws:SourceArn`.
  */
 function entranceTo({
   request,
@@ -52,9 +55,16 @@ function entranceTo({
   };
 
   try {
-    return scope
-      .eventBridge()
-      .inboundEvents.admit(arn.resourceName, caller ?? ruleAccount);
+    return scope.eventBridge().inboundEvents.admit(arn.resourceName, {
+      caller: caller ?? ruleAccount,
+      requestConditions: {
+        ...simEventBridgeEventConditions(request.event),
+        ...simServiceRoleConditionContext({
+          arn: request.ruleArn,
+          accountId: request.ruleOwnerAccountId,
+        }),
+      },
+    });
   } catch (error) {
     if (error instanceof SimEventBridgeAccessDeniedException) {
       throw new SimEventBridgeDeliveryNotPermitted(

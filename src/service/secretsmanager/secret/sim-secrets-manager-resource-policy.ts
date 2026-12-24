@@ -5,12 +5,12 @@ import type {
   SimIamPolicyDocumentStatement,
 } from "../../iam/policy/sim-iam-policy.js";
 import { SimIamPolicyDocumentValidator } from "../../iam/validate/sim-iam-policy-document-validator.js";
+import { requireSimIamResourcePolicyPrincipal } from "../../iam/validate/sim-iam-resource-policy-principal.js";
 import {
   SimSecretsManagerInvalidParameterException,
   SimSecretsManagerMalformedPolicyDocumentException,
   SimSecretsManagerPublicPolicyException,
 } from "../error/sim-secrets-manager.error.js";
-import { requireSecretsManagerPolicyPrincipal } from "./sim-secrets-manager-policy-principal.js";
 
 const maximumLength = 20_480;
 const policyValidator: SimIamPolicyDocumentValidator =
@@ -23,7 +23,7 @@ function parsedDocument(value: string): SimIamPolicyDocument {
     const document = jsonParse(value);
 
     for (const statement of simIamPolicyDocumentStatements(document)) {
-      requireSecretsManagerPolicyPrincipal(statement);
+      requireSimIamResourcePolicyPrincipal(statement);
     }
 
     return document;

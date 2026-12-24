@@ -1,5 +1,5 @@
 import type { SimEventBridgeAssumedDelivery } from "./sim-event-bridge-delivery.js";
-import { simEventBridgeDeliveryDocument } from "./sim-event-bridge-delivery-input.js";
+import { simEventBridgeDeliveryJson } from "./sim-event-bridge-delivery-input.js";
 import {
   callAsEventBridgeTargetRole,
   simEventBridgeCallerOptions,
@@ -13,14 +13,14 @@ export async function deliverToStateMachine(
   delivery: SimEventBridgeAssumedDelivery,
 ): Promise<void> {
   const { request, scope, caller } = delivery;
-  const input = simEventBridgeDeliveryDocument(request);
+  const input = simEventBridgeDeliveryJson(request);
 
   await callAsEventBridgeTargetRole(delivery, () =>
     scope.stepFunctions().startExecution(
       {
         input: {
           stateMachineArn: request.target.arn.value,
-          input: JSON.stringify(input),
+          input,
         },
       },
       simEventBridgeCallerOptions(caller),

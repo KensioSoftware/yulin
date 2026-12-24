@@ -5,7 +5,7 @@ import { simEventBusPolicyStatements } from "../../bus/sim-event-bus-policy.js";
 import type { SimEventBridge } from "../../sim-event-bridge.js";
 import { simCfnEventBridgeResourceCreation } from "../sim-cfn-event-bridge-resource-error.js";
 import {
-  simCfnEventBusPermission,
+  putSimCfnEventBusPermission,
   type SimCfnEventBusPolicyStatement,
   simCfnEventBusPolicyStatement,
 } from "./sim-cfn-event-bus-permission.js";
@@ -38,17 +38,10 @@ export class SimCfnEventBusPolicies {
       eventBusPolicyResourceType,
       resource.logicalId,
       async () => {
-        await this.eventBridge.putPermission(
-          {
-            input: {
-              EventBusName: named.busName,
-              ...simCfnEventBusPermission(
-                properties,
-                named.statementId,
-                this.eventBridge.findEventBus(named.busName)?.policy.document,
-              ),
-            },
-          },
+        await putSimCfnEventBusPermission(
+          this.eventBridge,
+          properties,
+          named,
           options,
         );
 

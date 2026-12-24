@@ -17,15 +17,20 @@ export interface SimCfnEventRuleTargetReport {
 }
 
 /**
- * Whether an ARN names a service this simulation delivers to.
+ * A whole ARN. Some services leave the Region or the Account empty.
+ */
+const wholeArn = /^arn:[^:]+:(?<service>[^:]+):[^:]*:[^:]*:.+$/u;
+
+/**
+ * Whether an ARN names a service this simulation does not deliver to.
  *
- * A value that is no ARN at all is left for PutTargets to refuse, as AWS
+ * A value that is no whole ARN is left for PutTargets to refuse, as AWS
  * would.
  */
 function namesUnsimulatedService(arn: string): boolean {
-  const [prefix, , service] = arn.split(":", 3);
+  const service = wholeArn.exec(arn)?.groups?.["service"];
 
-  return prefix === "arn" && !isSimEventTargetService(service);
+  return service !== undefined && !isSimEventTargetService(service);
 }
 
 /**

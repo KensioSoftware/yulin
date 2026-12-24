@@ -2,6 +2,7 @@ import {
   SimEcsTargetTask,
   type SimEcsTargetTaskProperties,
 } from "../../ecs/target/sim-ecs-target-task.js";
+import { SimEventBridgeTargetInputInvalid } from "../error/sim-event-bridge-delivery.error.js";
 import { SimEventBridgeValidationException } from "../error/sim-event-bridge.error.js";
 import type { SimEventTargetArn } from "./sim-event-target-arn.js";
 import type { SimEventTargetInputProperties } from "./input/sim-event-target-input.js";
@@ -19,6 +20,15 @@ function refuse(reason: string): Error {
   return new SimEventBridgeValidationException(
     `Invalid parameter: Targets Reason: ${reason}`,
   );
+}
+
+/**
+ * How this reports an event the target's input makes no overrides from.
+ *
+ * Sending the same event again would build the same input.
+ */
+function refuseInput(reason: string): Error {
+  return new SimEventBridgeTargetInputInvalid(reason);
 }
 
 /**
@@ -50,11 +60,18 @@ export function simEventTargetTask(
     target.InputPath !== undefined ||
     target.InputTransformer !== undefined;
 
+  if (hasInput && input === "") {
+    throw refuseInput(
+      "Target Input names the overrides an ECS task runs with, and this one " +
+        "came out empty",
+    );
+  }
+
   return SimEcsTargetTask.of(
     {
       EcsParameters: target.EcsParameters,
       Input: hasInput ? input : undefined,
     },
-    refuse,
+    refuseInput,
   );
 }

@@ -2,6 +2,7 @@ import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
 import type { SimEventBusLocation } from "../bus/sim-event-bus-arn.js";
 import { SimEventBusName } from "../bus/sim-event-bus-name.js";
 import type { SimEventBridgeBusAccess } from "../command/bus/sim-event-bridge-bus-access.js";
+import type { SimEventBridgeRequestOptions } from "../command/sim-event-bridge-request-options.js";
 import type { SimEventBridgeEvent } from "../event/sim-event-bridge-event.js";
 import type { SimEventBridgeRouter } from "./sim-event-bridge-router.js";
 
@@ -16,6 +17,16 @@ export type SimEventBridgeBusEntrance = (event: SimEventBridgeEvent) => void;
 export type SimEventBridgeElsewhere = (
   location: SimEventBusLocation,
 ) => SimEventBridgeInboundEvents;
+
+/**
+ * Who is sending from outside the scope, and what the request tells IAM.
+ *
+ * The caller is always stated. An omitted one would be read as the root of the
+ * Account being sent to.
+ */
+interface SimEventBridgeInboundOptions extends SimEventBridgeRequestOptions {
+  readonly caller: SimAwsCaller;
+}
 
 interface SimEventBridgeInboundEventsProperties {
   readonly access: SimEventBridgeBusAccess;
@@ -47,14 +58,16 @@ export class SimEventBridgeInboundEvents {
 
   /**
    * Admit a caller to a bus, answering with the way onto it.
-   *
-   * The caller is always stated. An omitted one would be read as the root of
-   * the Account being sent to.
    */
-  admit(name: string, caller: SimAwsCaller): SimEventBridgeBusEntrance {
-    this.access.authorizeName("events:PutEvents", SimEventBusName.of(name), {
-      caller,
-    });
+  admit(
+    name: string,
+    options: SimEventBridgeInboundOptions,
+  ): SimEventBridgeBusEntrance {
+    this.access.authorizeName(
+      "events:PutEvents",
+      SimEventBusName.of(name),
+      options,
+    );
 
     return (event) => {
       this.router.deliver(name, event);

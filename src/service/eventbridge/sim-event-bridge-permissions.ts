@@ -1,4 +1,5 @@
 import type * as simEventBridgeCommands from "./command/sim-event-bridge-command.types.js";
+import type { SimEventBusPolicyStatementInput } from "./command/permission/sim-event-bridge-permission-commands.js";
 import type { SimEventBridgeRequestOptions } from "./command/sim-event-bridge-request-options.js";
 import type { SimEventBridgeInboundEvents } from "./routing/sim-event-bridge-inbound-events.js";
 import { SimEventBridgeTagging } from "./sim-event-bridge-tagging.js";
@@ -26,6 +27,19 @@ export abstract class SimEventBridgePermissions extends SimEventBridgeTagging {
   ): Promise<simEventBridgeCommands.SimPutPermissionCommandOutput> {
     await this.background.sequence();
     return this.commands.permissions.putPermission(command, options);
+  }
+
+  /**
+   * Put one whole statement on a bus's policy, for CloudFormation.
+   *
+   * The statement joins whatever the policy holds when it is written.
+   */
+  async putPolicyStatement(
+    input: SimEventBusPolicyStatementInput,
+    options?: SimEventBridgeRequestOptions,
+  ): Promise<void> {
+    await this.background.sequence();
+    this.commands.permissions.putStatement(input, options);
   }
 
   /**
