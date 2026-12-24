@@ -37,9 +37,29 @@ describe("The next rotation window of a simulated secret", () => {
       "2026-03-20T23:59:59.000Z",
     ],
     [
-      "a rate in hours, for an hour",
+      "a rate in hours, counted from midnight, for an hour",
       { ScheduleExpression: "rate(4 hours)" },
-      "2026-03-10T14:00:00.000Z",
+      "2026-03-10T13:00:00.000Z",
+    ],
+    [
+      "a rate in hours whose Duration fills the interval",
+      { ScheduleExpression: "rate(4 hours)", Duration: "4h" },
+      "2026-03-10T16:00:00.000Z",
+    ],
+    [
+      "a cron expression whose Duration ends with the day",
+      { ScheduleExpression: "cron(0 22 * * ? *)", Duration: "2h" },
+      "2026-03-11T00:00:00.000Z",
+    ],
+    [
+      "a cron expression in hours with no starting hour",
+      { ScheduleExpression: "cron(0 /8 * * ? *)" },
+      "2026-03-10T17:00:00.000Z",
+    ],
+    [
+      "a cron expression opening every four hours",
+      { ScheduleExpression: "cron(0 0/4 * * ? *)" },
+      "2026-03-10T13:00:00.000Z",
     ],
     [
       "a cron expression naming an hour",
@@ -58,6 +78,24 @@ describe("The next rotation window of a simulated secret", () => {
     // When its next rotation is asked for, then the answer is the latest the
     // rotation can happen.
     assertIdentical(await nextRotationDate(rotatable), closes);
+  });
+
+  it("keeps a rate that does not divide the day evenly to its interval", async () => {
+    // Given a secret rotated every ten hours, from midnight on 10 March.
+    const rotatable = await scheduledRotation({
+      ScheduleExpression: "rate(10 hours)",
+    });
+
+    // When 33 hours pass, to 18:30 on 11 March.
+    await rotatable.simAws.clock().advanceBy({ hours: 33 });
+
+    // Then it rotated at 10:00, 20:00, 06:00 and 16:00, and is next due ten
+    // hours after the last of them.
+    assertIdentical(rotationCount(rotatable), 4);
+    assertIdentical(
+      await nextRotationDate(rotatable),
+      "2026-03-12T03:00:00.000Z",
+    );
   });
 
   it("reports a rate in days as AutomaticallyAfterDays too", async () => {

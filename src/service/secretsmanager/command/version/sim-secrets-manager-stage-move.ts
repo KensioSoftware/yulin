@@ -9,6 +9,8 @@ import {
 } from "../../secret/sim-secrets-manager-secret-version.js";
 import type { SimUpdateSecretVersionStageCommandInput } from "./version.command.js";
 
+const longestStage = 256;
+
 function invalid(message: string): Error {
   return new SimSecretsManagerInvalidParameterException(message);
 }
@@ -35,6 +37,7 @@ function moveTo(
     );
   }
 
+  secret.versions.requireAttachable([stage]);
   secret.versions.moveStage(stage, version);
 }
 
@@ -81,8 +84,10 @@ export function simSecretsManagerMoveStage(
 ): void {
   const { VersionStage: stage, MoveToVersionId: moveToId } = input;
 
-  if (stage === undefined || stage === "") {
-    throw invalid("VersionStage is required");
+  if (stage === undefined || stage === "" || stage.length > longestStage) {
+    throw invalid(
+      `VersionStage is required, and has at most ${String(longestStage)} characters`,
+    );
   }
 
   if (moveToId === undefined && input.RemoveFromVersionId === undefined) {

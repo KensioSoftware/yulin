@@ -23,13 +23,16 @@ import type { CfnTemplateBodyRecord } from "../../../cloudformation/template/sim
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import { updateSecretStack } from "../secret/sim-cfn-secrets-manager-secret-update.test-support.js";
 
-function policy(statement: SimCfnTemplateValueRecord): CfnTemplateBodyRecord {
+function policy(
+  statement: SimCfnTemplateValueRecord,
+  blocked?: string | boolean,
+): CfnTemplateBodyRecord {
   return rotatableTemplate({
     Policy: {
       Type: "AWS::SecretsManager::ResourcePolicy",
       Properties: {
         SecretId: { Ref: "DbSecret" },
-        BlockPublicPolicy: true,
+        ...(blocked !== undefined && { BlockPublicPolicy: blocked }),
         ResourcePolicy: {
           Version: "2012-10-17",
           Statement: {
@@ -73,16 +76,39 @@ describe("AWS::SecretsManager::ResourcePolicy", () => {
     assertUndefined(secret.resourcePolicy);
   });
 
-  it("fails on a public policy it is told to block", async () => {
-    // Given a policy open to anyone, and BlockPublicPolicy.
-    const simAws = new SimAws();
+  it.each([true, "true", "True"])(
+    "fails on a public policy when BlockPublicPolicy is %j",
+    async (blocked) => {
+      // Given a policy open to anyone, and BlockPublicPolicy.
+      const simAws = new SimAws();
 
-    // When it is deployed, then the deployment fails.
-    const error = await assertThrowsErrorAsync(async () =>
-      deployRotatable(simAws, policy({ Effect: "Allow", Principal: "*" })),
-    );
-    assertStringIncludes(error.message, "broad access");
-  });
+      // When it is deployed, then the deployment fails.
+      const error = await assertThrowsErrorAsync(async () =>
+        deployRotatable(
+          simAws,
+          policy({ Effect: "Allow", Principal: "*" }, blocked),
+        ),
+      );
+      assertStringIncludes(error.message, "broad access");
+    },
+  );
+
+  it.each([undefined, false, "False"])(
+    "attaches a public policy when BlockPublicPolicy is %j",
+    async (blocked) => {
+      // Given a policy open to anyone. CloudFormation leaves public policies
+      // alone unless it is told to block them.
+      const simAws = new SimAws();
+
+      // When it is deployed, then the secret has it.
+      await deployRotatable(
+        simAws,
+        policy({ Effect: "Allow", Principal: "*" }, blocked),
+      );
+      const secret = simAws.secretsManager().findSecret("db/login");
+      assertNonNullable(secret?.resourcePolicy);
+    },
+  );
 
   it("fails without a policy", async () => {
     // Given a Resource with no ResourcePolicy.

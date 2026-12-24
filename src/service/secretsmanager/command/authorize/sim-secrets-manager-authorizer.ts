@@ -1,6 +1,7 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimIamConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
+import type { SimSecretsManagerResourcePolicy } from "../../secret/sim-secrets-manager-resource-policy.js";
 import type { SimSecretsManagerSecret } from "../../secret/sim-secrets-manager-secret.js";
 import { authorizeSecretsManagerRequest } from "./sim-secrets-manager-request-authorization.js";
 import {
@@ -60,6 +61,24 @@ export class SimSecretsManagerAuthorizer {
       },
       resourcePolicies: simSecretsManagerResourcePolicies(secret),
     });
+  }
+
+  /**
+   * Whether the caller could still replace a secret's resource policy with
+   * another policy attached in its place.
+   */
+  keepsPolicyAccess(
+    secret: SimSecretsManagerSecret,
+    policy: SimSecretsManagerResourcePolicy,
+    caller?: SimAwsCaller,
+  ): boolean {
+    return this.iam.authorize({
+      action: "secretsmanager:PutResourcePolicy",
+      resource: secret.arn.value,
+      caller,
+      conditionContext: simSecretsManagerSecretConditions(secret),
+      resourcePolicies: simSecretsManagerResourcePolicies(secret, policy),
+    }).isAllowed;
   }
 
   /**

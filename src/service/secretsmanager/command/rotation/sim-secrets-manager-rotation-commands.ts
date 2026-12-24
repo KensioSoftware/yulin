@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { SimSecretsManagerRotationTimer } from "../../rotation/sim-secrets-manager-rotation-timer.js";
 import type { SimSecretsManagerRotator } from "../../rotation/sim-secrets-manager-rotator.js";
-import { requireNoUnfinishedRotation } from "../../rotation/sim-secrets-manager-unfinished-rotation.js";
+import {
+  requireNoUnfinishedRotation,
+  requireUnusedRotationToken,
+} from "../../rotation/sim-secrets-manager-unfinished-rotation.js";
 import type { SimSecretsManagerSecret } from "../../secret/sim-secrets-manager-secret.js";
 import { simSecretsManagerConditions } from "../authorize/sim-secrets-manager-conditions.js";
 import type { SimSecretsManagerCommandOptions } from "../sim-secrets-manager-command-options.js";
@@ -65,11 +68,12 @@ export class SimSecretsManagerRotationCommands {
     const versionId = input.ClientRequestToken ?? randomUUID();
 
     requireNoUnfinishedRotation(secret);
+    requireUnusedRotationToken(secret, versionId);
     secret.rotation = rotation;
     timer.arm(secret);
 
     if (input.RotateImmediately === false) {
-      rotator.test(secret, versionId);
+      rotator.test(secret, rotation, versionId);
     } else {
       rotator.rotate(secret, versionId);
     }

@@ -1,7 +1,13 @@
 import {
+  SimSecretsManagerInvalidParameterException,
+  SimSecretsManagerLimitExceededException,
+} from "../error/sim-secrets-manager.error.js";
+import {
   type SimSecretsManagerSecretVersion,
   SimSecretsManagerStagingLabel,
 } from "./sim-secrets-manager-secret-version.js";
+
+const mostLabels = 20;
 
 /**
  * The versions of one simulated secret, and how staging labels move between
@@ -80,6 +86,46 @@ export class SimSecretsManagerSecretVersions {
       ]);
 
     return Object.fromEntries(entries);
+  }
+
+  /**
+   * The staging labels a new version is written with.
+   *
+   * The first version of a secret is always current, whatever labels the
+   * request names.
+   */
+  stagesToWrite(
+    requested: readonly string[] = [SimSecretsManagerStagingLabel.Current],
+  ): readonly string[] {
+    this.requireAttachable(requested);
+
+    return this.current === undefined
+      ? [...requested, SimSecretsManagerStagingLabel.Current]
+      : requested;
+  }
+
+  /**
+   * Refuse an empty list of labels, and labels that would take the secret past
+   * its quota.
+   *
+   * The quota covers the labels of every version together. A label that is
+   * already on some version only moves.
+   */
+  requireAttachable(stages: readonly string[]): void {
+    if (stages.length === 0) {
+      throw new SimSecretsManagerInvalidParameterException(
+        "VersionStages must name at least one staging label",
+      );
+    }
+
+    const attached = this.all.flatMap((version) => version.stages);
+
+    if (new Set([...attached, ...stages]).size > mostLabels) {
+      throw new SimSecretsManagerLimitExceededException(
+        `A secret has at most ${String(mostLabels)} staging labels across ` +
+          `all of its versions`,
+      );
+    }
   }
 
   /**

@@ -90,6 +90,17 @@ export class SimSecretsManagerDecryptionFailure extends SimSecretsManagerError {
 }
 
 /**
+ * Thrown when a request would take a secret past one of its quotas.
+ */
+export class SimSecretsManagerLimitExceededException extends SimSecretsManagerError {
+  public override readonly name = "LimitExceededException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
  * Simulated Secrets Manager InvalidParameterException error.
  *
  * This is the failure a malformed or contradictory request input produces,

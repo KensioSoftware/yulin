@@ -23,13 +23,36 @@ export function simSecretsManagerUnfinishedVersion(
 
 /**
  * Refuse to start a rotation while an earlier one is unfinished.
+ *
+ * A rotation function can move AWSCURRENT and go on working. Its rotation is
+ * unfinished until the function returns.
  */
 export function requireNoUnfinishedRotation(
   secret: SimSecretsManagerSecret,
 ): void {
-  if (simSecretsManagerUnfinishedVersion(secret) !== undefined) {
+  if (
+    secret.rotation?.run !== undefined ||
+    simSecretsManagerUnfinishedVersion(secret) !== undefined
+  ) {
     throw new SimSecretsManagerInvalidRequestException(
       "A previous rotation isn't complete. That rotation will be reattempted.",
+    );
+  }
+}
+
+/**
+ * Refuse a ClientRequestToken that already names a version of the secret.
+ *
+ * The token becomes the id of the version the rotation makes, and a rotation
+ * never writes over an existing version.
+ */
+export function requireUnusedRotationToken(
+  secret: SimSecretsManagerSecret,
+  versionId: string,
+): void {
+  if (secret.versions.byId(versionId) !== undefined) {
+    throw new SimSecretsManagerInvalidRequestException(
+      `ClientRequestToken ${versionId} already names a version of this secret`,
     );
   }
 }

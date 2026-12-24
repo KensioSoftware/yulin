@@ -126,6 +126,11 @@ describe("Secrets Manager UpdateSecretVersionStage", () => {
   it.each<[Partial<UpdateSecretVersionStageCommandInput>, string, string]>([
     [{ VersionStage: "" }, "InvalidParameterException", "VersionStage"],
     [
+      { VersionStage: "x".repeat(257), MoveToVersionId: first },
+      "InvalidParameterException",
+      "at most 256 characters",
+    ],
+    [
       { VersionStage: "AWSCURRENT" },
       "InvalidParameterException",
       "Either MoveToVersionId or RemoveFromVersionId",

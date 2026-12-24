@@ -1,9 +1,9 @@
 import { SimSecretsManagerInvalidParameterException } from "../error/sim-secrets-manager.error.js";
 import {
   simSecretsManagerDailySchedule,
-  simSecretsManagerRotationSchedule,
   type SimSecretsManagerRotationSchedule,
-} from "./sim-secrets-manager-rotation-schedule.js";
+} from "./sim-secrets-manager-rotation-interval.js";
+import { simSecretsManagerRotationSchedule } from "./sim-secrets-manager-rotation-schedule.js";
 
 const millisecondsPerSecond = 1000;
 const millisecondsPerHour = 60 * 60 * millisecondsPerSecond;
@@ -94,6 +94,14 @@ export class SimSecretsManagerRotationRules {
     this.input = input;
     this.schedule = scheduleFor(input);
     this.hours = durationHours(input.Duration);
+
+    if (Number(this.hours) > this.schedule.longestWindow) {
+      throw new SimSecretsManagerInvalidParameterException(
+        `Duration '${String(input.Duration)}' must not extend the rotation ` +
+          `window into the next window or the next UTC day`,
+      );
+    }
+
     this.countsFromLastChange = input.ScheduleExpression === undefined;
   }
 

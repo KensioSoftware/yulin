@@ -20,6 +20,7 @@ export {
   SimSecretsManagerInvalidNextTokenException,
   SimSecretsManagerInvalidParameterException,
   SimSecretsManagerInvalidRequestException,
+  SimSecretsManagerLimitExceededException,
   SimSecretsManagerMalformedPolicyDocumentException,
   SimSecretsManagerPublicPolicyException,
   SimSecretsManagerResourceExistsException,

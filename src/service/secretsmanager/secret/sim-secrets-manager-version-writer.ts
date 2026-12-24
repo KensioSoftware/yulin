@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
-import {
-  SimSecretsManagerInvalidParameterException,
-  SimSecretsManagerResourceExistsException,
-} from "../error/sim-secrets-manager.error.js";
-import {
-  SimSecretsManagerSecretVersion,
-  SimSecretsManagerStagingLabel,
-} from "./sim-secrets-manager-secret-version.js";
+import { SimSecretsManagerResourceExistsException } from "../error/sim-secrets-manager.error.js";
+import { SimSecretsManagerSecretVersion } from "./sim-secrets-manager-secret-version.js";
 import type { SimSecretsManagerSecret } from "./sim-secrets-manager-secret.js";
 import type { SimSecretsManagerSecretValue } from "./sim-secrets-manager-secret-value.js";
 import type { SimSecretsManagerValueEncryption } from "./sim-secrets-manager-value-encryption.js";
@@ -71,7 +65,6 @@ export class SimSecretsManagerVersionWriter {
       return this.repeatedWrite(existing, value);
     }
 
-    const stages = this.stages(secret, input.VersionStages);
     const encrypted = {
       value: await this.encryption.encrypt(
         { secretArn: secret.arn.value, versionId },
@@ -82,6 +75,9 @@ export class SimSecretsManagerVersionWriter {
       kmsKeyId: keyId,
       encryptedVersionId: versionId,
     };
+    // Another write may have finished during the encryption. The labels depend
+    // on whether the secret has a current version now.
+    const stages = secret.versions.stagesToWrite(input.VersionStages);
     const changed = this.clock.now();
     const version =
       existing ??
@@ -91,36 +87,11 @@ export class SimSecretsManagerVersionWriter {
     secret.versions.add(version, stages);
     secret.lastChangedDate = changed;
 
-    if (version.hasStage(SimSecretsManagerStagingLabel.Current)) {
+    if (secret.versions.current === version) {
       this.changes.valueChanged(secret);
     }
 
     return version;
-  }
-
-  /**
-   * Resolve the staging labels a new version is written with.
-   *
-   * The first version of a secret is always current, whatever labels the
-   * request names.
-   */
-  private stages(
-    secret: SimSecretsManagerSecret,
-    requested: readonly string[] | undefined,
-  ): readonly string[] {
-    if (requested === undefined) {
-      return [SimSecretsManagerStagingLabel.Current];
-    }
-
-    if (requested.length === 0) {
-      throw new SimSecretsManagerInvalidParameterException(
-        "VersionStages must name at least one staging label",
-      );
-    }
-
-    return secret.versions.current === undefined
-      ? [...new Set([...requested, SimSecretsManagerStagingLabel.Current])]
-      : requested;
   }
 
   private repeatedWrite(

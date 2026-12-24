@@ -10,6 +10,7 @@ import {
   SimSecretsManagerMalformedPolicyDocumentException,
   SimSecretsManagerPublicPolicyException,
 } from "../error/sim-secrets-manager.error.js";
+import { requireSecretsManagerPolicyPrincipal } from "./sim-secrets-manager-policy-principal.js";
 
 const maximumLength = 20_480;
 const policyValidator: SimIamPolicyDocumentValidator =
@@ -19,10 +20,16 @@ function parsedDocument(value: string): SimIamPolicyDocument {
   try {
     policyValidator.validateRequired(value);
 
-    return jsonParse(value);
+    const document = jsonParse(value);
+
+    for (const statement of simIamPolicyDocumentStatements(document)) {
+      requireSecretsManagerPolicyPrincipal(statement);
+    }
+
+    return document;
   } catch (error) {
     throw new SimSecretsManagerMalformedPolicyDocumentException(
-      `This resource policy contains invalid Json: ${(error as Error).message}`,
+      `This resource policy is malformed: ${(error as Error).message}`,
     );
   }
 }

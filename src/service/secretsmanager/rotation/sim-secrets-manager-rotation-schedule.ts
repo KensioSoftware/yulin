@@ -1,10 +1,15 @@
 import {
+  simSecretsManagerCronHours,
   simSecretsManagerCronSchedule,
   simSecretsManagerInvalidSchedule as invalid,
 } from "./sim-secrets-manager-rotation-cron.js";
+import {
+  simSecretsManagerDailySchedule,
+  simSecretsManagerHourlySchedule,
+  type SimSecretsManagerRotationSchedule,
+} from "./sim-secrets-manager-rotation-interval.js";
 
-const millisecondsPerHour = 60 * 60 * 1000;
-const millisecondsPerDay = 24 * millisecondsPerHour;
+const hoursPerDay = 24;
 const fewestHours = 4;
 const mostDays = 999;
 
@@ -12,66 +17,14 @@ const rateExpression = /^rate\((?<count>\d+) (?<unit>hour|day)s?\)$/u;
 const cronExpression =
   /^cron\((?<minutes>\S+) (?<hours>\S+) \S+ \S+ \S+ (?<year>\S+)\)$/u;
 
-/**
- * When a rotation schedule opens its windows.
- */
-export interface SimSecretsManagerRotationSchedule {
-  /**
-   * The next window's opening after an instant, or undefined once the
-   * schedule has run out.
-   */
-  opensAfter(instant: Date): Date | undefined;
-
-  /**
-   * Whether the schedule is written in hours. The windows of one that is last
-   * an hour, and the windows of any other last until the end of the UTC day.
-   */
-  readonly isHourly: boolean;
-
-  /**
-   * The days between rotations, for a schedule that is a rate in days.
-   */
-  readonly days?: number | undefined;
-}
-
-function floorTo(unit: number, instant: Date): number {
-  return Math.floor(instant.getTime() / unit) * unit;
-}
-
-/**
- * A schedule counted in days, whose windows open at midnight UTC.
- */
-export function simSecretsManagerDailySchedule(
-  days: number,
-): SimSecretsManagerRotationSchedule {
-  return {
-    days,
-    isHourly: false,
-    opensAfter: (instant) =>
-      new Date(
-        floorTo(millisecondsPerDay, instant) + days * millisecondsPerDay,
-      ),
-  };
-}
-
-function hourlySchedule(hours: number): SimSecretsManagerRotationSchedule {
-  return {
-    isHourly: true,
-    opensAfter: (instant) =>
-      new Date(
-        floorTo(millisecondsPerHour, instant) + hours * millisecondsPerHour,
-      ),
-  };
-}
-
 function rateSchedule(
   source: string,
   count: number,
   unit: string | undefined,
 ): SimSecretsManagerRotationSchedule {
-  const hours = unit === "day" ? count * 24 : count;
+  const hours = unit === "day" ? count * hoursPerDay : count;
 
-  if (hours < fewestHours || hours > mostDays * 24) {
+  if (hours < fewestHours || hours > mostDays * hoursPerDay) {
     throw invalid(
       source,
       `a rate is between ${String(fewestHours)} hours and ${String(mostDays)} days`,
@@ -80,7 +33,7 @@ function rateSchedule(
 
   return unit === "day"
     ? simSecretsManagerDailySchedule(count)
-    : hourlySchedule(count);
+    : simSecretsManagerHourlySchedule(count);
 }
 
 function cronSchedule(
@@ -96,8 +49,17 @@ function cronSchedule(
   }
 
   const schedule = simSecretsManagerCronSchedule(source);
+  const { shortestGap, last } = simSecretsManagerCronHours(source);
+
+  if (shortestGap < fewestHours) {
+    throw invalid(
+      source,
+      `a secret rotates at most every ${String(fewestHours)} hours`,
+    );
+  }
 
   return {
+    longestWindow: Math.min(shortestGap, hoursPerDay - last),
     isHourly: !/^\d+$/u.test(fields["hours"] ?? ""),
     opensAfter: (instant) => schedule.nextAfter(instant),
   };

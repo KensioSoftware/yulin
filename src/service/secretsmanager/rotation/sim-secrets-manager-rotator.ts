@@ -53,14 +53,20 @@ export class SimSecretsManagerRotator {
    * Rotate a secret, as the version of the given id.
    *
    * A scheduled rotation that finds an earlier one unfinished goes back to
-   * that one's version.
+   * that one's version. One that finds the function still running does nothing.
    */
   rotate(secret: SimSecretsManagerSecret, versionId: string): void {
+    const { rotation } = secret;
+
+    if (rotation === undefined || rotation.run !== undefined) {
+      return;
+    }
+
     const version =
       simSecretsManagerUnfinishedVersion(secret) ??
       simSecretsManagerPendingVersion(secret, versionId, this.background.now());
 
-    this.start(secret, (rotation) => ({
+    this.start({
       secret,
       rotation,
       version,
@@ -75,7 +81,7 @@ export class SimSecretsManagerRotator {
 
         rotation.lastRotatedDate = this.background.now();
       },
-    }));
+    });
   }
 
   /**
@@ -83,10 +89,15 @@ export class SimSecretsManagerRotator {
    * current value.
    *
    * This is how Secrets Manager checks a configuration that does not rotate
-   * the secret straight away. The version is removed afterwards, and the
-   * rotation dates stay as they were.
+   * the secret straight away. The version loses AWSPENDING afterwards, and is
+   * removed unless something gave it another label. The rotation dates stay as
+   * they were.
    */
-  test(secret: SimSecretsManagerSecret, versionId: string): void {
+  test(
+    secret: SimSecretsManagerSecret,
+    rotation: SimSecretsManagerRotation,
+    versionId: string,
+  ): void {
     const version = simSecretsManagerPendingVersion(
       secret,
       versionId,
@@ -98,25 +109,22 @@ export class SimSecretsManagerRotator {
       version.setContent(content);
     }
 
-    this.start(secret, (rotation) => ({
+    this.start({
       secret,
       rotation,
       version,
       steps: ["testSecret"],
       ended: (): void => {
-        secret.versions.remove(version);
+        version.removeStage(SimSecretsManagerStagingLabel.Pending);
+
+        if (!version.isLabelled) {
+          secret.versions.remove(version);
+        }
       },
-    }));
+    });
   }
 
-  private start(
-    { rotation }: SimSecretsManagerSecret,
-    request: (
-      rotation: SimSecretsManagerRotation,
-    ) => SimSecretsManagerRotationRunRequest,
-  ): void {
-    if (rotation !== undefined && rotation.run === undefined) {
-      this.background.schedule(this.runner.begin(request(rotation)));
-    }
+  private start(request: SimSecretsManagerRotationRunRequest): void {
+    this.background.schedule(this.runner.begin(request));
   }
 }

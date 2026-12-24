@@ -106,15 +106,20 @@ export class SimSecretsManagerPolicyCommands {
     command: SimValidateSecretPolicyCommand,
     options?: SimSecretsManagerCommandOptions,
   ): SimValidateSecretPolicyCommandOutput {
-    const { SecretId: secretId, ResourcePolicy: value } = command.input;
+    const { input } = command;
+    const caller = options?.caller;
 
     authorizeSecretsManagerPolicyValidation(
       this.access,
-      secretId,
-      options?.caller,
+      input.SecretId,
+      caller,
     );
 
-    const errors = simSecretsManagerPolicyValidationErrors(value);
+    const errors = simSecretsManagerPolicyValidationErrors(
+      this.access,
+      input,
+      caller,
+    );
 
     return {
       $metadata: {},

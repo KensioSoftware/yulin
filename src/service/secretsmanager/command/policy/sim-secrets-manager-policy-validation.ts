@@ -2,25 +2,47 @@ import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import { SimSecretsManagerMalformedPolicyDocumentException } from "../../error/sim-secrets-manager.error.js";
 import { SimSecretsManagerResourcePolicy } from "../../secret/sim-secrets-manager-resource-policy.js";
 import type { SimSecretsManagerSecretAccess } from "../sim-secrets-manager-requested-secret.js";
-import type { SimSecretsManagerPolicyValidationError } from "./policy.command.js";
+import type {
+  SimSecretsManagerPolicyValidationError,
+  SimValidateSecretPolicyCommand,
+} from "./policy.command.js";
+
+type PolicyValidationInput = SimValidateSecretPolicyCommand["input"];
 
 /**
  * What ValidateResourcePolicy finds wrong with a policy.
+ *
+ * A request naming a secret has the policy checked against its caller, who
+ * has to be able to replace the policy once it is attached.
  */
 export function simSecretsManagerPolicyValidationErrors(
-  value: string | undefined,
+  { secrets, authorizer }: SimSecretsManagerSecretAccess,
+  { SecretId: secretId, ResourcePolicy: value }: PolicyValidationInput,
+  caller: SimAwsCaller | undefined,
 ): readonly SimSecretsManagerPolicyValidationError[] {
   try {
-    if (!new SimSecretsManagerResourcePolicy(value).isPublic) {
-      return [];
-    }
+    const policy = new SimSecretsManagerResourcePolicy(value);
+    const errors: SimSecretsManagerPolicyValidationError[] = [];
 
-    return [
-      {
+    if (policy.isPublic) {
+      errors.push({
         CheckName: "PublicPolicy",
         ErrorMessage: "The resource policy grants broad access to the secret",
-      },
-    ];
+      });
+    }
+
+    if (
+      secretId !== undefined &&
+      !authorizer.keepsPolicyAccess(secrets.require(secretId), policy, caller)
+    ) {
+      errors.push({
+        CheckName: "CallerLockout",
+        ErrorMessage:
+          "The resource policy would stop the caller from changing it",
+      });
+    }
+
+    return errors;
   } catch (error) {
     if (error instanceof SimSecretsManagerMalformedPolicyDocumentException) {
       return [{ CheckName: "PolicySyntax", ErrorMessage: error.message }];

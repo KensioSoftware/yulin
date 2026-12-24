@@ -12,6 +12,18 @@ function lower(text = ""): string {
 }
 
 /**
+ * The words Secrets Manager breaks a search value into, in lower case.
+ *
+ * A word ends at punctuation, between a letter and a number, and where lower
+ * case turns to upper. `credsDatabase#892` is three words.
+ */
+function wordsOf(value: string): readonly string[] {
+  return (value.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/gu) ?? []).map((word) =>
+    lower(word),
+  );
+}
+
+/**
  * Whether every word of a value appears somewhere in the secret's name,
  * description or tags.
  */
@@ -22,9 +34,9 @@ function matchesAll(secret: SimSecretsManagerSecret, value: string): boolean {
     ...secret.tags.flatMap((tag) => [tag.Key, tag.Value]),
   ].map((attribute) => lower(attribute));
 
-  return lower(value)
-    .split(/\s+/u)
-    .every((word) => attributes.some((attribute) => attribute.includes(word)));
+  return wordsOf(value).every((word) =>
+    attributes.some((attribute) => attribute.includes(word)),
+  );
 }
 
 /**

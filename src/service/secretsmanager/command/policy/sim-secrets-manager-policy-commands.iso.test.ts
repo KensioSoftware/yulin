@@ -8,6 +8,7 @@ import {
 } from "@aws-sdk/client-secrets-manager";
 import {
   assertArrayEmpty,
+  assertArrayEquals,
   assertFalse,
   assertIdentical,
   assertInstanceOf,
@@ -142,6 +143,30 @@ describe("A simulated secret's resource policy", () => {
       policy: " ".repeat(20_481),
       name: "InvalidParameterException",
     },
+    {
+      reason: "a statement with no principal",
+      policy: readPolicy({}),
+      name: "MalformedPolicyDocumentException",
+    },
+    {
+      reason: "a statement with both kinds of principal",
+      policy: readPolicy({ Principal: "*", NotPrincipal: "*" }),
+      name: "MalformedPolicyDocumentException",
+    },
+    ...[null, {}, "888888888888", { AWS: [] }, { AWS: 7 }, { Aws: "*" }].map(
+      (principal) => ({
+        reason: `the principal ${JSON.stringify(principal)}`,
+        policy: JSON.stringify({
+          Statement: {
+            Effect: "Allow",
+            Principal: principal,
+            Action: "secretsmanager:GetSecretValue",
+            Resource: "*",
+          },
+        }),
+        name: "MalformedPolicyDocumentException",
+      }),
+    ),
   ])("refuses $reason", async ({ policy, name }) => {
     // Given a secret.
     const simAws = await simAwsWithSecret();
@@ -242,6 +267,40 @@ describe("Secrets Manager ValidateResourcePolicy", () => {
     // Then the failed check is named.
     assertFalse(validated.PolicyValidationPassed);
     assertIdentical(validated.ValidationErrors?.at(0)?.CheckName, check);
+  });
+
+  it("reports a policy that locks its caller out", async () => {
+    // Given a Role that may manage a secret's policy.
+    const simAws = await simAwsWithSecret();
+    const role = await simIamRoleWithPolicyFactory.make(
+      {
+        actions: [
+          "secretsmanager:ValidateResourcePolicy",
+          "secretsmanager:PutResourcePolicy",
+        ],
+      },
+      simAws,
+    );
+
+    // When it validates a policy denying it everything.
+    const validated = await simAws.secretsManager().validateResourcePolicy(
+      new ValidateResourcePolicyCommand({
+        SecretId: "db/login",
+        ResourcePolicy: readPolicy({
+          Effect: "Deny",
+          Principal: { AWS: role.Arn },
+          Action: "secretsmanager:*",
+        }),
+      }),
+      { caller: { kind: "arn", arn: role.Arn } },
+    );
+
+    // Then the policy fails that check alone.
+    assertFalse(validated.PolicyValidationPassed);
+    assertArrayEquals(
+      (validated.ValidationErrors ?? []).map((error) => error.CheckName),
+      ["CallerLockout"],
+    );
   });
 
   it("refuses a request with no policy", async () => {

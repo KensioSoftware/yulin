@@ -6,12 +6,16 @@ import {
 import {
   assertArrayEquals,
   assertArrayLength,
+  assertIdentical,
   assertNonNullable,
   assertTrue,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
-import { rotatableSecretFactory } from "../../../../test/secretsmanager/rotation-fixture.js";
+import {
+  followRotationProtocol,
+  rotatableSecretFactory,
+} from "../../../../test/secretsmanager/rotation-fixture.js";
 
 describe("Configuring rotation without rotating", () => {
   it("only tests the function when RotateImmediately is off", async () => {
@@ -60,6 +64,36 @@ describe("Configuring rotation without rotating", () => {
       Object.values(described.VersionIdsToStages ?? {}).flat(),
       ["AWSCURRENT"],
     );
+  });
+
+  it("keeps the tested version once something makes it current", async () => {
+    // Given a function that makes the version it is testing current.
+    const rotatable = await rotatableSecretFactory.make({
+      handler: async (event) =>
+        followRotationProtocol(rotatable.simAws, {
+          ...event,
+          Step: "finishSecret",
+        }),
+    });
+    const { simAws, secretsManager, functionArn } = rotatable;
+
+    // When rotation is configured without rotating.
+    const rotated = await secretsManager.rotateSecret(
+      new RotateSecretCommand({
+        SecretId: "db/login",
+        RotationLambdaARN: functionArn,
+        RotateImmediately: false,
+      }),
+    );
+    await simAws.backgroundTasksComplete();
+
+    // Then that version is still there to read, with no rotation left open.
+    const read = await secretsManager.getSecretValue(
+      new GetSecretValueCommand({ SecretId: "db/login" }),
+    );
+    assertIdentical(read.VersionId, rotated.VersionId);
+    assertIdentical(read.SecretString, "original");
+    assertArrayEquals(read.VersionStages ?? [], ["AWSCURRENT"]);
   });
 
   it("tests a secret that has no value yet", async () => {

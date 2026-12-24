@@ -319,7 +319,8 @@ console.log(read.SecretString); // "hunter2"
 ```
 
 `PutResourcePolicy` with `BlockPublicPolicy` refuses a policy that allows everyone with no condition.
-`ValidateResourcePolicy` reports the same finding without attaching the policy.
+`ValidateResourcePolicy` reports the same finding without attaching the policy. Given a `SecretId`, it
+also reports a policy that would stop the caller from replacing it.
 
 ## Naming a secret
 
@@ -580,7 +581,8 @@ console.log(scheduled.SecretString); // "password-2"
 
 `RotationRules` takes `AutomaticallyAfterDays` or a `ScheduleExpression` in UTC. A
 `ScheduleExpression` is a rate between 4 hours and 999 days, or a cron expression that opens on the
-hour. `DescribeSecret` reports the end of the next rotation window as `NextRotationDate`.
+hour. A rate counts from midnight on the day the secret is put on it. A `Duration` that runs past the
+next window or the end of the day is refused. `DescribeSecret` reports the end of the next rotation window as `NextRotationDate`.
 
 With `RotateImmediately` set to `false`, only the `testSecret` step runs. The secret keeps its value
 until the next rotation window. `CancelRotateSecret` turns rotation off and stops a rotation in
@@ -1043,6 +1045,9 @@ code into the simulation, served in process. See
 - A rotation runs as its window opens. Real Secrets Manager rotates at some point during the window.
 - A failed rotation waits for the next scheduled window. Real Secrets Manager retries it sooner.
 - `RotationToken` is checked for its length and characters only.
+- A cron schedule whose windows open less than 4 hours apart is refused when both windows are on the
+  same day. A shorter gap across midnight is accepted.
+- `RotateSecret` refuses a `ClientRequestToken` that already names a version of the secret.
 - A rotation schedule using the cron characters `L`, `W` or `#` is refused by `RotateSecret` and
   skipped in a template.
 - `HostedRotationLambda` and managed external secrets are left out. `RotateSecret` refuses

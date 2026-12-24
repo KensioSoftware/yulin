@@ -3,6 +3,7 @@ import type {
   SimCfnTemplateValue,
   SimCfnTemplateValueRecord,
 } from "../../cloudformation/template/value/sim-cfn-template-value.js";
+import { simCfnSecretsManagerBoolean } from "./sim-cfn-secrets-manager-boolean.js";
 import type { SimSecretsManagerTag } from "../secret/sim-secrets-manager-secret-tags.js";
 
 /**
@@ -80,28 +81,21 @@ export class SimCfnSecretsManagerPropertyParser {
   /**
    * Parse a property value that must be a boolean when present.
    *
-   * CloudFormation carries template booleans as the strings "true" and
-   * "false" in places, so both forms are accepted, as CloudFormation itself
-   * accepts them.
+   * CloudFormation takes a boolean written as a string too, and AWS's own
+   * JSON examples write "True".
    */
   optionalBoolean(
     resource: SimCfnResource,
     value: SimCfnTemplateValue | undefined,
     label: string,
   ): boolean | undefined {
-    if (value === undefined) {
-      return undefined;
+    const parsed = simCfnSecretsManagerBoolean(value);
+
+    if (value !== undefined && parsed === undefined) {
+      throw this.invalidPropertyError(resource, label, "a boolean");
     }
 
-    if (typeof value === "boolean") {
-      return value;
-    }
-
-    if (value === "true" || value === "false") {
-      return value === "true";
-    }
-
-    throw this.invalidPropertyError(resource, label, "a boolean");
+    return parsed;
   }
 
   /**

@@ -5,6 +5,7 @@ import {
   DeleteSecretCommand,
   PutSecretValueCommand,
 } from "@aws-sdk/client-secrets-manager";
+import { CreateKeyCommand } from "@aws-sdk/client-kms";
 import {
   assertArrayEmpty,
   assertArrayEquals,
@@ -140,6 +141,51 @@ describe("Secrets Manager BatchGetSecretValue", () => {
     );
     assertInstanceOf(error, SimIamAccessDenied);
     assertStringIncludes(error.message, "secretsmanager:ListSecrets");
+  });
+
+  it("reports a secret under a key the caller may not use", async () => {
+    // Given three secrets, the middle one under its own key.
+    const simAws = await simAwsWithSecrets("one");
+    const secretsManager = simAws.secretsManager();
+    const key = await simAws.kms().createKey(new CreateKeyCommand({}));
+    await secretsManager.createSecret(
+      new CreateSecretCommand({
+        Name: "two",
+        SecretString: "two!",
+        KmsKeyId: key.KeyMetadata?.KeyId,
+      }),
+    );
+    await secretsManager.createSecret(
+      new CreateSecretCommand({ Name: "three", SecretString: "three!" }),
+    );
+    const role = await simIamRoleWithPolicyFactory.make(
+      {
+        actions: [
+          "secretsmanager:BatchGetSecretValue",
+          "secretsmanager:GetSecretValue",
+        ],
+      },
+      simAws,
+    );
+
+    // When a Role with no permission on that key reads all three.
+    const batch = await secretsManager.batchGetSecretValue(
+      new BatchGetSecretValueCommand({ SecretIdList: ["one", "two", "three"] }),
+      { caller: { kind: "arn", arn: role.Arn } },
+    );
+
+    // Then the other two are still answered.
+    assertArrayEquals(
+      (batch.SecretValues ?? []).map((value) => value.SecretString),
+      ["one!", "three!"],
+    );
+    assertArrayEquals(
+      (batch.Errors ?? []).flatMap((error) => [
+        error.SecretId,
+        error.ErrorCode,
+      ]),
+      ["two", "AccessDeniedException"],
+    );
   });
 
   it.each<[BatchGetSecretValueCommandInput, string]>([

@@ -71,6 +71,39 @@ describe("A simulated secret with no value", () => {
     assertIdentical(read.SecretString, "hunter2");
   });
 
+  it("gives the current label to the first of two writes at once", async () => {
+    // Given an empty secret.
+    const secretsManager = new SimAws().secretsManager();
+    await secretsManager.createSecret(
+      new CreateSecretCommand({ Name: "db/login" }),
+    );
+
+    // When a pending version is written before a plain write has finished.
+    const [plain, pending] = await Promise.all([
+      secretsManager.putSecretValue(
+        new PutSecretValueCommand({
+          SecretId: "db/login",
+          SecretString: "current",
+        }),
+      ),
+      secretsManager.putSecretValue(
+        new PutSecretValueCommand({
+          SecretId: "db/login",
+          SecretString: "pending",
+          VersionStages: ["AWSPENDING"],
+        }),
+      ),
+    ]);
+
+    // Then the plain write stays current.
+    assertArrayEquals(plain.VersionStages ?? [], ["AWSCURRENT"]);
+    assertArrayEquals(pending.VersionStages ?? [], ["AWSPENDING"]);
+    const read = await secretsManager.getSecretValue(
+      new GetSecretValueCommand({ SecretId: "db/login" }),
+    );
+    assertIdentical(read.SecretString, "current");
+  });
+
   it.each([
     {
       operation: "CreateSecret",

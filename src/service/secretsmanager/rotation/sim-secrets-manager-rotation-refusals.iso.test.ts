@@ -170,6 +170,20 @@ describe("Refusing to rotate a simulated secret", () => {
     [{ ScheduleExpression: "cron(30 8 * * ? *)" }, "opens on the hour"],
     [{ ScheduleExpression: "cron(0 8 * * ? 2030)" }, "opens on the hour"],
     [{ ScheduleExpression: "cron(0 99 * * ? *)" }, "is not valid"],
+    [{ ScheduleExpression: "cron(0 * * * ? *)" }, "at most every 4 hours"],
+    [{ ScheduleExpression: "cron(0 8,11 * * ? *)" }, "at most every 4 hours"],
+    [
+      { ScheduleExpression: "rate(4 hours)", Duration: "5h" },
+      "must not extend the rotation window",
+    ],
+    [
+      { ScheduleExpression: "cron(0 23 * * ? *)", Duration: "2h" },
+      "must not extend the rotation window",
+    ],
+    [
+      { ScheduleExpression: "cron(0 2/10 * * ? *)", Duration: "3h" },
+      "must not extend the rotation window",
+    ],
     [{ ScheduleExpression: "cron(0 8 L * ? *)" }, "is not simulated"],
   ])("refuses the rules %j", async (rules, reason) => {
     // Given a secret with a rotation function.

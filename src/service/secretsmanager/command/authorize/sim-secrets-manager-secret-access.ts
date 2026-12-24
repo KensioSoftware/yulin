@@ -1,6 +1,7 @@
 import type { SimIamResourcePolicyInput } from "../../../iam/authorize/context/sim-iam-auth-z-input.js";
 import type { SimIamConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
 import { simSecretsManagerConditions } from "./sim-secrets-manager-conditions.js";
+import type { SimSecretsManagerResourcePolicy } from "../../secret/sim-secrets-manager-resource-policy.js";
 import type { SimSecretsManagerSecret } from "../../secret/sim-secrets-manager-secret.js";
 
 /**
@@ -17,18 +18,20 @@ export function simSecretsManagerSecretConditions(
 }
 
 /**
- * The resource policies simulated IAM evaluates for a request on a secret.
+ * The resource policies simulated IAM evaluates for a request on a secret,
+ * given the policy attached to it.
  */
 export function simSecretsManagerResourcePolicies(
   secret: SimSecretsManagerSecret,
+  policy: SimSecretsManagerResourcePolicy | undefined = secret.resourcePolicy,
 ): readonly SimIamResourcePolicyInput[] {
-  if (secret.resourcePolicy === undefined) {
+  if (policy === undefined) {
     return [];
   }
 
   return [
     {
-      document: secret.resourcePolicy.document,
+      document: policy.document,
       policyName: "ResourcePolicy",
       resourceArn: secret.arn.value,
     },

@@ -85,6 +85,11 @@ describe("Filtering listed secrets", () => {
       ["prod/db"],
     ],
     [
+      "words run together",
+      [{ Key: "all", Values: ["login_ordersDatabase"] }],
+      ["prod/db"],
+    ],
+    [
       "a value that is not there",
       [{ Key: "name", Values: ["!prod/"] }],
       ["Dev/db"],
