@@ -94,6 +94,46 @@ export class SimStepFunctionsSdkCommandRouter implements SimSdkCommandRouter {
             simSdkCallerOptions(context),
           ),
       ],
+      [
+        "StopExecutionCommand",
+        async (command, context): Promise<unknown> =>
+          await simStepFunctions.stopExecution(
+            command as simStatesCommands.SimStopExecutionCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ListExecutionsCommand",
+        async (command, context): Promise<unknown> =>
+          await simStepFunctions.listExecutions(
+            command as simStatesCommands.SimListExecutionsCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "SendTaskSuccessCommand",
+        async (command, context): Promise<unknown> =>
+          await simStepFunctions.sendTaskSuccess(
+            command as simStatesCommands.SimSendTaskSuccessCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "SendTaskFailureCommand",
+        async (command, context): Promise<unknown> =>
+          await simStepFunctions.sendTaskFailure(
+            command as simStatesCommands.SimSendTaskFailureCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "SendTaskHeartbeatCommand",
+        async (command, context): Promise<unknown> =>
+          await simStepFunctions.sendTaskHeartbeat(
+            command as simStatesCommands.SimSendTaskHeartbeatCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
     ]);
   }
 

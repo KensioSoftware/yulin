@@ -10,6 +10,12 @@ import type { SimStatesState } from "./sim-states-state.js";
  */
 export interface SimStatesDefinition {
   readonly Comment?: string;
+
+  /**
+   * How long an execution may run for. Only a whole state machine carries one,
+   * and never a branch.
+   */
+  readonly TimeoutSeconds?: number;
   readonly StartAt: string;
   readonly States: ReadonlyMap<string, SimStatesState>;
 }
