@@ -1,6 +1,7 @@
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
 import type { SimS3ObjectNotifier } from "../../notification/sim-s3-object-notifier.js";
+import { simS3HoldLookup } from "../object/sim-s3-held-lookup.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 import { DeleteObjectAuthorizer } from "./delete-object-authorizer.js";
 import { simS3RequireDeletePrecondition } from "./delete-object-precondition.js";
@@ -56,12 +57,15 @@ export class DeleteObjectRemoval {
     removal: SimS3ObjectRemoval,
   ): Promise<SimDeleteObjectCommandOutput> {
     const { bucket, key, versionId, ifMatch } = removal;
-    const caller = this.authorizer.authorize(removal);
 
     // The write queue of the key keeps another write from landing between the
-    // condition and the delete it allowed.
+    // lookup, the decisions made on it and the delete they allowed.
     return await bucket.writeKey(key, async () => {
-      await simS3RequireDeletePrecondition(bucket, key, ifMatch);
+      const lookup = await simS3HoldLookup(async () =>
+        ifMatch === undefined ? undefined : await bucket.getObject(key),
+      );
+      const caller = this.authorizer.authorize(removal, lookup.found);
+      simS3RequireDeletePrecondition(bucket, key, ifMatch, lookup.reveal());
 
       if (versionId !== undefined) {
         return await this.versionRemoval.remove({

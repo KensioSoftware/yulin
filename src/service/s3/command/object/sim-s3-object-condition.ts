@@ -13,7 +13,7 @@ export function simS3IsExpectedObject(
   ifUnmodifiedSince: Date | undefined,
 ): boolean {
   if (ifMatch !== undefined) {
-    return simS3ETagMatches(ifMatch, object.etag);
+    return namesETag(ifMatch, object.etag);
   }
 
   return (
@@ -34,13 +34,25 @@ export function simS3IsChangedObject(
   ifModifiedSince: Date | undefined,
 ): boolean {
   if (ifNoneMatch !== undefined) {
-    return !simS3ETagMatches(ifNoneMatch, object.etag);
+    return !namesETag(ifNoneMatch, object.etag);
   }
 
   return (
     ifModifiedSince === undefined ||
     wholeSeconds(object.lastModified) > wholeSeconds(ifModifiedSince)
   );
+}
+
+/**
+ * Whether any entity tag in a condition header names the Object's ETag.
+ *
+ * The header takes a comma-separated list. A comma inside a quoted tag belongs
+ * to the tag.
+ */
+function namesETag(header: string, etag: string): boolean {
+  const sent = header.match(/(?:W\/)?"[^"]*"|[^\s",]+/gu) ?? [];
+
+  return sent.some((tag) => simS3ETagMatches(tag, etag));
 }
 
 function wholeSeconds(date: Date): number {

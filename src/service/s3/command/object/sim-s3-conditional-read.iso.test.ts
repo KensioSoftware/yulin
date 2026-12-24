@@ -84,6 +84,23 @@ describe("Conditional reads of a simulated S3 Object", () => {
     { name: "a different If-Match", match: "other", status: 412 },
     { name: "a matching If-None-Match", noneMatch: "own", status: 304 },
     { name: "a different If-None-Match", noneMatch: "other", status: 200 },
+    { name: "an If-Match list naming it", match: "listed", status: 200 },
+    { name: "an If-Match list of others", match: "others", status: 412 },
+    {
+      name: "an If-None-Match list naming it",
+      noneMatch: "listed",
+      status: 304,
+    },
+    {
+      name: "an If-None-Match list of others",
+      noneMatch: "others",
+      status: 200,
+    },
+    {
+      name: "a tag quoting its ETag after a comma",
+      match: "comma",
+      status: 412,
+    },
     { name: "a change since the date", modifiedSince: earlier, status: 200 },
     {
       name: "no change since the second it was written",
@@ -114,6 +131,9 @@ describe("Conditional reads of a simulated S3 Object", () => {
     const etags: Record<string, string> = {
       own: stored.etag,
       other: otherETag,
+      listed: `${otherETag}, ${stored.etag}`,
+      others: `${otherETag}, "ffffffffffffffffffffffffffffffff"`,
+      comma: `"stale,${stored.etag.replaceAll('"', "")}"`,
     };
 
     // When it is read under the condition.

@@ -848,13 +848,15 @@ try {
 }
 ```
 
+`IfMatch` and `IfNoneMatch` take one ETag, a comma-separated list of them, or `*` for any object.
+
 An ETag condition outranks the date condition paired with it, as RFC 7232 has it. Dates are compared
 to the second. The conditions are looked at once the object has been found, and a missing key is
 reported as missing whatever the request stated.
 
 A served endpoint reads the conditions from `If-Match`, `If-None-Match`, `If-Modified-Since` and
-`If-Unmodified-Since`. A browser revalidating a presigned URL gets a 304 with the `ETag` and
-`Last-Modified` headers and no body.
+`If-Unmodified-Since`. A browser revalidating a presigned URL gets a 304 with no body. It carries
+the `ETag` and `Last-Modified` headers, and `Cache-Control` and `Expires` where the object has them.
 
 ### Limitations
 
@@ -1052,7 +1054,8 @@ bucket. See [Object versioning](#object-versioning).
 `IfMatch` on `DeleteObjectCommand`, and `ETag` on an object in a batch, make the delete conditional
 on the current object's ETag. `*` accepts any object. A different ETag answers `PreconditionFailed`,
 and so does a key behind a delete marker. A key that never held anything answers `NoSuchKey`. A
-delete stating an ETag also requires `s3:GetObject`.
+delete stating an ETag also requires `s3:GetObject`, and a policy condition on `s3:ExistingObjectTag`
+sees the tags of the current object.
 
 ### Limitations
 
@@ -1395,8 +1398,6 @@ Bucket created around the property would report a default retention it never app
   `ObjectLockLegalHoldStatus`. A version is held by the Bucket's default retention and by
   `PutObjectRetentionCommand` and `PutObjectLegalHoldCommand` afterwards.
 - `CreateBucketCommand` takes no `ObjectLockEnabledForBucket`. Turn versioning on, then Object Lock.
-- `DeleteObjectsCommand` names keys and no versions, so a batch delete writes delete markers and
-  reaches no held version. See [Deleting Objects](#deleting-objects).
 - The `?object-lock`, `?retention` and `?legal-hold` sub-resources are refused over the served S3
   REST endpoint. Object Lock is reachable through the SDK and through a template.
 - A Bucket policy setting minimum and maximum allowable retention periods is left out. The only
@@ -2838,9 +2839,10 @@ handlers an SDK caller does.
 ### Tags and IAM conditions
 
 A policy can decide on tags. `s3:ExistingObjectTag/<key>` carries a tag already on the Object, on
-`GetObject`, `HeadObject`, the source of a copy and the three tagging operations. A request naming a
-version is decided on the tags of that version. `s3:RequestObjectTag/<key>` and
-`s3:RequestObjectTagKeys` carry the tags a write or a `PutObjectTagging` request states.
+`GetObject`, `HeadObject`, the source of a copy and the three tagging operations. The `s3:GetObject`
+decision on a delete stating an ETag has it too. A request naming a version is decided on the tags of
+that version. `s3:RequestObjectTag/<key>` and `s3:RequestObjectTagKeys` carry the tags a write or a
+`PutObjectTagging` request states.
 
 ```typescript sim-s3-tag-condition
 /**

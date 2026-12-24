@@ -609,8 +609,9 @@ a caller that reads `NextMarker` needs no branch for the delimited case.
 1. requires `Bucket` and `Key`
 2. looks up the Bucket locally, throwing `SimS3NoSuchBucket` if absent
 3. sequences background work
-4. hands the key to `DeleteObjectRemoval`, which authorizes it through `DeleteObjectAuthorizer`,
-   applies any `IfMatch`, removes the object or the named version, and raises the event
+4. hands the key to `DeleteObjectRemoval`, which takes the key's write queue, authorizes the delete
+   through `DeleteObjectAuthorizer`, applies any `IfMatch` to the object it was authorized against,
+   removes the object or the named version, and raises the event
 5. returns what the removal reported alongside AWS-like `$metadata`
 
 A key that is not stored is not an error. Real S3 deletion is idempotent, so the handler answers the

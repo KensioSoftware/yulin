@@ -42,6 +42,7 @@ export class SimS3RestErrorResponse {
       return new Response(undefined, {
         status: 304,
         headers: {
+          ...error.cacheHeaders,
           etag: error.etag,
           "last-modified": error.lastModified.toUTCString(),
         },

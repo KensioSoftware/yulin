@@ -152,7 +152,16 @@ describe("Serving simulated S3 versions and conditions", () => {
   it("answers a conditional presigned URL with 304 and no body", async () => {
     // Given a presigned URL for an Object, and the ETag of an earlier read.
     const Key = faker.string.uuid();
-    await client.send(new PutObjectCommand({ Bucket, Key, Body: "held" }));
+    await client.send(
+      new PutObjectCommand({
+        Bucket,
+        Key,
+        Body: "held",
+        CacheControl: "max-age=60",
+        ContentLanguage: "en",
+        Expires: new Date("2031-02-03T04:05:06Z"),
+      }),
+    );
     const url = await getSignedUrl(
       client,
       new GetObjectCommand({ Bucket, Key }),
@@ -164,10 +173,16 @@ describe("Serving simulated S3 versions and conditions", () => {
     // When it is fetched again with that ETag.
     const response = await fetch(url, { headers: { "if-none-match": etag } });
 
-    // Then nothing is sent, and the validators are.
+    // Then the body is left out, and the validators and cache headers are sent.
     assertResponseStatus(response, 304);
     assertIdentical(await response.text(), "");
     assertIdentical(response.headers.get("etag"), etag);
     assertNonNullable(response.headers.get("last-modified"));
+    assertIdentical(response.headers.get("cache-control"), "max-age=60");
+    assertIdentical(
+      response.headers.get("expires"),
+      "Mon, 03 Feb 2031 04:05:06 GMT",
+    );
+    assertIdentical(response.headers.get("content-language"), null);
   });
 });

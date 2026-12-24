@@ -1,4 +1,5 @@
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
+import type { SimS3Object } from "../../object/s3-object.js";
 import {
   SimS3NoSuchKey,
   SimS3PreconditionFailed,
@@ -14,20 +15,20 @@ import {
  *
  * A key behind a delete marker fails the condition. A key that never held
  * anything answers `NoSuchKey`. The current version is what counts even where
- * the request names another one to remove.
+ * the request names another one to remove. `current` is that version, as the
+ * caller was authorized against it.
  *
  * https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html
  */
-export async function simS3RequireDeletePrecondition(
+export function simS3RequireDeletePrecondition(
   bucket: SimS3Bucket,
   key: string,
   ifMatch: string | undefined,
-): Promise<void> {
+  current: SimS3Object | undefined,
+): void {
   if (ifMatch === undefined) {
     return;
   }
-
-  const current = await bucket.getObject(key);
 
   if (current !== undefined && simS3ETagMatches(ifMatch, current.etag)) {
     return;

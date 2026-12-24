@@ -1,5 +1,6 @@
 import type { SimS3Object } from "../../object/s3-object.js";
 import { simS3QuotedETag } from "../../object/s3-object-etag.js";
+import { simS3CacheHeaders } from "../../object/s3-system-metadata-read.js";
 import { SimS3NotModified } from "../../error/sim-s3-not-modified.error.js";
 import { SimS3PreconditionFailed } from "../../error/sim-s3.error.js";
 import {
@@ -44,6 +45,7 @@ export function simS3RequireReadPrecondition(
     throw new SimS3NotModified(
       simS3QuotedETag(object.etag),
       object.lastModified,
+      simS3CacheHeaders(object.metadata.values),
     );
   }
 }

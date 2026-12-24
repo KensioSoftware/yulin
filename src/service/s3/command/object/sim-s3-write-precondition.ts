@@ -78,5 +78,12 @@ export async function simS3RequireWritePrecondition(
  * all, so both forms are accepted.
  */
 export function simS3ETagMatches(sent: string, etag: string): boolean {
-  return sent.trim() === "*" || simS3UnquotedETag(sent).trim() === etag;
+  return simS3IsAnyETag(sent) || simS3UnquotedETag(sent).trim() === etag;
+}
+
+/**
+ * Whether a condition is `*`, which asks only that the key holds an Object.
+ */
+export function simS3IsAnyETag(sent: string): boolean {
+  return sent.trim() === "*";
 }

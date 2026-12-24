@@ -4,12 +4,14 @@ import {
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
+  PutBucketPolicyCommand,
   PutBucketVersioningCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import {
   assertArrayLength,
   assertIdentical,
+  assertInstanceOf,
   assertNonNullable,
   assertThrowsErrorAsync,
   assertTrue,
@@ -17,6 +19,8 @@ import {
 import { describe, it } from "vitest";
 
 import { SimAws } from "../../../aws/sim-aws.js";
+import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
+import { simIamRoleWithPolicyFactory } from "../../../iam/role/sim-iam-role-with-policy.factory.js";
 import type { SimS3 } from "../../sim-s3.js";
 
 describe("Conditional deletes of a simulated S3 Object", () => {
@@ -95,6 +99,102 @@ describe("Conditional deletes of a simulated S3 Object", () => {
     // Then the two are refused differently.
     assertIdentical(marked.name, "PreconditionFailed");
     assertIdentical(unused.name, "NoSuchKey");
+  });
+
+  it("takes a padded wildcard without asking for a read", async () => {
+    // Given a Role allowed to delete Objects and not to read them.
+    const simAws = new SimAws();
+    const simS3 = simAws.s3();
+    const Bucket = await versionedBucket(simS3);
+    const [single, batched] = [faker.string.uuid(), faker.string.uuid()];
+    await write(simS3, Bucket, single);
+    await write(simS3, Bucket, batched);
+    const role = await simIamRoleWithPolicyFactory.make(
+      {
+        roleName: `Cleaner-${faker.string.alphanumeric(8)}`,
+        actions: ["s3:DeleteObject"],
+        resource: "arn:aws:s3:::*",
+      },
+      simAws,
+    );
+    const cleaner = { caller: { kind: "arn", arn: role.Arn } } as const;
+
+    // When it deletes on condition that the keys hold anything.
+    const deleted = await simS3.deleteObject(
+      new DeleteObjectCommand({ Bucket, Key: single, IfMatch: " * " }),
+      cleaner,
+    );
+    const batch = await simS3.deleteObjects(
+      new DeleteObjectsCommand({
+        Bucket,
+        Delete: { Objects: [{ Key: batched, ETag: " * " }] },
+      }),
+      cleaner,
+    );
+
+    // Then both go.
+    assertTrue(deleted.DeleteMarker);
+    assertIdentical(batch.Deleted?.[0]?.Key, batched);
+  });
+
+  it("decides the read an ETag needs on the Object's tags", async () => {
+    // Given an Object tagged as scanned and one without the tag.
+    const simAws = new SimAws();
+    const simS3 = simAws.s3();
+    const Bucket = await versionedBucket(simS3);
+    const [scanned, waiting] = [faker.string.uuid(), faker.string.uuid()];
+    const { ETag: scannedETag } = await simS3.putObject(
+      new PutObjectCommand({ Bucket, Key: scanned, Tagging: "scan=clean" }),
+    );
+    const waitingETag = await write(simS3, Bucket, waiting);
+
+    // And a Role allowed to delete either, and to read scanned Objects.
+    const role = await simIamRoleWithPolicyFactory.make(
+      {
+        roleName: `Cleaner-${faker.string.alphanumeric(8)}`,
+        actions: ["s3:GetObject"],
+        resource: "arn:aws:s3:::*",
+        condition: { StringEquals: { "s3:ExistingObjectTag/scan": "clean" } },
+      },
+      simAws,
+    );
+    await simS3.putBucketPolicy(
+      new PutBucketPolicyCommand({
+        Bucket,
+        Policy: JSON.stringify({
+          Version: "2012-10-17",
+          Statement: {
+            Effect: "Allow",
+            Principal: { AWS: role.Arn },
+            Action: "s3:DeleteObject",
+            Resource: `arn:aws:s3:::${Bucket}/*`,
+          },
+        }),
+      }),
+    );
+    const cleaner = { caller: { kind: "arn", arn: role.Arn } } as const;
+
+    // When it deletes each by its ETag.
+    const deleted = await simS3.deleteObject(
+      new DeleteObjectCommand({ Bucket, Key: scanned, IfMatch: scannedETag }),
+      cleaner,
+    );
+    const refused = await assertThrowsErrorAsync(
+      async () =>
+        await simS3.deleteObject(
+          new DeleteObjectCommand({
+            Bucket,
+            Key: waiting,
+            IfMatch: waitingETag,
+          }),
+          cleaner,
+        ),
+    );
+
+    // Then the scanned one goes, and the other is refused for want of a read.
+    assertTrue(deleted.DeleteMarker);
+    assertInstanceOf(refused, SimIamAccessDenied);
+    assertIdentical(refused.action, "s3:GetObject");
   });
 
   it("applies an ETag to its own Object of a batch", async () => {
