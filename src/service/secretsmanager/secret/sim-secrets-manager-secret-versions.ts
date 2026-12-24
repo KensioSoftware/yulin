@@ -97,30 +97,47 @@ export class SimSecretsManagerSecretVersions {
   stagesToWrite(
     requested: readonly string[] = [SimSecretsManagerStagingLabel.Current],
   ): readonly string[] {
-    this.requireAttachable(requested);
-
-    return this.current === undefined
-      ? [...requested, SimSecretsManagerStagingLabel.Current]
-      : requested;
-  }
-
-  /**
-   * Refuse an empty list of labels, and labels that would take the secret past
-   * its quota.
-   *
-   * The quota covers the labels of every version together. A label that is
-   * already on some version only moves.
-   */
-  requireAttachable(stages: readonly string[]): void {
-    if (stages.length === 0) {
+    if (requested.length === 0) {
       throw new SimSecretsManagerInvalidParameterException(
         "VersionStages must name at least one staging label",
       );
     }
 
-    const attached = this.all.flatMap((version) => version.stages);
+    const stages =
+      this.current === undefined
+        ? [...requested, SimSecretsManagerStagingLabel.Current]
+        : requested;
 
-    if (new Set([...attached, ...stages]).size > mostLabels) {
+    this.requireRoomFor(stages);
+
+    return stages;
+  }
+
+  /**
+   * Refuse labels that would take the secret past its quota.
+   *
+   * The quota covers the labels of every version together. A label that is
+   * already on some version only moves. Taking AWSCURRENT from another version
+   * gives that version AWSPREVIOUS, and that label counts too.
+   */
+  requireRoomFor(
+    stages: readonly string[],
+    version?: SimSecretsManagerSecretVersion,
+  ): void {
+    const labels = new Set([
+      ...this.all.flatMap((stored) => stored.stages),
+      ...stages,
+    ]);
+
+    if (
+      stages.includes(SimSecretsManagerStagingLabel.Current) &&
+      this.current !== undefined &&
+      this.current !== version
+    ) {
+      labels.add(SimSecretsManagerStagingLabel.Previous);
+    }
+
+    if (labels.size > mostLabels) {
       throw new SimSecretsManagerLimitExceededException(
         `A secret has at most ${String(mostLabels)} staging labels across ` +
           `all of its versions`,

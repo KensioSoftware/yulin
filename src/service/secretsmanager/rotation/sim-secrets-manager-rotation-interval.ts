@@ -19,8 +19,9 @@ export interface SimSecretsManagerRotationSchedule {
   readonly isHourly: boolean;
 
   /**
-   * The longest a window can be, in hours. A window ends before the next one
-   * opens and within the UTC day it opens in.
+   * The longest a window can be, in hours. A window ends by the time the next
+   * one opens. The windows of a cron expression or a rate in days also end
+   * within the UTC day they open in.
    */
   readonly longestWindow: number;
 

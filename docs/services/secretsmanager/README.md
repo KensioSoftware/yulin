@@ -581,8 +581,11 @@ console.log(scheduled.SecretString); // "password-2"
 
 `RotationRules` takes `AutomaticallyAfterDays` or a `ScheduleExpression` in UTC. A
 `ScheduleExpression` is a rate between 4 hours and 999 days, or a cron expression that opens on the
-hour. A rate counts from midnight on the day the secret is put on it. A `Duration` that runs past the
-next window or the end of the day is refused. `DescribeSecret` reports the end of the next rotation window as `NextRotationDate`.
+hour. A rate counts from midnight on the day the secret is put on it. `DescribeSecret` reports the end
+of the next rotation window as `NextRotationDate`.
+
+`RotateSecret` refuses a `Duration` that runs past the next window. It also refuses one that runs past
+the end of the UTC day, except on a rate in hours.
 
 With `RotateImmediately` set to `false`, only the `testSecret` step runs. The secret keeps its value
 until the next rotation window. `CancelRotateSecret` turns rotation off and stops a rotation in
@@ -1047,6 +1050,8 @@ code into the simulation, served in process. See
 - `RotationToken` is checked for its length and characters only.
 - A cron schedule whose windows open less than 4 hours apart is refused when both windows are on the
   same day. A shorter gap across midnight is accepted.
+- The window of a rate in hours may run past midnight UTC when its `Duration` fits within the rate.
+  The AWS user guide allows this and the API reference rules it out.
 - `RotateSecret` refuses a `ClientRequestToken` that already names a version of the secret.
 - A rotation schedule using the cron characters `L`, `W` or `#` is refused by `RotateSecret` and
   skipped in a template.

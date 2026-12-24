@@ -37,7 +37,7 @@ function moveTo(
     );
   }
 
-  secret.versions.requireAttachable([stage]);
+  secret.versions.requireRoomFor([stage], version);
   secret.versions.moveStage(stage, version);
 }
 
