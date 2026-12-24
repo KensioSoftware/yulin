@@ -307,8 +307,60 @@ describe("mapping an EventBridge rule", () => {
     assertArrayEquals(fold.lost?.(context) ?? [], ["arn"]);
   });
 
-  it("records the target settings simulated EventBridge does not act on", () => {
-    // Given a target transforming the event before it is delivered
+  it("carries a target's role, input, retries and dead-letter queue", () => {
+    // Given a target with every setting a template can say too
+    const context = contextFor({
+      resources: [
+        terraformPlanResourceFactory.make({
+          type: "aws_cloudwatch_event_target",
+          name: "nightly_processor",
+          values: {
+            rule: "orders-nightly",
+            target_id: "processor",
+            arn: "a",
+            role_arn: "r",
+            input_transformer: [
+              { input_paths: { id: "$.id" }, input_template: "<id>" },
+            ],
+            retry_policy: [
+              { maximum_event_age_in_seconds: 60, maximum_retry_attempts: 0 },
+            ],
+            dead_letter_config: [{ arn: "d" }],
+            sqs_target: [{ message_group_id: "g" }],
+          },
+        }),
+      ],
+    });
+
+    // When it is folded
+    // Then each is on the target under its template name
+    assertObjectEquals(
+      foldedProperties("aws_cloudwatch_event_target", context),
+      {
+        Targets: [
+          {
+            Id: "processor",
+            Arn: "a",
+            RoleArn: "r",
+            InputTransformer: {
+              InputPathsMap: { id: "$.id" },
+              InputTemplate: "<id>",
+            },
+            RetryPolicy: {
+              MaximumEventAgeInSeconds: 60,
+              MaximumRetryAttempts: 0,
+            },
+            DeadLetterConfig: { Arn: "d" },
+            SqsParameters: { MessageGroupId: "g" },
+          },
+        ],
+      },
+    );
+  });
+
+  it("records the target settings that do not reach the rule", () => {
+    // Given a target with an ECS block, and a transformer's template and a
+    // dead-letter queue's ARN that the plan could not resolve
     const context = contextFor({
       resources: [
         terraformPlanResourceFactory.make({
@@ -319,8 +371,9 @@ describe("mapping an EventBridge rule", () => {
             target_id: "processor",
             arn: "a",
             input_path: "$.detail",
-            input_transformer: [],
-            dead_letter_config: [],
+            input_transformer: [{ input_paths: { id: "$.id" } }],
+            dead_letter_config: [{}],
+            ecs_target: [{ task_count: 1 }],
             retry_policy: [],
             role_arn: null,
           },
@@ -332,9 +385,11 @@ describe("mapping an EventBridge rule", () => {
     assertDefined(fold, "A fold for aws_cloudwatch_event_target");
 
     // When it is folded
-    // Then the target is added without it and the attribute recorded, since a
-    // target receiving the whole event where the plan asked for one field of
-    // it is the kind of difference a test reads as working
-    assertArrayEquals(fold.lost?.(context) ?? [], ["input_path"]);
+    // Then those blocks are recorded, and the empty ones are not
+    assertArrayEquals(fold.lost?.(context) ?? [], [
+      "input_transformer",
+      "dead_letter_config",
+      "ecs_target",
+    ]);
   });
 });

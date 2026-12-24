@@ -5,6 +5,7 @@ import type { SimEventBus } from "../../bus/sim-event-bus.js";
 import type { SimEventBridge } from "../../sim-event-bridge.js";
 import { simCfnEventBridgeResourceCreation } from "../sim-cfn-event-bridge-resource-error.js";
 import { eventBusResourceType } from "../sim-cfn-event-bridge-resource-types.js";
+import { putSimCfnEventBusOwnPolicy } from "./sim-cfn-event-bus-own-policy.js";
 import { SimCfnEventBusProperties } from "./sim-cfn-event-bus-properties.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
@@ -40,9 +41,10 @@ export class SimCfnEventBusCreator {
       properties,
     });
 
-    busProperties.refuseUnsimulated();
+    busProperties.recordUnsimulated();
 
     const name = busProperties.name();
+    const policy = busProperties.policy();
     const description = busProperties.description();
     const eventSourceName = busProperties.eventSourceName();
 
@@ -61,6 +63,14 @@ export class SimCfnEventBusCreator {
           },
           options,
         );
+
+        if (policy !== undefined) {
+          await putSimCfnEventBusOwnPolicy(
+            this.eventBridge,
+            { name, policy },
+            options,
+          );
+        }
 
         const bus = this.eventBridge.findEventBus(name);
 

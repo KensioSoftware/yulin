@@ -9,6 +9,7 @@ import {
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
+import { SimEventBridge } from "../../sim-event-bridge.js";
 import { SimAws } from "../../../aws/sim-aws.js";
 import {
   SimEventBridgeUnsimulatedInputException,
@@ -223,13 +224,14 @@ describe("EventBridge PutEvents failures", () => {
     assertStringIncludes(error.message, "1048576");
   });
 
-  it("refuses an entry naming another Account's event bus", async () => {
-    // Given a simulated EventBridge.
-    const simAws = new SimAws();
+  it("refuses an entry for another Account on an EventBridge of its own", async () => {
+    // Given a simulated EventBridge created outside a SimAws, which holds one
+    // Account.
+    const eventBridge = new SimEventBridge();
 
     // When an entry names a bus ARN in another Account.
     const error = await assertThrowsErrorAsync(async () => {
-      await simAws.eventBridge().putEvents(
+      await eventBridge.putEvents(
         new PutEventsCommand({
           Entries: [
             {
@@ -244,7 +246,7 @@ describe("EventBridge PutEvents failures", () => {
 
     // Then it is refused rather than quietly put on a local bus of that name.
     assertInstanceOf(error, SimEventBridgeUnsimulatedInputException);
-    assertStringIncludes(error.message, "another Account's event bus");
+    assertStringIncludes(error.message, "through SimAws");
   });
 
   it("refuses a global endpoint rather than ignoring it", async () => {

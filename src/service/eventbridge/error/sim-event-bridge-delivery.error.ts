@@ -22,3 +22,13 @@ export class SimEventBridgeDeliveryNotPermitted extends SimEventBridgeError {
 export class SimEventBridgeTargetNotFound extends SimEventBridgeError {
   public override readonly name = "SimEventBridgeTargetNotFound";
 }
+
+/**
+ * Thrown when what a target's input builds is not what the target takes.
+ *
+ * A template that leaves JSON broken is the usual cause, since a variable whose
+ * path finds nothing leaves nothing behind.
+ */
+export class SimEventBridgeTargetInputInvalid extends SimEventBridgeError {
+  public override readonly name = "SimEventBridgeTargetInputInvalid";
+}

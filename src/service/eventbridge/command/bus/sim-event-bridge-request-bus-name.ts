@@ -1,5 +1,8 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
-import { parseEventBusArn } from "../../bus/sim-event-bus-arn.js";
+import {
+  isEventBusInScope,
+  parseEventBusArn,
+} from "../../bus/sim-event-bus-arn.js";
 import { SimEventBusName } from "../../bus/sim-event-bus-name.js";
 import {
   SimEventBridgeUnsimulatedInputException,
@@ -14,11 +17,9 @@ const arnPrefix = "arn:";
  * DescribeEventBus and a PutEvents entry both take either form, so both arrive
  * here. A value that is not an ARN is read as a name and validated as one.
  *
- * An ARN naming another Account or Region is refused rather than having its
- * name read out and looked up locally. Real EventBridge does deliver an event
- * across Accounts that way, but nothing here can reach another simulation's
- * bus, and quietly treating a foreign ARN as local would let a test pass while
- * the real call crossed a boundary it has no permission for.
+ * An ARN naming another Account or Region is refused. PutEvents sends an event
+ * to one before it gets here, and no other operation reaches out of its own
+ * scope in this simulation.
  */
 export function simEventBridgeRequestBusName(
   value: string | undefined,
@@ -51,15 +52,12 @@ function busNameFromArn(
     );
   }
 
-  if (
-    parts.accountId !== scope.accountId ||
-    parts.regionName !== scope.regionName
-  ) {
+  if (!isEventBusInScope(parts, scope)) {
     throw new SimEventBridgeUnsimulatedInputException(
       `${value} names Account ${parts.accountId} in ${parts.regionName}, and ` +
         `this simulated EventBridge is Account ${scope.accountId} in ` +
-        `${scope.regionName}. Sending events to another Account's event bus ` +
-        `is not simulated.`,
+        `${scope.regionName}. Only PutEvents through SimAws and a rule's ` +
+        `target reach a bus in another Account or Region.`,
     );
   }
 

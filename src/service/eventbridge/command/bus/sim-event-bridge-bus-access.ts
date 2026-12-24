@@ -26,9 +26,9 @@ interface SimEventBridgeBusAccessProperties {
  * out of a permission error.
  */
 export class SimEventBridgeBusAccess {
-  private readonly buses: SimEventBusStore;
-  private readonly authorizer: SimEventBridgeAuthorizer;
-  private readonly accountRegionScope: SimAwsAccountRegionScope;
+  public readonly buses: SimEventBusStore;
+  public readonly authorizer: SimEventBridgeAuthorizer;
+  public readonly accountRegionScope: SimAwsAccountRegionScope;
 
   constructor(properties: SimEventBridgeBusAccessProperties) {
     this.buses = properties.buses;

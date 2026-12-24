@@ -35,6 +35,9 @@ interface SimEventBridgeEventProperties {
   readonly region: string;
   readonly resources: readonly string[];
   readonly detail: Record<string, unknown>;
+
+  /** Whether a rule on another bus sent the event here. */
+  readonly isForwarded?: boolean;
 }
 
 /**
@@ -53,6 +56,7 @@ export class SimEventBridgeEvent {
   public readonly region: string;
   public readonly resources: readonly string[];
   public readonly detail: Record<string, unknown>;
+  public readonly isForwarded: boolean;
 
   constructor(properties: SimEventBridgeEventProperties) {
     this.id = properties.id;
@@ -63,6 +67,24 @@ export class SimEventBridgeEvent {
     this.region = properties.region;
     this.resources = properties.resources;
     this.detail = properties.detail;
+    this.isForwarded = properties.isForwarded ?? false;
+  }
+
+  /**
+   * This event as the bus a rule forwards it to receives it.
+   */
+  forwarded(): SimEventBridgeEvent {
+    return new SimEventBridgeEvent({
+      id: this.id,
+      detailType: this.detailType,
+      source: this.source,
+      account: this.account,
+      time: this.time,
+      region: this.region,
+      resources: this.resources,
+      detail: this.detail,
+      isForwarded: true,
+    });
   }
 
   /**

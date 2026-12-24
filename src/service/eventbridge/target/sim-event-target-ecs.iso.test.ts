@@ -14,10 +14,7 @@ import {
 import { describe, it } from "vitest";
 
 import { SimAws } from "../../aws/sim-aws.js";
-import {
-  SimEventBridgeUnsimulatedInputException,
-  SimEventBridgeValidationException,
-} from "../error/sim-event-bridge.error.js";
+import { SimEventBridgeValidationException } from "../error/sim-event-bridge.error.js";
 
 const clusterArn = "arn:aws:ecs:us-east-1:888888888888:cluster/orders";
 
@@ -123,7 +120,7 @@ describe("EventBridge ECS target validation", () => {
     });
 
     assertInstanceOf(error, SimEventBridgeValidationException);
-    assertStringIncludes(error.message, "carries a RoleArn");
+    assertStringIncludes(error.message, "RoleArn is required");
   });
 
   it("refuses a RoleArn that is not a role ARN", async () => {
@@ -244,22 +241,31 @@ describe("EventBridge ECS target validation", () => {
       EcsParameters: { TaskDefinitionArn: "nightly" },
     });
 
-    assertInstanceOf(error, SimEventBridgeUnsimulatedInputException);
-    assertStringIncludes(error.message, "names an ECS cluster");
+    assertInstanceOf(error, SimEventBridgeValidationException);
+    assertStringIncludes(error.message, "EcsParameters is not supported");
   });
 
-  it("still refuses a RoleArn on a target that runs no task", async () => {
-    // Given a queue target with a role on it, which real EventBridge takes and
-    // never uses.
-    const error = await refusedTarget({
-      Id: "orders-queue",
-      Arn: queueArn,
-      RoleArn: roleArn,
-    });
+  it("lists a target as a copy the caller can change", async () => {
+    // Given a listed target.
+    const simAws = await simulationWithRule();
+    const eventBridge = simAws.eventBridge();
+    const list = new ListTargetsByRuleCommand({ Rule: "orders" });
 
-    // Then it is refused, because a queue admits the rule through its own
-    // resource policy and the role would do nothing.
-    assertInstanceOf(error, SimEventBridgeUnsimulatedInputException);
-    assertStringIncludes(error.message, "events.amazonaws.com");
+    await eventBridge.putTargets(
+      new PutTargetsCommand({
+        Rule: "orders",
+        Targets: [ecsTarget({ TaskDefinitionArn: "nightly" })],
+      }),
+    );
+
+    const { Targets: first = [] } = await eventBridge.listTargetsByRule(list);
+
+    // When the caller changes what it was given.
+    Object.assign(first[0] ?? {}, { Id: "changed" });
+
+    // Then the rule still has the target it was put with.
+    const { Targets: second = [] } = await eventBridge.listTargetsByRule(list);
+
+    assertIdentical(second[0]?.Id, "import");
   });
 });

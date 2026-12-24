@@ -2,6 +2,7 @@ import { SimRoute53AcmDnsRecords } from "../../acm/validation/sim-route53-acm-dn
 import { SimCognitoRestApiUserPools } from "../../apigateway/api/authorizer/sim-cognito-rest-api-user-pools.js";
 import { SimCognitoHttpApiJwtIssuerKeys } from "../../apigatewayv2/api/authorizer/sim-cognito-http-api-jwt-issuer-keys.js";
 import { SimAwsEventBridgeDeliveryTargets } from "../../eventbridge/delivery/sim-aws-event-bridge-delivery-targets.js";
+import type { SimEventBridgeElsewhere } from "../../eventbridge/routing/sim-event-bridge-inbound-events.js";
 import { SimAwsRekognitionImageObjects } from "../../rekognition/image/s3/sim-aws-rekognition-image-objects.js";
 import { SimAwsSchedulerDeliveryTargets } from "../../scheduler/delivery/sim-aws-scheduler-delivery-targets.js";
 import { SimAwsStatesTaskTargets } from "../../stepfunctions/task/sim-aws-states-task-targets.js";
@@ -12,6 +13,8 @@ import type {
   SimAwsAccountRegionContainer,
   SimAwsAccountRegionScope,
 } from "../sim-aws-account-region-scope.js";
+import type { SimAwsAccountId } from "../sim-aws-account.js";
+import type { AwsRegionName } from "../sim-aws-region.js";
 import type { SimAws } from "../sim-aws.js";
 import type { SimAwsScopedServiceRegistries } from "./sim-aws-scoped-service-registries.js";
 
@@ -66,6 +69,22 @@ export function simAwsEventBridgeDeliveryTargets(
   simAws: SimAws,
 ): SimAwsEventBridgeDeliveryTargets {
   return new SimAwsEventBridgeDeliveryTargets({ simAws });
+}
+
+/**
+ * How a simulated PutEvents reaches a bus its ARN puts in another Account or
+ * Region.
+ */
+export function simAwsEventBridgeElsewhere(
+  simAws: SimAws,
+): SimEventBridgeElsewhere {
+  return ({ accountId, regionName }) =>
+    simAws
+      .accountRegionScope(
+        accountId as SimAwsAccountId,
+        regionName as AwsRegionName,
+      )
+      .eventBridge().inboundEvents;
 }
 
 /**

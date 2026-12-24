@@ -1,6 +1,7 @@
 import type { BackgroundScheduler } from "../../../util/background/background.js";
 import {
   SimEventBridgeDeliveryNotPermitted,
+  SimEventBridgeTargetInputInvalid,
   SimEventBridgeTargetNotFound,
 } from "../error/sim-event-bridge-delivery.error.js";
 import type {
@@ -132,6 +133,7 @@ export class SimEventBridgeDeliveryAttempt {
 function isPermanent(error: unknown): boolean {
   return (
     error instanceof SimEventBridgeDeliveryNotPermitted ||
+    error instanceof SimEventBridgeTargetInputInvalid ||
     error instanceof SimEventBridgeTargetNotFound
   );
 }

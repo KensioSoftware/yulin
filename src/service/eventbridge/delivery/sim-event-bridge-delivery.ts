@@ -1,3 +1,5 @@
+import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
+import type { SimAwsAccountRegionContainer } from "../../aws/sim-aws-account-region-scope.js";
 import type { SimEventBridgeEvent } from "../event/sim-event-bridge-event.js";
 import type { SimEventTarget } from "../target/sim-event-target.js";
 
@@ -23,6 +25,25 @@ export interface SimEventBridgeDeliveryRequest {
   readonly ruleArn: string;
   readonly ruleName: string;
   readonly ruleOwnerAccountId: string;
+
+  /** When the event reached the bus. */
+  readonly receivedAt: Date;
+}
+
+/**
+ * One delivery, once the rule has whatever role its target names.
+ */
+export interface SimEventBridgeAssumedDelivery {
+  readonly request: SimEventBridgeDeliveryRequest;
+
+  /** The Account and Region the target ARN names. */
+  readonly scope: SimAwsAccountRegionContainer;
+
+  /**
+   * The role session the rule reaches the target as. A target with no role is
+   * reached as the EventBridge service principal.
+   */
+  readonly caller: SimAwsCaller | undefined;
 }
 
 /**
@@ -31,8 +52,7 @@ export interface SimEventBridgeDeliveryRequest {
  * There is one implementation per target service, because what a target is
  * asked and what it is handed differ by service: a queue receives a message
  * body, a topic receives a published message, and a function receives an
- * invocation payload. A fourth target service adds a fourth implementation
- * rather than a branch in an existing one.
+ * invocation payload.
  */
 export interface SimEventBridgeDeliveryTargets {
   /**
@@ -89,32 +109,4 @@ export function simEventBridgeDeliverySource(
     sourceArn: request.ruleArn,
     sourceAccount: request.ruleOwnerAccountId,
   };
-}
-
-/**
- * What a target receives, as the JSON text a queue or a topic carries.
- *
- * Real EventBridge sends `Input` as written, so a target with an `Input` of
- * `"hello"` receives the JSON string rather than the event that triggered it.
- */
-export function simEventBridgeDeliveryJson(
-  request: SimEventBridgeDeliveryRequest,
-): string {
-  return request.target.input ?? JSON.stringify(request.event.toEnvelope());
-}
-
-/**
- * What a target receives, as the value a Lambda handler is handed.
- *
- * A target's input is known to be JSON, because that is checked when the
- * target is added, so nothing here can fail to read it.
- */
-export function simEventBridgeDeliveryDocument(
-  request: SimEventBridgeDeliveryRequest,
-): unknown {
-  if (request.target.input === undefined) {
-    return request.event.toEnvelope();
-  }
-
-  return JSON.parse(request.target.input);
 }

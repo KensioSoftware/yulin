@@ -84,3 +84,12 @@ export type {
   SimEventBridgeUntagResourceCommandInput,
   SimEventBridgeUntagResourceCommandOutput,
 } from "./tag/tag.command.js";
+export type {
+  SimEventBridgePermissionCondition,
+  SimPutPermissionCommand,
+  SimPutPermissionCommandInput,
+  SimPutPermissionCommandOutput,
+  SimRemovePermissionCommand,
+  SimRemovePermissionCommandInput,
+  SimRemovePermissionCommandOutput,
+} from "./permission/permission.command.js";

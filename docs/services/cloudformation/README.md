@@ -3298,7 +3298,7 @@ rule invokes the function under. The event's `Schedule` is the rule's `ScheduleE
 function runs as a test advances simulated time past a due instant. An `EventBridgeRule` event
 becomes the same pair, with the event's `Pattern` as the rule's `EventPattern`. A matching event put
 on the bus invokes the function. Both events take `Name` (an `EventBridgeRule` event calls it
-`RuleName`), `Description`, `Input` and `Enabled`, and an event naming an `EventBusName` watches
+`RuleName`), `Description`, `Input`, `InputPath`, `RetryPolicy` and `Enabled`, and an event naming an `EventBusName` watches
 that bus.
 
 ```typescript sim-cloudformation-sam-schedule-event
@@ -4572,7 +4572,8 @@ The resource types it creates are:
   `AWS::Cognito::UserPoolGroup`
 - `AWS::DynamoDB::Table` and `AWS::DynamoDB::GlobalTable`
 - `AWS::ECR::Repository`
-- `AWS::Events::EventBus` and `AWS::Events::Rule`, with the rule's inline `Targets`
+- `AWS::Events::EventBus`, `AWS::Events::EventBusPolicy` and `AWS::Events::Rule`, with the rule's
+  inline `Targets`
 - `AWS::IAM::Role`, `AWS::IAM::User`, `AWS::IAM::Group`, `AWS::IAM::UserToGroupAddition`,
   `AWS::IAM::InstanceProfile`, `AWS::IAM::ManagedPolicy` and `AWS::IAM::Policy`
 - `AWS::Kinesis::Stream`

@@ -6,7 +6,6 @@ import {
   assertNonNullable,
   assertObjectEquals,
   assertStringIncludes,
-  assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -208,45 +207,6 @@ describe("EventBridge CloudFormation Rule deployment", () => {
     assertStringIncludes(rule.Name, "OrdersRule");
   });
 
-  it("refuses a target property it does not model, naming it", async () => {
-    // Given a rule whose target asks for an input transformer.
-    const simAws = new SimAws();
-
-    const error = await assertThrowsErrorAsync(async () => {
-      const stack = await simAws.cloudFormation().deployTemplate({
-        stackName: "orders-stack",
-        template: {
-          Resources: {
-            OrdersRule: {
-              Type: "AWS::Events::Rule",
-              Properties: {
-                Name: "orders",
-                EventPattern: orderPattern,
-                Targets: [
-                  {
-                    Id: "fulfilment",
-                    Arn: "arn:aws:sqs:us-east-1:888888888888:orders",
-                    InputTransformer: {
-                      InputTemplate: '{"id": <id>}',
-                      InputPathsMap: { id: "$.detail.orderId" },
-                    },
-                  },
-                ],
-              },
-            },
-          },
-        },
-      });
-
-      await stack.waitForDeployComplete();
-    });
-
-    // Then the deployment failed naming the property, rather than deploying a
-    // rule that sends the whole event where one field was asked for.
-    assertStringIncludes(error.message, "InputTransformer");
-    assertStringIncludes(error.message, "OrdersRule");
-  });
-
   it("creates a rule with the tags the template declares", async () => {
     // Given a tagged rule, as a CDK app tagging its whole app deploys.
     const simAws = new SimAws();
@@ -276,31 +236,6 @@ describe("EventBridge CloudFormation Rule deployment", () => {
       { team: "orders" },
     );
     assertArrayEmpty(stack.getResource("OrdersRule")?.ignoredProperties ?? []);
-  });
-
-  it("refuses a bus property written as null", async () => {
-    // Given a template writing null for a property that is not simulated,
-    // which is a value rather than an absence.
-    const simAws = new SimAws();
-
-    const error = await assertThrowsErrorAsync(async () => {
-      const stack = await simAws.cloudFormation().deployTemplate({
-        stackName: "orders-stack",
-        template: {
-          Resources: {
-            OrdersBus: {
-              Type: "AWS::Events::EventBus",
-              Properties: { Name: "orders", Policy: null },
-            },
-          },
-        },
-      });
-
-      await stack.waitForDeployComplete();
-    });
-
-    // Then it is refused, rather than read as having left the policy out.
-    assertStringIncludes(error.message, "Policy");
   });
 
   it("creates a bus with the tags the template declares", async () => {

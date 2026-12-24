@@ -13,6 +13,10 @@ import {
   tags,
   type TerraformMappingContext,
 } from "../sim-tf-attributes.js";
+import {
+  eventTargetSettings,
+  lostEventTargetBlocks,
+} from "./sim-tf-map-event-target.js";
 import type {
   TerraformMappedResource,
   TerraformResourceFold,
@@ -115,22 +119,6 @@ export const eventTargetFolds: ReadonlyMap<string, TerraformResourceFold> =
   ]);
 
 /**
- * The ways a target can be configured that this fold does not carry.
- *
- * Simulated EventBridge refuses each of them by name on a Resource, so a
- * target declaring one is added without it and the attribute recorded. Every
- * one changes what the target receives or what happens when a delivery fails,
- * which is the kind of difference a test would otherwise read as working.
- */
-const unsimulatedTargetAttributes = [
-  "input_path",
-  "input_transformer",
-  "dead_letter_config",
-  "retry_policy",
-  "role_arn",
-];
-
-/**
  * One entry of the rule's `Targets` list.
  *
  * A target whose ARN the plan could not resolve contributes nothing rather
@@ -152,7 +140,7 @@ function target(
   const entry = properties({
     Id: attribute(context, "target_id") ?? context.resource.name,
     Arn: arn,
-    Input: attribute(context, "input"),
+    ...eventTargetSettings(context),
   });
 
   return { Targets: [...existingTargets(parent), entry] };
@@ -160,27 +148,9 @@ function target(
 
 /** The attributes of one target this fold could not carry across. */
 function targetLost(context: TerraformMappingContext): readonly string[] {
-  const configured = unsimulatedTargetAttributes.filter((name) =>
-    configuredValue(context.resource.values[name]),
-  );
+  const lost = lostEventTargetBlocks(context);
 
-  return attribute(context, "arn") === undefined
-    ? ["arn", ...configured]
-    : configured;
-}
-
-/**
- * Whether an attribute holds anything.
- *
- * The provider writes an absent nested block as an empty list and an absent
- * top-level optional as null, so both spellings of "not configured" are here.
- */
-function configuredValue(value: unknown): boolean {
-  if (Array.isArray(value)) {
-    return value.length > 0;
-  }
-
-  return value !== null && value !== undefined;
+  return attribute(context, "arn") === undefined ? ["arn", ...lost] : lost;
 }
 
 /** The targets an earlier fold on the same rule already added. */

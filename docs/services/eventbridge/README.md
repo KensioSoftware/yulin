@@ -1,9 +1,8 @@
 # Simulated EventBridge
 
 Yulin simulates Amazon EventBridge event buses, rules, targets and `PutEvents` for tests and local
-development. Rules can match events, run on a simulated schedule, and deliver to simulated Lambda,
-SQS, SNS or ECS. Event buses and rules are stored in memory, and simulated IAM authorizes every
-operation.
+development. Rules can match events, run on a simulated schedule, and deliver to other simulated
+services. Event buses and rules are stored in memory, and simulated IAM authorizes every operation.
 
 [EventBridge Scheduler](https://yulinsim.dev/services/scheduler/) is simulated separately. Import
 EventBridge-specific types from `@kensio/yulin/eventbridge`.
@@ -335,9 +334,20 @@ evaluate is refused here exactly as `PutRule` refuses it.
 
 ## Sending matched events to targets
 
-A rule sends every event it matches to each of its targets. A target is a simulated Lambda function,
-SQS queue or SNS topic, or an ECS cluster where the rule runs a task. See
-[running an ECS task](#running-an-ecs-task).
+A rule sends every event it matches to each of its targets. A target is one of these simulated
+resources, named by its ARN:
+
+| Target                    | What the rule does                                                            |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| Lambda function           | Invokes it with the event as its payload                                      |
+| SQS queue                 | Sends the event as a message body                                             |
+| SNS topic                 | Publishes the event as a message                                              |
+| Step Functions machine    | Starts an execution with the event as its input                               |
+| Kinesis stream            | Puts the event as a record                                                    |
+| Firehose stream           | Puts the event as a record                                                    |
+| CloudWatch Logs log group | Writes the event as a log event                                               |
+| Another event bus         | Puts the event on that bus. See [other buses](#sending-events-to-another-bus) |
+| ECS cluster               | Runs a task. See [running an ECS task](#running-an-ecs-task)                  |
 
 ```typescript sim-event-bridge-targets
 /**
@@ -420,10 +430,10 @@ const received = await simAws
 console.log(received.Messages?.length); // 1
 ```
 
-A queue or topic target receives the event as its message body, with no envelope around it. A Lambda
-target is invoked with the event as its payload. A target with an `Input` receives that fixed JSON
-in place of the event. That makes `Input` useful for a target that only needs to know something
-happened.
+A queue or topic target receives the event with no envelope around it. `SqsParameters` gives a queue
+target its `MessageGroupId`, and `KinesisParameters` gives a stream target its `PartitionKeyPath`.
+Either can be a JSON path into the event, such as `$.detail.orderId`. A stream target with no path
+uses the event id as its partition key.
 
 A rule has at most five targets, and a target id is unique within one rule. `PutTargets` replaces a
 target of the same id, and never adds a second beside it. `RemoveTargets` reports an unknown id as a
@@ -433,18 +443,129 @@ whether or not the request carries `Force`.
 `ListTargetsByRule` reports a rule's targets, and `ListRuleNamesByTarget` reports the rules of a bus
 that send to one target ARN.
 
+## Choosing what a target receives
+
+A target receives the whole event unless it says otherwise. It can carry one of three settings:
+
+- `Input` is fixed JSON, sent in place of the event.
+- `InputPath` is a JSON path, and the target receives the part of the event it finds.
+- `InputTransformer` builds new text from a template and values read out of the event.
+
+```typescript sim-event-bridge-input-transformer
+/**
+ * A rule handing a function two fields of the event.
+ */
+
+import {
+  PutEventsCommand,
+  PutRuleCommand,
+  PutTargetsCommand,
+} from "@aws-sdk/client-eventbridge";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+const scope = `${simAws.defaultRegionName}:${simAws.defaultAccountId}`;
+
+await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "notify",
+    Role: `arn:aws:iam::${simAws.defaultAccountId}:role/NotifyRole`,
+    Code: {
+      ZipFile: makeLambdaZipFileInput((event: unknown) => {
+        console.log(event); // { order: "order-1", text: "Order order-1 is placed" }
+      }),
+    },
+  }),
+);
+
+await simAws.lambda().addPermission(
+  new AddPermissionCommand({
+    FunctionName: "notify",
+    StatementId: "events",
+    Action: "lambda:InvokeFunction",
+    Principal: "events.amazonaws.com",
+  }),
+);
+
+await simAws.eventBridge().putRule(
+  new PutRuleCommand({
+    Name: "orders",
+    EventPattern: JSON.stringify({ source: ["orders.service"] }),
+  }),
+);
+
+await simAws.eventBridge().putTargets(
+  new PutTargetsCommand({
+    Rule: "orders",
+    Targets: [
+      {
+        Id: "notify",
+        Arn: `arn:aws:lambda:${scope}:function:notify`,
+        InputTransformer: {
+          InputPathsMap: { id: "$.detail.orderId", state: "$.detail.state" },
+          InputTemplate: '{"order": <id>, "text": "Order <id> is <state>"}',
+        },
+      },
+    ],
+  }),
+);
+
+await simAws.eventBridge().putEvents(
+  new PutEventsCommand({
+    Entries: [
+      {
+        Source: "orders.service",
+        DetailType: "OrderChanged",
+        Detail: JSON.stringify({ orderId: "order-1", state: "placed" }),
+      },
+    ],
+  }),
+);
+
+await simAws.backgroundTasksComplete();
+```
+
+A variable outside a quoted string is written as JSON, with quotes around a string. A variable inside
+one is written as bare text. The template can also use the variables EventBridge defines, which are
+`<aws.events.rule-arn>`, `<aws.events.rule-name>`, `<aws.events.event.ingestion-time>`,
+`<aws.events.event>` (the event with no `detail`) and `<aws.events.event.json>` (the whole event).
+
+A variable whose path is missing from the event is written as empty text, and `{"order": <id>}` then
+becomes invalid JSON. A function or a state machine takes only JSON. The delivery fails, and
+[its failure](#reading-back-a-failed-delivery) carries the text that was built.
+
+A log group target takes no `Input` or `InputPath`. Its template has a `timestamp` and a `message`,
+and the log event is the message.
+
 ## What a target has to allow
 
-EventBridge reaches a queue, topic or function target as the `events.amazonaws.com` service
-principal, and the target's own resource policy is the whole of the decision. Those three have no
-execution role, and a rule `RoleArn` and a target `RoleArn` are both refused. An ECS target is the
-exception, because a task definition has no resource policy for a rule to be admitted by, and it
-carries a role of its own.
+A queue, topic or function target with no `RoleArn` is reached as the `events.amazonaws.com` service
+principal, and its own resource policy decides.
 
 - **A queue** needs `sqs:SendMessage` for `events.amazonaws.com` in its `Policy` attribute.
 - **A topic** needs `sns:Publish` for `events.amazonaws.com` in its `Policy` attribute.
 - **A function** needs an `AddPermission` grant of `lambda:InvokeFunction` to
   `events.amazonaws.com`.
+
+A target with a `RoleArn` is reached as that role. The role has to trust `events.amazonaws.com`, and
+its policies have to allow the action. State machine, Kinesis, Firehose and ECS targets always need
+one:
+
+| Target          | Action the role needs   |
+| --------------- | ----------------------- |
+| State machine   | `states:StartExecution` |
+| Kinesis stream  | `kinesis:PutRecord`     |
+| Firehose stream | `firehose:PutRecord`    |
+| ECS cluster     | `ecs:RunTask`           |
+| Event bus       | `events:PutEvents`      |
+
+A log group target takes no `RoleArn`, and every log group admits a rule here.
 
 The policy is consulted on every delivery, and never when the target is added. A permission taken
 away afterwards stops delivery. Real EventBridge leaves it unchecked at `PutTargets` time too.
@@ -480,6 +601,73 @@ console.log(JSON.stringify(queuePolicy).length > 0); // true
 ```
 
 An event delivered across accounts still names the account it was put in, and never the target's.
+
+## Sending events to another bus
+
+A bus takes events from another account once its resource policy admits that account.
+`PutPermission` adds one statement to the policy, or replaces the whole policy when the request
+carries a `Policy`.
+
+```typescript sim-event-bridge-bus-policy
+/**
+ * One Account putting an event on another Account's bus.
+ */
+
+import {
+  CreateEventBusCommand,
+  PutEventsCommand,
+  PutPermissionCommand,
+} from "@aws-sdk/client-eventbridge";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const audit = simAws.account("222222222222").region("us-east-1").eventBridge();
+
+const bus = await audit.createEventBus(
+  new CreateEventBusCommand({ Name: "audit" }),
+);
+
+await audit.putPermission(
+  new PutPermissionCommand({
+    EventBusName: "audit",
+    StatementId: "orders-account",
+    Action: "events:PutEvents",
+    Principal: "111111111111",
+  }),
+);
+
+await simAws
+  .account("111111111111")
+  .region("us-east-1")
+  .eventBridge()
+  .putEvents(
+    new PutEventsCommand({
+      Entries: [
+        {
+          EventBusName: bus.EventBusArn,
+          Source: "orders.service",
+          DetailType: "OrderPlaced",
+          Detail: JSON.stringify({ orderId: "order-1" }),
+        },
+      ],
+    }),
+  );
+
+console.log(audit.eventsOn("audit")[0]?.account); // "111111111111"
+```
+
+A rule can forward what it matches by naming a bus ARN as its target. The bus can be in the same
+account and region, or in another. The event keeps its id, and its `account` and `region` are still
+the ones it was first put in. A forwarded event goes no further than the bus it was forwarded to. A
+rule there that names a third bus records a failed delivery.
+
+A policy statement can hold what it admits to one kind of event with `events:source` and
+`events:detail-type`. For an event a rule forwarded, `aws:SourceArn` is the rule's ARN and
+`aws:SourceAccount` is the account the rule is in.
+
+`RemovePermission` takes one statement away, or all of them with `RemoveAllPermissions`.
+`DescribeEventBus` and `ListEventBuses` report the policy.
 
 ## Sending to a Lambda version or alias
 
@@ -831,7 +1019,7 @@ useful for asserting on the schedule itself before there is anything to deliver 
 
 ## Deploying from a CloudFormation template
 
-`AWS::Events::EventBus` and `AWS::Events::Rule` deploy through
+`AWS::Events::EventBus`, `AWS::Events::EventBusPolicy` and `AWS::Events::Rule` deploy through
 [simulated CloudFormation](https://yulinsim.dev/services/cloudformation/). A stack that declares its routing in a template can
 be exercised end to end. A rule carries its `EventPattern` or `ScheduleExpression`, its `State`, and
 its inline `Targets`, and a target ARN resolved by `Fn::GetAtt` from a function or queue in the same
@@ -924,10 +1112,11 @@ name generated from the stack name, the logical ID and a tail derived from both,
 describe. A rule name caps at 64 characters. A stack name and logical ID longer than that together
 are trimmed to 25 characters each, and either takes what the other leaves.
 
-A target property this simulation leaves out, such as `InputTransformer` or `InputPath`, is refused
-at deploy time naming the property and the Resource. The alternative is a rule that sends the whole
-event where one field was asked for. Tearing the stack down removes the buses, rules and targets it
-created.
+A target in an unsimulated service is left out of the rule, and the rule's
+other targets still work. A property with no simulated behaviour, such as `HttpParameters` on a
+target or `KmsKeyIdentifier` on a bus, is left out in the same way. Each one is recorded in the
+Resource's `ignoredProperties`. Tearing the stack down removes the buses, policies, rules and targets
+it created.
 
 A rule or bus declaring `Tags` is created with them, so the tags a CDK app puts on every resource
 with `Tags.of(app).add(...)` reach its rules and buses.
@@ -1225,7 +1414,7 @@ console.log(JSON.stringify(policy).length > 0); // true
 A caller refused by IAM gets `AccessDeniedException`. Permission is checked before the bus is looked
 up, and a caller who may not reach a bus is refused whether or not that bus exists.
 
-An ECS target carries a `RoleArn`, which the rule runs the task as. Adding one hands EventBridge that
+A target's `RoleArn` is the Role the rule reaches it as. Adding the target hands EventBridge that
 Role, and `PutTargets` authorizes `iam:PassRole` against it. See
 [passing a Role to a service](https://yulinsim.dev/services/iam/#passing-a-role-to-a-service) in the IAM docs.
 
@@ -1365,14 +1554,15 @@ const elsewhere = simAws.account("111111111111").region("us-east-1");
 console.log(elsewhere.eventBridge().findEventBus("orders")); // undefined
 ```
 
-An entry naming a bus ARN in another account or region is refused. Real EventBridge does deliver
-events across accounts that way, but nothing here can reach another simulation's bus, and quietly
-treating a foreign ARN as local would let a test pass while the real call crossed a boundary it has
-no permission for.
+A `PutEvents` entry and a rule's target can both name a bus ARN in another account or region. See
+[sending events to another bus](#sending-events-to-another-bus). Every other operation takes a bus of
+its own account and region.
 
 ## Supported operations
 
 - `CreateEventBus`, `DeleteEventBus`, `DescribeEventBus`, `ListEventBuses` and `PutEvents`.
+- `PutPermission` and `RemovePermission`, with the bus policy deciding on a caller from another
+  account.
 - Partner event buses created with `EventSourceName`, and `DescribeEventSource`. A test acts as the
   partner through `addPartnerEventSource(...)` and `putPartnerEvents(...)`.
 - `PutRule`, `DeleteRule`, `DescribeRule`, `ListRules`, `EnableRule`, `DisableRule` and
@@ -1384,12 +1574,16 @@ no permission for.
 - Event pattern matching on exact values, nested fields, lists, `prefix`, `suffix`,
   `equals-ignore-case`, `anything-but`, `wildcard`, `cidr`, `numeric`, `exists` and `$or`.
 - `PutTargets`, `RemoveTargets`, `ListTargetsByRule` and `ListRuleNamesByTarget`, with delivery to a
-  simulated Lambda function, SQS queue or SNS topic, authorized by the target's own resource policy.
+  simulated Lambda function, SQS queue, SNS topic, Step Functions state machine, Kinesis stream,
+  Firehose stream, log group or event bus.
+- A target's `RoleArn`, assumed for each delivery, or the target's own resource policy where it has
+  none.
+- A target's `Input`, `InputPath`, `InputTransformer`, `SqsParameters` and `KinesisParameters`.
 - ECS targets, running a simulated task through the target's `RoleArn` with the task definition and
   `TaskCount` from `EcsParameters` and container overrides from the target's `Input`.
 - Targets in another account or region of the same simulation, admitted by the target's own resource
   policy on `aws:SourceArn` or `aws:SourceAccount`, as real EventBridge does.
-- A target's fixed `Input`, and `deliveryFailures` for a delivery that failed.
+- `deliveryFailures` for a delivery that failed.
 - A target's `RetryPolicy`, retried on the simulation's clock, and its `DeadLetterConfig`, with the
   dead-letter message attributes EventBridge documents.
 - The `default` bus in every account and region, without one being created.
@@ -1397,16 +1591,21 @@ no permission for.
   listings.
 - The event envelope EventBridge builds from an entry, reached through `eventsOn(...)`.
 - IAM authorization against the bus ARN.
-- `iam:PassRole` authorization of the `RoleArn` an ECS target carries.
+- `iam:PassRole` authorization of the `RoleArn` a target carries.
 - SDK interception of `EventBridgeClient`.
 
 ## Limitations
 
-- Targets deliver to Lambda, SQS and SNS, and run a task in ECS. A target ARN naming any other
-  service is refused as the target is added, ahead of any matching event.
-- Target `InputPath` and `InputTransformer` are refused. A target `RoleArn` is refused except on an
-  ECS target. That is the one target type that runs as a role, where the others run as the service
-  principal.
+- A target ARN naming a service missing from [the target table](#sending-matched-events-to-targets)
+  is refused by `PutTargets`. These include API destinations, Batch, CodeBuild, CodePipeline,
+  Redshift, SageMaker, Systems Manager and AppSync. A template's target is left out and recorded.
+- `Input`, `InputPath` and `InputTransformer` are refused on an event bus target. AWS takes none of
+  them for a bus in another account.
+- An `InputPath` missing from the event sends `null`. AWS leaves the behaviour undocumented.
+- CloudWatch Logs resource policies are absent. A log group admits every rule, where real
+  CloudWatch Logs needs a policy naming EventBridge.
+- A log event is stamped with the time it was written. The `timestamp` a log group's template builds
+  is ignored.
 - A target with no `RetryPolicy` is delivered once. Real EventBridge retries such a target for up to
   24 hours and 185 times. Retry waits are deterministic powers of two seconds, where real
   EventBridge uses exponential backoff with jitter. The fixed sequence lets a test move the clock to
@@ -1420,8 +1619,6 @@ no permission for.
   the matched event never reaches the container.
 - A `TaskCount` above one runs that many simulated tasks, and a bound container handler runs once
   for each of them, in this process and one after another.
-- An ECS target is refused in a CloudFormation template. `AWS::Events::Rule` still refuses a target
-  `RoleArn` and `EcsParameters`. Write an ECS target with `PutTargets`.
 - Numbers are compared after JSON parsing, so `300`, `300.0` and `3.0e2` are one value here. Real
   EventBridge compares the JSON token when matching an exact value, and so may tell those forms
   apart. Use `numeric` to compare numbers. That is what it is for.
@@ -1437,18 +1634,16 @@ no permission for.
   late, and may deliver it more than once.
 - EventBridge Scheduler is a separate service, simulated separately. See
   [simulated Scheduler](https://yulinsim.dev/services/scheduler/).
-- A rule `RoleArn`, managed rules and the `ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS` state are
+- A rule `RoleArn` (left out and recorded in a template), managed rules and the `ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS` state are
   all refused at `PutRule`.
-- `AWS::Events::EventBusPolicy`, `AWS::Events::Archive`, `AWS::Events::Connection` and
-  `AWS::Events::ApiDestination` are absent as CloudFormation resource types. `AWS::Events::EventBus`
-  and `AWS::Events::Rule` are there. See
-  [deploying from a template](#deploying-from-a-cloudformation-template).
-- Event bus resource policies are absent. `PutPermission`, `RemovePermission` and the bus `Policy`
-  attribute are all missing, and a caller from another account cannot be admitted to a bus. That is
-  stricter than real AWS.
-- Putting an event onto another account's or region's bus is refused.
+- `AWS::Events::Archive`, `AWS::Events::Connection`, `AWS::Events::ApiDestination` and
+  `AWS::Events::Endpoint` are absent as CloudFormation resource types.
+- `PutRule` and `PutTargets` take a bus of their own account and region. Real EventBridge lets a bus
+  policy admit another account to manage rules on the bus.
 - Event bus encryption with a customer managed key, dead letter queues, logging configuration and
-  global endpoints are refused.
+  global endpoints are refused. A template's bus is created without them, and each is recorded.
+- The buses here are the ones AWS now calls classic custom event buses. The newer custom event bus,
+  with its subscribers and event retention, is not simulated.
 - A pending partner event source never expires, and `DescribeEventSource` leaves out
   `ExpirationTime`. Its `CreatedBy` is the segment after `aws.partner/`, such as `stripe.com`.
   `ListEventSources`, `ActivateEventSource` and `DeactivateEventSource` are absent, as are the

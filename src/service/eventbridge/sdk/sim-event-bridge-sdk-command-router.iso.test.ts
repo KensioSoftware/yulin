@@ -18,6 +18,8 @@ describe("EventBridge SDK Command router", () => {
       "ListEventBusesCommand",
       "DescribeEventSourceCommand",
       "PutEventsCommand",
+      "PutPermissionCommand",
+      "RemovePermissionCommand",
       "TagResourceCommand",
       "UntagResourceCommand",
       "ListTagsForResourceCommand",
@@ -40,10 +42,10 @@ describe("EventBridge SDK Command router", () => {
     const simEventBridge = new SimEventBridge();
 
     // When a Command for something this simulation does not model is asked
-    // for, such as granting another Account access to a bus.
+    // for, such as keeping an archive of a bus.
     const route = simEventBridge
       .sdkCommandRouter()
-      .route("PutPermissionCommand");
+      .route("CreateArchiveCommand");
 
     // Then there is none, so the interception engine reports it rather than
     // this service answering a request it cannot handle.

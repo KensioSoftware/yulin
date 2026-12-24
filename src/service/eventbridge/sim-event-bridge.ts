@@ -17,7 +17,8 @@ import { SimEventTargetStore } from "./target/sim-event-target-store.js";
 import type { SimEventBridgeDeliveryTargets } from "./delivery/sim-event-bridge-delivery.js";
 import { SimEventBridgeCfnResourceFactory } from "./cfn/sim-event-bridge-cfn-resource-factory.js";
 import { SimEventBridgeSdkCommandRouter } from "./sdk/sim-event-bridge-sdk-command-router.js";
-import { SimEventBridgeTagging } from "./sim-event-bridge-tagging.js";
+import { SimEventBridgePermissions } from "./sim-event-bridge-permissions.js";
+import type { SimEventBridgeElsewhere } from "./routing/sim-event-bridge-inbound-events.js";
 import { SimPartnerEventSourceStore } from "./source/sim-partner-event-source-store.js";
 
 interface SimEventBridgeProperties {
@@ -32,6 +33,13 @@ interface SimEventBridgeProperties {
    * function in another simulated service is only reachable through SimAws.
    */
   readonly deliveryTargets?: SimEventBridgeDeliveryTargets;
+
+  /**
+   * How a PutEvents reaches a bus in another Account or Region.
+   *
+   * A SimEventBridge built on its own reaches none.
+   */
+  readonly elsewhere?: SimEventBridgeElsewhere;
 }
 
 /**
@@ -47,7 +55,7 @@ interface SimEventBridgeProperties {
  * matches nothing is gone. A rule carrying a schedule instead fires on the
  * simulation's own clock, so advancing time is what sends its event.
  */
-export class SimEventBridge extends SimEventBridgeTagging {
+export class SimEventBridge extends SimEventBridgePermissions {
   protected readonly buses: SimEventBusStore;
   protected readonly rules = new SimEventRuleStore();
   protected readonly targets = new SimEventTargetStore();
@@ -81,6 +89,7 @@ export class SimEventBridge extends SimEventBridgeTagging {
       targets: this.targets,
       partnerSources: this.partnerSources,
       deliveryTargets: properties.deliveryTargets,
+      elsewhere: properties.elsewhere,
       iam,
       background,
       accountRegionScope,

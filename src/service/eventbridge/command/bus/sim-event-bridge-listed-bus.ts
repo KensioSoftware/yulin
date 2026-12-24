@@ -7,15 +7,15 @@ import type { SimListedEventBus } from "./bus.command.js";
  * Both report the same fields, so both build them here rather than each
  * writing the mapping out and drifting from the other.
  *
- * `LastModifiedTime` is the creation time, because nothing modifies a bus:
- * there is no UpdateEventBus in this simulation, and a bus's description is
- * fixed when it is created.
+ * `LastModifiedTime` is the creation time. There is no UpdateEventBus in this
+ * simulation, and a change to the bus's policy leaves the time alone.
  */
 export function listedEventBus(bus: SimEventBus): SimListedEventBus {
   return {
     Name: bus.name.value,
     Arn: bus.arn.value,
     Description: bus.description,
+    Policy: bus.policy.json,
     CreationTime: bus.creationTime,
     LastModifiedTime: bus.creationTime,
   };

@@ -43,10 +43,7 @@ export class SimEventBridgeRouter {
     this.targets = properties.targets;
     this.background = properties.background;
     this.accountId = properties.accountId;
-    this.delivery = new SimEventBridgeTargetDelivery({
-      endpoints: properties.endpoints,
-      background: properties.background,
-    });
+    this.delivery = new SimEventBridgeTargetDelivery(properties);
   }
 
   /**
@@ -71,10 +68,8 @@ export class SimEventBridgeRouter {
       return;
     }
 
-    const envelope = event.toEnvelope();
-    const matched = this.rules
-      .forBus(busName)
-      .filter((rule) => rule.matches(envelope));
+    const receivedAt = this.background.now();
+    const matched = this.rules.matching(busName, event);
 
     bus.receive(
       event,
@@ -82,7 +77,7 @@ export class SimEventBridgeRouter {
     );
 
     for (const rule of matched) {
-      this.send(rule, event);
+      this.send(rule, event, receivedAt);
     }
   }
 
@@ -97,13 +92,17 @@ export class SimEventBridgeRouter {
   fire(rule: SimEventRule, event: SimEventBridgeEvent): void {
     this.buses.find(rule.busName.value)?.receive(event, [rule.name.value]);
 
-    this.send(rule, event);
+    this.send(rule, event, this.background.now());
   }
 
   /**
    * Schedule one event for every target of a rule that matched it.
    */
-  private send(rule: SimEventRule, event: SimEventBridgeEvent): void {
+  private send(
+    rule: SimEventRule,
+    event: SimEventBridgeEvent,
+    receivedAt: Date,
+  ): void {
     const targets = this.targets.forRule(rule.busName.value, rule.name.value);
 
     for (const target of targets) {
@@ -114,6 +113,7 @@ export class SimEventBridgeRouter {
           ruleArn: rule.arn,
           ruleName: rule.name.value,
           ruleOwnerAccountId: this.accountId,
+          receivedAt,
         });
       });
     }

@@ -8,6 +8,7 @@ import type { SimAwsDefaultCaller } from "../caller/sim-aws-caller.js";
 import type { SimAwsAmbientCaller } from "../caller/sim-aws-ambient-caller.js";
 import {
   simAwsEventBridgeDeliveryTargets,
+  simAwsEventBridgeElsewhere,
   simAwsRekognitionImages,
   simAwsSchedulerDeliveryTargets,
   simAwsSecretsManagerCollaborators,
@@ -182,6 +183,7 @@ export class SimAwsAccountRegionServiceBuilder {
     return new SimEventBridge({
       ...this.scoped(scope),
       deliveryTargets: simAwsEventBridgeDeliveryTargets(this.simAws),
+      elsewhere: simAwsEventBridgeElsewhere(this.simAws),
     });
   }
 

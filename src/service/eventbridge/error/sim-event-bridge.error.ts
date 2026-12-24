@@ -62,6 +62,17 @@ export class SimEventBridgeResourceAlreadyExistsException extends SimEventBridge
 }
 
 /**
+ * Simulated EventBridge PolicyLengthExceededException.
+ */
+export class SimEventBridgePolicyLengthExceededException extends SimEventBridgeError {
+  public override readonly name = "PolicyLengthExceededException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
  * Simulated EventBridge ValidationException.
  *
  * Real EventBridge reports request input it will not take this way, such as a

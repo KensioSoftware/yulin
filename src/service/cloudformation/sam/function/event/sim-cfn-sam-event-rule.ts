@@ -23,6 +23,11 @@ interface SamEventRuleProperties {
 const carriedProperties = new Set(["Description", "EventBusName"]);
 
 /**
+ * The properties an event and its rule's target name the same thing.
+ */
+const targetProperties = new Set(["Input", "InputPath", "RetryPolicy"]);
+
+/**
  * The Resources an event fired by an EventBridge rule is expanded into.
  *
  * The rule holds the function as its one inline target, and the permission
@@ -75,9 +80,10 @@ function samEventRuleName(
 /**
  * The rule's one target, which is the function the event was declared on.
  *
- * `Input` is the fixed JSON the target receives in place of the event. A
- * scheduled function usually wants one, since a schedule has nothing to say
- * beyond having fallen due.
+ * `Input` is the fixed JSON the target receives in place of the event, and
+ * `InputPath` is the part of the event it receives. A scheduled function
+ * usually wants an `Input`, since a schedule has nothing to say beyond having
+ * fallen due.
  */
 function samEventRuleTarget(
   event: SamFunctionEvent,
@@ -86,7 +92,7 @@ function samEventRuleTarget(
   return {
     Id: `${prefix}Target`,
     Arn: { "Fn::GetAtt": [event.functionLogicalId, "Arn"] },
-    ...samPickedProperties(event.properties, new Set(["Input"])),
+    ...samPickedProperties(event.properties, targetProperties),
   };
 }
 
