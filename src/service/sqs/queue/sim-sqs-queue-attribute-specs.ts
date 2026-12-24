@@ -10,15 +10,28 @@ export const simSqsRedrivePolicyAttributeName = "RedrivePolicy";
 export const simSqsQueuePolicyAttributeName = "Policy";
 
 /**
+ * The attribute saying which queues may use this one as their dead-letter
+ * queue.
+ */
+export const simSqsRedriveAllowPolicyAttributeName = "RedriveAllowPolicy";
+
+/**
+ * The most bytes one message may hold, which is also the most the messages of
+ * one batch may hold between them.
+ */
+export const simSqsMaximumMessageBytes = 1_048_576;
+
+/**
  * The settable attributes that are JSON documents rather than numbers, so they
  * have no numeric range to be checked against.
  *
- * Both are held apart from the numeric attributes, and both are read back as
+ * They are held apart from the numeric attributes, and are read back as
  * the string they were set with rather than as a re-serialised version of it.
  */
 export const simSqsJsonQueueAttributeNames: ReadonlySet<string> = new Set([
   simSqsRedrivePolicyAttributeName,
   simSqsQueuePolicyAttributeName,
+  simSqsRedriveAllowPolicyAttributeName,
 ]);
 
 /**
@@ -40,9 +53,9 @@ export const simSqsSettableQueueAttributes: readonly SimSqsQueueAttributeSpec[] 
     { name: "DelaySeconds", defaultValue: 0, minimum: 0, maximum: 900 },
     {
       name: "MaximumMessageSize",
-      defaultValue: 262_144,
+      defaultValue: simSqsMaximumMessageBytes,
       minimum: 1024,
-      maximum: 262_144,
+      maximum: simSqsMaximumMessageBytes,
     },
     {
       name: "MessageRetentionPeriod",

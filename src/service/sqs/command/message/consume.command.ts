@@ -62,12 +62,52 @@ export interface SimChangeMessageVisibilityCommand {
   readonly input: SimChangeMessageVisibilityCommandInput;
 }
 
-export interface SimChangeMessageVisibilityCommandInput {
-  readonly QueueUrl?: string | undefined;
+/**
+ * The change fields shared by ChangeMessageVisibility and one
+ * ChangeMessageVisibilityBatch entry.
+ */
+export interface SimSqsVisibilityChange {
   readonly ReceiptHandle?: string | undefined;
   readonly VisibilityTimeout?: number | undefined;
 }
 
+export interface SimChangeMessageVisibilityCommandInput extends SimSqsVisibilityChange {
+  readonly QueueUrl?: string | undefined;
+}
+
 export interface SimChangeMessageVisibilityCommandOutput {
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
+ * One entry of a ChangeMessageVisibilityBatch request.
+ */
+export interface SimSqsChangeVisibilityBatchEntry extends SimSqsVisibilityChange {
+  readonly Id?: string | undefined;
+}
+
+/**
+ * Minimal structural sim SQS ChangeMessageVisibilityBatch command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/sqs/command/ChangeMessageVisibilityBatchCommand/
+ */
+export interface SimChangeMessageVisibilityBatchCommand {
+  readonly input: SimChangeMessageVisibilityBatchCommandInput;
+}
+
+export interface SimChangeMessageVisibilityBatchCommandInput {
+  readonly QueueUrl?: string | undefined;
+  readonly Entries?: readonly SimSqsChangeVisibilityBatchEntry[] | undefined;
+}
+
+export interface SimSqsChangeVisibilityBatchResultEntry {
+  readonly Id: string;
+}
+
+export interface SimChangeMessageVisibilityBatchCommandOutput {
+  readonly Successful?:
+    | readonly SimSqsChangeVisibilityBatchResultEntry[]
+    | undefined;
+  readonly Failed?: readonly SimSqsBatchResultErrorEntry[] | undefined;
   readonly $metadata: SimResponseMetadata;
 }

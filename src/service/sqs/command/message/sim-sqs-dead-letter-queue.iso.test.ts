@@ -155,7 +155,7 @@ describe("SQS dead-letter queues", () => {
     assertIdentical(dead.Attributes?.["ApproximateNumberOfMessages"], "1");
   });
 
-  it("gives the moved message a fresh receive count on the dead-letter queue", async () => {
+  it("keeps counting the receives of the moved message", async () => {
     // Given a message that has been moved to the dead-letter queue.
     const { simAws, queueUrl, deadLetterQueueUrl } =
       await simAwsWithDeadLetterQueue(2);
@@ -175,11 +175,11 @@ describe("SQS dead-letter queues", () => {
       }),
     );
 
-    // Then this is its first receive from that queue, because a receive count
-    // counts receives from one queue.
+    // Then this is its third receive, because the count covers every queue the
+    // message has been on.
     assertIdentical(
       dead.Messages?.[0]?.Attributes?.["ApproximateReceiveCount"],
-      "1",
+      "3",
     );
   });
 

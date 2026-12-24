@@ -10,6 +10,7 @@ export interface SimSqsMessageSystemFacts {
   readonly firstReceived: Date;
   readonly deadLetterSourceArn: string | undefined;
   readonly traceHeader: string | undefined;
+  readonly senderId: string | undefined;
 }
 
 /**
@@ -22,6 +23,7 @@ export function simSqsMessageSystemValues(
   const optional: [string, string | undefined][] = [
     ["DeadLetterQueueSourceArn", facts.deadLetterSourceArn],
     ["AWSTraceHeader", facts.traceHeader],
+    ["SenderId", facts.senderId],
     ["MessageGroupId", facts.ordering.messageGroupId],
     ["MessageDeduplicationId", facts.ordering.deduplicationId],
     ["SequenceNumber", facts.ordering.sequenceNumber],

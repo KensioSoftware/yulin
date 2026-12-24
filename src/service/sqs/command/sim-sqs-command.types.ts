@@ -25,6 +25,29 @@ export type {
   SimSetQueueAttributesCommandOutput,
 } from "./queue/queue.command.js";
 export type {
+  SimSqsAddPermissionCommand,
+  SimSqsAddPermissionCommandInput,
+  SimSqsAddPermissionCommandOutput,
+  SimSqsRemovePermissionCommand,
+  SimSqsRemovePermissionCommandInput,
+  SimSqsRemovePermissionCommandOutput,
+} from "./queue/permission.command.js";
+export type {
+  SimCancelMessageMoveTaskCommand,
+  SimCancelMessageMoveTaskCommandInput,
+  SimCancelMessageMoveTaskCommandOutput,
+  SimListDeadLetterSourceQueuesCommand,
+  SimListDeadLetterSourceQueuesCommandInput,
+  SimListDeadLetterSourceQueuesCommandOutput,
+  SimListMessageMoveTasksCommand,
+  SimListMessageMoveTasksCommandInput,
+  SimListMessageMoveTasksCommandOutput,
+  SimSqsMessageMoveTaskEntry,
+  SimStartMessageMoveTaskCommand,
+  SimStartMessageMoveTaskCommandInput,
+  SimStartMessageMoveTaskCommandOutput,
+} from "./redrive/redrive.command.js";
+export type {
   SimListQueueTagsCommand,
   SimListQueueTagsCommandInput,
   SimListQueueTagsCommandOutput,
@@ -55,6 +78,9 @@ export type {
   SimSqsReceivedMessage,
 } from "./message/receive.command.js";
 export type {
+  SimChangeMessageVisibilityBatchCommand,
+  SimChangeMessageVisibilityBatchCommandInput,
+  SimChangeMessageVisibilityBatchCommandOutput,
   SimChangeMessageVisibilityCommand,
   SimChangeMessageVisibilityCommandInput,
   SimChangeMessageVisibilityCommandOutput,
@@ -64,6 +90,8 @@ export type {
   SimDeleteMessageCommand,
   SimDeleteMessageCommandInput,
   SimDeleteMessageCommandOutput,
+  SimSqsChangeVisibilityBatchEntry,
+  SimSqsChangeVisibilityBatchResultEntry,
   SimSqsDeleteMessageBatchEntry,
   SimSqsDeleteMessageBatchResultEntry,
 } from "./message/consume.command.js";

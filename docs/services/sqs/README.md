@@ -186,6 +186,11 @@ A handle whose visibility timeout has lapsed with nobody else having received th
 still the most recent one, so deleting with it works. A handle the queue never issued fails with
 `ReceiptHandleIsInvalid`, and a repeated delete of a message already gone succeeds.
 
+A FIFO queue is stricter, as it is on AWS. `DeleteMessage` and `ChangeMessageVisibility` both refuse
+a handle that has been superseded or whose visibility timeout has lapsed, with
+`InvalidParameterValue`. On either type of queue, `ChangeMessageVisibility` refuses a message that
+has been deleted.
+
 ## Dead-letter queues
 
 A `RedrivePolicy` sends repeatedly received messages to a dead-letter queue. After a message reaches
@@ -268,9 +273,9 @@ yet, because the consumer holding it may still delete it.
 `SentTimestamp` is unchanged by the move, as it is on a real standard queue. The dead-letter queue's
 `MessageRetentionPeriod` therefore runs from when the message was first sent. That is why AWS
 suggests giving a dead-letter queue a longer retention period than the queue feeding it.
-`ApproximateReceiveCount` starts again from one, since a receive count counts receives from one queue
-and the message has not been received from this one yet. A moved message also reports
-`DeadLetterQueueSourceArn`, naming the queue it came from.
+`ApproximateReceiveCount` carries on from the source queue, since AWS documents it as counting
+receives across all queues. A moved message also reports `DeadLetterQueueSourceArn`, naming the queue
+it came from.
 
 The policy is validated when it is set, whether by `CreateQueue` or `SetQueueAttributes`. It has to
 be a JSON object with both a `deadLetterTargetArn` and a `maxReceiveCount` between 1 and 1000,
@@ -280,6 +285,107 @@ nothing fails there and then, before a message has been lost to it. Anything els
 `InvalidParameterValue`.
 
 `GetQueueAttributes` reports `RedrivePolicy` back as the string it was set with.
+
+A dead-letter queue can limit which queues use it with `RedriveAllowPolicy`. A `redrivePermission` of
+`denyAll` refuses every queue, and `byQueue` admits the ones listed in `sourceQueueArns` (ten at
+most). Setting a `RedrivePolicy` that names a queue whose policy excludes the source fails with
+`InvalidParameterValue`.
+
+### Draining a dead-letter queue
+
+`StartMessageMoveTask` moves the messages on a dead-letter queue back to the queues they came from,
+or to one queue named by `DestinationArn`. The move runs in the background. Call
+`simAws.backgroundTasksComplete()` to wait for it.
+
+```typescript sim-sqs-message-move-task
+/**
+ * Redriving a dead-letter queue once the consumer has been fixed.
+ */
+
+import {
+  CreateQueueCommand,
+  GetQueueAttributesCommand,
+  ListDeadLetterSourceQueuesCommand,
+  ListMessageMoveTasksCommand,
+  ReceiveMessageCommand,
+  SendMessageCommand,
+  StartMessageMoveTaskCommand,
+} from "@aws-sdk/client-sqs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const sqs = simAws.sqs();
+
+const { QueueUrl: DeadLetterQueueUrl } = await sqs.createQueue(
+  new CreateQueueCommand({ QueueName: "orders-dlq" }),
+);
+const deadLetter = await sqs.getQueueAttributes(
+  new GetQueueAttributesCommand({
+    QueueUrl: DeadLetterQueueUrl,
+    AttributeNames: ["QueueArn"],
+  }),
+);
+const SourceArn = deadLetter.Attributes?.["QueueArn"];
+
+const { QueueUrl } = await sqs.createQueue(
+  new CreateQueueCommand({
+    QueueName: "orders",
+    Attributes: {
+      RedrivePolicy: JSON.stringify({
+        deadLetterTargetArn: SourceArn,
+        maxReceiveCount: 1,
+      }),
+    },
+  }),
+);
+
+const sources = await sqs.listDeadLetterSourceQueues(
+  new ListDeadLetterSourceQueuesCommand({ QueueUrl: DeadLetterQueueUrl }),
+);
+
+console.log(sources.queueUrls?.length); // 1
+
+// The message is received once, never deleted, and given up on.
+await sqs.sendMessage(
+  new SendMessageCommand({ QueueUrl, MessageBody: "order-1" }),
+);
+await sqs.receiveMessage(new ReceiveMessageCommand({ QueueUrl }));
+await simAws.clock().advanceBy({ seconds: 31 });
+
+await sqs.startMessageMoveTask(new StartMessageMoveTaskCommand({ SourceArn }));
+await simAws.backgroundTasksComplete();
+
+const tasks = await sqs.listMessageMoveTasks(
+  new ListMessageMoveTasksCommand({ SourceArn }),
+);
+
+console.log(tasks.Results?.[0]?.Status); // "COMPLETED"
+console.log(tasks.Results?.[0]?.ApproximateNumberOfMessagesMoved); // 1
+
+const back = await sqs.receiveMessage(new ReceiveMessageCommand({ QueueUrl }));
+
+console.log(back.Messages?.[0]?.Body); // "order-1"
+```
+
+A redriven message is a new one. It has a new `MessageId` and `SentTimestamp`, and its receive count
+starts again.
+
+A task given `MaxNumberOfMessagesPerSecond` moves that many messages at once, then as many again for
+each second the simulated clock advances. `CancelMessageMoveTask` stops it part way and leaves the
+moved messages where they went. `ListMessageMoveTasks` reports the latest task, or up to ten with
+`MaxResults`, and gives a `TaskHandle` only for one that is still running.
+
+The source has to be another queue's dead-letter queue. The destination has to be a different queue
+of the same type (standard or FIFO). One task runs on a queue at a time. A task that meets a message
+it cannot place ends as `FAILED` with a `FailureReason`. In a task with no
+`DestinationArn`, a message sent straight to the dead-letter queue is one, because it has no source
+queue to go back to. Deleting the destination queue fails the task too. Deleting the dead-letter queue
+stops the task, and `ListMessageMoveTasks` then answers `ResourceNotFoundException`.
+
+The caller needs `sqs:StartMessageMoveTask`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` and
+`sqs:GetQueueAttributes` on the dead-letter queue, and `sqs:SendMessage` on every queue the messages
+go to.
 
 ## Delays
 
@@ -385,13 +491,17 @@ that disagrees with its data type is refused. A test finds any of those without 
 
 The message system attributes are asked for separately, with `MessageSystemAttributeNames`, or with
 the discontinued `AttributeNames` that means the same thing. `SentTimestamp`,
-`ApproximateReceiveCount` and `ApproximateFirstReceiveTimestamp` are reported.
+`ApproximateReceiveCount`, `ApproximateFirstReceiveTimestamp` and `SenderId` are reported.
+
+`SenderId` is the unique id of the identity that sent the message. That is a User's `UserId`, a
+Role's `RoleId` joined to the session name with a colon, or the account id for an account root. It
+matches the `UserId` that `sts:GetCallerIdentity` gives the same caller.
 
 ## Queue attributes
 
 `GetQueueAttributes` returns only the attributes a request names, as real SQS does, and `All` names
 every attribute this simulation holds. The defaults are the AWS ones. `VisibilityTimeout` is 30,
-`DelaySeconds` 0, `MessageRetentionPeriod` 345600, `MaximumMessageSize` 262144 and
+`DelaySeconds` 0, `MessageRetentionPeriod` 345600, `MaximumMessageSize` 1048576 and
 `ReceiveMessageWaitTimeSeconds` 0.
 
 ```typescript sim-sqs-queue-attributes
@@ -441,11 +551,14 @@ console.log(read.Attributes?.["ApproximateNumberOfMessagesNotVisible"]); // "1"
 console.log(read.Attributes?.["QueueArn"]); // "arn:aws:sqs:us-east-1:888888888888:orders"
 ```
 
-The other two settable attributes are JSON documents. `RedrivePolicy` is covered under
-[dead-letter queues](#dead-letter-queues) above and `Policy` under
-[queue policies](#queue-policies) below. Both are reported back as the string they were set with.
+The other settable attributes are JSON documents. `RedrivePolicy` and `RedriveAllowPolicy` are covered
+under [dead-letter queues](#dead-letter-queues) above and `Policy` under
+[queue policies](#queue-policies) below. Each is reported back as the string it was set with.
 
-An attribute real SQS reports and this simulation does not model, `RedriveAllowPolicy` for one, is
+`MaximumMessageSize` covers the body and the message attributes together. Each attribute counts for
+the bytes of its name, its data type and its value.
+
+An attribute real SQS reports and this simulation does not model, `KmsMasterKeyId` for one, is
 left out of a response. Real SQS leaves out an attribute a queue has no value for in the same way.
 Setting one is refused, because a queue that appeared to accept it would behave differently here than
 on AWS.
@@ -735,9 +848,63 @@ and a `Resource` or `NotResource`. Anything else fails with `InvalidAttributeVal
 
 `GetQueueAttributes` reports `Policy` back as the string it was set with.
 
+`AddPermission` writes one statement of the policy, allowing the accounts it lists the actions it
+lists. `RemovePermission` takes the statement away by its label.
+
+```typescript sim-sqs-add-permission
+/**
+ * Sharing a queue with another account, and reading the policy that does it.
+ */
+
+import {
+  AddPermissionCommand,
+  CreateQueueCommand,
+  GetQueueAttributesCommand,
+  RemovePermissionCommand,
+} from "@aws-sdk/client-sqs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const sqs = simAws.sqs();
+
+const { QueueUrl } = await sqs.createQueue(
+  new CreateQueueCommand({ QueueName: "orders" }),
+);
+
+await sqs.addPermission(
+  new AddPermissionCommand({
+    QueueUrl,
+    Label: "partner",
+    AWSAccountIds: ["222222222222"],
+    Actions: ["SendMessage"],
+  }),
+);
+
+const shared = await sqs.getQueueAttributes(
+  new GetQueueAttributesCommand({ QueueUrl, AttributeNames: ["Policy"] }),
+);
+
+console.log(shared.Attributes?.["Policy"]?.includes("SQS:SendMessage")); // true
+
+await sqs.removePermission(
+  new RemovePermissionCommand({ QueueUrl, Label: "partner" }),
+);
+
+const unshared = await sqs.getQueueAttributes(
+  new GetQueueAttributesCommand({ QueueUrl, AttributeNames: ["Policy"] }),
+);
+
+console.log(unshared.Attributes); // undefined
+```
+
+A permission can name the actions SQS lets another account use, or `*`. An action that belongs to the
+queue's owner (`DeleteQueue` or `SetQueueAttributes`, for example) fails with `InvalidParameterValue`,
+and more than seven actions fail with `OverLimit`.
+
 ## Batches
 
-`SendMessageBatch` and `DeleteMessageBatch` take up to ten entries. An entry that fails on its own is
+`SendMessageBatch`, `DeleteMessageBatch` and `ChangeMessageVisibilityBatch` take up to ten entries. An entry that fails on its own is
 reported in `Failed` while the rest of the batch goes through, as real SQS reports it. An empty batch,
 more than ten entries, a malformed entry id or two entries sharing an id fail the whole request.
 
@@ -776,6 +943,9 @@ const sent = await sqs.sendMessageBatch(
 console.log(sent.Successful?.map((entry) => entry.Id)); // ["one"]
 console.log(sent.Failed?.[0]?.Code); // "InvalidParameterValue"
 ```
+
+The messages of one send batch may come to 1 MiB between them, attributes included. A larger batch
+fails whole with `BatchRequestTooLong`.
 
 ## FIFO queues
 
@@ -1329,7 +1499,7 @@ standard queue.
 The properties this simulation has no behaviour for are a different case. The queue is created without
 them and each one is recorded in
 [`stack.ignoredProperties`](https://yulinsim.dev/services/cloudformation/#properties-a-resource-was-created-without).
-A stack full of queues still deploys. Those properties are `RedriveAllowPolicy`, `KmsMasterKeyId`,
+A stack full of queues still deploys. Those properties are `KmsMasterKeyId`,
 `KmsDataKeyReusePeriodSeconds` and `SqsManagedSseEnabled`. `Tags` is simulated, and the queue is
 created with them. A property outside the `AWS::SQS::Queue`
 schema is recorded the same way.
@@ -1383,13 +1553,18 @@ Sim SQS currently supports:
 - FIFO queues, with ordered message groups, five-minute deduplication by id or by content,
   sequence numbers and `ReceiveRequestAttemptId`
 - `ReceiveMessageCommand`, up to ten messages at a time, each under a fresh receipt handle
-- `DeleteMessageCommand`, `DeleteMessageBatchCommand` and `ChangeMessageVisibilityCommand`
+- `DeleteMessageCommand`, `DeleteMessageBatchCommand`, `ChangeMessageVisibilityCommand` and
+  `ChangeMessageVisibilityBatchCommand`
+- `AddPermissionCommand` and `RemovePermissionCommand`
 - Visibility timeouts, delays and message retention, all on the simulation's clock
-- `RedrivePolicy`, moving a message to its dead-letter queue once its receives run out
+- `RedrivePolicy`, moving a message to its dead-letter queue once its receives run out, and
+  `RedriveAllowPolicy` on the dead-letter queue
+- `StartMessageMoveTaskCommand`, `CancelMessageMoveTaskCommand` and `ListMessageMoveTasksCommand`
+- `ListDeadLetterSourceQueuesCommand`, with paging
 - `MessageAttributes` round-tripping, with real `MD5OfMessageBody` and `MD5OfMessageAttributes` digests
 - The `SentTimestamp`, `ApproximateReceiveCount`, `ApproximateFirstReceiveTimestamp`,
-  `DeadLetterQueueSourceArn`, `MessageGroupId`, `MessageDeduplicationId` and `SequenceNumber`
-  system attributes
+  `DeadLetterQueueSourceArn`, `MessageGroupId`, `MessageDeduplicationId`, `SequenceNumber` and
+  `SenderId` system attributes
 - Authorization of every operation by simulated IAM, against the real IAM action and queue ARN
 - The `Policy` attribute as the queue's resource policy, admitting another account's principal or a
   service principal, with `aws:SourceArn` and `aws:SourceAccount` conditions honoured
@@ -1410,8 +1585,6 @@ Current documented limitations:
 - A standard queue refuses `ReceiveRequestAttemptId`, since AWS documents it for FIFO queues only.
   A standard queue's `MessageGroupId` is kept and reported, and fair queueing has no effect on the
   order messages come back in.
-- A FIFO queue refuses a stale receipt handle on `DeleteMessage`. `ChangeMessageVisibility` with a
-  stale handle on a FIFO queue behaves as it does on a standard queue.
 - Ordering and duplicates on a standard queue are stricter here than AWS promises. Messages come back oldest first, and a
   message is handed out to one consumer at a time. Real standard queues promise no ordering at all
   and guarantee at-least-once delivery, so a copy of a message can arrive twice there and messages
@@ -1422,18 +1595,15 @@ Current documented limitations:
   where a wait could only ever time out.
 - `DeleteQueue` and `PurgeQueue` take effect immediately, where real SQS may take up to 60 seconds
   over either. The 60-second hold on a deleted queue's name is simulated, so recreating a queue
-  straight after deleting it fails with `QueueDeletedRecently` until the clock moves on.
-- Dead-letter queues are simulated through the `RedrivePolicy` half of them only. Setting `RedriveAllowPolicy` through the SQS API is refused, and on an `AWS::SQS::Queue` it
-  is recorded and the queue created without it. A dead-letter queue cannot restrict which queues may
-  redrive to it either way. `ListDeadLetterSourceQueues` and the `StartMessageMoveTask` family for
-  draining a dead-letter queue back to its source are absent. A test moves a redriven message back by
-  sending it again.
-- `ApproximateReceiveCount` starting again from one on a dead-letter queue is this simulation's
-  reading of SQS, and AWS documents no answer either way. A receive count counts receives from one
-  queue, and the moved message has not been received from the dead-letter queue yet. `SentTimestamp`
-  being unchanged by the move is documented AWS behaviour, and is simulated as such.
-- A queue policy is set through the `Policy` attribute only. `AddPermission` and `RemovePermission`,
-  shorthands for writing one statement of it, are absent.
+  straight after deleting it fails with `QueueDeletedRecently` until the clock moves on. A second
+  `PurgeQueue` within 60 seconds of the first goes through, where real SQS refuses it with
+  `PurgeQueueInProgress`.
+- `RedriveAllowPolicy` is checked when a queue's `RedrivePolicy` is set. Tightening it afterwards
+  leaves the queues already redriving to it as they are.
+- `CancelMessageMoveTask` stops a task at once, and the task never reports the `CANCELLING` status. The
+  36 hour limit on one task and the limit of 100 running tasks in an account are absent.
+- A message move task moves as many messages as could be received when it started. A message in flight
+  at that point is not counted. It can still be moved if it becomes visible while the task is running.
 - `GetQueueAttributes` reports the `Policy` string that was set. Real SQS re-serialises the document
   and adds an `Id` and a `Sid` to it, so what comes back there differs from what went in.
 - A request naming a `QueueOwnerAWSAccountId` other than the scope's own account is refused. A queue
@@ -1444,15 +1614,11 @@ Current documented limitations:
   bodies are held in process memory as they were sent. Anything sharing the process can read them.
   The one thing read off them is the range on `KmsDataKeyReusePeriodSeconds`, so a template real
   SQS refuses does not deploy here.
-- `SenderId` is left out, because a simulated caller has no user or role id to report it as. Asking
-  for it is accepted, as real SQS accepts a request for an attribute a message has no value for, and
-  it is absent from the response. `AWSTraceHeader` is kept, from a send's `MessageSystemAttributes`
+- `SenderId` is left out of a message a service principal sent, because it has no IAM record to take
+  an id from. `AWSTraceHeader` is kept, from a send's `MessageSystemAttributes`
   or, for a message a Lambda function sent, from the invocation that sent it. That is how a
   simulated Lambda function looping through its own queue is stopped. Any other
-  `MessageSystemAttributes` entry is refused.
-- SQS condition keys are left out, and a policy relying on one matches nothing. Ordinary condition
-  operators on values sim IAM does supply work as usual.
-- `ChangeMessageVisibilityBatch` and the batch size limit (`BatchRequestTooLong`) are absent.
+  `MessageSystemAttributes` entry is refused, and `MD5OfMessageSystemAttributes` is left out.
 - A Lambda event source mapping polls one batch at a time. Real Lambda runs several pollers at once
   and scales them with the queue, and what that concurrency does to ordering is invisible here. See
   [simulated Lambda](https://yulinsim.dev/services/lambda/#triggering-a-function-from-an-sqs-queue "Simulated Lambda event

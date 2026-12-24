@@ -25,6 +25,13 @@ describe("SimSqsSdkCommandRouter", () => {
       "DeleteMessageCommand",
       "DeleteMessageBatchCommand",
       "ChangeMessageVisibilityCommand",
+      "ChangeMessageVisibilityBatchCommand",
+      "ListDeadLetterSourceQueuesCommand",
+      "StartMessageMoveTaskCommand",
+      "CancelMessageMoveTaskCommand",
+      "ListMessageMoveTasksCommand",
+      "AddPermissionCommand",
+      "RemovePermissionCommand",
     ]);
   });
 
@@ -32,11 +39,8 @@ describe("SimSqsSdkCommandRouter", () => {
     // Given a scoped simulated SQS.
     const simAws = new SimAws();
 
-    // When a Command outside the simulated operations is looked up.
-    const route = simAws
-      .sqs()
-      .sdkCommandRouter()
-      .route("ChangeMessageVisibilityBatchCommand");
+    // When the Command of another service is looked up.
+    const route = simAws.sqs().sdkCommandRouter().route("PublishCommand");
 
     // Then there is no route for it.
     assertUndefined(route);
