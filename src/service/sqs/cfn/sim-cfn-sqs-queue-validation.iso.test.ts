@@ -138,18 +138,6 @@ describe("SQS CloudFormation Queue validation", () => {
     // simulated.
     // When each Resource is created, then each queue exists with the property
     // it behaves differently to AWS without recorded by name.
-    const redriveAllow = await createdQueueResource({
-      QueueName: "orders",
-      RedriveAllowPolicy: { redrivePermission: "allowAll" },
-    });
-    assertIdentical(
-      redriveAllow[0]?.reason,
-      "RedriveAllowPolicy is a real AWS::SQS::Queue property simulated SQS " +
-        "does not act on: nothing enforces which queues may name this one as " +
-        "their dead-letter queue, and setting the attribute through the SQS " +
-        "API is refused",
-    );
-
     const encryption = await createdQueueResource({
       QueueName: "orders",
       KmsMasterKeyId: "alias/aws/sqs",

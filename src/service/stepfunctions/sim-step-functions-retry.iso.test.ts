@@ -72,8 +72,8 @@ describe("Simulated Step Functions Retry on the clock", () => {
     assertObjectEquals(
       simAws.stepFunctions().inspection().attempts(executionArn),
       [
-        { stateName: "Check", error: "States.TaskFailed" },
-        { stateName: "Check", error: "States.TaskFailed" },
+        { stateName: "Check", error: "Error" },
+        { stateName: "Check", error: "Error" },
         { stateName: "Check" },
       ],
     );
@@ -101,6 +101,36 @@ describe("Simulated Step Functions Retry on the clock", () => {
     assertIdentical(
       described.stopDate?.toISOString(),
       "2026-07-26T09:00:03.000Z",
+    );
+  });
+
+  it("waits the whole backoff under either jitter strategy", async () => {
+    // Given a retrier asking for full jitter over a two second interval.
+    const simAws = await givenAFlakyFunction(1);
+    const executionArn = await statesExecutionFactory.make(
+      {
+        state: invokeCheck([
+          {
+            ErrorEquals: ["States.ALL"],
+            IntervalSeconds: 2,
+            JitterStrategy: "FULL",
+          },
+        ]),
+      },
+      simAws,
+    );
+
+    // When the clock passes the interval.
+    await simAws.clock().advanceBy({ seconds: 2 });
+
+    const described = await simAws
+      .stepFunctions()
+      .describeExecution({ input: { executionArn } });
+
+    // Then the retry ran at the end of it.
+    assertIdentical(
+      described.stopDate?.toISOString(),
+      "2026-07-26T09:00:02.000Z",
     );
   });
 

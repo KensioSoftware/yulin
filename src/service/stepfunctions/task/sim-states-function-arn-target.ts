@@ -1,6 +1,4 @@
-import { functionErrorDocument } from "../../lambda/command/invoke/invoke-payload.js";
 import type { JSONValue } from "../../../util/type-guard/json.js";
-import { SimStatesTaskHandlerFailure } from "../error/sim-step-functions.error.js";
 import {
   SimStatesLambdaTarget,
   type SimStatesTaskCall,
@@ -37,19 +35,5 @@ export class SimStatesFunctionArnTarget extends SimStatesLambdaTarget {
    */
   override answer(result: JSONValue): JSONValue {
     return result;
-  }
-
-  /**
-   * A handler raising fails the task under the handler's own error type, which
-   * is the name a `Retry` or a `Catch` on this form matches.
-   */
-  override handlerFailure(error: unknown, stateName: string): Error {
-    const document = functionErrorDocument(error);
-
-    return new SimStatesTaskHandlerFailure(
-      `The function the Task state ${stateName} invoked raised ` +
-        `${document.errorType}: ${document.errorMessage}`,
-      document.errorType,
-    );
   }
 }

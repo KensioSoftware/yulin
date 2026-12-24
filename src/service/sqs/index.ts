@@ -21,6 +21,7 @@ export {
 } from "./queue/sim-sqs-queue-attributes.js";
 export { SimSqsQueueName } from "./queue/sim-sqs-queue-name.js";
 export { SimSqsQueuePolicy } from "./queue/sim-sqs-queue-policy.js";
+export { SimSqsRedriveAllowPolicy } from "./queue/sim-sqs-redrive-allow-policy.js";
 export { SimSqsRedrivePolicy } from "./queue/sim-sqs-redrive-policy.js";
 export {
   SimSqsQueueUrl,
@@ -44,6 +45,7 @@ export {
   SimSqsInvalidMessageContents,
   SimSqsInvalidParameterValue,
   SimSqsMessageNotInflight,
+  SimSqsMissingParameter,
   SimSqsQueueDeletedRecently,
   SimSqsQueueDoesNotExist,
   SimSqsQueueNameExists,
@@ -52,3 +54,8 @@ export {
   SimSqsUnsupportedOperation,
   SimSqsValidationException,
 } from "./error/sim-sqs.error.js";
+export {
+  SimSqsBatchRequestTooLong,
+  SimSqsOverLimit,
+  SimSqsResourceNotFoundException,
+} from "./error/sim-sqs-limit.error.js";

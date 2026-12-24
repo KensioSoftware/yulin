@@ -159,3 +159,30 @@ export async function simAwsWithReceivedMessage(
 
   return { simAws, queueUrl, receiptHandle };
 }
+
+/**
+ * Send messages to a queue and fail to handle each of them once, which moves
+ * them to the dead-letter queue of a queue giving up after one receive.
+ */
+export async function sendAndGiveUpOn(
+  simAws: SimAws,
+  queueUrl: string,
+  bodies: readonly string[],
+): Promise<void> {
+  for (const body of bodies) {
+    // oxlint-disable-next-line no-await-in-loop -- sends are ordered
+    await simAws
+      .sqs()
+      .sendMessage(
+        new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: body }),
+      );
+  }
+
+  await simAws.sqs().receiveMessage(
+    new ReceiveMessageCommand({
+      QueueUrl: queueUrl,
+      MaxNumberOfMessages: 10,
+    }),
+  );
+  await simAws.clock().advanceBy({ seconds: 31 });
+}

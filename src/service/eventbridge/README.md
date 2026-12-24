@@ -94,10 +94,9 @@ threaded through every matcher to save a handful of comparisons.
   conditions. The node holds the "every key matches" rule and the field holds the "any condition
   matches" rule, which is the whole of the and/or behaviour.
 - `match/` holds one class per operator, and `sim-event-pattern-operators.ts` is the table that picks
-  between them. An operator real EventBridge has and this does not is listed by name there, so a
-  pattern using one is refused saying so rather than refused as unrecognised. Which of the two
-  messages a reader gets tells them whether they mistyped an operator or reached for one that is not
-  here yet.
+  between them. A name missing from the table is refused with the name in the message.
+  The string operators are in `match/sim-event-string-operators.ts`, which `anything-but` also reads
+  to nest one.
 
 Matchers take `unknown` for the event value they compare, and narrow it themselves. Event values are
 parsed JSON of no known shape, so the alternative was casting the envelope into a JSON type at the
@@ -231,16 +230,11 @@ anyway.
 
 ## Divergences
 
-Five, all deliberate.
+Four, all deliberate.
 
 An entry naming a bus that does not exist **succeeds**. Real EventBridge answers 200, matches the
 event against no rule, and drops it, without counting the entry as failed. It is a trap, because a
 mistyped bus name looks exactly like a working call, and reproducing it is the point.
-
-Deleting an event bus **deletes its rules**, and deleting a rule **deletes its targets**. Real
-EventBridge refuses to delete either while it still has what hangs off it. Refusing would mean a test
-tearing down a stack had to delete in order, and a rule that outlived its bus would match events put
-onto a bus later recreated under the same name.
 
 `PutTargets` **refuses the whole request** for a target it will not take, where real EventBridge
 reports a failed entry. Every failure this simulation has is about the request being written for

@@ -59,15 +59,22 @@ export class SimSqsMessageBody {
 
   /**
    * Read a message body, refusing one real SQS would refuse.
+   *
+   * The message attributes count towards the message size, so the bytes they
+   * take come out of what the body may use.
    */
-  static of(value: string, maximumBytes: number): SimSqsMessageBody {
+  static of(
+    value: string,
+    maximumBytes: number,
+    attributeBytes = 0,
+  ): SimSqsMessageBody {
     if (value === "") {
       throw new SimSqsInvalidParameterValue(
         "The request must contain the parameter MessageBody",
       );
     }
 
-    const byteLength = Buffer.byteLength(value, "utf8");
+    const byteLength = Buffer.byteLength(value, "utf8") + attributeBytes;
 
     if (byteLength > maximumBytes) {
       throw new SimSqsInvalidParameterValue(

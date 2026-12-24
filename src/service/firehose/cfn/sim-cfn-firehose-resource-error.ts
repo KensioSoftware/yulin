@@ -1,6 +1,7 @@
 import {
   SimFirehoseError,
   SimFirehoseUnsimulatedDestination,
+  SimFirehoseUnsimulatedFeature,
   SimFirehoseUnsimulatedSource,
 } from "../error/sim-firehose.error.js";
 import { firehoseDeliveryStreamResourceType } from "./sim-cfn-firehose-resource-types.js";
@@ -54,9 +55,9 @@ export function simCfnFirehoseUnsupportedResourceError(
  * came from: a deployment failing with `DeliveryStreamName order/events may
  * hold only letters` says nothing about which Resource asked for it.
  *
- * The two refusals naming something outside the simulation are turned into
- * skips instead. A delivery stream writing to Redshift or reading a Kinesis
- * stream is a delivery stream this simulator has no behaviour for, and dropping
+ * The refusals naming something outside the simulation are turned into skips
+ * instead. A delivery stream writing to Redshift or reading an MSK cluster is
+ * a delivery stream this simulator has no behaviour for, and dropping
  * it is the smallest thing that can be dropped: the Stack still deploys, and
  * `stack.skippedResources` says what is missing. Only Firehose's own errors are
  * touched, so a refusal the CloudFormation layer decided keeps the wording it
@@ -98,6 +99,7 @@ export async function simCfnFirehoseResourceCreation<T>(
 function isUnsimulatedFirehoseFeature(error: unknown): error is Error {
   return (
     error instanceof SimFirehoseUnsimulatedDestination ||
+    error instanceof SimFirehoseUnsimulatedFeature ||
     error instanceof SimFirehoseUnsimulatedSource
   );
 }

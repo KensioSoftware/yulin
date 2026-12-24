@@ -8,6 +8,12 @@ const defaultSizeInMegabytes = 5;
 
 const minimumSizeInMegabytes = 1;
 
+const partitionedDefaultSizeInMegabytes = 128;
+
+const partitionedMinimumSizeInMegabytes = 64;
+
+const partitionedMinimumIntervalInSeconds = 60;
+
 const maximumSizeInMegabytes = 128;
 
 const defaultIntervalInSeconds = 300;
@@ -36,17 +42,28 @@ export class SimFirehoseBufferingHints {
   public readonly sizeInMegabytes: number;
   public readonly intervalInSeconds: number;
 
-  constructor(input: SimFirehoseBufferingHintsInput = {}) {
+  /**
+   * Read the hints a request declared.
+   *
+   * A destination that partitions its records keeps a buffer for each
+   * partition, and Firehose holds it to a larger smallest buffer.
+   */
+  constructor(input: SimFirehoseBufferingHintsInput = {}, partitioned = false) {
     this.sizeInMegabytes = requireInRange(
       "SizeInMBs",
-      input.SizeInMBs ?? defaultSizeInMegabytes,
-      minimumSizeInMegabytes,
+      input.SizeInMBs ??
+        (partitioned
+          ? partitionedDefaultSizeInMegabytes
+          : defaultSizeInMegabytes),
+      partitioned ? partitionedMinimumSizeInMegabytes : minimumSizeInMegabytes,
       maximumSizeInMegabytes,
     );
     this.intervalInSeconds = requireInRange(
       "IntervalInSeconds",
       input.IntervalInSeconds ?? defaultIntervalInSeconds,
-      minimumIntervalInSeconds,
+      partitioned
+        ? partitionedMinimumIntervalInSeconds
+        : minimumIntervalInSeconds,
       maximumIntervalInSeconds,
     );
   }

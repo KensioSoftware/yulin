@@ -1,8 +1,11 @@
 import type { SimSqsRequestOptions } from "../sim-sqs-request-options.js";
 import type { SimSqsMessageWriter } from "../../message/sim-sqs-message-writer.js";
+import type { SimSqsQueue } from "../../queue/sim-sqs-queue.js";
 import type { SimSqsAcceptedSend } from "../../queue/sim-sqs-deduplication-window.js";
 import type { SimSqsQueueAccess } from "../queue/sim-sqs-queue-access.js";
 import { requireBatchEntries, runBatch } from "./sim-sqs-batch-entries.js";
+import { assertBatchSize } from "./sim-sqs-batch-size.js";
+import type { SimSqsSenders } from "./sim-sqs-senders.js";
 import {
   sentMessageAttributesDigest,
   sentMessageWrite,
@@ -13,6 +16,7 @@ import type {
   SimSendMessageCommand,
   SimSendMessageCommandOutput,
   SimSqsSendMessageBatchResultEntry,
+  SimSqsSentMessage,
 } from "./send.command.js";
 
 /**
@@ -24,6 +28,7 @@ const messageSendAction = "sqs:SendMessage";
 interface SimSqsSendMessageCommandsProperties {
   readonly access: SimSqsQueueAccess;
   readonly writer: SimSqsMessageWriter;
+  readonly senders: SimSqsSenders;
 }
 
 /**
@@ -32,10 +37,12 @@ interface SimSqsSendMessageCommandsProperties {
 export class SimSqsSendMessageCommands {
   private readonly access: SimSqsQueueAccess;
   private readonly writer: SimSqsMessageWriter;
+  private readonly senders: SimSqsSenders;
 
   constructor(properties: SimSqsSendMessageCommandsProperties) {
     this.access = properties.access;
     this.writer = properties.writer;
+    this.senders = properties.senders;
   }
 
   /**
@@ -45,22 +52,15 @@ export class SimSqsSendMessageCommands {
     command: SimSendMessageCommand,
     options?: SimSqsRequestOptions,
   ): SimSendMessageCommandOutput {
-    const queue = this.access.requireByUrl(
+    const { queue, caller } = this.access.reachByUrl(
       messageSendAction,
       command.input.QueueUrl,
       options,
     );
-    const { message, accepted } = this.writer.write(
-      queue,
-      sentMessageWrite(command.input),
-    );
 
     return {
       $metadata: {},
-      MessageId: accepted.messageId,
-      MD5OfMessageBody: message.body.digest,
-      MD5OfMessageAttributes: sentMessageAttributesDigest(message),
-      ...sequenceNumberOf(accepted),
+      ...this.write(queue, command.input, this.senders.idOf(caller)),
     };
   }
 
@@ -74,35 +74,50 @@ export class SimSqsSendMessageCommands {
     command: SimSendMessageBatchCommand,
     options?: SimSqsRequestOptions,
   ): SimSendMessageBatchCommandOutput {
-    const queue = this.access.requireByUrl(
+    const { queue, caller } = this.access.reachByUrl(
       messageSendAction,
       command.input.QueueUrl,
       options,
     );
     const entries = requireBatchEntries(command.input.Entries, "SendMessage");
 
+    assertBatchSize(command.input.Entries);
+
+    const senderId = this.senders.idOf(caller);
+
     const outcome = runBatch(
       entries,
-      (entry, id): SimSqsSendMessageBatchResultEntry => {
-        const { message, accepted } = this.writer.write(
-          queue,
-          sentMessageWrite(entry),
-        );
-
-        return {
-          Id: id,
-          MessageId: accepted.messageId,
-          MD5OfMessageBody: message.body.digest,
-          MD5OfMessageAttributes: sentMessageAttributesDigest(message),
-          ...sequenceNumberOf(accepted),
-        };
-      },
+      (entry, id): SimSqsSendMessageBatchResultEntry => ({
+        Id: id,
+        ...this.write(queue, entry, senderId),
+      }),
     );
 
     return {
       $metadata: {},
       Successful: outcome.successful,
       Failed: outcome.failed,
+    };
+  }
+
+  /**
+   * Write one message, and answer with what a send reports about it.
+   */
+  private write(
+    queue: SimSqsQueue,
+    sent: SimSqsSentMessage,
+    senderId: string | undefined,
+  ): Omit<SimSqsSendMessageBatchResultEntry, "Id"> {
+    const { message, accepted } = this.writer.write(
+      queue,
+      sentMessageWrite(sent, senderId),
+    );
+
+    return {
+      MessageId: accepted.messageId,
+      MD5OfMessageBody: message.body.digest,
+      MD5OfMessageAttributes: sentMessageAttributesDigest(message),
+      ...sequenceNumberOf(accepted),
     };
   }
 }

@@ -94,9 +94,8 @@ describe("A Task state calling a simulated service through the SDK", () => {
     // Given a simulated service, and an operation of it this simulator has no
     // implementation for.
     const simAws = new SimAws();
-    const { queueUrl } = await simAwsWithQueue(undefined, simAws);
     const roleArn = await statesExecutionRoleFactory.make(
-      { statements: [{ Effect: "Allow", Action: "sqs:*", Resource: "*" }] },
+      { statements: [{ Effect: "Allow", Action: "sns:*", Resource: "*" }] },
       simAws,
     );
 
@@ -105,20 +104,15 @@ describe("A Task state calling a simulated service through the SDK", () => {
       roleArn,
       task: {
         Type: "Task",
-        Resource: "arn:aws:states:::aws-sdk:sqs:addPermission",
-        Parameters: {
-          QueueUrl: queueUrl,
-          Label: "ops",
-          AwsAccountIds: ["123456789012"],
-          Actions: ["SendMessage"],
-        },
+        Resource: "arn:aws:states:::aws-sdk:sns:createPlatformApplication",
+        Parameters: { Name: "orders", Platform: "GCM", Attributes: {} },
         End: true,
       },
     });
 
-    // Then the task failed, naming the operation and what SQS does run.
+    // Then the task failed, naming the operation and what SNS does run.
     assertIdentical(described.error, "States.TaskFailed");
-    assertStringIncludes(described.cause ?? "", "addPermission");
-    assertStringIncludes(described.cause ?? "", "sendMessage");
+    assertStringIncludes(described.cause ?? "", "createPlatformApplication");
+    assertStringIncludes(described.cause ?? "", "publish");
   });
 });

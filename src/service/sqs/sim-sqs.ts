@@ -9,7 +9,12 @@ import type { SimIamInterServiceAuthZ } from "../iam/authorize/sim-iam-inter-ser
 import { SimSqsAuthorizer } from "./command/authorize/sim-sqs-authorizer.js";
 import { SimSqsQueueTagCommands } from "./command/queue/sim-sqs-queue-tag-commands.js";
 import { simSqsIam } from "./queue/sim-sqs-resource-tags.js";
-import { SimSqsTagging } from "./sim-sqs-tagging.js";
+import { SimSqsMessaging } from "./sim-sqs-messaging.js";
+import { SimSqsPermissionCommands } from "./command/queue/sim-sqs-permission-commands.js";
+import { SimSqsDeadLetterSourceCommands } from "./command/redrive/sim-sqs-dead-letter-source-commands.js";
+import { SimSqsMessageMoveCommands } from "./command/redrive/sim-sqs-message-move-commands.js";
+import { SimSqsSenders } from "./command/message/sim-sqs-senders.js";
+import type { SimIamAccountResolver } from "../iam/registry/sim-iam-account-resolver.js";
 import { SimSqsChangeMessageVisibility } from "./command/message/sim-sqs-change-message-visibility.js";
 import { SimSqsDeleteMessageCommands } from "./command/message/sim-sqs-delete-message-commands.js";
 import { SimSqsReceiveMessage } from "./command/message/sim-sqs-receive-message.js";
@@ -32,6 +37,9 @@ interface SimSqsProperties {
   readonly accountRegionScope?: SimAwsAccountRegionScope;
   readonly iam?: SimIamInterServiceAuthZ;
   readonly background?: BackgroundScheduler;
+
+  /** Where the unique id a message reports as its `SenderId` is looked up. */
+  readonly iamResolver?: SimIamAccountResolver;
 }
 
 /**
@@ -44,17 +52,20 @@ interface SimSqsProperties {
  * Both standard and FIFO queues are simulated. A queue whose name ends
  * `.fifo` is a FIFO queue, created with the `FifoQueue` attribute.
  */
-export class SimSqs extends SimSqsTagging {
+export class SimSqs extends SimSqsMessaging {
   protected readonly background: BackgroundScheduler;
   protected readonly tagCommands: SimSqsQueueTagCommands;
+  protected readonly deadLetterSourceCommands: SimSqsDeadLetterSourceCommands;
+  protected readonly messageMoveCommands: SimSqsMessageMoveCommands;
+  protected readonly permissionCommands: SimSqsPermissionCommands;
+  protected readonly sendCommands: SimSqsSendMessageCommands;
+  protected readonly receiveCommand: SimSqsReceiveMessage;
+  protected readonly deletionCommands: SimSqsDeleteMessageCommands;
+  protected readonly visibilityCommand: SimSqsChangeMessageVisibility;
   private readonly queues = new SimSqsQueueStore();
   private readonly queueCreation: SimSqsCreateQueue;
   private readonly queueCommands: SimSqsQueueCommands;
   private readonly attributeCommands: SimSqsQueueAttributeCommands;
-  private readonly sendCommands: SimSqsSendMessageCommands;
-  private readonly receiveCommand: SimSqsReceiveMessage;
-  private readonly deletionCommands: SimSqsDeleteMessageCommands;
-  private readonly visibilityCommand: SimSqsChangeMessageVisibility;
   private readonly activity: SimSqsQueueActivity;
   private readonly sdkRouter = new SimSqsSdkCommandRouter(this);
   private readonly cfnFactory = new SimSqsCfnResourceFactory({ sqs: this });
@@ -69,9 +80,10 @@ export class SimSqs extends SimSqsTagging {
 
     const iam = simSqsIam(properties.iam, accountRegionScope, this.queues);
 
+    const authorizer = new SimSqsAuthorizer({ iam });
     const access = new SimSqsQueueAccess({
       queues: this.queues,
-      authorizer: new SimSqsAuthorizer({ iam }),
+      authorizer,
       accountRegionScope,
       clock: background,
     });
@@ -96,6 +108,19 @@ export class SimSqs extends SimSqsTagging {
       clock: background,
     });
     this.tagCommands = new SimSqsQueueTagCommands(access);
+    this.deadLetterSourceCommands = new SimSqsDeadLetterSourceCommands({
+      access,
+      queues: this.queues,
+    });
+    this.messageMoveCommands = new SimSqsMessageMoveCommands({
+      authorizer,
+      queues: this.queues,
+      clock: background,
+    });
+    this.permissionCommands = new SimSqsPermissionCommands({
+      access,
+      clock: background,
+    });
     this.attributeCommands = new SimSqsQueueAttributeCommands({
       access,
       clock: background,
@@ -103,6 +128,7 @@ export class SimSqs extends SimSqsTagging {
     this.sendCommands = new SimSqsSendMessageCommands({
       access,
       writer: new SimSqsMessageWriter({ clock: background }),
+      senders: new SimSqsSenders(properties.iamResolver),
     });
     this.receiveCommand = new SimSqsReceiveMessage({
       access,
@@ -215,72 +241,6 @@ export class SimSqs extends SimSqsTagging {
   ): Promise<simSqsCommands.SimPurgeQueueCommandOutput> {
     await this.background.sequence();
     return this.attributeCommands.purgeQueue(command, options);
-  }
-
-  /**
-   * Handle a SendMessage Command from the SDK.
-   */
-  async sendMessage(
-    command: simSqsCommands.SimSendMessageCommand,
-    options?: SimSqsRequestOptions,
-  ): Promise<simSqsCommands.SimSendMessageCommandOutput> {
-    await this.background.sequence();
-    return this.sendCommands.send(command, options);
-  }
-
-  /**
-   * Handle a SendMessageBatch Command from the SDK.
-   */
-  async sendMessageBatch(
-    command: simSqsCommands.SimSendMessageBatchCommand,
-    options?: SimSqsRequestOptions,
-  ): Promise<simSqsCommands.SimSendMessageBatchCommandOutput> {
-    await this.background.sequence();
-    return this.sendCommands.sendBatch(command, options);
-  }
-
-  /**
-   * Handle a ReceiveMessage Command from the SDK.
-   */
-  async receiveMessage(
-    command: simSqsCommands.SimReceiveMessageCommand,
-    options?: SimSqsRequestOptions,
-  ): Promise<simSqsCommands.SimReceiveMessageCommandOutput> {
-    await this.background.sequence();
-    return this.receiveCommand.handle(command, options);
-  }
-
-  /**
-   * Handle a DeleteMessage Command from the SDK.
-   */
-  async deleteMessage(
-    command: simSqsCommands.SimDeleteMessageCommand,
-    options?: SimSqsRequestOptions,
-  ): Promise<simSqsCommands.SimDeleteMessageCommandOutput> {
-    await this.background.sequence();
-    return this.deletionCommands.deleteMessage(command, options);
-  }
-
-  /**
-   * Handle a DeleteMessageBatch Command from the SDK.
-   */
-  async deleteMessageBatch(
-    command: simSqsCommands.SimDeleteMessageBatchCommand,
-    options?: SimSqsRequestOptions,
-  ): Promise<simSqsCommands.SimDeleteMessageBatchCommandOutput> {
-    await this.background.sequence();
-    return this.deletionCommands.deleteMessageBatch(command, options);
-  }
-
-  /**
-   * Handle a ChangeMessageVisibility Command from the SDK.
-   */
-  async changeMessageVisibility(
-    command: simSqsCommands.SimChangeMessageVisibilityCommand,
-    options?: SimSqsRequestOptions,
-  ): Promise<simSqsCommands.SimChangeMessageVisibilityCommandOutput> {
-    await this.background.sequence();
-    return this.visibilityCommand.handle(command, options);
   }
 
   /**

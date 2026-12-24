@@ -142,8 +142,8 @@ describe("How long a Task state waits", () => {
     assertObjectEquals(
       simAws.stepFunctions().inspection().attempts(executionArn),
       [
-        { stateName: "Check", error: "States.TaskFailed" },
-        { stateName: "Check", error: "States.TaskFailed" },
+        { stateName: "Check", error: "Error" },
+        { stateName: "Check", error: "Error" },
         { stateName: "Check", error: "States.Timeout" },
         { stateName: "Compensate" },
       ],

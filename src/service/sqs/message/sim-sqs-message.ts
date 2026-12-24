@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SimSqsMessageAttributes } from "./sim-sqs-message-attributes.js";
 import type { SimSqsMessageBody } from "./sim-sqs-message-body.js";
 import { SimSqsMessageVisibility } from "./sim-sqs-message-visibility.js";
@@ -28,6 +29,12 @@ interface SimSqsMessageProperties {
   readonly deadLetterSourceArn?: string | undefined;
   readonly traceHeader?: string | undefined;
 
+  /** The unique id of the identity that sent the message, where it has one. */
+  readonly senderId?: string | undefined;
+
+  /** How often the message was received from a queue it was moved off. */
+  readonly earlierReceives?: number | undefined;
+
   /**
    * When retention starts from, which is when the message was sent unless it
    * was moved to a FIFO dead-letter queue since.
@@ -57,10 +64,14 @@ export class SimSqsMessage {
   public readonly sentAt: Date;
   public readonly ordering: SimSqsMessageOrdering;
 
+  /** The queue this message was moved here from, if it was moved. */
+  public readonly deadLetterSourceArn: string | undefined;
+
   private readonly enqueuedAt: Date;
   private readonly visibility: SimSqsMessageVisibility;
-  private readonly deadLetterSourceArn: string | undefined;
   private readonly traceHeader: string | undefined;
+  private readonly senderId: string | undefined;
+  private readonly earlierReceives: number;
   private receiptHandle: string | undefined;
 
   constructor(properties: SimSqsMessageProperties) {
@@ -73,10 +84,13 @@ export class SimSqsMessage {
     this.visibility = new SimSqsMessageVisibility(properties.visibleFrom);
     this.deadLetterSourceArn = properties.deadLetterSourceArn;
     this.traceHeader = properties.traceHeader;
+    this.senderId = properties.senderId;
+    this.earlierReceives = properties.earlierReceives ?? 0;
   }
 
   /**
-   * How many times this message has been handed out without being deleted.
+   * How many times this queue has handed the message out, which is what its
+   * redrive policy counts.
    */
   get receiveCount(): number {
     return this.visibility.receiveCount;
@@ -174,10 +188,11 @@ export class SimSqsMessage {
    * deduplication id with the message id, as real SQS does, so two messages
    * that shared an id on the source queue are both kept.
    *
-   * What does not carry over is the receive count, because a receive count
-   * counts receives from one queue and this message has not been received from
-   * this one. It is receivable straight away: the move is not a send, so the
-   * dead-letter queue's delay does not apply to it.
+   * The receives from the source queue carry over to the count SQS reports,
+   * which AWS documents as covering every queue. They do not count towards the
+   * dead-letter queue's own redrive policy. The message is receivable straight
+   * away: the move is not a send, so the dead-letter queue's delay does not
+   * apply to it.
    */
   onDeadLetterQueue(move: SimSqsDeadLetterMoveOf): SimSqsMessage {
     const { instant, sourceQueueArn, toFifoQueue } = move;
@@ -191,6 +206,27 @@ export class SimSqsMessage {
       visibleFrom: instant,
       deadLetterSourceArn: sourceQueueArn,
       traceHeader: this.traceHeader,
+      senderId: this.senderId,
+      earlierReceives: this.totalReceives,
+    });
+  }
+
+  /**
+   * This message as a message move task puts it back on a queue.
+   *
+   * Real SQS counts it as a new message, with a new id and enqueue time, so
+   * its retention and its receive count both start again.
+   */
+  redriven(instant: Date): SimSqsMessage {
+    return new SimSqsMessage({
+      messageId: randomUUID(),
+      body: this.body,
+      attributes: this.attributes,
+      sentAt: instant,
+      visibleFrom: instant,
+      ordering: this.ordering,
+      traceHeader: this.traceHeader,
+      senderId: this.senderId,
     });
   }
 
@@ -207,6 +243,7 @@ export class SimSqsMessage {
       visibleFrom: this.availableFrom,
       ordering: { ...this.ordering, sequenceNumber },
       traceHeader: this.traceHeader,
+      senderId: this.senderId,
     });
   }
 
@@ -219,12 +256,18 @@ export class SimSqsMessage {
   systemAttributeValues(): ReadonlyMap<string, string> {
     return simSqsMessageSystemValues({
       sentAt: this.sentAt,
-      receiveCount: this.visibility.receiveCount,
+      receiveCount: this.totalReceives,
       firstReceived: this.visibility.firstReceived,
       deadLetterSourceArn: this.deadLetterSourceArn,
       traceHeader: this.traceHeader,
+      senderId: this.senderId,
       ordering: this.ordering,
     });
+  }
+
+  /** How many times any queue has handed this message out. */
+  private get totalReceives(): number {
+    return this.earlierReceives + this.visibility.receiveCount;
   }
 
   /**

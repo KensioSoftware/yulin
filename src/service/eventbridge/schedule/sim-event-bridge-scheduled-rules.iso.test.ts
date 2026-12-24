@@ -206,7 +206,13 @@ describe("EventBridge scheduled rules", () => {
     await scheduledRule(simAws, "rate(1 hour)");
     await simAws.clock().advanceBy({ hours: 1 });
 
-    // When the rule is deleted and more time passes.
+    // When its target is removed, the rule is deleted and more time passes.
+    await simAws.eventBridge().removeTargets(
+      new RemoveTargetsCommand({
+        Rule: "reconciliation",
+        Ids: ["reconcile"],
+      }),
+    );
     await simAws
       .eventBridge()
       .deleteRule(new DeleteRuleCommand({ Name: "reconciliation" }));

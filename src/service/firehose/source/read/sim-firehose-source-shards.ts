@@ -1,8 +1,6 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
-import type {
-  SimFirehoseRecordSource,
-  SimFirehoseSourceRecord,
-} from "../sim-firehose-record-source.js";
+import type { SimFirehoseArrival } from "../../delivery/sim-firehose-delivery.js";
+import type { SimFirehoseRecordSource } from "../sim-firehose-record-source.js";
 import { SimFirehoseSourceShard } from "./sim-firehose-source-shard.js";
 import { simFirehoseSourceShardIds } from "./sim-firehose-source-shard-ids.js";
 
@@ -19,7 +17,7 @@ const shardReadLimit = 10_000;
  * there are records behind what came back.
  */
 export interface SimFirehoseSourceRead {
-  readonly records: readonly SimFirehoseSourceRecord[];
+  readonly records: readonly SimFirehoseArrival[];
   readonly filled: boolean;
 }
 

@@ -1,4 +1,5 @@
 import type { SimAws } from "../sim-aws.js";
+import { SimS3EventBridgeNotificationDestination } from "../../s3/notification/destination/eventbridge/sim-s3-event-bridge-notification-destination.js";
 import { SimAwsS3NotificationFunctions } from "../../s3/notification/destination/lambda/sim-aws-s3-notification-functions.js";
 import { SimS3LambdaNotificationDestination } from "../../s3/notification/destination/lambda/sim-s3-lambda-notification-destination.js";
 import { SimS3ServiceNotificationDestinations } from "../../s3/notification/destination/sim-s3-service-notification-destinations.js";
@@ -18,6 +19,7 @@ export function simAwsS3NotificationDestinations(
   simAws: SimAws,
 ): SimS3ServiceNotificationDestinations {
   return new SimS3ServiceNotificationDestinations({
+    events: new SimS3EventBridgeNotificationDestination({ simAws }),
     lambda: new SimS3LambdaNotificationDestination({
       functions: new SimAwsS3NotificationFunctions({ simAws }),
     }),

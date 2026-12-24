@@ -3,6 +3,7 @@ import {
   simStatesEffectiveInput,
   simStatesEffectiveOutput,
 } from "../data/sim-states-data-flow.js";
+import { checkSimStatesDataLimit } from "../data/sim-states-data-limit.js";
 import type { SimStatesTaskState } from "../definition/sim-states-state.js";
 import type {
   SimStatesStateContext,
@@ -30,6 +31,10 @@ export async function runSimStatesTask(
     roleArn: context.roleArn,
     stateMachineArn: context.stateMachineArn,
   });
+
+  // The limit is on what the task answered, whatever ResultSelector would
+  // have kept of it.
+  checkSimStatesDataLimit(context.stateName, result);
 
   const output = simStatesEffectiveOutput(
     input,

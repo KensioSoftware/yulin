@@ -79,6 +79,7 @@ export class CompleteMultipartUploadCommandHandler implements CommandHandler<
       caller,
       eventName: "s3:ObjectCreated:CompleteMultipartUpload",
       versionId: version?.versionId,
+      uploadId: UploadId,
     });
 
     return {

@@ -31,7 +31,6 @@ const readOnlyNames: ReadonlySet<string> = new Set([
 const unsimulatedNames: ReadonlySet<string> = new Set([
   "KmsDataKeyReusePeriodSeconds",
   "KmsMasterKeyId",
-  "RedriveAllowPolicy",
   "SqsManagedSseEnabled",
 ]);
 

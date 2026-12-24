@@ -80,14 +80,14 @@ describe("Step Functions Retry and Catch refusals", () => {
     );
   });
 
-  it("refuses the retrier field this simulator does not run", () => {
-    // Given a retrier asking for jitter.
-    // When it is read, it says why the interval has to be predictable.
+  it("refuses a jitter strategy Amazon States Language does not define", () => {
+    // Given a retrier asking for a strategy of its own.
+    // When it is read, it names the two there are.
     assertStringIncludes(
       refusalFor({
-        Retry: [{ ErrorEquals: ["States.ALL"], JitterStrategy: "FULL" }],
+        Retry: [{ ErrorEquals: ["States.ALL"], JitterStrategy: "HALF" }],
       }),
-      "JitterStrategy",
+      "It is FULL or NONE",
     );
   });
 
@@ -99,6 +99,7 @@ describe("Step Functions Retry and Catch refusals", () => {
       { IntervalSeconds: 1.5 },
       { MaxAttempts: -1 },
       { MaxDelaySeconds: "20" },
+      { MaxDelaySeconds: 31_622_401 },
       { BackoffRate: 0.5 },
     ]) {
       assertStringIncludes(

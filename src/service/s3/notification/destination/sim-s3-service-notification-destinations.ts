@@ -6,6 +6,7 @@ import type {
 } from "./sim-s3-notification-destination.js";
 
 interface SimS3ServiceNotificationDestinationsProperties {
+  readonly events: SimS3NotificationDestination;
   readonly lambda: SimS3NotificationDestination;
   readonly sns: SimS3NotificationDestination;
   readonly sqs: SimS3NotificationDestination;
@@ -20,11 +21,13 @@ interface SimS3ServiceNotificationDestinationsProperties {
  * kind it delivers to.
  */
 export class SimS3ServiceNotificationDestinations implements SimS3NotificationDestinations {
+  private readonly events: SimS3NotificationDestination;
   private readonly lambda: SimS3NotificationDestination;
   private readonly sns: SimS3NotificationDestination;
   private readonly sqs: SimS3NotificationDestination;
 
   constructor(properties: SimS3ServiceNotificationDestinationsProperties) {
+    this.events = properties.events;
     this.lambda = properties.lambda;
     this.sns = properties.sns;
     this.sqs = properties.sqs;
@@ -37,6 +40,9 @@ export class SimS3ServiceNotificationDestinations implements SimS3NotificationDe
     service: SimS3NotificationDestinationService,
   ): SimS3NotificationDestination {
     switch (service) {
+      case "events": {
+        return this.events;
+      }
       case "lambda": {
         return this.lambda;
       }

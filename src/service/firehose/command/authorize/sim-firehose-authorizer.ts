@@ -2,6 +2,7 @@ import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimAwsResolvedCaller } from "../../../aws/caller/sim-aws-caller-resolver.js";
 import { SimIamPassRoleAuthorizer } from "../../../iam/authorize/pass-role/sim-iam-pass-role-authorizer.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
+import type { SimFirehoseRequestOptions } from "../sim-firehose-request-options.js";
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import { simFirehoseServicePrincipal } from "../../sim-firehose-service-principal.js";
 
@@ -17,9 +18,10 @@ interface SimFirehoseAuthorizerProperties {
  * ListDeliveryStreams is the exception. It names no delivery stream, so it
  * authorizes against `*`.
  *
- * A delivery stream carries a Role for its destination, and a second one for
- * its source where it reads a Kinesis stream. Firehose keeps both and delivers
- * as them later, so creating one authorizes `iam:PassRole` against each.
+ * A delivery stream carries a Role for its destination, and others where it
+ * reads a Kinesis stream, transforms its records or backs them up. Firehose
+ * keeps them and works as them later, so creating one authorizes `iam:PassRole`
+ * against each.
  */
 export class SimFirehoseAuthorizer {
   private readonly iam: SimIamInterServiceAuthZ;
@@ -58,9 +60,9 @@ export class SimFirehoseAuthorizer {
   authorizeDeliveryStream(
     action: string,
     deliveryStreamArn: string,
-    caller?: SimAwsCaller,
+    options?: SimFirehoseRequestOptions,
   ): SimAwsResolvedCaller {
-    return this.authorizeResource(action, deliveryStreamArn, caller);
+    return this.authorizeResource(action, deliveryStreamArn, options);
   }
 
   /**
@@ -72,17 +74,22 @@ export class SimFirehoseAuthorizer {
    */
   authorizeAnyDeliveryStream(
     action: string,
-    caller?: SimAwsCaller,
+    options?: SimFirehoseRequestOptions,
   ): SimAwsResolvedCaller {
-    return this.authorizeResource(action, "*", caller);
+    return this.authorizeResource(action, "*", options);
   }
 
   private authorizeResource(
     action: string,
     resource: string,
-    caller: SimAwsCaller | undefined,
+    options: SimFirehoseRequestOptions | undefined,
   ): SimAwsResolvedCaller {
-    const decision = this.iam.authorize({ action, resource, caller });
+    const decision = this.iam.authorize({
+      action,
+      resource,
+      caller: options?.caller,
+      conditionContext: options?.requestConditions,
+    });
 
     if (decision.isDenied) {
       throw new SimIamAccessDenied({

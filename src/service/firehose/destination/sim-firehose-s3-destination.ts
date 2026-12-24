@@ -1,25 +1,22 @@
-import { SimFirehoseInvalidArgumentException } from "../error/sim-firehose.error.js";
+import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
+import { SimFirehoseObjectPrefixes } from "../prefix/sim-firehose-object-prefixes.js";
+import { SimFirehoseProcessing } from "../processing/sim-firehose-processing.js";
+import { SimFirehoseBufferingHints } from "./sim-firehose-buffering-hints.js";
 import {
-  SimFirehoseBufferingHints,
-  type SimFirehoseBufferingHintsInput,
-} from "./sim-firehose-buffering-hints.js";
+  requireSimFirehoseBucketArn,
+  requireSimFirehoseRoleArn,
+  simFirehoseBucketName,
+} from "./sim-firehose-destination-arns.js";
+import { assertNoSimFirehoseFormatConversion } from "./sim-firehose-format-conversion.js";
+import { assertSimFirehosePartitionKeySource } from "./sim-firehose-partition-key-source.js";
+import { SimFirehoseObjectFormat } from "./sim-firehose-object-format.js";
+import { simFirehoseSourceBackup } from "./sim-firehose-source-backup.js";
+import type { SimFirehoseS3DestinationInput } from "./sim-firehose-s3-destination.types.js";
 
-const bucketArnPrefix = "arn:aws:s3:::";
-
-/**
- * An S3 destination as a CreateDeliveryStream request carries it.
- *
- * Both the extended and the plain form arrive in this shape. The extended one
- * carries more fields, and every one this simulation reads is on both.
- */
-export interface SimFirehoseS3DestinationInput {
-  readonly BucketARN?: string | undefined;
-  readonly RoleARN?: string | undefined;
-  readonly Prefix?: string | undefined;
-  readonly ErrorOutputPrefix?: string | undefined;
-  readonly BufferingHints?: SimFirehoseBufferingHintsInput | undefined;
-  readonly CompressionFormat?: string | undefined;
-}
+export type {
+  SimFirehosePlainS3DestinationInput,
+  SimFirehoseS3DestinationInput,
+} from "./sim-firehose-s3-destination.types.js";
 
 /**
  * Where one delivery stream writes its buffers, and as whom.
@@ -36,48 +33,78 @@ export class SimFirehoseS3Destination {
   public readonly errorOutputPrefix: string | undefined;
   public readonly bufferingHints: SimFirehoseBufferingHints;
 
-  constructor(input: SimFirehoseS3DestinationInput) {
-    this.bucketArn = requireBucketArn(input.BucketARN);
-    this.bucketName = this.bucketArn.slice(bucketArnPrefix.length);
-    this.roleArn = requireRoleArn(input.RoleARN);
+  /** The prefixes with their expressions, evaluated for each Object. */
+  public readonly prefixes: SimFirehoseObjectPrefixes;
+
+  /** How an Object's bytes are written. */
+  public readonly format: SimFirehoseObjectFormat;
+
+  /** What happens to a record before it is delivered. */
+  public readonly processing: SimFirehoseProcessing;
+
+  /**
+   * Where every record goes as it arrived, for a destination with a source
+   * backup.
+   */
+  public readonly backup: SimFirehoseS3Destination | undefined;
+
+  /**
+   * The configuration this was read from, which an UpdateDestination is merged
+   * into and DescribeDeliveryStream reports. It is a copy, since a caller can
+   * go on to change the one it sent.
+   */
+  public readonly input: SimFirehoseS3DestinationInput;
+
+  constructor(
+    input: SimFirehoseS3DestinationInput,
+    scope: SimAwsAccountRegionScope,
+  ) {
+    const partitioned =
+      input.DynamicPartitioningConfiguration?.Enabled === true;
+
+    assertNoSimFirehoseFormatConversion(input);
+
+    this.input = structuredClone(input);
+    this.bucketArn = requireSimFirehoseBucketArn(input.BucketARN);
+    this.bucketName = simFirehoseBucketName(this.bucketArn);
+    this.roleArn = requireSimFirehoseRoleArn(input.RoleARN);
     this.prefix = input.Prefix ?? "";
     this.errorOutputPrefix = input.ErrorOutputPrefix;
-    this.bufferingHints = new SimFirehoseBufferingHints(input.BufferingHints);
-  }
-}
-
-/**
- * Read the Bucket ARN a destination names, or refuse it.
- *
- * A Bucket ARN with a key after the Bucket name is an Object ARN, and a
- * destination naming one has named something Firehose cannot write a buffer to.
- */
-function requireBucketArn(value: string | undefined): string {
-  if (value === undefined || value === "") {
-    throw new SimFirehoseInvalidArgumentException(
-      "The S3 destination configuration is missing BucketARN",
+    this.bufferingHints = new SimFirehoseBufferingHints(
+      input.BufferingHints,
+      partitioned,
     );
-  }
-
-  const name = value.startsWith(bucketArnPrefix)
-    ? value.slice(bucketArnPrefix.length)
-    : "";
-
-  if (name === "" || name.includes("/")) {
-    throw new SimFirehoseInvalidArgumentException(
-      `The S3 destination BucketARN ${value} does not name a Bucket`,
+    this.prefixes = new SimFirehoseObjectPrefixes({
+      prefix: input.Prefix,
+      errorOutputPrefix: input.ErrorOutputPrefix,
+      customTimeZone: input.CustomTimeZone,
+      dynamicPartitioning: partitioned,
+    });
+    this.format = new SimFirehoseObjectFormat(
+      input.CompressionFormat,
+      input.FileExtension,
     );
-  }
-
-  return value;
-}
-
-function requireRoleArn(value: string | undefined): string {
-  if (value === undefined || value === "") {
-    throw new SimFirehoseInvalidArgumentException(
-      "The S3 destination configuration is missing RoleARN",
+    this.processing = new SimFirehoseProcessing(
+      input.ProcessingConfiguration,
+      scope,
     );
+
+    assertSimFirehosePartitionKeySource(this.prefixes, this.processing);
+
+    const backup = simFirehoseSourceBackup(input);
+
+    this.backup = backup && new SimFirehoseS3Destination(backup, scope);
   }
 
-  return value;
+  /**
+   * Every Role this destination uses, which a caller has to be allowed to pass
+   * to Firehose.
+   */
+  get roleArns(): readonly (string | undefined)[] {
+    return [
+      this.roleArn,
+      this.processing.transform?.roleArn,
+      this.backup?.roleArn,
+    ];
+  }
 }

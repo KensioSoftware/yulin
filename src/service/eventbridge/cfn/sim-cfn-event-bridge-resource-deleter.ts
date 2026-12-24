@@ -13,10 +13,9 @@ interface SimCfnEventBridgeResourceDeleterProperties {
 /**
  * Deletes the simulated EventBridge resources a CloudFormation Stack created.
  *
- * A rule needs no separate teardown for its targets, since DeleteRule takes a
- * rule's targets with it here, and deleting a bus takes its rules. A teardown
- * reaches them in dependency order anyway, so both are usually already gone by
- * the time the bus is deleted, and both commands are content to be asked twice.
+ * A teardown reaches Resources in dependency order, and a rule is gone before
+ * the bus it is on. A bus that something outside the Stack added a rule to
+ * fails to delete, as it does on AWS.
  */
 export class SimCfnEventBridgeResourceDeleter {
   private readonly eventBridge: SimEventBridge;
@@ -60,7 +59,7 @@ export class SimCfnEventBridgeResourceDeleter {
   }
 
   /**
-   * Delete the bus a Resource created, and the rules that hang off it.
+   * Delete the bus a Resource created.
    */
   private async deleteBus(
     resource: SimCfnResource,
@@ -76,7 +75,7 @@ export class SimCfnEventBridgeResourceDeleter {
   }
 
   /**
-   * Delete the rule a Resource created, and its targets with it.
+   * Delete the rule a Resource created, taking its targets off it first.
    */
   private async deleteRule(
     resource: SimCfnResource,
@@ -88,13 +87,21 @@ export class SimCfnEventBridgeResourceDeleter {
       properties,
     });
 
+    const name = ruleProperties.name();
+    const busName = ruleProperties.busName();
+    const targets = this.eventBridge.ruleTargets(name, busName);
+
+    if (targets.length > 0) {
+      const Ids = targets.map(({ id }) => id);
+
+      await this.eventBridge.removeTargets(
+        { input: { Rule: name, EventBusName: busName, Ids } },
+        options,
+      );
+    }
+
     await this.eventBridge.deleteRule(
-      {
-        input: {
-          Name: ruleProperties.name(),
-          EventBusName: ruleProperties.busName(),
-        },
-      },
+      { input: { Name: name, EventBusName: busName } },
       options,
     );
   }

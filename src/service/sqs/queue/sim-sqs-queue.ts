@@ -123,7 +123,10 @@ export class SimSqsQueue {
   ): void {
     const updated = this.settings.with(requested);
 
-    this.deadLetterTargets.assertRequestedTarget(requested, this.name.isFifo);
+    this.deadLetterTargets.assertRequestedTarget(requested, {
+      arn: this.arn.value,
+      isFifo: this.name.isFifo,
+    });
 
     this.settings = updated;
     this.lastModifiedAt = modifiedAt;

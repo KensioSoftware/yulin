@@ -181,7 +181,7 @@ export class SimEventBridge extends SimEventBridgePermissions {
     options?: SimEventBridgeRequestOptions,
   ): Promise<simEventBridgeCommands.SimDeleteRuleCommandOutput> {
     await this.background.sequence();
-    return this.commands.rules.deleteRule(command, options);
+    return this.commands.ruleDeletion.handle(command, options);
   }
 
   /**
