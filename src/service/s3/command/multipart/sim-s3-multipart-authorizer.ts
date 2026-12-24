@@ -1,10 +1,11 @@
 import type { SimAwsResolvedCaller } from "../../../aws/caller/sim-aws-caller-resolver.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
-import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import { simS3BucketArn } from "../../bucket/sim-s3-bucket-arn.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
-import { simS3BucketResourcePolicies } from "../authorize/sim-s3-bucket-resource-policies.js";
-import { simS3ConditionContext } from "../authorize/sim-s3-condition-context.js";
+import type { SimS3ObjectTagSet } from "../../object/s3-object-tags.js";
+import { simS3AuthorizeAction } from "../authorize/sim-s3-authorize-action.js";
+import { simS3AuthorizeWrite } from "../authorize/sim-s3-write-authorizer.js";
+import type { SimS3ConditionedWrite } from "../authorize/sim-s3-write-conditions.js";
 import type { SimS3RequestOptions } from "../sim-s3-request-options.js";
 
 interface SimS3MultipartAuthorizerProperties {
@@ -12,21 +13,30 @@ interface SimS3MultipartAuthorizerProperties {
 }
 
 /**
+ * What a request of an upload states that a policy can be conditioned on.
+ *
+ * Starting an upload states the tags and the storage of the Object to come,
+ * and completing one states the write's own conditions. The other operations
+ * state nothing.
+ */
+export interface SimS3MultipartWrite {
+  readonly input?: SimS3ConditionedWrite;
+  readonly tags?: SimS3ObjectTagSet;
+  /** Whether this is the completion, which puts the Object under its key. */
+  readonly createsObject?: boolean;
+}
+
+/**
  * Applies IAM authorization to the operations of a multipart upload.
  *
- * All six authorize the way PutObject does, against the ARN of the Object being
- * uploaded, because that is the write they add up to: a role written to allow a
- * caller to put an Object should let it put a large one without a second grant.
- * Real S3 splits them across finer-grained actions, which is a distinction a
- * caller that can already write the Object has no way to fail.
+ * The five naming an Object authorize the way PutObject does, against the ARN
+ * of the Object being uploaded, because that is the write they add up to. A
+ * role written to allow a caller to put an Object lets it put a large one.
  *
- * ListMultipartUploads is the one that names no Object, and authorizes against
- * the Bucket, since asking what a Bucket has in flight is a question about the
- * Bucket.
+ * ListMultipartUploads names no Object. Asking what a Bucket has in flight is
+ * granted by `s3:ListBucketMultipartUploads` on the Bucket.
  */
 export class SimS3MultipartAuthorizer {
-  private static readonly action = "s3:PutObject";
-
   private readonly iam: SimIamInterServiceAuthZ;
 
   constructor(properties: SimS3MultipartAuthorizerProperties) {
@@ -44,27 +54,26 @@ export class SimS3MultipartAuthorizer {
   authorize(
     bucket: SimS3Bucket,
     key: string | undefined,
-    options?: SimS3RequestOptions,
+    options: SimS3RequestOptions | undefined,
+    write: SimS3MultipartWrite = {},
   ): SimAwsResolvedCaller {
-    const bucketArn = simS3BucketArn(bucket.bucketName);
-    const resource = key === undefined ? bucketArn : `${bucketArn}/${key}`;
-    const decision = this.iam.authorize({
-      action: SimS3MultipartAuthorizer.action,
-      resource,
-      caller: options?.caller,
-      conditionContext: simS3ConditionContext(options),
-      resourcePolicies: simS3BucketResourcePolicies(bucket),
-    });
-
-    if (decision.isDenied) {
-      throw new SimIamAccessDenied({
-        principal: decision.caller.principal,
-        reason: decision.denialReason,
-        action: SimS3MultipartAuthorizer.action,
-        resource,
+    if (key === undefined) {
+      return simS3AuthorizeAction({
+        iam: this.iam,
+        action: "s3:ListBucketMultipartUploads",
+        resource: simS3BucketArn(bucket.bucketName),
+        bucket,
+        options,
       });
     }
 
-    return decision.caller;
+    return simS3AuthorizeWrite(this.iam, {
+      bucket,
+      key,
+      options,
+      input: write.input ?? {},
+      tags: write.tags,
+      createsObject: write.createsObject ?? false,
+    });
   }
 }
