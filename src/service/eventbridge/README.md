@@ -230,7 +230,7 @@ anyway.
 
 ## Divergences
 
-Seven, all deliberate.
+Six, all deliberate.
 
 An entry naming a bus that does not exist **succeeds**. Real EventBridge answers 200, matches the
 event against no rule, and drops it, without counting the entry as failed. It is a trap, because a
@@ -239,11 +239,6 @@ mistyped bus name looks exactly like a working call, and reproducing it is the p
 An entry naming a bus ARN in another account or region is **refused**, which real EventBridge allows.
 Nothing here can reach another simulation's bus, and treating a foreign ARN as local would let a test
 pass while the real call crossed a boundary it has no permission for.
-
-Deleting an event bus **deletes its rules**, and deleting a rule **deletes its targets**. Real
-EventBridge refuses to delete either while it still has what hangs off it. Refusing would mean a test
-tearing down a stack had to delete in order, and a rule that outlived its bus would match events put
-onto a bus later recreated under the same name.
 
 `PutTargets` **refuses the whole request** for a target it will not take, where real EventBridge
 reports a failed entry. Every failure this simulation has is about the request being written for

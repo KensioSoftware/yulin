@@ -365,6 +365,17 @@ describe("EventBridge CloudFormation Rule deployment", () => {
 
     await stack.waitForDeployComplete();
 
+    // And a target something else added to the rule.
+    await simAws.eventBridge().putTargets({
+      input: {
+        Rule: "orders",
+        EventBusName: "orders",
+        Targets: [
+          { Id: "late", Arn: "arn:aws:sqs:us-east-1:888888888888:late" },
+        ],
+      },
+    });
+
     // When the stack is torn down.
     await stack.teardown();
     await simAws.backgroundTasksComplete();
