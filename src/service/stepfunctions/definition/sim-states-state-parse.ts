@@ -12,6 +12,7 @@ import { checkSimStatesWaitFields } from "../wait/sim-states-wait-fields.js";
 import { checkSimStatesFailFields } from "./sim-states-fail-fields.js";
 import { readSimStatesMapState } from "./sim-states-map-parse.js";
 import { readSimStatesParallelState } from "./sim-states-parallel-parse.js";
+import { checkSimStatesQueryFields } from "./sim-states-query-language.js";
 import {
   checkSimStatesRefusedFields,
   checkSimStatesTransitionFields,
@@ -47,6 +48,7 @@ export function parseSimStatesState(
     );
   }
 
+  checkSimStatesQueryFields(name, state);
   checkSimStatesRefusedFields(name, type, state);
   checkSimStatesTransitionFields(name, state);
 

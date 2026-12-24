@@ -18,9 +18,9 @@ function refusalFor(expression: string): string {
 
 describe("Step Functions intrinsic function refusals", () => {
   it("refuses an intrinsic this simulator does not answer", () => {
-    // Given a call to one left out on purpose.
+    // Given a call to one Amazon States Language does not define.
     // When it runs, the refusal lists what is answered.
-    assertStringIncludes(refusalFor("States.UUID()"), "States.Format");
+    assertStringIncludes(refusalFor("States.Upper('wei')"), "States.Format");
   });
 
   it("refuses a call whose placeholders and arguments disagree", () => {
