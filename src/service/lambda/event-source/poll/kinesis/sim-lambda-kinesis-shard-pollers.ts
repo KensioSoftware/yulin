@@ -107,7 +107,8 @@ export class SimLambdaKinesisShardPollers {
    * Leave a shard behind and start on the ones that follow it.
    *
    * A shard already left, or a mapping already stopped, has nothing to follow.
-   * A wake-up can reach a shard's poller once more after it has finished.
+   * The shard is stopped, since a wake-up noted during its last batch would
+   * otherwise read that batch again.
    */
   private follow(
     shardId: string,
@@ -117,6 +118,8 @@ export class SimLambdaKinesisShardPollers {
     if (this.held?.has(shardId) !== true) {
       return;
     }
+
+    this.held.get(shardId)?.stop();
 
     const start = simLambdaStartAfterReshard(this.properties.mapping.start);
     const started = this.succession

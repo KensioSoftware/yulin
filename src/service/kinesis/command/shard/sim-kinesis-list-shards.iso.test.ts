@@ -1,4 +1,7 @@
-import { ListShardsCommand } from "@aws-sdk/client-kinesis";
+import {
+  DeleteStreamCommand,
+  ListShardsCommand,
+} from "@aws-sdk/client-kinesis";
 import {
   assertIdentical,
   assertInstanceOf,
@@ -249,5 +252,50 @@ describe("Listing the shards of a simulated Kinesis stream", () => {
     // Then the parent is gone from the second listing.
     assertIdentical(kept.join(","), [0, 1, 2].map(shardIdOf).join(","));
     assertIdentical(expired.join(","), [1, 2].map(shardIdOf).join(","));
+  });
+
+  it("refuses a token for a stream deleted since", async () => {
+    // Given a token for a stream, which is then deleted and made again.
+    const simAws = new SimAws();
+    simAws.clock().freeze();
+    await simKinesisStreamFactory.make({ shardCount: 2 }, simAws);
+    const { NextToken } = await simAws
+      .kinesis()
+      .listShards(
+        new ListShardsCommand({ StreamName: "orders", MaxResults: 1 }),
+      );
+    await simAws
+      .kinesis()
+      .deleteStream(new DeleteStreamCommand({ StreamName: "orders" }));
+    await simAws.clock().advanceBy({ seconds: 1 });
+    await simKinesisStreamFactory.make({ shardCount: 2 }, simAws);
+
+    // When the token is used.
+    const error = await assertThrowsErrorAsync(async () =>
+      simAws.kinesis().listShards(new ListShardsCommand({ NextToken })),
+    );
+
+    // Then it does not read on into the new stream.
+    assertInstanceOf(error, SimKinesisResourceNotFoundException);
+  });
+
+  it("refuses a creation time that is no date", async () => {
+    // Given a stream.
+    const simAws = new SimAws();
+    await simKinesisStreamFactory.make({}, simAws);
+
+    // When its shards are listed by an invalid date.
+    const error = await assertThrowsErrorAsync(async () =>
+      simAws.kinesis().listShards({
+        input: {
+          StreamName: "orders",
+          StreamCreationTimestamp: new Date(NaN),
+        },
+      }),
+    );
+
+    // Then the request is refused as Kinesis refuses one.
+    assertInstanceOf(error, SimKinesisInvalidArgumentException);
+    assertStringIncludes(error.message, "StreamCreationTimestamp");
   });
 });

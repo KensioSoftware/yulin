@@ -1,5 +1,4 @@
 import { SimKinesisInvalidArgumentException } from "../../error/sim-kinesis.error.js";
-import { simKinesisTrimHorizon } from "../../stream/sim-kinesis-retention.js";
 import type { SimKinesisShard } from "../../stream/sim-kinesis-shard.js";
 import type { SimKinesisStream } from "../../stream/sim-kinesis-stream.js";
 import type { SimKinesisShardFilter } from "./shard.command.js";
@@ -23,18 +22,16 @@ const filterTypes = [
  * every shard the retention window still holds.
  *
  * A filter at an instant takes the shards that were open then. A filter from an
- * instant also takes the shards opened since.
+ * instant also takes the shards opened since. Retention has to have been applied
+ * to the stream already.
  */
 export function simKinesisShardTest(
   filter: SimKinesisShardFilter | undefined,
-  stream: SimKinesisStream,
-  now: Date,
+  { trimHorizon }: SimKinesisStream,
 ): SimKinesisShardTest {
   if (filter === undefined) {
     return everyShard;
   }
-
-  const horizon = simKinesisTrimHorizon(stream, now);
 
   switch (filter.Type) {
     case "AFTER_SHARD_ID": {
@@ -42,7 +39,7 @@ export function simKinesisShardTest(
     }
 
     case "AT_TRIM_HORIZON": {
-      return openAt(horizon);
+      return openAt(trimHorizon);
     }
 
     case "FROM_TRIM_HORIZON": {
@@ -54,7 +51,7 @@ export function simKinesisShardTest(
     }
 
     case "AT_TIMESTAMP": {
-      return openAt(notBefore(requiredTimestamp(filter), horizon));
+      return openAt(notBefore(requiredTimestamp(filter), trimHorizon));
     }
 
     case "FROM_TIMESTAMP": {

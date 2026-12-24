@@ -25,6 +25,10 @@ const greatestMaxResults = 10_000;
 interface SimKinesisShardListing {
   readonly StreamName?: string | undefined;
   readonly StreamARN?: string | undefined;
+
+  /** When the stream has to have been created, where a request says. */
+  readonly createdAt: Date | undefined;
+
   readonly after: string | undefined;
   readonly filter: SimKinesisShardFilter | undefined;
 }
@@ -36,12 +40,19 @@ export function simKinesisShardListing(
   input: SimListShardsCommandInput,
   now: Date,
 ): SimKinesisShardListing {
-  const { StreamName, StreamARN, ExclusiveStartShardId, NextToken } = input;
+  const {
+    StreamName,
+    StreamARN,
+    StreamCreationTimestamp,
+    ExclusiveStartShardId,
+    NextToken,
+  } = input;
 
   if (NextToken === undefined) {
     return {
       StreamName,
       StreamARN,
+      createdAt: simKinesisCreationTimestamp(StreamCreationTimestamp),
       after: ExclusiveStartShardId,
       filter: input.ShardFilter,
     };
@@ -49,7 +60,7 @@ export function simKinesisShardListing(
 
   const alongside = Object.entries({
     StreamName,
-    StreamCreationTimestamp: input.StreamCreationTimestamp,
+    StreamCreationTimestamp,
     ExclusiveStartShardId,
   }).find(([, value]) => value !== undefined);
 
@@ -62,6 +73,21 @@ export function simKinesisShardListing(
   const { streamArn, ...rest } = readSimKinesisShardPageToken(NextToken, now);
 
   return { StreamARN: streamArn, ...rest };
+}
+
+/**
+ * The creation time a request carries, refusing one that is no date.
+ */
+function simKinesisCreationTimestamp(
+  createdAt: Date | undefined,
+): Date | undefined {
+  if (createdAt !== undefined && Number.isNaN(createdAt.getTime())) {
+    throw new SimKinesisInvalidArgumentException(
+      "StreamCreationTimestamp is not a date",
+    );
+  }
+
+  return createdAt;
 }
 
 /**

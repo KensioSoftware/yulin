@@ -59,7 +59,7 @@ export class SimKinesisCommands {
       access,
       background,
     });
-    this.retention = new SimKinesisRetentionCommands({ access });
+    this.retention = new SimKinesisRetentionCommands({ access, background });
     this.puts = new SimKinesisPutCommands({ access, activity, background });
     this.reads = new SimKinesisReadCommands({ streams, access, background });
     this.resharding = new SimKinesisReshardCommands({

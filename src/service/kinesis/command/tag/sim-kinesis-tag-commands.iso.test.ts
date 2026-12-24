@@ -201,4 +201,28 @@ describe("Tagging a simulated Kinesis stream", () => {
       assertInstanceOf(error, SimKinesisInvalidArgumentException);
     }
   });
+
+  it("takes off any tag it let on", async () => {
+    // Given a stream with a tag whose key only looks like the reserved prefix.
+    const simAws = new SimAws();
+    const stream = await simKinesisStreamFactory.make({}, simAws);
+    const key = "aw\u{17F}:owner";
+    await simAws.kinesis().addTagsToStream(
+      new AddTagsToStreamCommand({
+        StreamName: "orders",
+        Tags: { [key]: "orders" },
+      }),
+    );
+
+    // When the tag is removed.
+    await simAws.kinesis().removeTagsFromStream(
+      new RemoveTagsFromStreamCommand({
+        StreamName: "orders",
+        TagKeys: [key],
+      }),
+    );
+
+    // Then the stream has no tags.
+    assertObjectEquals(stream.tags, {});
+  });
 });

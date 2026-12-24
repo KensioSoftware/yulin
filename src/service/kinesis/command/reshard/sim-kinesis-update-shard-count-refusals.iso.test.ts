@@ -1,6 +1,7 @@
 import {
   assertIdentical,
   assertInstanceOf,
+  assertThrowsError,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -12,6 +13,7 @@ import {
   SimKinesisLimitExceededException,
 } from "../../error/sim-kinesis.error.js";
 import { simKinesisStreamFactory } from "../../stream/sim-kinesis-stream.factory.js";
+import { simKinesisScaledShardCount } from "./sim-kinesis-reshard-inputs.js";
 
 describe("What simulated Kinesis refuses to scale", () => {
   it.each([{ target: 9 }, { target: 1 }, { target: 0 }, { target: undefined }])(
@@ -67,5 +69,20 @@ describe("What simulated Kinesis refuses to scale", () => {
     // Then the first is refused and the second goes through.
     assertInstanceOf(error, SimKinesisLimitExceededException);
     assertIdentical(later.TargetShardCount, 2);
+  });
+
+  it("takes a stream of more than 10,000 shards only below that", () => {
+    // Given a stream that splits have taken to 10,001 shards.
+    const current = 10_001;
+
+    // When it is scaled to 10,000 shards, and to one fewer.
+    const error = assertThrowsError(() =>
+      simKinesisScaledShardCount(10_000, current),
+    );
+    const scaled = simKinesisScaledShardCount(9999, current);
+
+    // Then only the second goes through.
+    assertInstanceOf(error, SimKinesisInvalidArgumentException);
+    assertIdentical(scaled, 9999);
   });
 });

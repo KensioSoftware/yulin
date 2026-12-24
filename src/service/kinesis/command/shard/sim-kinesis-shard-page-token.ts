@@ -3,6 +3,7 @@ import {
   SimKinesisExpiredNextTokenException,
   SimKinesisInvalidArgumentException,
 } from "../../error/sim-kinesis.error.js";
+import type { SimKinesisStream } from "../../stream/sim-kinesis-stream.js";
 import type { SimKinesisShardFilter } from "./shard.command.js";
 
 /**
@@ -11,10 +12,26 @@ import type { SimKinesisShardFilter } from "./shard.command.js";
 const tokenLifetimeMillis = 300 * 1000;
 
 /**
+ * Where a page of shards leaves off.
+ */
+interface SimKinesisShardPageEnd {
+  readonly stream: SimKinesisStream;
+  readonly after: string;
+  readonly filter: SimKinesisShardFilter | undefined;
+}
+
+/**
  * The rest of a shard listing, as a token stands for it.
  */
-export interface SimKinesisShardPageToken {
+interface SimKinesisShardPageToken {
   readonly streamArn: string;
+
+  /**
+   * When the stream was created, which tells it from a later one of the same
+   * name.
+   */
+  readonly createdAt: Date;
+
   readonly after: string;
   readonly filter: SimKinesisShardFilter | undefined;
 }
@@ -23,12 +40,12 @@ export interface SimKinesisShardPageToken {
  * Write the token that reads on from a page of shards.
  */
 export function simKinesisShardPageToken(
-  page: SimKinesisShardPageToken,
+  { stream, after, filter }: SimKinesisShardPageEnd,
   issuedAt: Date,
 ): string {
-  const { streamArn, after, filter } = page;
   const content = {
-    streamArn,
+    streamArn: stream.arn,
+    createdAt: stream.createdAt.getTime(),
     after,
     issuedAt: issuedAt.getTime(),
     type: filter?.Type,
@@ -47,11 +64,12 @@ export function readSimKinesisShardPageToken(
   token: string,
   now: Date,
 ): SimKinesisShardPageToken {
-  const { streamArn, after, issuedAt, type, shardId, timestamp } =
+  const { streamArn, createdAt, after, issuedAt, type, shardId, timestamp } =
     decoded(token);
 
   if (
     typeof streamArn !== "string" ||
+    typeof createdAt !== "number" ||
     typeof after !== "string" ||
     typeof issuedAt !== "number"
   ) {
@@ -66,6 +84,7 @@ export function readSimKinesisShardPageToken(
 
   return {
     streamArn,
+    createdAt: new Date(createdAt),
     after,
     filter:
       typeof type === "string"

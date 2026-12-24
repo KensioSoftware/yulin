@@ -107,7 +107,8 @@ export function assertSimKinesisAdjacent(
  * The shard count a request asks a stream to scale to.
  *
  * Real Kinesis goes no further than double the open shards, and no lower than
- * half of them, in one update.
+ * half of them, in one update. A stream that splits have taken past the most
+ * shards an update goes to has to come back below that many.
  */
 export function simKinesisScaledShardCount(
   target: number | undefined,
@@ -122,12 +123,14 @@ export function simKinesisScaledShardCount(
   if (
     target > current * 2 ||
     target * 2 < current ||
-    target > maxScaledShardCount
+    target > maxScaledShardCount ||
+    (target === maxScaledShardCount && current > maxScaledShardCount)
   ) {
     throw new SimKinesisInvalidArgumentException(
       `UpdateShardCount cannot scale from ${current} open shards to ` +
         `${target}. One update goes to between half and double the open shard ` +
-        `count, and to at most ${maxScaledShardCount} shards`,
+        `count, and to at most ${maxScaledShardCount} shards, or fewer than ` +
+        "that from a stream with more",
     );
   }
 

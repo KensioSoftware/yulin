@@ -9,13 +9,13 @@ import {
  */
 const greatestTags = 50;
 
-const tagKey = /^(?!aws:)[\p{L}\p{Z}\p{N}_.:\/=+\-@%]{1,128}$/iv;
+const tagKey = /^[\p{L}\p{Z}\p{N}_.:\/=+\-@%]{1,128}$/v;
 
 /**
  * Refuse a tag key no stream could hold.
  */
 export function assertSimKinesisTagKey(key: string): void {
-  if (!tagKey.test(key)) {
+  if (!tagKey.test(key) || key.toLowerCase().startsWith("aws:")) {
     throw new SimKinesisInvalidArgumentException(
       `${JSON.stringify(key)} is not a tag key a stream can hold`,
     );

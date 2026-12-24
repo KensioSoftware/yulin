@@ -1,9 +1,9 @@
-import { assertDefined } from "../../../util/type-guard/defined.js";
 import {
   simKinesisHashKeyRanges,
   simKinesisPartitionKeyHash,
   type SimKinesisHashKeyRange,
 } from "./sim-kinesis-hash-key.js";
+import { SimKinesisOpenShards } from "./sim-kinesis-open-shards.js";
 import type {
   SimKinesisPut,
   SimKinesisPutPlacement,
@@ -24,6 +24,9 @@ interface SimKinesisShardMapProperties {
  * here, closed, for whoever has yet to read them.
  */
 export class SimKinesisShardMap {
+  /** The shards taking records. */
+  public readonly open = new SimKinesisOpenShards();
+
   private readonly sequenceNumbers = new SimKinesisSequenceNumbers();
   private readonly opened: SimKinesisShard[] = [];
   private trimmedTo: Date;
@@ -31,8 +34,8 @@ export class SimKinesisShardMap {
   constructor({ shardCount, openedAt }: SimKinesisShardMapProperties) {
     this.trimmedTo = openedAt;
 
-    for (const range of simKinesisHashKeyRanges(shardCount)) {
-      this.openShard(range, openedAt, []);
+    for (const hashKeyRange of simKinesisHashKeyRanges(shardCount)) {
+      this.openShard(hashKeyRange, openedAt, []);
     }
   }
 
@@ -44,6 +47,13 @@ export class SimKinesisShardMap {
    */
   get shards(): readonly SimKinesisShard[] {
     return this.opened.filter((shard) => shard.outlived(this.trimmedTo));
+  }
+
+  /**
+   * The oldest instant this stream holds anything from, as of the last trim.
+   */
+  get trimHorizon(): Date {
+    return this.trimmedTo;
   }
 
   /**
@@ -63,23 +73,10 @@ export class SimKinesisShardMap {
   }
 
   /**
-   * The open shard whose slice of the hash key space a key falls in.
-   *
-   * The ranges cover the whole space between them, so one of them always
-   * matches whatever a 128 bit hash lands on.
-   */
-  covering(hashKey: bigint): SimKinesisShard {
-    const shard = this.opened.find((candidate) => candidate.takes(hashKey));
-    assertDefined(shard, `Kinesis shard covering hash key ${hashKey}`);
-
-    return shard;
-  }
-
-  /**
    * Put one record onto the open shard its hash key falls on.
    */
   place(record: SimKinesisPut): SimKinesisPutPlacement {
-    const shard = this.covering(
+    const shard = this.open.covering(
       record.explicitHashKey ?? simKinesisPartitionKeyHash(record.partitionKey),
     );
     const sequenceNumber = this.sequenceNumbers.take();
@@ -101,19 +98,27 @@ export class SimKinesisShardMap {
   ): void {
     for (const parent of parents) {
       parent.close(this.sequenceNumbers.take(), at);
+      this.open.remove(parent);
     }
 
     const parentShardIds = parents.map((parent) => parent.shardId);
 
-    for (const range of ranges) {
-      this.openShard(range, at, parentShardIds);
+    for (const hashKeyRange of ranges) {
+      this.openShard(hashKeyRange, at, parentShardIds);
     }
   }
 
   /**
    * Drop the records put before an instant, on every shard.
+   *
+   * An instant earlier than the last trim changes nothing. A stream told to
+   * keep its records for longer gets none of the expired ones back.
    */
   trim(before: Date): void {
+    if (before <= this.trimmedTo) {
+      return;
+    }
+
     this.trimmedTo = before;
 
     for (const shard of this.opened) {
@@ -126,14 +131,15 @@ export class SimKinesisShardMap {
     openedAt: Date,
     parentShardIds: readonly string[],
   ): void {
-    this.opened.push(
-      new SimKinesisShard({
-        ordinal: this.opened.length,
-        hashKeyRange,
-        startingSequenceNumber: this.sequenceNumbers.take(),
-        openedAt,
-        parentShardIds,
-      }),
-    );
+    const shard = new SimKinesisShard({
+      ordinal: this.opened.length,
+      hashKeyRange,
+      startingSequenceNumber: this.sequenceNumbers.take(),
+      openedAt,
+      parentShardIds,
+    });
+
+    this.opened.push(shard);
+    this.open.add(shard);
   }
 }

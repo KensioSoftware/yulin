@@ -68,7 +68,7 @@ export class SimKinesisResharding {
     const slices = simKinesisHashKeyRanges(shardCount);
 
     for (const { startingHashKey } of slices) {
-      const crossed = this.shards.covering(startingHashKey);
+      const crossed = this.shards.open.covering(startingHashKey);
 
       if (crossed.hashKeyRange.startingHashKey < startingHashKey) {
         this.split(crossed, startingHashKey, at);
@@ -84,13 +84,13 @@ export class SimKinesisResharding {
    * Merge the open shards inside a slice, two at a time, until one covers it.
    */
   private mergeWithin(slice: SimKinesisHashKeyRange, at: Date): void {
-    let shard = this.shards.covering(slice.startingHashKey);
+    let shard = this.shards.open.covering(slice.startingHashKey);
 
     while (shard.hashKeyRange.endingHashKey < slice.endingHashKey) {
       const next = shard.hashKeyRange.endingHashKey + 1n;
 
-      this.merge(shard, this.shards.covering(next), at);
-      shard = this.shards.covering(slice.startingHashKey);
+      this.merge(shard, this.shards.open.covering(next), at);
+      shard = this.shards.open.covering(slice.startingHashKey);
     }
   }
 }

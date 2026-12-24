@@ -97,6 +97,16 @@ export class SimKinesisStream {
   }
 
   /**
+   * The oldest instant this stream holds anything from.
+   *
+   * That is when it was created, until the retention window has moved past it.
+   * It is as of the last time retention was applied.
+   */
+  get trimHorizon(): Date {
+    return this.shardMap.trimHorizon;
+  }
+
+  /**
    * How long this stream keeps a record.
    */
   get retentionHours(): number {

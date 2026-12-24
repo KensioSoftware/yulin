@@ -1,6 +1,7 @@
 import {
   AddTagsToStreamCommand,
   CreateStreamCommand,
+  DescribeStreamCommand,
   UntagResourceCommand,
 } from "@aws-sdk/client-kinesis";
 import {
@@ -14,6 +15,7 @@ import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import { simIamRoleWithPolicyFactory } from "../../../iam/role/sim-iam-role-with-policy.factory.js";
+import { SimKinesisInvalidArgumentException } from "../../error/sim-kinesis.error.js";
 import { simKinesisStreamFactory } from "../../stream/sim-kinesis-stream.factory.js";
 
 describe("What IAM sees of a simulated Kinesis tag request", () => {
@@ -107,5 +109,40 @@ describe("What IAM sees of a simulated Kinesis tag request", () => {
     // Then the one it may not take off stays.
     assertInstanceOf(error, SimIamAccessDenied);
     assertIdentical(Object.keys(stream.tags).join(","), "team");
+  });
+
+  it("refuses a stream name where a stream ARN belongs", async () => {
+    // Given a Role that may do anything to any stream.
+    const simAws = new SimAws();
+    const stream = await simKinesisStreamFactory.make({}, simAws);
+    stream.resourceTags.apply({ team: "orders" });
+    const role = await simIamRoleWithPolicyFactory.make(
+      { actions: ["kinesis:*"] },
+      simAws,
+    );
+    const caller = { kind: "arn", arn: role.Arn } as const;
+
+    // When it names a stream by its bare name in the place of an ARN.
+    const untagging = await assertThrowsErrorAsync(async () =>
+      simAws.kinesis().untagResource(
+        new UntagResourceCommand({
+          ResourceARN: "orders",
+          TagKeys: ["team"],
+        }),
+        { caller },
+      ),
+    );
+    const describing = await assertThrowsErrorAsync(async () =>
+      simAws
+        .kinesis()
+        .describeStream(new DescribeStreamCommand({ StreamARN: "orders" }), {
+          caller,
+        }),
+    );
+
+    // Then neither reaches the stream, whatever a policy on its ARN says.
+    assertInstanceOf(untagging, SimKinesisInvalidArgumentException);
+    assertInstanceOf(describing, SimKinesisInvalidArgumentException);
+    assertIdentical(stream.tags["team"], "orders");
   });
 });

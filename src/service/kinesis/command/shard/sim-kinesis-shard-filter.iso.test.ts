@@ -1,3 +1,4 @@
+import { IncreaseStreamRetentionPeriodCommand } from "@aws-sdk/client-kinesis";
 import {
   assertIdentical,
   assertInstanceOf,
@@ -94,4 +95,28 @@ describe("Filtering the shards simulated Kinesis lists", () => {
     assertInstanceOf(error, SimKinesisInvalidArgumentException);
     assertStringIncludes(error.message, missing);
   });
+
+  it.each([
+    { filter: undefined },
+    { filter: { Type: "AT_TRIM_HORIZON" } },
+  ] as const)(
+    "keeps an expired shard out of $filter after retention goes up",
+    async ({ filter }) => {
+      // Given a split shard that expired without anything reading the stream.
+      const simAws = await simAwsWithSplitShard();
+      await simAws.clock().advanceBy({ hours: 24 });
+
+      // When the stream is told to keep its records for longer.
+      await simAws.kinesis().increaseStreamRetentionPeriod(
+        new IncreaseStreamRetentionPeriodCommand({
+          StreamName: "orders",
+          RetentionPeriodHours: 48,
+        }),
+      );
+      const listed = await listedShardIds(simAws, filter);
+
+      // Then the listing starts from the shard's children.
+      assertIdentical(listed.join(","), [1, 2].map(shardIdOf).join(","));
+    },
+  );
 });

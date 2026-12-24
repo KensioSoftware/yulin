@@ -37,19 +37,18 @@ export class SimKinesisListShards {
    * for the next page is authorized against that stream.
    */
   handle(
-    command: SimListShardsCommand,
+    { input }: SimListShardsCommand,
     options?: SimKinesisRequestOptions,
   ): SimListShardsCommandOutput {
     const { access, background } = this.#properties;
-    const { input } = command;
     const now = background.now();
     const listing = simKinesisShardListing(input, now);
     const stream = access.require("kinesis:ListShards", listing, options);
 
-    assertSimKinesisCreatedAt(stream, input.StreamCreationTimestamp);
+    assertSimKinesisCreatedAt(stream, listing.createdAt);
     stream.applyRetention(now);
 
-    const isListed = simKinesisShardTest(listing.filter, stream, now);
+    const isListed = simKinesisShardTest(listing.filter, stream);
     const page = new SimKinesisPage(
       stream.shards.filter((shard) => isListed(shard)),
       (shard) => shard.shardId,
@@ -63,7 +62,11 @@ export class SimKinesisListShards {
       Shards: page.items.map((shard) => simKinesisShardOutput(shard)),
       ...(after !== undefined && {
         NextToken: simKinesisShardPageToken(
-          { ...listing, streamArn: stream.arn, after },
+          {
+            ...listing,
+            stream,
+            after,
+          },
           now,
         ),
       }),
