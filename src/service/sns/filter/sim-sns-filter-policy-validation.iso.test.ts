@@ -20,6 +20,26 @@ describe("SNS filter policy validation", () => {
     assertStringIncludes(error.message, "cidr takes an IP address range");
   });
 
+  it("refuses a pattern with more than three wildcards", () => {
+    // Given patterns with four wildcards, one of them excluded on, and one
+    // with three.
+    const matched = simSnsFilterPolicyRefusal({
+      name: [{ wildcard: "a*b*c*d*" }],
+    });
+    const excluded = simSnsFilterPolicyRefusal({
+      name: [{ "anything-but": { wildcard: "a*b*c*d*" } }],
+    });
+    const accepted = simSnsFilteringSubscription(
+      { name: [{ wildcard: "a*b*c*" }] },
+      "MessageAttributes",
+    );
+
+    // Then only the ones with four are refused.
+    assertStringIncludes(matched.message, "at most 3 wildcards");
+    assertStringIncludes(excluded.message, "at most 3 wildcards");
+    assertStringIncludes(accepted.filterPolicyScope.value, "MessageAttributes");
+  });
+
   it("refuses an operator real SNS does not have", () => {
     // Given a policy naming an operator that does not exist.
     const error = simSnsFilterPolicyRefusal({ type: [{ contains: "order" }] });

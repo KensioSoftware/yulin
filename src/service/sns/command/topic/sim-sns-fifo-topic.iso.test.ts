@@ -9,6 +9,7 @@ import {
   assertInstanceOf,
   assertStringIncludes,
   assertThrowsErrorAsync,
+  assertTrue,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -51,6 +52,28 @@ describe("SNS FIFO topics", () => {
     assertIdentical(attributes?.["FifoTopic"], "true");
     assertIdentical(attributes["ContentBasedDeduplication"], "true");
     assertIdentical(attributes["FifoThroughputScope"], "Topic");
+  });
+
+  it("reads capitalised booleans", async () => {
+    // Given a request written the way the AWS Python example writes it.
+    const { simAws, topicArn } = await simAwsWithFifoTopic({
+      FifoTopic: "True",
+      ContentBasedDeduplication: "False",
+    });
+
+    // When deduplication by content is turned on in the same style.
+    await simAws.sns().setTopicAttributes(
+      new SetTopicAttributesCommand({
+        TopicArn: topicArn,
+        AttributeName: "ContentBasedDeduplication",
+        AttributeValue: "True",
+      }),
+    );
+
+    // Then the FIFO topic deduplicates by content.
+    const topic = simAws.sns().findTopic("orders.fifo");
+
+    assertTrue(topic?.attributes.fifo?.contentBasedDeduplication);
   });
 
   it("changes the deduplication settings of a FIFO topic", async () => {

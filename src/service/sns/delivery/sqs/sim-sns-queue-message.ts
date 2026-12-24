@@ -1,5 +1,6 @@
 import type { SimSendMessageCommand } from "../../../sqs/command/message/send.command.js";
 import { isSimSnsFifoName } from "../../topic/sim-sns-topic-name.js";
+import { simSnsDeliveredAttributes } from "../sim-sns-delivered-attributes.js";
 import type { SimSnsDeliveryRequest } from "../sim-sns-delivery.js";
 import { SimSnsEnvelope } from "../sim-sns-envelope.js";
 
@@ -35,7 +36,7 @@ export class SimSnsQueueMessage {
       return {
         QueueUrl: queueUrl,
         MessageBody: message.body.value,
-        MessageAttributes: message.attributes.asSqsAttributes(),
+        MessageAttributes: simSnsDeliveredAttributes(message).asSqsAttributes(),
         ...ordering,
       };
     }

@@ -30,19 +30,24 @@ interface SimSnsFifoTopicAttributesProperties {
 
 /**
  * Read a topic attribute that is either `true` or `false`.
+ *
+ * Case is ignored, because the Python example in the AWS documentation sends
+ * `True` and `False`.
  */
 export function simSnsBooleanTopicAttribute(
   name: string,
   value: string,
 ): boolean {
-  if (value !== "true" && value !== "false") {
+  const read = value.toLowerCase();
+
+  if (read !== "true" && read !== "false") {
     throw new SimSnsInvalidParameterException(
       `Invalid parameter: AttributeValue: ${name} must be true or false, and ` +
         `this one is ${value}`,
     );
   }
 
-  return value === "true";
+  return read === "true";
 }
 
 function throughputScopeOf(value: string): SimSnsFifoThroughputScope {
@@ -129,7 +134,13 @@ export function assertSimSnsStandardTopicAttributes(
     simSnsContentBasedDeduplicationAttributeName,
   );
 
-  if (contentBased !== undefined && contentBased !== "false") {
+  if (
+    contentBased !== undefined &&
+    simSnsBooleanTopicAttribute(
+      simSnsContentBasedDeduplicationAttributeName,
+      contentBased,
+    )
+  ) {
     throw new SimSnsInvalidParameterException(
       "Invalid parameter: Attributes Reason: Content-based deduplication can " +
         "only be set for FIFO topics",

@@ -80,18 +80,40 @@ describe("SNS publishing a message per protocol", () => {
     assertIdentical(simAws.sns().sentSmsMessages()[0]?.message, "Thanks!");
   });
 
+  it("takes a key repeated below the top level", async () => {
+    // Given a message whose ignored value holds a key twice, beside text that
+    // looks like another default.
+    const simAws = new SimAws();
+
+    // When it is published.
+    await simAws.sns().publish(
+      new PublishCommand({
+        PhoneNumber: "+15550100",
+        MessageStructure: "json",
+        Message: String.raw`{"email":[{"a":1,"a":2}],"default":"\",\"default\":"}`,
+      }),
+    );
+
+    // Then the default is sent as it was written.
+    assertIdentical(simAws.sns().sentSmsMessages()[0]?.message, '","default":');
+  });
+
   it("refuses a structured message real SNS would refuse", async () => {
     // Given a topic.
     const { simAws, topicArn } = await simAwsWithTopic();
 
-    // When a message has no default, is not JSON, is not an object, or asks for
-    // a structure other than json.
+    // When a message has no default, is not JSON, is not an object, asks for a
+    // structure other than json, or names a protocol twice.
     const refusals = await Promise.all(
       [
         { Message: '{"sqs":"order-1"}', MessageStructure: "json" },
         { Message: "order-1", MessageStructure: "json" },
         { Message: '["order-1"]', MessageStructure: "json" },
         { Message: '{"default":"order-1"}', MessageStructure: "xml" },
+        {
+          Message: String.raw`{"default":"a","sqs":"b","\u0073qs":"c"}`,
+          MessageStructure: "json",
+        },
       ].map(async (input) =>
         assertThrowsErrorAsync(async () => {
           await simAws

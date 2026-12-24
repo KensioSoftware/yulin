@@ -68,10 +68,11 @@ export function simSnsCheckedOrdering(
   return {
     messageGroupId,
     deduplicationId,
-    deduplicationKey:
+    deduplicationKey: JSON.stringify(
       fifo.throughputScope === "MessageGroup"
-        ? JSON.stringify([messageGroupId, deduplicationId])
-        : deduplicationId,
+        ? ["MessageGroup", messageGroupId, deduplicationId]
+        : ["Topic", deduplicationId],
+    ),
   };
 }
 

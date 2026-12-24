@@ -1,4 +1,4 @@
-import { PublishCommand } from "@aws-sdk/client-sns";
+import { PublishCommand, SetTopicAttributesCommand } from "@aws-sdk/client-sns";
 import {
   assertArrayLength,
   assertNonNullable,
@@ -90,6 +90,38 @@ describe("SNS publishing to a FIFO topic", () => {
     }
 
     // Then each group's first message is delivered.
+    assertArrayLength(await simSnsReceivedMessages(simAws, queueUrl), 2);
+  });
+
+  it("keeps the ids of one throughput scope apart from the other", async () => {
+    // Given a topic wide deduplication id that reads like a group and an id.
+    const { simAws, topicArn } = await simAwsWithFifoTopic();
+    const { queueUrl } = await simSnsSubscribedQueue(
+      simAws,
+      "fulfilment",
+      topicArn,
+    );
+    await publish(simAws, {
+      TopicArn: topicArn,
+      MessageDeduplicationId: '["customer-2","order-1"]',
+    });
+
+    // When the scope becomes the message group, and that group publishes that
+    // id.
+    await simAws.sns().setTopicAttributes(
+      new SetTopicAttributesCommand({
+        TopicArn: topicArn,
+        AttributeName: "FifoThroughputScope",
+        AttributeValue: "MessageGroup",
+      }),
+    );
+    await publish(simAws, {
+      TopicArn: topicArn,
+      MessageGroupId: "customer-2",
+      MessageDeduplicationId: "order-1",
+    });
+
+    // Then both messages are delivered.
     assertArrayLength(await simSnsReceivedMessages(simAws, queueUrl), 2);
   });
 });

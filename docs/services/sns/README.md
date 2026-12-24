@@ -266,8 +266,11 @@ console.log(published.Failed?.[0]?.Code); // "InvalidParameterValueException"
 
 A publish with `MessageStructure` set to `json` carries a JSON object of messages. Each subscription
 receives the string under its protocol's name, or the one under `default`. The `default` entry is
-required, and a publish without it is refused with `InvalidParameterException`. Keys naming no
-protocol and values that are not strings are ignored.
+required, and a publish without it is refused with `InvalidParameterException`. A key that appears
+twice is refused too. Keys naming no protocol and values that are not strings are ignored.
+
+Message attributes on such a publish still count for filter policies. SNS leaves them out of what
+the subscription receives.
 
 ```typescript sim-sns-message-structure
 /**
@@ -396,9 +399,9 @@ const { Messages } = await sqs.receiveMessage(
 console.log(Messages?.map((message) => message.Body)); // ["placed", "paid"]
 ```
 
-A deduplication id is remembered for five minutes of simulated time, and
-`simAws.advanceTimeBySeconds` moves past the window. `FifoThroughputScope` says how far an id
-reaches. The default is `Topic`, and `MessageGroup` lets two groups use the same id.
+A deduplication id is remembered for five minutes of simulated time.
+`await simAws.clock().advanceBy({ minutes: 6 })` moves past the window. `FifoThroughputScope` says
+how far an id reaches. The default is `Topic`, and `MessageGroup` lets two groups use the same id.
 
 Each accepted message has a `SequenceNumber` in the publish response and in the envelope a queue
 receives. A FIFO queue is sent the message's group and deduplication id as well.
@@ -1381,7 +1384,8 @@ takes the policy off, and the subscription receives everything again.
 
 A policy is read when it is set rather than when a message arrives. An operator real SNS has never
 had, a match condition naming two operators, a key holding no conditions, and a nested key under the
-`MessageAttributes` scope are all refused there. So is a `cidr` that names no address range.
+`MessageAttributes` scope are all refused there. So are a `cidr` that names no address range and a
+`wildcard` pattern with more than three `*`.
 
 ## Verifying a message signature
 
@@ -2206,6 +2210,8 @@ Simulated SNS supports:
   policy, and the publish still succeeds. A key holding `null`, an object or an empty list
   holds no value to match, so `{"exists": false}` matches it, as long as the body holds some other
   key.
+- A filter policy takes up to three wildcards in one pattern, as real SNS does. Real SNS also limits
+  the total wildcard complexity of a policy to 100 points, and that total goes unchecked here.
 - An `$or` holding fewer than two objects, or naming a reserved keyword, is refused when the policy
   is set. Real SNS reads it as an attribute named `$or`, which matches no message.
 - The `DeliveryPolicy`, `SubscriptionRoleArn` and `ReplayPolicy` subscription attributes are refused.
@@ -2219,8 +2225,6 @@ Simulated SNS supports:
 - FIFO topic throughput quotas are left out. `FifoThroughputScope` changes deduplication only.
 - `MaximumMessageSize` is refused as a topic attribute. Every topic takes up to 256 KB, the AWS
   default.
-- A `json` `MessageStructure` naming the same protocol twice uses the last entry. AWS refuses
-  duplicate keys.
 - Publishing to a `TargetArn` is refused. Mobile application endpoints and push notifications are
   left out, and a publish reaches a topic or a phone number.
 - An SMS is recorded and never delivered, and what a carrier would do with one is left out. There is

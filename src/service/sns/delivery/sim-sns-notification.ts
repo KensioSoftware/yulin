@@ -6,6 +6,7 @@ import type {
   SimSnsSignatureFields,
 } from "../signature/sim-sns-message-signer.js";
 import type { SimSnsSubscription } from "../subscription/sim-sns-subscription.js";
+import { simSnsDeliveredAttributes } from "./sim-sns-delivered-attributes.js";
 import { simSnsCanonicalMessage } from "./sim-sns-canonical-message.js";
 
 /**
@@ -83,7 +84,7 @@ export class SimSnsNotification {
   }
 
   private build(): SimSnsNotificationFields {
-    const attributes = this.message.attributes;
+    const attributes = simSnsDeliveredAttributes(this.message);
     const subject = this.message.subject?.value;
     const timestamp = this.message.publishedAt.toISOString();
     const topicArn = this.subscription.topicArn;

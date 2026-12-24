@@ -43,6 +43,7 @@ export class SimSnsPublishedMessage {
   public readonly attributes: SimSnsMessageAttributes;
   public readonly publishedAt: Date;
   public readonly ordering: SimSnsMessageOrdering;
+  public readonly structure: SimSnsMessageStructure | undefined;
 
   private readonly properties: SimSnsPublishedMessageProperties;
 
@@ -54,6 +55,7 @@ export class SimSnsPublishedMessage {
     this.attributes = properties.attributes;
     this.publishedAt = properties.publishedAt;
     this.ordering = properties.ordering;
+    this.structure = properties.structure;
   }
 
   /**
@@ -89,15 +91,13 @@ export class SimSnsPublishedMessage {
    * `MessageStructure` has for the protocol.
    */
   forProtocol(protocol: string): SimSnsPublishedMessage {
-    const { structure } = this.properties;
-
-    if (structure === undefined) {
+    if (this.structure === undefined) {
       return this;
     }
 
     return new SimSnsPublishedMessage({
       ...this.properties,
-      body: SimSnsMessageBody.chosen(structure.bodyFor(protocol)),
+      body: SimSnsMessageBody.chosen(this.structure.bodyFor(protocol)),
     });
   }
 

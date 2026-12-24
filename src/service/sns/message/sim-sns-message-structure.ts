@@ -1,5 +1,6 @@
 import { isRecord } from "../../../util/type-guard/record.js";
 import { SimSnsInvalidParameterException } from "../error/sim-sns.error.js";
+import { simSnsHasDuplicateKeys } from "./sim-sns-duplicate-keys.js";
 
 const jsonStructure = "json";
 
@@ -21,8 +22,8 @@ export class SimSnsMessageStructure {
    * Read the message of a publish with `MessageStructure` set to `json`, or
    * nothing for a publish sending every protocol the same message.
    *
-   * Real SNS requires a `default` string, and ignores a key it knows no
-   * protocol for and a value that is not a string.
+   * Real SNS requires a `default` string and refuses a repeated key. It
+   * ignores a key it knows no protocol for and a value that is not a string.
    */
   static of(
     structure: string | undefined,
@@ -69,6 +70,10 @@ function parsed(message = ""): Record<string, unknown> {
 
   if (!isRecord(document)) {
     throw invalid("JSON message body failed to parse");
+  }
+
+  if (simSnsHasDuplicateKeys(message)) {
+    throw invalid("JSON message body names a key twice");
   }
 
   return document;

@@ -1,5 +1,8 @@
 import type { JSONValue } from "../../../../util/type-guard/json.js";
-import { filterPolicyText } from "../sim-sns-filter-refusals.js";
+import {
+  filterPolicyText,
+  simSnsFilterPolicyRefusal,
+} from "../sim-sns-filter-refusals.js";
 import type { SimSnsFilterValue } from "../sim-sns-filter-value.js";
 import { SimSnsFilterMatch } from "./sim-sns-filter-match.js";
 
@@ -7,6 +10,11 @@ import { SimSnsFilterMatch } from "./sim-sns-filter-match.js";
  * The operator name real SNS gives this match.
  */
 export const simSnsWildcardOperator = "wildcard";
+
+/**
+ * How many `*` real SNS takes in one pattern.
+ */
+const maximumWildcards = 3;
 
 /**
  * `{"wildcard": "*ball"}`, where each `*` stands for any run of characters.
@@ -23,7 +31,15 @@ export class SimSnsWildcardMatch extends SimSnsFilterMatch {
    * Read the pattern a wildcard match is written with.
    */
   static of(operand: JSONValue): SimSnsWildcardMatch {
-    return new this(filterPolicyText(operand, simSnsWildcardOperator));
+    const match = new this(filterPolicyText(operand, simSnsWildcardOperator));
+
+    if (match.pieces.length - 1 > maximumWildcards) {
+      throw simSnsFilterPolicyRefusal(
+        `${simSnsWildcardOperator} takes at most ${String(maximumWildcards)} wildcards, and this one takes ${JSON.stringify(operand)}`,
+      );
+    }
+
+    return match;
   }
 
   /**

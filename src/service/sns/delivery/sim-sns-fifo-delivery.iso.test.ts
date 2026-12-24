@@ -4,6 +4,7 @@ import {
   assertArrayLength,
   assertIdentical,
   assertInstanceOf,
+  assertNonNullable,
   assertObjectMatches,
   assertStringIncludes,
   assertThrowsErrorAsync,
@@ -82,13 +83,15 @@ describe("SNS delivery from a FIFO topic", () => {
 
     // Then the envelope carries the number the publish answered with, and the
     // standard queue is told nothing about the group.
-    const [message] = await simSnsReceivedMessages(simAws, queueUrl);
+    const received = await simSnsReceivedMessages(simAws, queueUrl);
 
+    assertNonNullable(published.SequenceNumber);
+    assertArrayLength(received, 1);
     assertIdentical(
-      envelopeOf(message?.Body)["SequenceNumber"],
+      envelopeOf(received[0].Body)["SequenceNumber"],
       published.SequenceNumber,
     );
-    assertUndefined(message?.Attributes?.["MessageGroupId"]);
+    assertUndefined(received[0].Attributes?.["MessageGroupId"]);
   });
 
   it("forwards the group of a standard topic to a standard queue", async () => {

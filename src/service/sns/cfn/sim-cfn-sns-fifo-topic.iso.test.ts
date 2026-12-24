@@ -1,6 +1,7 @@
 import { ListTopicsCommand } from "@aws-sdk/client-sns";
 import {
   assertArrayEmpty,
+  assertNonNullable,
   assertStringMatches,
   assertTrue,
   assertUndefined,
@@ -79,7 +80,10 @@ describe("AWS::SNS::Topic FIFO topics", () => {
     await stack.waitForDeployComplete();
 
     // Then the topic is there, as a standard one.
-    assertUndefined(simAws.sns().findTopic("orders")?.attributes.fifo);
+    const topic = simAws.sns().findTopic("orders");
+
+    assertNonNullable(topic);
+    assertUndefined(topic.attributes.fifo);
     assertArrayEmpty(stack.skippedResources);
   });
 });

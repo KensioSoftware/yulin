@@ -7,10 +7,12 @@ import {
 import { DeleteQueueCommand } from "@aws-sdk/client-sqs";
 import {
   assertArrayEmpty,
+  assertArrayEquals,
   assertArrayLength,
   assertIdentical,
   assertNonNullable,
   assertStringIncludes,
+  assertTrue,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -105,20 +107,35 @@ describe("SNS subscription dead-letter queues", () => {
       deadLetter.queueArn,
     );
 
-    // When a message is published.
-    await simAws.sns().publish(
-      new PublishCommand({
-        TopicArn: topicArn,
-        Message: "order-1",
-        MessageGroupId: "customer-1",
-        MessageDeduplicationId: "order-1",
-      }),
+    // When several messages are published to one group.
+    const bodies = ["placed", "paid", "packed", "sent"];
+
+    for (const body of bodies) {
+      // eslint-disable-next-line no-await-in-loop -- publishes are ordered.
+      await simAws.sns().publish(
+        new PublishCommand({
+          TopicArn: topicArn,
+          Message: body,
+          MessageGroupId: "customer-1",
+          MessageDeduplicationId: body,
+        }),
+      );
+    }
+
+    // Then the dead-letter queue holds them in that order, under that group.
+    const received = await simSnsReceivedMessages(simAws, deadLetter.queueUrl);
+
+    assertArrayEquals(
+      received.map(
+        (message) => (JSON.parse(message.Body) as { Message?: string }).Message,
+      ),
+      bodies,
     );
-
-    // Then the dead-letter queue holds it under the same group.
-    const [message] = await simSnsReceivedMessages(simAws, deadLetter.queueUrl);
-
-    assertIdentical(message?.Attributes?.["MessageGroupId"], "customer-1");
+    assertTrue(
+      received.every(
+        (message) => message.Attributes?.["MessageGroupId"] === "customer-1",
+      ),
+    );
   });
 
   it("keeps a message for a function that has gone", async () => {
