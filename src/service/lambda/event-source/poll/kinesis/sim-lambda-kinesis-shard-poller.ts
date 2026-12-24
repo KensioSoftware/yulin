@@ -1,3 +1,5 @@
+import type { SimKinesisSucceedingShard } from "../../../../kinesis/consumer/sim-kinesis-shard-succession.js";
+import type { SimLambdaEventSourceStart } from "../../sim-lambda-event-source-starting-position.js";
 import { processSimLambdaStreamBatch } from "../sim-lambda-stream-batch-processing.js";
 import type { BackgroundScheduler } from "../../../../../util/background/background.js";
 import type { SimLambdaFunctionLookup } from "../../../function/url/sim-lambda-function-lookup.js";
@@ -17,6 +19,20 @@ interface SimLambdaKinesisShardPollerProperties {
   readonly shard: SimLambdaKinesisPolledShard;
   readonly delivery: SimLambdaKinesisStreamDelivery;
   readonly background: BackgroundScheduler;
+
+  /**
+   * Where a shard other than the first ones starts. The first ones start where
+   * the mapping does.
+   */
+  readonly start?: SimLambdaEventSourceStart | undefined;
+
+  /**
+   * What to do once every record on the shard has been dealt with, which only
+   * happens to a shard that has been split or merged.
+   */
+  readonly finished: (
+    childShards: readonly SimKinesisSucceedingShard[],
+  ) => void;
 }
 
 /**
@@ -33,21 +49,14 @@ interface SimLambdaKinesisShardPollerProperties {
  * the first would hand the same records to the function twice.
  */
 export class SimLambdaKinesisShardPoller implements SimLambdaEventSourcePolls {
-  private readonly mapping: SimLambdaEventSourceMapping;
-  private readonly functions: SimLambdaFunctionLookup;
-  private readonly shard: SimLambdaKinesisPolledShard;
-  private readonly delivery: SimLambdaKinesisStreamDelivery;
+  private readonly properties: SimLambdaKinesisShardPollerProperties;
   private readonly progress: SimLambdaStreamProgress;
   private readonly turn = new SimLambdaEventSourcePollTurn(this);
 
   constructor(properties: SimLambdaKinesisShardPollerProperties) {
-    this.mapping = properties.mapping;
-    this.functions = properties.functions;
-    this.shard = properties.shard;
-    this.delivery = properties.delivery;
+    this.properties = properties;
     this.progress = new SimLambdaStreamProgress({
-      mapping: properties.mapping,
-      background: properties.background,
+      ...properties,
       poll: async (): Promise<void> => {
         await this.turn.take();
       },
@@ -61,7 +70,7 @@ export class SimLambdaKinesisShardPoller implements SimLambdaEventSourcePolls {
 
   /** Stop polling this shard. */
   stop(): void {
-    this.delivery.stop();
+    this.properties.delivery.stop();
   }
 
   /**
@@ -69,7 +78,7 @@ export class SimLambdaKinesisShardPoller implements SimLambdaEventSourcePolls {
    * mid-delivery.
    */
   noteRecordWritten(): void {
-    this.delivery.noteRecordWritten();
+    this.properties.delivery.noteRecordWritten();
   }
 
   /**
@@ -83,30 +92,37 @@ export class SimLambdaKinesisShardPoller implements SimLambdaEventSourcePolls {
    * again.
    */
   async poll(): Promise<void> {
+    const { progress } = this;
+    const { mapping, functions, shard, delivery, finished } = this.properties;
     const simFunction = simLambdaEventSourceFunction(
-      this.functions,
-      this.mapping,
-      this.delivery.stopped,
+      functions,
+      mapping,
+      delivery.stopped,
     );
 
     if (simFunction === undefined) {
       return;
     }
 
-    const { progress } = this;
     // Reading is done as the function's execution role, as on real Lambda, so
     // simulated IAM decides whether this mapping may read its stream.
-    const batch = await this.shard.read(
+    const batch = await shard.read(
       progress.position,
-      progress.batchSizeWithin(this.mapping.batchSize),
+      progress.batchSizeWithin(mapping.batchSize),
     );
 
     await processSimLambdaStreamBatch({
       batch,
       progress,
       simFunction,
-      times: (records) => this.delivery.times(records),
-      deliver: async (records) => await this.delivery.to(simFunction, records),
+      times: (records) => delivery.times(records),
+      deliver: async (records) => await delivery.to(simFunction, records),
     });
+
+    // Moving on to where the batch left off is how the mapping says it is done
+    // with the batch. A batch to be tried again leaves it somewhere else.
+    if (batch.drained && progress.position === batch.next) {
+      finished(batch.childShards ?? []);
+    }
   }
 }

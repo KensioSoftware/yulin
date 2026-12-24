@@ -1,19 +1,26 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
+import type { SimKinesisSucceedingShard } from "../../../kinesis/consumer/sim-kinesis-shard-succession.js";
 import type { SimFirehoseArrival } from "../../delivery/sim-firehose-delivery.js";
 import type { SimFirehoseRecordSource } from "../sim-firehose-record-source.js";
 
-interface SimFirehoseSourceShardProperties {
-  readonly records: SimFirehoseRecordSource;
-  readonly shardId: string;
-  readonly caller: SimAwsCaller;
-  readonly iterator: string;
-}
-
-interface SimFirehoseSourceShardOpening {
+/**
+ * The stream a delivery stream reads, and who it reads as.
+ */
+export interface SimFirehoseSourceStream {
   readonly records: SimFirehoseRecordSource;
   readonly streamArn: string;
-  readonly shardId: string;
   readonly caller: SimAwsCaller;
+}
+
+/**
+ * What one read of a shard came back with.
+ *
+ * The children are there once the read has reached the end of a shard that has
+ * been split or merged.
+ */
+export interface SimFirehoseSourceShardRead {
+  readonly records: readonly SimFirehoseArrival[];
+  readonly children?: readonly SimKinesisSucceedingShard[] | undefined;
 }
 
 /**
@@ -24,62 +31,67 @@ interface SimFirehoseSourceShardOpening {
  * hands back and what the next read carries.
  */
 export class SimFirehoseSourceShard {
-  private readonly records: SimFirehoseRecordSource;
-  private readonly shardId: string;
-  private readonly caller: SimAwsCaller;
+  public readonly shardId: string;
+
+  private readonly source: SimFirehoseSourceStream;
   private iterator: string;
 
-  private constructor(properties: SimFirehoseSourceShardProperties) {
-    this.records = properties.records;
-    this.shardId = properties.shardId;
-    this.caller = properties.caller;
-    this.iterator = properties.iterator;
+  private constructor(
+    source: SimFirehoseSourceStream,
+    shardId: string,
+    iterator: string,
+  ) {
+    this.source = source;
+    this.shardId = shardId;
+    this.iterator = iterator;
   }
 
   /**
-   * Open a shard at the end of the stream, as the source Role.
+   * Open a shard, as the source Role.
    *
-   * The iterator is taken now rather than at the first read. LATEST means
-   * "after the newest record on the shard when the iterator was made", so
-   * leaving it until something has been put would step over the record that
-   * woke the delivery stream up.
+   * A delivery stream starts at the end of the shards it finds open, and at the
+   * beginning of one opened by a later reshard. The iterator is taken now
+   * rather than at the first read. LATEST means "after the newest record on the
+   * shard when the iterator was made", so leaving it until something has been
+   * put would step over the record that woke the delivery stream up.
    */
-  static async atLatest(
-    opening: SimFirehoseSourceShardOpening,
+  static async open(
+    source: SimFirehoseSourceStream,
+    shardId: string,
+    from: "LATEST" | "TRIM_HORIZON",
   ): Promise<SimFirehoseSourceShard> {
-    const { records, streamArn, shardId, caller } = opening;
+    const { records, streamArn, caller } = source;
     const opened = await records.getShardIterator(
       {
         input: {
           StreamARN: streamArn,
           ShardId: shardId,
-          ShardIteratorType: "LATEST",
+          ShardIteratorType: from,
         },
       },
       { caller },
     );
 
-    return new this({
-      records,
-      shardId,
-      caller,
-      iterator: opened.ShardIterator,
-    });
+    return new this(source, shardId, opened.ShardIterator);
   }
 
   /**
    * Read up to a limit of records from where the last read left off, as they
    * reach the delivery stream.
    */
-  async read(limit: number): Promise<readonly SimFirehoseArrival[]> {
-    const read = await this.records.getRecords(
-      { input: { ShardIterator: this.iterator, Limit: limit } },
-      { caller: this.caller },
+  async read(limit: number): Promise<SimFirehoseSourceShardRead> {
+    const { records, caller } = this.source;
+    const read = await records.getRecords(
+      {
+        input: {
+          ShardIterator: records.streamActivity().renewed(this.iterator),
+          Limit: limit,
+        },
+      },
+      { caller },
     );
 
-    this.iterator = read.NextShardIterator;
-
-    return read.Records.map((record) => ({
+    const arrivals = read.Records.map((record) => ({
       recordId: this.shardId + record.SequenceNumber,
       data: record.Data,
       kinesis: {
@@ -89,5 +101,13 @@ export class SimFirehoseSourceShard {
         arrivedAt: record.ApproximateArrivalTimestamp,
       },
     }));
+
+    if (read.NextShardIterator === undefined) {
+      return { records: arrivals, children: read.ChildShards ?? [] };
+    }
+
+    this.iterator = read.NextShardIterator;
+
+    return { records: arrivals };
   }
 }

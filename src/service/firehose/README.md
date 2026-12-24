@@ -211,8 +211,10 @@ an intercepted client sends is refused with `SimSdkUnsupportedCommandError`. Tha
 encryption operations.
 
 Enhanced fan-out is left out on the source side. A delivery stream reads through `GetRecords`, which
-is the shared throughput path every stream has, and simulated Kinesis has nothing else. Resharding is
-left out with it.
+is the shared throughput path every stream has, and simulated Kinesis has nothing else.
+
+`SimFirehoseSourceShards` follows a resharded source. A shard read to its end gives way to its
+children, once every parent of a child has been read.
 
 `docs/services/firehose/README.md` is the user-facing page, and its **Divergences and limitations**
 section is the full list.

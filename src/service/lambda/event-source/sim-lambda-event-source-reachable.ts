@@ -61,6 +61,7 @@ export class SimLambdaEventSourceReachable {
         await this.kinesisStreams.shardIds({
           streamArn: eventSourceArn.value,
           caller,
+          startingPosition: "TRIM_HORIZON",
         });
 
         return;

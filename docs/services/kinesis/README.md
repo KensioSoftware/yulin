@@ -120,7 +120,90 @@ console.log(
 `ExplicitHashKey` overrides the hash used for placement. The stored record still contains the
 original partition key.
 
-An `ON_DEMAND` stream starts with four shards. Its shard count remains fixed.
+An `ON_DEMAND` stream starts with four shards and keeps them.
+
+## Resharding a stream
+
+`SplitShard` closes one shard and opens two children. `MergeShards` closes two adjacent shards and
+opens one. `UpdateShardCount` splits and merges until the open shards divide the hash key space
+equally.
+
+A closed shard keeps its records until they age out of the retention window, and new records go to
+the open shards. The last read of a closed shard has no `NextShardIterator` and lists the shards to
+read next in `ChildShards`.
+
+```typescript sim-kinesis-reshard
+/**
+ * Splitting a shard, then following it to its children.
+ */
+
+import {
+  CreateStreamCommand,
+  GetRecordsCommand,
+  GetShardIteratorCommand,
+  ListShardsCommand,
+  PutRecordCommand,
+  SplitShardCommand,
+} from "@aws-sdk/client-kinesis";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const kinesis = simAws.kinesis();
+
+await kinesis.createStream(
+  new CreateStreamCommand({ StreamName: "orders", ShardCount: 1 }),
+);
+await kinesis.putRecord(
+  new PutRecordCommand({
+    StreamName: "orders",
+    PartitionKey: "customer-1",
+    Data: new TextEncoder().encode("order-1"),
+  }),
+);
+
+// Split the shard halfway through the hash key space.
+await kinesis.splitShard(
+  new SplitShardCommand({
+    StreamName: "orders",
+    ShardToSplit: "shardId-000000000000",
+    NewStartingHashKey: (2n ** 127n).toString(),
+  }),
+);
+
+const { ShardIterator } = await kinesis.getShardIterator(
+  new GetShardIteratorCommand({
+    StreamName: "orders",
+    ShardId: "shardId-000000000000",
+    ShardIteratorType: "TRIM_HORIZON",
+  }),
+);
+const read = await kinesis.getRecords(new GetRecordsCommand({ ShardIterator }));
+
+// 1 undefined
+console.log(read.Records.length, read.NextShardIterator);
+
+// [ 'shardId-000000000001', 'shardId-000000000002' ]
+console.log(read.ChildShards?.map((shard) => shard.ShardId));
+
+const open = await kinesis.listShards(
+  new ListShardsCommand({
+    StreamName: "orders",
+    ShardFilter: { Type: "AT_LATEST" },
+  }),
+);
+
+// 2
+console.log(open.Shards.length);
+```
+
+Only a `PROVISIONED` stream can be resharded. An `ON_DEMAND` one raises `ValidationException`.
+`UpdateShardCount` goes to between half and double the open shards in one call. It raises
+`LimitExceededException` on the eleventh call for a stream in 24 hours of simulated time.
+
+Lambda event source mappings and Firehose delivery streams follow a reshard. Each reads a closed
+shard to its end before starting on its children, which keeps the records of one partition key in
+order.
 
 ## Where a read starts
 
@@ -134,8 +217,12 @@ Every shard iterator type resolves to a place on the shard.
 | `AFTER_SEQUENCE_NUMBER` | The record following that sequence number.                    |
 | `AT_TIMESTAMP`          | The first record that arrived at or after the instant given.  |
 
-Pass `NextShardIterator` to the next `GetRecords` call. A reader at the end of the shard receives an
-empty record list and another iterator at the same position.
+Pass `NextShardIterator` to the next `GetRecords` call. A reader at the end of an open shard receives
+an empty record list and another iterator at the same position.
+
+An iterator expires five minutes after it was handed out, measured in simulated time. `GetRecords`
+then raises `ExpiredIteratorException`. A test that moves the clock further than that between reads
+takes a new iterator.
 
 `MillisBehindLatest` is zero for a reader at the end of the shard. Otherwise it reports the age of
 the last returned record, measured against simulated time.
@@ -195,6 +282,17 @@ const { Records } = await kinesis.getRecords(
 // 0: the record aged out of the 24 hour window.
 console.log(Records.length);
 ```
+
+A closed shard expires once the retention window has passed the moment it closed. `DescribeStream`
+and `ListShards` then leave it out.
+
+## Tagging a stream
+
+`AddTagsToStream`, `RemoveTagsFromStream` and `ListTagsForStream` name a stream. `TagResource`,
+`UntagResource` and `ListTagsForResource` name it by ARN. Both sets reach the same tags, and
+`findStream` has them under `tags`.
+
+A stream takes 50 tags. One more raises `LimitExceededException`.
 
 ## Triggering a Lambda function
 
@@ -276,7 +374,13 @@ resource policies are absent.
 Every operation uses simulated IAM. Stream operations authorize the corresponding `kinesis:` action
 against the stream ARN. `ListStreams` authorizes against `*`.
 
-`GetRecords` authorizes against the stream stored in the iterator.
+`GetRecords` authorizes against the stream stored in the iterator. `ListShards` does the same with a
+`NextToken`.
+
+A policy sees the tags of the stream as `aws:ResourceTag/<key>`. A request that adds tags also carries
+`aws:RequestTag/<key>` and `aws:TagKeys`, and one that removes them carries `aws:TagKeys`. Creating a
+stream with tags needs `kinesis:AddTagsToStream` as well as `kinesis:CreateStream`.
+`kinesis:TagResource` does not stand in for it.
 
 ```typescript sim-kinesis-permissions
 /**
@@ -378,41 +482,48 @@ console.log(put.ShardId);
 
 ## Supported commands
 
-| Command                         | Notes                                                                  |
-| ------------------------------- | ---------------------------------------------------------------------- |
-| `CreateStream`                  | A name already in use raises `ResourceInUseException`.                 |
-| `DeleteStream`                  | The name is free again at once. `EnforceConsumerDeletion` is accepted. |
-| `ListStreams`                   | Sorted by name, paged with `Limit` and `NextToken`.                    |
-| `DescribeStream`                | Shards paged with `Limit` and `ExclusiveStartShardId`.                 |
-| `DescribeStreamSummary`         | Reports the open shard count instead of the shards.                    |
-| `IncreaseStreamRetentionPeriod` | Refused unless it asks for more than the stream keeps now.             |
-| `DecreaseStreamRetentionPeriod` | Refused unless it asks for less than the stream keeps now.             |
-| `PutRecord`                     | `SequenceNumberForOrdering` is accepted and already guaranteed.        |
-| `PutRecords`                    | Up to 500 records and 5 MB. `FailedRecordCount` is always zero.        |
-| `GetShardIterator`              | Every iterator type resolves.                                          |
-| `GetRecords`                    | `Limit` up to 10,000. Reports `MillisBehindLatest`.                    |
+| Command                         | Notes                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------ |
+| `CreateStream`                  | A name already in use raises `ResourceInUseException`.                   |
+| `DeleteStream`                  | The name is free again at once. `EnforceConsumerDeletion` is accepted.   |
+| `ListStreams`                   | Sorted by name, paged with `Limit` and `NextToken`.                      |
+| `DescribeStream`                | Shards paged with `Limit` and `ExclusiveStartShardId`.                   |
+| `DescribeStreamSummary`         | Reports the open shard count instead of the shards.                      |
+| `IncreaseStreamRetentionPeriod` | Refused unless it asks for more than the stream keeps now.               |
+| `DecreaseStreamRetentionPeriod` | Refused unless it asks for less than the stream keeps now.               |
+| `PutRecord`                     | `SequenceNumberForOrdering` is accepted and already guaranteed.          |
+| `PutRecords`                    | Up to 500 records and 5 MB. `FailedRecordCount` is always zero.          |
+| `GetShardIterator`              | Every iterator type resolves.                                            |
+| `GetRecords`                    | `Limit` up to 10,000. Reports `MillisBehindLatest`.                      |
+| `ListShards`                    | Paged with `MaxResults` and `NextToken`. Every `ShardFilter` type works. |
+| `SplitShard`                    | `NewStartingHashKey` has to leave hash keys for both children.           |
+| `MergeShards`                   | The two shards have to be open and adjacent.                             |
+| `UpdateShardCount`              | Takes `UNIFORM_SCALING`.                                                 |
+| `AddTagsToStream`               | Replaces the value of a key the stream already has.                      |
+| `RemoveTagsFromStream`          | Ignores a key the stream does not have.                                  |
+| `ListTagsForStream`             | Paged with `Limit` and `ExclusiveStartTagKey`.                           |
+| `TagResource`                   | The same tags, by `ResourceARN`.                                         |
+| `UntagResource`                 | The same tags, by `ResourceARN`.                                         |
+| `ListTagsForResource`           | Lists every tag at once.                                                 |
 
-Every operation takes `StreamName` or `StreamARN`, and reads the ARN when a request carries both.
+`TagResource`, `UntagResource` and `ListTagsForResource` take `ResourceARN`. Every other operation on a stream takes
+`StreamName` or `StreamARN`, and reads the ARN when a request carries both.
 
 Any other command raises `SimSdkUnsupportedCommandError`.
 
 ## Divergences and limitations
 
-- Streams become `ACTIVE` immediately. `CREATING`, `DELETING` and `UPDATING` states are absent.
-- Resharding is absent. `UpdateShardCount`, `SplitShard` and `MergeShards` are unsupported. Shards
-  have no ending sequence number or child shards.
+- Streams become `ACTIVE` immediately. `CREATING`, `DELETING` and `UPDATING` states are absent. A
+  reshard has finished by the time its command answers.
+- An `ON_DEMAND` stream never gains shards. `UpdateStreamMode` is unsupported.
+- `GetShardIterator` still answers for a shard that has expired. Real Kinesis has forgotten it.
 - Enhanced fan-out is absent. Consumers read through `GetRecords`.
-- **A shard iterator never expires.** Real Kinesis expires one after five minutes. An iterator this
-  simulation never issued is still refused, with the `ExpiredIteratorException` real Kinesis uses.
+- An iterator this simulation never issued raises `ExpiredIteratorException`.
 - Throughput is unlimited. Yulin never raises `ProvisionedThroughputExceededException`, and
   `PutRecords` reports zero failed records.
 - **Sequence numbers are 56 digit counters.** They are unique within a stream and increase within a
   shard, as real Kinesis promises. Yulin also increments them across shards. AWS promises ordering
   within a shard only.
 - Server-side encryption is absent. Responses contain no `EncryptionType`.
-- Stream tags are stored and available through `findStream`, and a request on a stream carries them
-  as `aws:ResourceTag/<key>`. Tagging commands are unsupported. Creating a stream with tags needs
-  `kinesis:AddTagsToStream` as well as `kinesis:CreateStream`, and `kinesis:TagResource` does not
-  stand in for it.
 - Kinesis Video Streams is absent.
 - The DynamoDB `KinesisStreamSpecification` integration is absent.

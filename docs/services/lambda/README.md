@@ -5116,8 +5116,8 @@ Current documented limitations:
 - One poll of one shard delivers one batch. Real Lambda runs several pollers at once and scales them
   with the event source, and what that concurrency does to ordering or to a downstream service is
   invisible here. A simulated DynamoDB stream has one shard and never splits, so a mapping on one has
-  a single thing to read either way. A Kinesis stream has the shards it was created with, each read
-  by a processor of its own, and none of them ever splits or merges.
+  a single thing to read either way. A processor of its own reads each shard of a Kinesis stream,
+  and finishes a shard that has been split or merged before its children are started.
 - CloudFormation resource types other than `AWS::Lambda::Function`, `AWS::Lambda::Url`,
   `AWS::Lambda::Permission`, `AWS::Lambda::Version`, `AWS::Lambda::Alias`,
   `AWS::Lambda::EventSourceMapping` and `AWS::Lambda::EventInvokeConfig` (`LayerVersion`,

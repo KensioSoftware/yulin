@@ -1,7 +1,9 @@
-import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
+import { SimKinesisShardSuccession } from "../../../kinesis/consumer/sim-kinesis-shard-succession.js";
 import type { SimFirehoseArrival } from "../../delivery/sim-firehose-delivery.js";
-import type { SimFirehoseRecordSource } from "../sim-firehose-record-source.js";
-import { SimFirehoseSourceShard } from "./sim-firehose-source-shard.js";
+import {
+  SimFirehoseSourceShard,
+  type SimFirehoseSourceStream,
+} from "./sim-firehose-source-shard.js";
 import { simFirehoseSourceShardIds } from "./sim-firehose-source-shard-ids.js";
 
 /**
@@ -13,58 +15,44 @@ const shardReadLimit = 10_000;
 /**
  * What one read across every shard came back with.
  *
- * `filled` says a shard handed back everything it was asked for, which means
- * there are records behind what came back.
+ * `unfinished` says there may be records behind what came back. Either a shard
+ * handed back everything it was asked for, or the read reached the end of one
+ * and has its children to start on.
  */
 export interface SimFirehoseSourceRead {
   readonly records: readonly SimFirehoseArrival[];
-  readonly filled: boolean;
+  readonly unfinished: boolean;
 }
 
 /**
- * Every shard of the stream one delivery stream reads.
+ * Every shard of the stream one delivery stream is reading.
  *
- * A Kinesis stream has as many shards as it was created with, and nothing here
- * reshards, so they are found once and kept. All of them are read, because a
- * delivery stream delivers the whole stream rather than part of it.
+ * All of them are read, because a delivery stream delivers the whole stream
+ * rather than part of it. A shard that has been split or merged gives way to
+ * its children once it has been read to the end.
  */
 export class SimFirehoseSourceShards {
-  private readonly shards: readonly SimFirehoseSourceShard[];
+  private readonly source: SimFirehoseSourceStream;
+  private readonly succession = new SimKinesisShardSuccession();
+  private shards: readonly SimFirehoseSourceShard[] = [];
 
-  /**
-   * Hold the shards given, which is none for a delivery stream that has yet to
-   * open its stream.
-   */
-  constructor(shards: readonly SimFirehoseSourceShard[]) {
-    this.shards = shards;
+  constructor(source: SimFirehoseSourceStream) {
+    this.source = source;
   }
 
   /**
-   * Find every shard of a stream and open each at the end of it, as the source
-   * Role.
+   * Find every open shard of the stream and open each at the end of it, as the
+   * source Role.
    */
-  static async atLatestOf(
-    records: SimFirehoseRecordSource,
-    streamArn: string,
-    caller: SimAwsCaller,
-  ): Promise<SimFirehoseSourceShards> {
+  async openAtLatest(): Promise<void> {
+    const { records, streamArn, caller } = this.source;
     const shardIds = await simFirehoseSourceShardIds(
       records,
       streamArn,
       caller,
     );
-    const shards = await Promise.all(
-      shardIds.map(async (shardId) =>
-        SimFirehoseSourceShard.atLatest({
-          records,
-          streamArn,
-          shardId,
-          caller,
-        }),
-      ),
-    );
 
-    return new this(shards);
+    this.shards = await this.openAll(shardIds, "LATEST");
   }
 
   /**
@@ -76,12 +64,40 @@ export class SimFirehoseSourceShards {
    */
   async read(): Promise<SimFirehoseSourceRead> {
     const reads = await Promise.all(
-      this.shards.map(async (shard) => await shard.read(shardReadLimit)),
+      this.shards.map(async (shard) => ({
+        shard,
+        ...(await shard.read(shardReadLimit)),
+      })),
+    );
+    const following = reads.flatMap(({ shard, children }) =>
+      children === undefined
+        ? []
+        : this.succession.after(shard.shardId, children),
     );
 
+    this.shards = [
+      ...reads.flatMap(({ shard, children }) =>
+        children === undefined ? [shard] : [],
+      ),
+      ...(await this.openAll(following, "TRIM_HORIZON")),
+    ];
+
     return {
-      records: reads.flat(),
-      filled: reads.some((records) => records.length === shardReadLimit),
+      records: reads.flatMap(({ records }) => records),
+      unfinished:
+        following.length > 0 ||
+        reads.some(({ records }) => records.length === shardReadLimit),
     };
+  }
+
+  private async openAll(
+    shardIds: readonly string[],
+    from: "LATEST" | "TRIM_HORIZON",
+  ): Promise<readonly SimFirehoseSourceShard[]> {
+    return await Promise.all(
+      shardIds.map(async (shardId) =>
+        SimFirehoseSourceShard.open(this.source, shardId, from),
+      ),
+    );
   }
 }
