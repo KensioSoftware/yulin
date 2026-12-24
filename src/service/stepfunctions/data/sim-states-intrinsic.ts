@@ -3,6 +3,7 @@ import { SimStatesIntrinsicFailure } from "../error/sim-step-functions.error.js"
 import type { SimStatesIntrinsicArgument } from "./sim-states-intrinsic-argument.js";
 import { selectSimStatesReadPath } from "./sim-states-context-path.js";
 import { simStatesIntrinsics } from "./sim-states-intrinsic-functions.js";
+import { SimStatesIntrinsicValues } from "./sim-states-intrinsic-values.js";
 import { parseSimStatesIntrinsic } from "./sim-states-intrinsic-parse.js";
 
 /**
@@ -31,10 +32,12 @@ export function evaluateSimStatesIntrinsic(
   }
 
   return intrinsic(
-    call.arguments.map((argument) =>
-      resolveArgument(argument, document, expression, context),
+    new SimStatesIntrinsicValues(
+      call.arguments.map((argument) =>
+        resolveArgument(argument, document, expression, context),
+      ),
+      expression,
     ),
-    expression,
   );
 }
 

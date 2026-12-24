@@ -1,6 +1,7 @@
 import type { JSONValue } from "../../../util/type-guard/json.js";
 import { isRecord } from "../../../util/type-guard/record.js";
 import { SimStatesInvalidDefinition } from "../error/sim-step-functions.error.js";
+import { checkSimStatesQueryLanguage } from "./sim-states-query-language.js";
 import type { SimStatesDefinition } from "./sim-states-definition.js";
 import type { SimStatesState } from "./sim-states-state.js";
 import { isSimStatesTimeout } from "../retry/sim-states-task-timeouts.js";
@@ -49,6 +50,11 @@ function readTimeout(written: JSONValue | undefined): number | undefined {
 export function parseSimStatesDefinitionDocument(
   document: Record<string, JSONValue>,
 ): SimStatesDefinition {
+  checkSimStatesQueryLanguage(
+    "The state machine definition",
+    document["QueryLanguage"],
+  );
+
   const states = readStates(document);
   const startAt = document["StartAt"];
 

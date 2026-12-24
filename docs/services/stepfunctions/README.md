@@ -1440,11 +1440,24 @@ rooted at `$`, since the context object is read rather than written.
 
 ## Intrinsic functions
 
-`States.Format`, `States.Array`, `States.ArrayLength`, `States.StringToJson` and
-`States.JsonToString` all run, including calls nested inside one another.
+Every intrinsic function Amazon States Language defines runs, including calls nested inside one
+another.
 
-`States.UUID` and `States.MathRandom` are left out on purpose. Both answer differently on every call.
-A test asserting on the output of a state machine that used one could only assert on its shape.
+| Area      | Functions                                                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arrays    | `States.Array`, `States.ArrayPartition`, `States.ArrayContains`, `States.ArrayRange`, `States.ArrayGetItem`, `States.ArrayLength`, `States.ArrayUnique` |
+| JSON      | `States.JsonMerge`, `States.StringToJson`, `States.JsonToString`                                                                                        |
+| Strings   | `States.Format`, `States.StringSplit`                                                                                                                   |
+| Encoding  | `States.Base64Encode`, `States.Base64Decode`, `States.Hash`                                                                                             |
+| Numbers   | `States.MathAdd`, `States.MathRandom`                                                                                                                   |
+| Unique id | `States.UUID`                                                                                                                                           |
+
+The limits AWS documents hold here too. `States.ArrayRange` makes up to 1,000 elements,
+`States.Base64Encode`, `States.Base64Decode` and `States.Hash` take up to 10,000 characters, and
+`States.JsonMerge` takes `false` as its third argument.
+
+`States.UUID` answers differently on every call, and so does `States.MathRandom` without a seed. Give
+`States.MathRandom` a seed as its third argument to draw the same number every time.
 
 ## Passing the execution role
 
@@ -1468,6 +1481,8 @@ the creation. See [passing a Role to a service](https://yulinsim.dev/services/ia
   enough to notice. `StartExecution` is idempotent while an execution is still running, as it is on
   AWS. A repeat carrying the same name and input answers with the execution already there, and one
   carrying different input raises `ExecutionAlreadyExists`.
+- **A seed draws a different number.** `States.MathRandom` answers the same number for the same seed,
+  as it does on AWS, and that number is one of this simulator's own.
 - **A brace escape outside `States.Format` keeps its backslash.** A brace is a placeholder to
   `States.Format` alone, so `States.Format` is where `\{` is resolved. An escaped brace reaching
   another intrinsic arrives as it was written.
@@ -1533,4 +1548,6 @@ two and is what this follows.
 - Activities, and `.sync` for the services Yulin does not simulate.
 - `Credentials` on a `Task` state.
 - `GetExecutionHistory` and `StartSyncExecution`.
-- JSONata as a query language, and the `Assign` variables that go with it.
+- JSONata as a query language, and `Assign` variables in either query language. Creating a state
+  machine that uses one is refused by name, and a template declaring one deploys without it (see
+  `stack.skippedResources`).
