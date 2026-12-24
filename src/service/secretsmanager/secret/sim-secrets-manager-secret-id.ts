@@ -10,8 +10,15 @@ interface SimSecretsManagerSecretIdParserProperties {
 }
 
 /**
- * Turns the SecretId every Secrets Manager operation takes into the resource
- * part it names.
+ * What a SecretId names in one scope: a secret by its friendly name, or by
+ * the resource part of an ARN.
+ */
+export type SimSecretsManagerSecretReference =
+  | { readonly name: string }
+  | { readonly resource: string };
+
+/**
+ * Turns the SecretId every Secrets Manager operation takes into what it names.
  *
  * Real Secrets Manager accepts three forms — a friendly name, a full ARN with
  * its six-character suffix, and a partial ARN without it — so working out
@@ -29,14 +36,16 @@ export class SimSecretsManagerSecretIdParser {
   }
 
   /**
-   * The resource part a SecretId names in this scope, if it names one here.
+   * What a SecretId names in this scope, if it names anything here.
    */
-  resolveResource(secretId: string): string | undefined {
+  resolve(secretId: string): SimSecretsManagerSecretReference | undefined {
     if (!secretId.startsWith(arnPrefix)) {
-      return secretId;
+      return { name: secretId };
     }
 
-    return this.arnResource(secretId);
+    const resource = this.arnResource(secretId);
+
+    return resource === undefined ? undefined : { resource };
   }
 
   private arnResource(arn: string): string | undefined {

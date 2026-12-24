@@ -1,5 +1,6 @@
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
-import type { SimSecretsManagerTag } from "../../secret/sim-secrets-manager-secret.js";
+import type { SimSecretsManagerRotationRulesInput } from "../../rotation/sim-secrets-manager-rotation-rules.js";
+import type { SimSecretsManagerTag } from "../../secret/sim-secrets-manager-secret-tags.js";
 
 /**
  * Minimal structural sim Secrets Manager CreateSecret command.
@@ -46,6 +47,11 @@ export interface SimDescribeSecretCommandOutput {
   readonly Description?: string | undefined;
   readonly KmsKeyId?: string | undefined;
   readonly RotationEnabled?: boolean | undefined;
+  readonly RotationLambdaARN?: string | undefined;
+  readonly RotationRules?: SimSecretsManagerRotationRulesInput | undefined;
+  readonly LastRotatedDate?: Date | undefined;
+  readonly NextRotationDate?: Date | undefined;
+  readonly LastAccessedDate?: Date | undefined;
   readonly CreatedDate?: Date | undefined;
   readonly LastChangedDate?: Date | undefined;
   readonly DeletedDate?: Date | undefined;
@@ -149,6 +155,11 @@ export interface SimSecretsManagerSecretListEntry {
   readonly Description?: string | undefined;
   readonly KmsKeyId?: string | undefined;
   readonly RotationEnabled?: boolean | undefined;
+  readonly RotationLambdaARN?: string | undefined;
+  readonly RotationRules?: SimSecretsManagerRotationRulesInput | undefined;
+  readonly LastRotatedDate?: Date | undefined;
+  readonly NextRotationDate?: Date | undefined;
+  readonly LastAccessedDate?: Date | undefined;
   readonly CreatedDate?: Date | undefined;
   readonly LastChangedDate?: Date | undefined;
   readonly DeletedDate?: Date | undefined;

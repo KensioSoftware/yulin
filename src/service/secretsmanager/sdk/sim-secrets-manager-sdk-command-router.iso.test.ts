@@ -23,6 +23,18 @@ describe("SimSecretsManagerSdkCommandRouter", () => {
       "PutSecretValueCommand",
       "DeleteSecretCommand",
       "RestoreSecretCommand",
+      "BatchGetSecretValueCommand",
+      "ListSecretVersionIdsCommand",
+      "UpdateSecretVersionStageCommand",
+      "RotateSecretCommand",
+      "CancelRotateSecretCommand",
+      "GetRandomPasswordCommand",
+      "PutResourcePolicyCommand",
+      "GetResourcePolicyCommand",
+      "DeleteResourcePolicyCommand",
+      "ValidateResourcePolicyCommand",
+      "TagResourceCommand",
+      "UntagResourceCommand",
     ]);
   });
 
@@ -34,7 +46,7 @@ describe("SimSecretsManagerSdkCommandRouter", () => {
     const route = simAws
       .secretsManager()
       .sdkCommandRouter()
-      .route("RotateSecretCommand");
+      .route("ReplicateSecretToRegionsCommand");
 
     // Then there is no route for it.
     assertUndefined(route);

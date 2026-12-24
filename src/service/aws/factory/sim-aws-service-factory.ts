@@ -335,7 +335,7 @@ export class SimAwsServiceFactory {
 
   /** Create simulated Secrets Manager for an Account Region scope. */
   createSecretsManager(scope: SimAwsAccountRegionContainer): SimSecretsManager {
-    return this.selfContainedServices.createSecretsManager(scope);
+    return this.accountRegionServices.createSecretsManager(scope);
   }
 
   /** Create simulated CloudWatch Logs for an Account Region scope. */

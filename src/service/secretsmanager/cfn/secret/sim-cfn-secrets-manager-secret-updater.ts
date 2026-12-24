@@ -51,6 +51,8 @@ export class SimCfnSecretsManagerSecretUpdater {
     });
     const kmsKeyId = properties.kmsKeyId();
 
+    properties.ignoreUnsimulated();
+
     await this.secretsManager.updateSecret(
       {
         input: {
@@ -66,10 +68,8 @@ export class SimCfnSecretsManagerSecretUpdater {
       simCfnResourceCallerOptions(context.caller),
     );
 
-    // The parts UpdateSecret has no way to ask for. Real Secrets Manager
-    // changes tags with TagResource and UntagResource, which are not
-    // simulated, and UpdateSecret cannot put a secret back on the
-    // aws/secretsmanager key.
+    // The parts UpdateSecret has no way to ask for. It takes no tags, and
+    // cannot put a secret back on the aws/secretsmanager key.
     if (kmsKeyId === undefined) {
       secret.kmsKeyId = undefined;
     }

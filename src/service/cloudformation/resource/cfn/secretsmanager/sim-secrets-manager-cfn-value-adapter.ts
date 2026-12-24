@@ -13,10 +13,13 @@ export function secretsManagerValueAdapter(
   properties: SimCfnResourceValueAdapterProperties,
 ): SimCfnServiceValueAdapter {
   if (
-    properties.type === "AWS::SecretsManager::Secret" &&
+    properties.type?.startsWith("AWS::SecretsManager::") === true &&
     properties.simResource instanceof SimSecretsManagerSecret
   ) {
-    return new SimSecretsManagerSecretCfn({ secret: properties.simResource });
+    return new SimSecretsManagerSecretCfn({
+      resourceType: properties.type,
+      secret: properties.simResource,
+    });
   }
 
   return undefined;

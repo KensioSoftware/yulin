@@ -1068,7 +1068,7 @@ empty tag list asks for no tagging.
 | Lambda          | `CreateFunction`, `TagResource`, `UntagResource`              | `lambda:TagResource`                     |
 | DynamoDB        | `CreateTable`, `TagResource`, `UntagResource`                 | `dynamodb:TagResource`                   |
 | Step Functions  | `CreateStateMachine`, `TagResource`, `UntagResource`          | `states:TagResource`                     |
-| Secrets Manager | `CreateSecret`                                                | `secretsmanager:TagResource`             |
+| Secrets Manager | `CreateSecret`, `TagResource`, `UntagResource`                | `secretsmanager:TagResource`             |
 | SQS             | `CreateQueue`, `TagQueue`, `UntagQueue`                       | `sqs:TagQueue`                           |
 | SNS             | `CreateTopic`, `TagResource`, `UntagResource`                 | `sns:TagResource`                        |
 | SSM             | `PutParameter`, `AddTagsToResource`, `RemoveTagsFromResource` | `ssm:AddTagsToResource`                  |
@@ -2568,7 +2568,7 @@ Sim IAM models the policy behaviour that multi-service tests most commonly need.
   of those fails to match, and `Null` or an `...IfExists` operator treats it as absent
 - S3 supplies bucket tags only once ABAC is enabled on the bucket, which is absent, and reads object
   tags as `s3:ExistingObjectTag/`
-- Secrets Manager, ECS, ACM, SES, WAFv2 and Kinesis take tags only when a resource is created.
+- ECS, ACM, SES, WAFv2 and Kinesis take tags only when a resource is created.
   Their tag commands are not simulated
 - A KMS key's tags reach its key policy as well as IAM policies. Real KMS supplies
   `aws:ResourceTag/` to IAM policies only

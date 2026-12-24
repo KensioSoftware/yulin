@@ -9,7 +9,6 @@ import {
 import {
   assertArrayEquals,
   assertArrayLength,
-  assertFalse,
   assertIdentical,
   assertNonNullable,
   assertObjectEquals,
@@ -155,7 +154,7 @@ describe("Secrets Manager DescribeSecret", () => {
     assertNonNullable(tag);
     assertIdentical(tag.Key, "team");
     assertIdentical(tag.Value, "platform");
-    assertFalse(described.RotationEnabled);
+    assertUndefined(described.RotationEnabled);
     assertUndefined(described.DeletedDate);
     assertNonNullable(described.CreatedDate);
     assertNonNullable(described.LastChangedDate);

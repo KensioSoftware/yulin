@@ -16,9 +16,8 @@ type SimSecretsManagerSecretDescription = Omit<
  * slightly different names, so building both here keeps them agreeing with
  * each other.
  *
- * Rotation is always reported as disabled: RotateSecret and the rotation
- * Lambda protocol are not simulated, so no secret in this simulation can be
- * rotating.
+ * The rotation fields are absent for a secret that has never been configured
+ * to rotate. NextRotationDate is the latest date the next rotation can happen.
  */
 export class SimSecretsManagerSecretDetail {
   /**
@@ -27,14 +26,21 @@ export class SimSecretsManagerSecretDetail {
   describe(
     secret: SimSecretsManagerSecret,
   ): SimSecretsManagerSecretDescription {
+    const { rotation } = secret;
+
     return {
       ARN: secret.arn.value,
       Name: secret.name,
       Description: secret.description,
       KmsKeyId: secret.kmsKeyId,
-      RotationEnabled: false,
+      RotationEnabled: rotation?.enabled,
+      RotationLambdaARN: rotation?.functionArn,
+      RotationRules: rotation?.rules?.describe(),
+      LastRotatedDate: rotation?.lastRotatedDate,
+      NextRotationDate: rotation?.nextWindow?.closes,
       CreatedDate: secret.createdDate,
       LastChangedDate: secret.lastChangedDate,
+      LastAccessedDate: secret.lastAccessedDate,
       DeletedDate: secret.deletionDate,
       Tags: secret.tags,
       VersionIdsToStages: secret.versions.versionIdsToStages(),

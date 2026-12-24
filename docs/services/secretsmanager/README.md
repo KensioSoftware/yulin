@@ -43,6 +43,14 @@ console.log(credentials.password); // "hunter2"
 `SecretString` and `SecretBinary` are mutually exclusive on write, and exactly one of them comes back
 on read.
 
+A `CreateSecret` request can leave both out. The secret then has no versions, and reading it fails
+with `ResourceNotFoundException` until `PutSecretValue` writes a value.
+
+`BatchGetSecretValue` reads up to 20 secrets, named by `SecretIdList` or found by `Filters`. The
+caller needs `secretsmanager:BatchGetSecretValue` for the batch and `secretsmanager:GetSecretValue`
+for each secret in it (and `secretsmanager:ListSecrets` when it uses filters). A secret that cannot
+be read is reported in `Errors`, and the rest are still returned.
+
 ## Encryption and KMS permissions
 
 Every secret version is encrypted through simulated KMS. `GetSecretValue` decrypts the version and
@@ -202,17 +210,176 @@ const read = await simAws
 console.log(read.SecretString); // "hunter2"
 ```
 
-`ListSecrets` is the exception. Real Secrets Manager gives it no resource-level permissions, and a
-policy allowing it has to use a resource of `*`. A policy naming individual secret ARNs grants
-nothing, here as there.
+`ListSecrets`, `BatchGetSecretValue` and `GetRandomPassword` have no resource-level permissions. A
+policy allowing one of them has to use a resource of `*`.
+
+### Condition keys
+
+Requests on a secret carry these condition keys, where the request has a value for them:
+
+| Condition key                                    | Requests                                           |
+| ------------------------------------------------ | -------------------------------------------------- |
+| `secretsmanager:SecretId`                        | Every request on an existing secret                |
+| `secretsmanager:ResourceTag/<key>`               | Every request on an existing secret                |
+| `secretsmanager:resource/AllowRotationLambdaArn` | Every request on a secret with a rotation function |
+| `secretsmanager:VersionId`                       | `GetSecretValue`                                   |
+| `secretsmanager:VersionStage`                    | `GetSecretValue`, `UpdateSecretVersionStage`       |
+| `secretsmanager:Name`                            | `CreateSecret`                                     |
+| `secretsmanager:Description`                     | `CreateSecret`, `UpdateSecret`                     |
+| `secretsmanager:KmsKeyId`                        | `CreateSecret`, `UpdateSecret`                     |
+| `secretsmanager:KmsKeyArn`                       | `CreateSecret`, `UpdateSecret`                     |
+| `secretsmanager:RecoveryWindowInDays`            | `DeleteSecret`                                     |
+| `secretsmanager:ForceDeleteWithoutRecovery`      | `DeleteSecret`                                     |
+| `secretsmanager:RotationLambdaARN`               | `RotateSecret`                                     |
+| `secretsmanager:RotateImmediately`               | `RotateSecret`                                     |
+| `secretsmanager:ModifyRotationRules`             | `RotateSecret`                                     |
+| `secretsmanager:BlockPublicPolicy`               | `PutResourcePolicy`                                |
+
+`aws:RequestTag/<key>` and `aws:TagKeys` are supplied when a request sets tags, and `aws:TagKeys`
+when it removes them.
+
+## Sharing a secret with another account
+
+`PutResourcePolicy` attaches a resource policy to a secret, and simulated IAM evaluates the policy on
+every request for that secret. An SDK client reaches a secret in another account by its full ARN.
+The secret's policy and the caller's own account both have to allow the request.
+
+A secret under the `aws/secretsmanager` key cannot be read from another account. Put the secret under
+a customer managed key whose policy admits the other account.
+
+```typescript sim-secrets-manager-cross-account
+/**
+ * Reading a simulated secret that belongs to another account.
+ */
+
+import { CreateKeyCommand } from "@aws-sdk/client-kms";
+import {
+  CreateSecretCommand,
+  GetSecretValueCommand,
+  PutResourcePolicyCommand,
+  SecretsManagerClient,
+} from "@aws-sdk/client-secrets-manager";
+
+import { SimAws } from "@kensio/yulin";
+import { SimSdk } from "@kensio/yulin/sdk";
+
+const simAws = new SimAws({
+  defaultAccountId: "111111111111",
+  defaultRegionName: "eu-west-2",
+});
+const owner = simAws.account("222222222222").region("eu-west-2");
+
+const key = await owner.kms().createKey(
+  new CreateKeyCommand({
+    Policy: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { AWS: ["222222222222", "111111111111"] },
+        Action: "kms:*",
+        Resource: "*",
+      },
+    }),
+  }),
+);
+
+const secret = await owner.secretsManager().createSecret(
+  new CreateSecretCommand({
+    Name: "shared/api-key",
+    SecretString: "hunter2",
+    KmsKeyId: key.KeyMetadata?.Arn,
+  }),
+);
+
+await owner.secretsManager().putResourcePolicy(
+  new PutResourcePolicyCommand({
+    SecretId: secret.ARN,
+    ResourcePolicy: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { AWS: "111111111111" },
+        Action: "secretsmanager:GetSecretValue",
+        Resource: "*",
+      },
+    }),
+  }),
+);
+
+// The client belongs to the simulation's default account.
+const client = new SecretsManagerClient({ region: "eu-west-2" });
+using simSdk = new SimSdk({ simAws });
+simSdk.intercept(client);
+
+const read = await client.send(
+  new GetSecretValueCommand({ SecretId: secret.ARN }),
+);
+
+console.log(read.SecretString); // "hunter2"
+```
+
+`PutResourcePolicy` with `BlockPublicPolicy` refuses a policy that allows everyone with no condition.
+`ValidateResourcePolicy` reports the same finding without attaching the policy. Given a `SecretId`, it
+also reports a policy that would stop the caller from replacing it.
 
 ## Naming a secret
 
 `SecretId` accepts the friendly name, the full ARN with its random suffix, or the partial ARN without
 the suffix.
 
-An ARN naming another account or region resolves to no secret at all. Its name is never read out and
-looked up locally, and a foreign ARN cannot reach a secret that happens to share a name.
+An SDK client given an ARN in another account sends the request to that account's simulated Secrets
+Manager. An ARN naming another region fails with `ResourceNotFoundException`. A `SimSecretsManager`
+called directly holds one account and region, and finds no secret for any other ARN.
+
+Avoid a name ending in a hyphen and six characters, such as `app-secret`. Its partial ARN looks like
+a full ARN, and the lookup finds no secret. The friendly name and the full ARN both work.
+
+## Listing secrets
+
+`ListSecrets` returns secrets in creation order. `Filters` accepts the keys `name`, `description`,
+`tag-key`, `tag-value`, `primary-region`, `owning-service` and `all`. `SortBy` and `SortOrder` change
+the order, and `MaxResults` and `NextToken` page through the results.
+
+```typescript sim-secrets-manager-list-filters
+/**
+ * Finding simulated secrets by name and tag.
+ */
+
+import {
+  CreateSecretCommand,
+  ListSecretsCommand,
+} from "@aws-sdk/client-secrets-manager";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const secretsManager = simAws.secretsManager();
+
+for (const name of ["prod/db", "prod/api", "staging/db"]) {
+  await secretsManager.createSecret(
+    new CreateSecretCommand({
+      Name: name,
+      SecretString: "hunter2",
+      Tags: [{ Key: "team", Value: "payments" }],
+    }),
+  );
+}
+
+const listed = await secretsManager.listSecrets(
+  new ListSecretsCommand({
+    Filters: [
+      { Key: "name", Values: ["prod/"] },
+      { Key: "tag-value", Values: ["payments"] },
+    ],
+    SortBy: "name",
+    SortOrder: "asc",
+  }),
+);
+
+console.log(listed.SecretList?.map((secret) => secret.Name)); // ["prod/api", "prod/db"]
+```
+
+`TagResource` and `UntagResource` change the tags of an existing secret.
 
 ## Versions and staging labels
 
@@ -262,7 +429,172 @@ same token and the same value is ignored, so a retry is safe. The same token wit
 value is refused, because a version's value never changes once written.
 
 `DescribeSecret` reports `VersionIdsToStages`. That lists only the versions still carrying a staging
-label. A version that has lost every label is on its way out of existence, and is left out.
+label. `ListSecretVersionIds` lists the versions themselves, and includes those with no label when
+`IncludeDeprecated` is set.
+
+`UpdateSecretVersionStage` moves a label from one version to another. Moving `AWSCURRENT` puts
+`AWSPREVIOUS` on the version it came from.
+
+## Rotating a secret
+
+`RotateSecret` runs a simulated Lambda function through the four rotation steps. They are
+`createSecret`, `setSecret`, `testSecret` and `finishSecret`. The function receives the same event
+as on AWS, and its execution role needs permission for the Secrets Manager calls it makes. The
+function's policy has to allow `secretsmanager.amazonaws.com` to invoke it.
+
+`RotateSecret` returns before the function runs. Await `backgroundTasksComplete()` to see the result.
+
+```typescript sim-secrets-manager-rotation
+/**
+ * Rotating a simulated secret with a Lambda function, then again on a
+ * schedule.
+ */
+
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+import {
+  CreateSecretCommand,
+  GetSecretValueCommand,
+  PutSecretValueCommand,
+  RotateSecretCommand,
+  UpdateSecretVersionStageCommand,
+} from "@aws-sdk/client-secrets-manager";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+import type { SimSecretsManagerRotationEvent } from "@kensio/yulin/secretsmanager";
+
+const simAws = new SimAws();
+const secretsManager = simAws.secretsManager();
+
+const role = await simAws.iam().createRole(
+  new CreateRoleCommand({
+    RoleName: "RotatorRole",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { Service: "lambda.amazonaws.com" },
+        Action: "sts:AssumeRole",
+      },
+    }),
+  }),
+);
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "RotatorRole",
+    PolicyName: "RotateSecrets",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Action: "secretsmanager:*",
+        Resource: "*",
+      },
+    }),
+  }),
+);
+
+const passwords = ["password-1", "password-2"];
+
+async function rotate(event: SimSecretsManagerRotationEvent): Promise<void> {
+  const { SecretId, ClientRequestToken, Step } = event;
+
+  switch (Step) {
+    case "createSecret": {
+      await secretsManager.putSecretValue(
+        new PutSecretValueCommand({
+          SecretId,
+          ClientRequestToken,
+          SecretString: passwords.shift(),
+          VersionStages: ["AWSPENDING"],
+        }),
+      );
+      break;
+    }
+    case "setSecret":
+    case "testSecret": {
+      // Change the password on the database here, then try it.
+      break;
+    }
+    case "finishSecret": {
+      const current = await secretsManager.getSecretValue(
+        new GetSecretValueCommand({ SecretId }),
+      );
+      await secretsManager.updateSecretVersionStage(
+        new UpdateSecretVersionStageCommand({
+          SecretId,
+          VersionStage: "AWSCURRENT",
+          MoveToVersionId: ClientRequestToken,
+          RemoveFromVersionId: current.VersionId,
+        }),
+      );
+      break;
+    }
+  }
+}
+
+const rotator = await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "rotator",
+    Role: role.Role.Arn,
+    Code: { ZipFile: makeLambdaZipFileInput(rotate) },
+  }),
+);
+await simAws.lambda().addPermission(
+  new AddPermissionCommand({
+    FunctionName: "rotator",
+    StatementId: "AllowSecretsManager",
+    Action: "lambda:InvokeFunction",
+    Principal: "secretsmanager.amazonaws.com",
+  }),
+);
+
+await secretsManager.createSecret(
+  new CreateSecretCommand({ Name: "db-password", SecretString: "password-0" }),
+);
+await secretsManager.rotateSecret(
+  new RotateSecretCommand({
+    SecretId: "db-password",
+    RotationLambdaARN: rotator.FunctionArn,
+    RotationRules: { ScheduleExpression: "rate(10 days)" },
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+const rotated = await secretsManager.getSecretValue(
+  new GetSecretValueCommand({ SecretId: "db-password" }),
+);
+console.log(rotated.SecretString); // "password-1"
+
+// The schedule runs on simulated time.
+await simAws.clock().advanceBy({ days: 10 });
+
+const scheduled = await secretsManager.getSecretValue(
+  new GetSecretValueCommand({ SecretId: "db-password" }),
+);
+console.log(scheduled.SecretString); // "password-2"
+```
+
+`RotationRules` takes `AutomaticallyAfterDays` or a `ScheduleExpression` in UTC. A
+`ScheduleExpression` is a rate between 4 hours and 999 days, or a cron expression that opens on the
+hour. A rate counts from midnight on the day the secret is put on it. `DescribeSecret` reports the end
+of the next rotation window as `NextRotationDate`.
+
+`RotateSecret` refuses a `Duration` that runs past the next window. It also refuses one that runs past
+the end of the UTC day, except on a rate in hours.
+
+With `RotateImmediately` set to `false`, only the `testSecret` step runs. The secret keeps its value
+until the next rotation window. `CancelRotateSecret` turns rotation off and stops a rotation in
+progress.
+
+A step that throws ends the rotation and leaves `AWSPENDING` on the unfinished version. The error is
+on the simulated secret, at `secretsManager.findSecret("db-password")?.rotation?.lastFailure`. A
+second `RotateSecret` request is refused while a rotation is unfinished. The next scheduled window
+goes back to the unfinished version.
 
 ## Deletion and the recovery window
 
@@ -428,6 +760,87 @@ console.log(credentials.password?.length); // 24
 Generated passwords are random. Read the deployed value through Secrets Manager instead of asserting
 on an exact password.
 
+`SecretStringTemplate` and `GenerateStringKey` go together. The generated password is added to the
+template's JSON object under that key. Without them, the whole secret value is the generated
+password. That is what an empty `GenerateSecretString: {}` produces, and it is the property CDK
+synthesises for a `secretsmanager.Secret` with no options.
+
+The other generation options behave as they do on real AWS, being `PasswordLength` (32 by default),
+`ExcludeCharacters`, `ExcludeUppercase`, `ExcludeLowercase`, `ExcludeNumbers`, `ExcludePunctuation`,
+`IncludeSpace`, and `RequireEachIncludedType`. The last is on unless turned off, and a generated
+password carries one of every character type it was not told to exclude.
+
+A secret with no `Name` is named from the stack name, the logical ID and a tail derived from both.
+An `ApiSecret` in `db-stack` becomes `db-stack-ApiSecret-` and twelve more characters, where real
+CloudFormation ends the name in twelve random ones. Simulated Secrets Manager then appends its own
+six characters to the ARN, as it does for a secret named by hand. The name is trimmed to the 512
+characters a secret name allows, and [the CloudFormation docs](https://yulinsim.dev/services/cloudformation/#names-cloudformation-generates "Names CloudFormation generates")
+cover how the stack name and the logical ID share what is left.
+
+### Rotation schedules and resource policies
+
+A stack can declare three more resources, each naming its secret in `SecretId`:
+
+- `AWS::SecretsManager::RotationSchedule` turns rotation on with `RotationLambdaARN` and
+  `RotationRules`. The secret rotates as the stack deploys unless `RotateImmediatelyOnUpdate` is
+  `false`.
+- `AWS::SecretsManager::ResourcePolicy` attaches its `ResourcePolicy` to the secret.
+- `AWS::SecretsManager::SecretTargetAttachment` resolves `Ref` to the secret's ARN. CDK emits one for
+  a secret attached to a database, and points the rotation schedule at it.
+
+```typescript sim-secrets-manager-cloudformation-policy
+/**
+ * Deploying a secret with a resource policy from a CloudFormation template.
+ */
+
+import { GetResourcePolicyCommand } from "@aws-sdk/client-secrets-manager";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+
+const stack = await simAws.cloudFormation().deployTemplate({
+  stackName: "shared-secret-stack",
+  template: {
+    Resources: {
+      ApiKey: {
+        Type: "AWS::SecretsManager::Secret",
+        Properties: { Name: "api-key", GenerateSecretString: {} },
+      },
+      ApiKeyPolicy: {
+        Type: "AWS::SecretsManager::ResourcePolicy",
+        Properties: {
+          SecretId: { Ref: "ApiKey" },
+          BlockPublicPolicy: true,
+          ResourcePolicy: {
+            Version: "2012-10-17",
+            Statement: [
+              {
+                Effect: "Allow",
+                Principal: { AWS: "arn:aws:iam::222222222222:root" },
+                Action: "secretsmanager:GetSecretValue",
+                Resource: "*",
+              },
+            ],
+          },
+        },
+      },
+    },
+  },
+});
+
+await stack.waitForDeployComplete();
+
+const attached = await simAws
+  .secretsManager()
+  .getResourcePolicy(new GetResourcePolicyCommand({ SecretId: "api-key" }));
+
+console.log(attached.ResourcePolicy?.includes("222222222222")); // true
+```
+
+A rotation schedule is skipped and recorded on `stack.skippedResources` when the simulation has no
+function to run for it. That covers `HostedRotationLambda` and a function that was itself skipped.
+
 ## Updating a deployed secret
 
 `Name` is the only property real CloudFormation replaces a secret for. A stack update that changes
@@ -587,23 +1000,6 @@ has no value for, a version stage no version carries, a `secret-string` segment 
 `SecretString`, and a reference naming both a version stage and a version id are all recorded the
 same way.
 
-`SecretStringTemplate` and `GenerateStringKey` go together. The generated password is added to the
-template's JSON object under that key. Without them, the whole secret value is the generated
-password. That is what an empty `GenerateSecretString: {}` produces, and it is the property CDK
-synthesises for a `secretsmanager.Secret` with no options.
-
-The other generation options behave as they do on real AWS, being `PasswordLength` (32 by default),
-`ExcludeCharacters`, `ExcludeUppercase`, `ExcludeLowercase`, `ExcludeNumbers`, `ExcludePunctuation`,
-`IncludeSpace`, and `RequireEachIncludedType`. The last is on unless turned off, and a generated
-password carries one of every character type it was not told to exclude.
-
-A secret with no `Name` is named from the stack name, the logical ID and a tail derived from both.
-An `ApiSecret` in `db-stack` becomes `db-stack-ApiSecret-` and twelve more characters, where real
-CloudFormation ends the name in twelve random ones. Simulated Secrets Manager then appends its own
-six characters to the ARN, as it does for a secret named by hand. The name is trimmed to the 512
-characters a secret name allows, and [the CloudFormation docs](https://yulinsim.dev/services/cloudformation/#names-cloudformation-generates "Names CloudFormation generates")
-cover how the stack name and the logical ID share what is left.
-
 ## Inside a simulated Lambda handler
 
 Function code requiring `@aws-sdk/client-secrets-manager` is routed into the same simulated AWS
@@ -618,12 +1014,19 @@ code into the simulation, served in process. See
 
 ## Supported operations
 
-- `CreateSecretCommand`, holding either a string or binary
+- `CreateSecretCommand`, holding a string, binary or no value
 - `GetSecretValueCommand`, by staging label or by version id
+- `BatchGetSecretValueCommand`, by secret id or by filter
 - `PutSecretValueCommand` and `UpdateSecretCommand`, each writing a new version
-- `DescribeSecretCommand` and `ListSecretsCommand`
+- `DescribeSecretCommand`, and `ListSecretsCommand` with filters, sorting and paging
+- `ListSecretVersionIdsCommand` and `UpdateSecretVersionStageCommand`
+- `RotateSecretCommand` and `CancelRotateSecretCommand`, with rotation schedules on simulated time
+- `PutResourcePolicyCommand`, `GetResourcePolicyCommand`, `DeleteResourcePolicyCommand` and
+  `ValidateResourcePolicyCommand`
+- `TagResourceCommand` and `UntagResourceCommand`
+- `GetRandomPasswordCommand`
 - `DeleteSecretCommand`, with a recovery window, and `RestoreSecretCommand`
-- `AWSCURRENT` and `AWSPREVIOUS` staging labels, and custom labels
+- `AWSCURRENT`, `AWSPREVIOUS` and `AWSPENDING` staging labels, and custom labels
 - Secret ARNs carrying the six random characters real Secrets Manager appends
 - Friendly names, full ARNs and partial ARNs as interchangeable ways to name a secret
 - Authorization of every operation by simulated IAM, against the real IAM action
@@ -631,6 +1034,8 @@ code into the simulation, served in process. See
   managed key
 - Calls made from inside a simulated Lambda handler, authorized as the function's execution role
 - The `AWS::SecretsManager::Secret` CloudFormation resource, including `GenerateSecretString`
+- The `AWS::SecretsManager::RotationSchedule`, `AWS::SecretsManager::ResourcePolicy` and
+  `AWS::SecretsManager::SecretTargetAttachment` CloudFormation resources
 - `{{resolve:secretsmanager:...}}` dynamic references in CloudFormation resource properties, by
   JSON key, by staging label and by version id
 - A dynamic reference carrying a full ARN reading the account that ARN names
@@ -640,52 +1045,43 @@ code into the simulation, served in process. See
 - A `KmsKeyId` is checked when a version is written under it, not when it is set on its own. An
   `UpdateSecret` changing only the key accepts a key that is absent, and the next write of a value
   fails.
-- A secret name ending in a hyphen and six alphanumeric characters is refused. That is stricter than
-  AWS, which only advises against such names, because they cannot be told apart from an ARN's
-  resource part when a partial ARN is resolved. This rules out ordinary-looking names such as
-  `app-secret` and `prod-config`, since `secret` and `config` are six characters. Name them
-  `app-credentials` or `prod-settings` instead.
-- `RotateSecret`, `CancelRotateSecret` and the rotation Lambda protocol are left out.
-  `DescribeSecret` always reports `RotationEnabled` as `false`.
-- `AWS::SecretsManager::Secret` supports `Name`, `Description`, `KmsKeyId`, `SecretString`,
-  `GenerateSecretString` and `Tags`. `ReplicaRegions` is ignored. The other resource types
-  (`SecretTargetAttachment`, `RotationSchedule` and `ResourcePolicy`) are reported as unsupported
-  and skipped.
-- A template declaring neither `SecretString` nor `GenerateSecretString` is refused, which is
-  stricter than real CloudFormation. Real CloudFormation creates an empty secret in that case, and a
-  secret with no version is outside this simulation.
+- A rotation runs as its window opens. Real Secrets Manager rotates at some point during the window.
+- A failed rotation waits for the next scheduled window. Real Secrets Manager retries it sooner.
+- `RotationToken` is checked for its length and characters only.
+- A cron schedule whose windows open less than 4 hours apart is refused when both windows are on the
+  same day. A shorter gap across midnight is accepted.
+- The window of a rate in hours may run past midnight UTC when its `Duration` fits within the rate.
+  The AWS user guide allows this and the API reference rules it out.
+- `RotateSecret` refuses a `ClientRequestToken` that already names a version of the secret.
+- A rotation schedule using the cron characters `L`, `W` or `#` is refused by `RotateSecret` and
+  skipped in a template.
+- `HostedRotationLambda` and managed external secrets are left out. `RotateSecret` refuses
+  `ExternalSecretRotationMetadata` and `ExternalSecretRotationRoleArn`, and `CreateSecret` refuses
+  `Type`. A template's `Type` is ignored and recorded.
+- `SecretTargetAttachment` does not write the database's connection details into the secret. Real
+  CloudFormation adds the host, port and engine.
+- `BlockPublicPolicy` and `ValidateResourcePolicy` treat a policy as public when a statement allows
+  every principal and has no condition. Real Secrets Manager analyses the policy in more depth.
+- `BatchGetSecretValue` finds secrets in the caller's own account only.
+- `secretsmanager:KmsKeyArn` is supplied when the request names the key by ARN. A key id or an alias
+  leaves it absent.
 - `ExcludeCharacters` that removes every character of an included type is refused. Generating a
   password missing a type it was told to include would be worse.
 - A `{{resolve:secretsmanager:...}}` dynamic reference resolves to a marker while the rest of the
   resource's properties resolve around it, and the value replaces the marker once Secrets Manager
   has answered. An intrinsic function reading the string in between, such as an `Fn::Split` over a
   reference, sees the marker.
-- Resource policies (`PutResourcePolicy`, `GetResourcePolicy`, `DeleteResourcePolicy`,
-  `ValidateResourcePolicy`) are left out, and cross-account access to a secret cannot be granted.
-- Replica regions are left out. `AddReplicaRegions`, `ReplicateSecretToRegions` and
-  `RemoveRegionsFromReplication` do nothing, and `ReplicationStatus` goes unreported.
-- `BatchGetSecretValue` is absent, as is the Parameters and Secrets Lambda Extension HTTP endpoint.
-- `ListSecrets` refuses `Filters`, `SortOrder` and `SortBy` outright, since quietly returning an
-  unfiltered or differently ordered list would be worse. Secrets are listed in creation order, with
-  `MaxResults` and `NextToken` paging over them. A `NextToken` this simulation did not issue,
-  including one whose offset is past the end of the list, is refused rather than answered with an
-  empty page.
-- Tags are stored and reported by `DescribeSecret` and `ListSecrets`, but `TagResource` and
-  `UntagResource` are absent. A request on a secret carries its tags as both
-  `secretsmanager:ResourceTag/<key>` and `aws:ResourceTag/<key>`. Creating a secret with tags needs
-  `secretsmanager:TagResource` as well, and both actions see the tags as `aws:RequestTag/<key>` and
-  `aws:TagKeys`. A stack update applies the tags its template declares to the deployed
-  secret, since there is no command to ask for it with.
+- Replication to other regions is left out. `AddReplicaRegions`, `ReplicateSecretToRegions` and
+  `RemoveRegionsFromReplication` are refused, and `ReplicationStatus` goes unreported. A template's
+  `ReplicaRegions` is ignored and recorded.
+- The Parameters and Secrets Lambda Extension HTTP endpoint is absent.
+- `TagResource` and `UntagResource` skip the check that a tag change would lock the caller out.
 - A stack update authorizes the whole change as `secretsmanager:UpdateSecret`. Real CloudFormation
   needs `secretsmanager:TagResource` as well for a change to the tags.
-- Other Secrets Manager condition keys, such as `secretsmanager:SecretId` and
-  `secretsmanager:VersionStage`, are left underived too, and a policy relying on them fails to match.
-  Ordinary condition operators on values sim IAM does supply work as usual.
 - A version that loses every staging label is kept indefinitely and stays readable by version id,
   where real Secrets Manager removes it after about a day. It is left out of `VersionIdsToStages`
   either way.
-- `LastAccessedDate`, `LastRotatedDate`, `NextRotationDate`, `OwningService` and `PrimaryRegion` go
-  unreported.
+- `OwningService` and `PrimaryRegion` go unreported.
 - Secret values live in process memory for the lifetime of the `SimAws` instance. Anything sharing
   the process can reach them.
 - Secrets Manager is not served as an HTTP API by `serveSimAws`.

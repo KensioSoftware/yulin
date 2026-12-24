@@ -3,7 +3,8 @@ import type {
   SimCfnTemplateValue,
   SimCfnTemplateValueRecord,
 } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
-import type { SimSecretsManagerTag } from "../../secret/sim-secrets-manager-secret.js";
+import type { SimSecretsManagerTag } from "../../secret/sim-secrets-manager-secret-tags.js";
+import { simCfnSecretsManagerIgnoreProperties } from "../sim-cfn-secrets-manager-ignored-properties.js";
 import { SimCfnSecretsManagerPropertyParser } from "../sim-cfn-secrets-manager-property-parser.js";
 import { SimCfnSecretsManagerGenerateSecretStringParser } from "./sim-cfn-secrets-manager-generate-secret-string-parser.js";
 import { simCfnSecretsManagerGeneratedName } from "./sim-cfn-secrets-manager-generated-name.js";
@@ -13,6 +14,14 @@ interface SimCfnSecretsManagerSecretPropertiesProperties {
   readonly resource: SimCfnResource;
   readonly properties: SimCfnTemplateValueRecord;
 }
+
+const unsimulatedProperties: ReadonlyMap<string, string> = new Map([
+  [
+    "ReplicaRegions",
+    "Simulated Secrets Manager does not replicate a secret to other Regions",
+  ],
+  ["Type", "Simulated Secrets Manager does not simulate managed secret types"],
+]);
 
 /**
  * Reads AWS::SecretsManager::Secret CloudFormation properties into the shape
@@ -73,9 +82,21 @@ export class SimCfnSecretsManagerSecretProperties {
   }
 
   /**
-   * The value the secret's first version holds.
+   * Record the properties the secret is deployed without acting on.
    */
-  secretString(): string {
+  ignoreUnsimulated(): void {
+    simCfnSecretsManagerIgnoreProperties(
+      this.resource,
+      this.properties,
+      unsimulatedProperties,
+    );
+  }
+
+  /**
+   * The value the secret's first version holds, for a Resource that declares
+   * one.
+   */
+  secretString(): string | undefined {
     return simCfnSecretsManagerSecretValue({
       resource: this.resource,
       supplied: this.string(this.properties["SecretString"], "SecretString"),
