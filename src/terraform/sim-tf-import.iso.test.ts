@@ -368,7 +368,7 @@ describe("importing a Terraform plan as a CloudFormation template", () => {
     // When the plan is imported
     // Then the property carries the intrinsic CloudFormation reads it with
     assertObjectHasProperty(subscription.Properties, "TopicArn");
-    assertObjectEquals(subscription.Properties["TopicArn"], {
+    assertObjectEquals(subscription.Properties.TopicArn, {
       Ref: "AwsSnsTopicOrderEvents",
     });
   });

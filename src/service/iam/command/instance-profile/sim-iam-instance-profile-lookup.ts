@@ -97,7 +97,7 @@ export class SimIamInstanceProfileLookup {
 
     return simIamInstanceProfileOutput(
       profile,
-      roleName && this.properties.roles.get(roleName),
+      roleName === undefined ? undefined : this.properties.roles.get(roleName),
     );
   }
 }

@@ -85,7 +85,7 @@ export function simWafPatternCandidates(properties: {
     .filter(
       (entry) =>
         (included === undefined || included.has(entry.name.toLowerCase())) &&
-        (excluded === undefined || !excluded.has(entry.name.toLowerCase())),
+        excluded?.has(entry.name.toLowerCase()) !== true,
     )
     .flatMap((entry) => scoped(entry, matchScope));
 }

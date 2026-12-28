@@ -15,7 +15,6 @@ import { describe, it } from "vitest";
  */
 import { serveSimAws } from "../../../../serve/index.js";
 import { SimAws } from "../../../aws/sim-aws.js";
-import type { SimAwsAccountId } from "../../../aws/sim-aws-account.js";
 import { simAwsCallerHeaderName } from "../../../iam/request/sim-aws-caller-header.js";
 import { simIamPolicyDocumentFactory } from "../../../iam/policy/sim-iam-policy-document.factory.js";
 import { TemporaryDirectory } from "../../../../util/filesystem/temporary-directory.js";
@@ -81,7 +80,7 @@ describe("Sim CDK HTTP API IAM authorizer local integration", () => {
   it("closes a CDK-deployed route to everyone IAM does not allow", async () => {
     // Given a CDK stack whose one route goes through an HttpIamAuthorizer.
     const simAws = new SimAws({
-      defaultAccountId: accountId as SimAwsAccountId,
+      defaultAccountId: accountId,
       defaultRegionName: "eu-west-2",
     });
     const projectDirectory = new TemporaryDirectory();
