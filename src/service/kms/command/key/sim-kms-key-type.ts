@@ -9,6 +9,7 @@ import {
 import {
   simKmsKeySpecFor,
   simKmsKeySpecNames,
+  simKmsKeyUsagesFor,
   simKmsKeySpecs,
   simKmsSymmetricKeySpecName,
 } from "../../key/spec/sim-kms-key-specs.js";
@@ -125,7 +126,7 @@ export class SimKmsKeyType {
     }
 
     throw new SimKmsInvalidKeyUsageException(
-      `KeyUsage '${keyUsage}' with KeySpec '${spec.name}' is not simulated: simulated KMS creates ${spec.name} keys for ${spec.keyUsage}`,
+      `KeyUsage '${keyUsage}' with KeySpec '${spec.name}' is not simulated: simulated KMS creates ${spec.name} keys for ${simKmsKeyUsagesFor(spec.name).join(" or ")}`,
     );
   }
 
