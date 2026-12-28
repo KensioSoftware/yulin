@@ -11,6 +11,7 @@ import {
   AdminCreateUserCommand,
   AdminDisableUserCommand,
   AdminEnableUserCommand,
+  InitiateAuthCommand,
   RevokeTokenCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { faker } from "@faker-js/faker";
@@ -25,6 +26,13 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import {
+  makeTriggerPool,
+  makeTriggerUser,
+  triggerFunctionArn,
+  type SimCognitoTriggerPool,
+} from "../../../../../test/cognito/trigger-fixture.js";
+import { signInToTriggerPool } from "../../../../../test/cognito/trigger-token-fixture.js";
 import { SimAws } from "../../../aws/sim-aws.js";
 import type { SimCognitoIdentityProvider } from "../../sim-cognito-identity-provider.js";
 
@@ -310,5 +318,46 @@ describe("sim Cognito RevokeToken", () => {
     });
 
     assertIdentical(error.message, "Access Token has been revoked.");
+  });
+
+  it("refuses a refresh its session was revoked during", async () => {
+    // Given a pool whose token trigger is slow enough on a refresh for the
+    // session to be revoked meanwhile.
+    const revocation: { token?: string } = {};
+    const pool: SimCognitoTriggerPool = await makeTriggerPool({
+      triggers: { PreTokenGeneration: triggerFunctionArn },
+      handler: async (event: unknown) => {
+        if (revocation.token !== undefined) {
+          await pool.cognito.revokeToken(
+            new RevokeTokenCommand({
+              ClientId: pool.clientId,
+              Token: revocation.token,
+            }),
+          );
+        }
+
+        return event;
+      },
+    });
+
+    await makeTriggerUser(pool);
+
+    const { refreshToken } = await signInToTriggerPool(pool);
+
+    revocation.token = refreshToken;
+
+    // When the session is refreshed.
+    const error = await assertThrowsErrorAsync(async () => {
+      await pool.cognito.initiateAuth(
+        new InitiateAuthCommand({
+          ClientId: pool.clientId,
+          AuthFlow: "REFRESH_TOKEN_AUTH",
+          AuthParameters: { REFRESH_TOKEN: refreshToken },
+        }),
+      );
+    });
+
+    // Then no tokens come back for the revoked session.
+    assertIdentical(error.message, "Refresh Token has been revoked.");
   });
 });

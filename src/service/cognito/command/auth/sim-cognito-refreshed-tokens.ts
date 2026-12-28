@@ -20,6 +20,9 @@ interface SimCognitoRefreshedTokensRequest {
   readonly client: SimCognitoUserPoolClient;
   readonly refreshToken: SimCognitoIssuedToken;
 
+  /** Refuses the refresh token where it has been revoked since. */
+  readonly requireLive: () => void;
+
   /**
    * The `ClientMetadata` the request carried, which reaches the pool's token
    * trigger. A `REFRESH_TOKEN_AUTH` refresh passes none, as real Cognito
@@ -64,7 +67,7 @@ export class SimCognitoRefreshedTokens {
   async issue(
     request: SimCognitoRefreshedTokensRequest,
   ): Promise<SimCognitoAuthenticationResultType> {
-    const { pool, client, refreshToken, clientMetadata } = request;
+    const { pool, client, refreshToken, clientMetadata, requireLive } = request;
     const user = pool.requireUser(
       requireSimCognitoUsername(refreshToken.username),
     );
@@ -76,6 +79,7 @@ export class SimCognitoRefreshedTokens {
         user,
         clientMetadata,
         spent: refreshToken,
+        requireLive,
         occasion: SimCognitoTriggerOccasion.refreshTokenGeneration,
       }),
     );

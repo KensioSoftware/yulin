@@ -38,7 +38,7 @@ describe("The userInfo endpoint of a sim Cognito domain", () => {
   }
 
   it("returns the attributes an access token's scopes reach", async () => {
-    // Given a user with an email, a given name and a custom attribute.
+    // Given a federated user with an email, a given name and a custom attribute.
     const setUp = await simCognitoHosted({
       scopes: ["openid", "email", "phone", "profile"],
       schema: [{ Name: "plan", AttributeDataType: "String", Mutable: true }],
@@ -57,9 +57,10 @@ describe("The userInfo endpoint of a sim Cognito domain", () => {
       profile: await attributeNames(setUp, "openid profile"),
     };
 
-    // Then openid alone returns everything, and another scope narrows it.
+    // Then openid alone returns everything, the identities
+    // included, and another scope narrows it.
     assertObjectEquals(names, {
-      openid: "custom:plan email given_name sub username",
+      openid: "custom:plan email given_name identities sub username",
       email: "email sub username",
       phone: "sub username",
       profile: "custom:plan given_name sub username",

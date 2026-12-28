@@ -1,3 +1,4 @@
+import type { SimCognitoIssuedToken } from "../../user-pool/auth/sim-cognito-issued-token.js";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { requireSimCognitoRefreshTokenInput } from "../../user-pool/auth/sim-cognito-refresh-token-input.js";
 import { requireSimCognitoClientSecret } from "../../user-pool/client/sim-cognito-client-secret.js";
@@ -83,11 +84,14 @@ export class SimCognitoGetTokensFromRefreshToken {
     );
     requireSimCognitoClientSecret(client, input.ClientSecret);
 
-    const refreshToken = pool.auth.requireRefreshToken({
-      value: requireSimCognitoRefreshTokenInput(input.RefreshToken),
-      clientId: client.id,
-      now: this.clock.now(),
-    });
+    const value = requireSimCognitoRefreshTokenInput(input.RefreshToken);
+    const requireLive = (): SimCognitoIssuedToken =>
+      pool.auth.requireRefreshToken({
+        value,
+        clientId: client.id,
+        now: this.clock.now(),
+      });
+    const refreshToken = requireLive();
 
     return {
       $metadata: {},
@@ -95,6 +99,7 @@ export class SimCognitoGetTokensFromRefreshToken {
         pool,
         client,
         refreshToken,
+        requireLive,
         clientMetadata: input.ClientMetadata,
       }),
     };

@@ -27,9 +27,9 @@ export type { SimCognitoDomainRequest } from "./sim-cognito-domain-request.js";
  * The endpoints and pages a pool's hosted domain serves.
  *
  * The token, revoke, userInfo and logout endpoints take one HTTP method each,
- * as real Cognito's do. The authorize endpoint takes the post of the sign-in form it serves as
- * well as the get an application sends the browser on, and so do the two pages
- * reached from that form.
+ * as real Cognito's do. The authorize endpoint takes the post of the sign-in
+ * form it serves as well as the get an application sends the browser on, and so
+ * do the two pages reached from that form.
  */
 export class SimCognitoDomainEndpoints {
   private readonly response = new SimCognitoOAuthResponse();

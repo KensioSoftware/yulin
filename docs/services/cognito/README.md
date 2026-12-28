@@ -5593,6 +5593,9 @@ Current documented limitations:
 - The served OpenID configuration names its `authorization_endpoint`, `token_endpoint`,
   `userinfo_endpoint`, `revocation_endpoint` and `end_session_endpoint` once the pool has a domain,
   at that domain's local hostname.
+- `/oauth2/revoke` and `/oauth2/userInfo` send no CORS headers and answer no preflight, so a browser
+  on another origin cannot read them. AWS documents both as endpoints an application requests
+  directly and not through a browser. What a real domain sends was not checked.
 - `/oauth2/userInfo` answers a token with no `openid` scope as an `invalid_token`. AWS says such a
   token is not accepted and names no error for it.
 - Nothing calls an external identity provider. A provider's `ProviderDetails` are recorded and

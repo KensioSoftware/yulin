@@ -1,6 +1,7 @@
 import { countedSimCognitoFederation } from "../../metric/sim-cognito-counted-request.js";
 import type { SimCognitoPoolMetrics } from "../../metric/sim-cognito-pool-metrics.js";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
+import type { SimCognitoIssuedToken } from "../../user-pool/auth/sim-cognito-issued-token.js";
 import type { SimCognitoUserPoolClient } from "../../user-pool/client/sim-cognito-user-pool-client.js";
 import type { SimCognitoUserPool } from "../../user-pool/sim-cognito-user-pool.js";
 import type { SimCognitoTokenIssuer } from "../../user-pool/token/sim-cognito-token-issuer.js";
@@ -96,18 +97,21 @@ export class SimCognitoTokenGrants {
     client: SimCognitoUserPoolClient,
     input: SimCognitoTokenInput,
   ): Promise<SimCognitoTokenOutput> {
-    const refreshToken = this.presented.refreshToken({
-      pool,
-      client,
-      input,
-      now: this.clock.now(),
-    });
+    const requireLive = (): SimCognitoIssuedToken =>
+      this.presented.refreshToken({
+        pool,
+        client,
+        input,
+        now: this.clock.now(),
+      });
+    const refreshToken = requireLive();
     const user = this.presented.user(pool, refreshToken.username);
     const issued = await this.tokenIssuer.refresh({
       pool,
       client,
       user,
       spent: refreshToken,
+      requireLive,
       occasion: SimCognitoTriggerOccasion.refreshTokenGeneration,
       scopes: refreshToken.scopes,
     });

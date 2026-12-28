@@ -38,9 +38,11 @@ export class SimCognitoUserInfoEndpoint {
 
     const token = this.honoured(pool, accessToken);
     const user = pool.requireUser(requireSimCognitoUsername(token.username));
-    const attributes = [...user.attributeValues].filter(([name]) =>
-      simCognitoUserInfoReturns(token.scopes, name),
-    );
+    // The attributes a user is described with, and not only the stored ones: a
+    // federated user's `identities` is among them.
+    const attributes = user.attributes
+      .map(({ Name: name = "", Value: value = "" }) => [name, value] as const)
+      .filter(([name]) => simCognitoUserInfoReturns(token.scopes, name));
 
     return {
       sub: user.sub,

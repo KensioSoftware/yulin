@@ -56,6 +56,14 @@ interface SimCognitoIssueTokensProperties {
    * `scope` claim. A sign-in through the API grants none of its own.
    */
   readonly scopes?: readonly string[] | undefined;
+
+  /**
+   * Refuses a refresh whose token has been revoked since it was presented.
+   *
+   * It runs once the token trigger has answered, because a revocation can
+   * arrive while the pool is waiting for that.
+   */
+  readonly requireLive?: (() => void) | undefined;
 }
 
 /**
@@ -67,6 +75,7 @@ interface SimCognitoRefreshTokensProperties extends SimCognitoIssueTokensPropert
    * spends and replaces.
    */
   readonly spent: SimCognitoIssuedToken;
+  readonly requireLive: () => void;
 }
 
 /**
@@ -210,6 +219,9 @@ export class SimCognitoTokenIssuer {
     const { pool, client, user } = properties;
     const { issuedAt } = origin;
     const claimsOverride = await this.claimsOverride(properties);
+
+    properties.requireLive?.();
+
     const accessTokenSeconds = client.tokenValidity.accessToken.seconds;
     const accessTokenExpiresAt = SimCognitoTokenIssuer.expiryOf(
       issuedAt,
