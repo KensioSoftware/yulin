@@ -5,6 +5,11 @@ import type { SimHttpApiMatch } from "../api/sim-http-api-match.js";
 import { SimHttpApiRequest } from "../api/sim-http-api-request.js";
 import type { SimHttpApi } from "../api/sim-http-api.js";
 import type { SimApiGatewayV2Router } from "./sim-api-gateway-v2-router.js";
+import {
+  type SimHttpApiResolution,
+  simHttpApiNotFound,
+  simHttpApiUnrouted,
+} from "./sim-http-api-resolution.js";
 import { SimHttpApiDomainRouter } from "./sim-http-api-domain-router.js";
 
 /**
@@ -40,21 +45,6 @@ export interface SimHttpApiServing {
   readonly basePathMatched?: string | undefined;
 }
 
-/**
- * What an HTTP API endpoint decided about one request before any of it ran.
- *
- * `refusedHost` is a request carrying a `Host` the API neither generated nor
- * has mapped, which real API Gateway answers 403 before the route's authorizer
- * sees it. It is what a viewer reaches through a CloudFront behaviour whose
- * cache key holds `host`, and what an API with `DisableExecuteApiEndpoint`
- * answers on its generated endpoint.
- */
-export type SimHttpApiResolution =
-  | { readonly kind: "served"; readonly serving: SimHttpApiServing }
-  | { readonly kind: "notFound" }
-  | { readonly kind: "refusedHost" };
-
-const notFound: SimHttpApiResolution = { kind: "notFound" };
 const refusedHost: SimHttpApiResolution = { kind: "refusedHost" };
 
 interface SimHttpApiServingResolverProperties {
@@ -109,7 +99,7 @@ export class SimHttpApiServingResolver {
     const httpApi = this.router.route(target);
 
     if (httpApi === undefined) {
-      return notFound;
+      return simHttpApiNotFound;
     }
 
     // An API answers on the endpoint API Gateway generated for it and on the
@@ -125,10 +115,13 @@ export class SimHttpApiServingResolver {
 
     // The whole request path, stage segment and all: the stage takes its own
     // segment off, and `rawPath` reports the path as the client sent it.
-    const match = httpApi.match(new SimHttpApiRequest({ method, path }));
+    const request = new SimHttpApiRequest({ method, path });
+    const match = httpApi.match(request);
 
     if (match === undefined) {
-      return notFound;
+      return httpApi.hasStageFor(request)
+        ? simHttpApiUnrouted(httpApi, method)
+        : simHttpApiNotFound;
     }
 
     return {
@@ -160,21 +153,21 @@ export class SimHttpApiServingResolver {
     // API endpoint is, so one naming no domain arrives here and is answered
     // the way a path no mapping claims is.
     if (domain === undefined) {
-      return notFound;
+      return simHttpApiNotFound;
     }
 
     const segments = simHttpApiPathSegments(path);
     const mapping = domain.apiMappings.select(segments);
 
     if (mapping === undefined) {
-      return notFound;
+      return simHttpApiNotFound;
     }
 
     const httpApi = this.domains.mappedApi(domain, mapping.apiId);
     const stage = httpApi?.stages.find(mapping.stage);
 
     if (httpApi === undefined || stage === undefined) {
-      return notFound;
+      return simHttpApiNotFound;
     }
 
     const match = httpApi.matchInStage({
@@ -184,7 +177,7 @@ export class SimHttpApiServingResolver {
     });
 
     if (match === undefined) {
-      return notFound;
+      return simHttpApiUnrouted(httpApi, method);
     }
 
     return {

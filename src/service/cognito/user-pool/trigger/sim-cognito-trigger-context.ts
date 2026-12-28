@@ -30,6 +30,12 @@ export interface SimCognitoTriggerContext {
   readonly clientMetadata?: Readonly<Record<string, string>> | undefined;
 
   /**
+   * The scopes the access token is about to carry, on the occasions that issue
+   * one. A `V2_0` or `V3_0` token trigger is given them.
+   */
+  readonly scopes?: readonly string[] | undefined;
+
+  /**
    * The `ValidationData` a sign-up or a user creation carried.
    *
    * Real Cognito never stores this on the user. It exists to be read by a

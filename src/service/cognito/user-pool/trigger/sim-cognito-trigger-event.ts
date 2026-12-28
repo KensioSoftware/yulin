@@ -1,6 +1,9 @@
 import { simCognitoUserPoolRegionName } from "../sim-cognito-user-pool-id.js";
+import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
+import type { SimCognitoUserPool } from "../sim-cognito-user-pool.js";
 import type { SimCognitoTriggerContext } from "./sim-cognito-trigger-context.js";
 import { simCognitoBlankTriggerResponse } from "./sim-cognito-trigger-blank-response.js";
+import type { SimCognitoTriggerName } from "./sim-cognito-trigger-name.js";
 import type { SimCognitoTriggerOccasion } from "./sim-cognito-trigger-occasion.js";
 import { SimCognitoTriggerRequest } from "./sim-cognito-trigger-request.js";
 
@@ -24,6 +27,31 @@ const awsSdkVersion = "aws-sdk-unknown-unknown";
 const adminCallerClientId = "CLIENT_ID_NOT_APPLICABLE";
 
 /**
+ * The `version` of the event a pool's token trigger is sent, which is the
+ * number in the configured `LambdaVersion`.
+ */
+export function simCognitoTokenEventVersion(pool: SimCognitoUserPool): string {
+  return pool.settings.lambdaConfig.tokenTriggerVersion.slice(1, 2);
+}
+
+/**
+ * What every trigger event says about where it came from.
+ */
+export function simCognitoTriggerOrigin(
+  pool: SimCognitoUserPool,
+  client: SimCognitoUserPoolClient | undefined,
+): object {
+  return {
+    region: simCognitoUserPoolRegionName(pool.id),
+    userPoolId: pool.id,
+    callerContext: {
+      awsSdkVersion,
+      clientId: client?.id ?? adminCallerClientId,
+    },
+  };
+}
+
+/**
  * The event document a simulated Cognito Lambda trigger is invoked with.
  *
  * The shape is the real one, down to the `response` a handler is expected to
@@ -41,17 +69,35 @@ export class SimCognitoTriggerEvent {
    */
   document(occasion: SimCognitoTriggerOccasion): object {
     return {
-      version: "1",
-      region: simCognitoUserPoolRegionName(this.context.pool.id),
-      userPoolId: this.context.pool.id,
+      version: this.version(occasion.trigger),
+      ...simCognitoTriggerOrigin(this.context.pool, this.context.client),
       userName: this.context.user.username,
-      callerContext: {
-        awsSdkVersion,
-        clientId: this.context.client?.id ?? adminCallerClientId,
-      },
       triggerSource: occasion.source,
       request: new SimCognitoTriggerRequest(this.context).document(occasion),
-      response: simCognitoBlankTriggerResponse(occasion.trigger),
+      response: this.response(occasion.trigger),
     };
+  }
+
+  /**
+   * The response half of the event, as real Cognito sends it.
+   *
+   * A `V2_0` or `V3_0` token trigger is sent the one field it can write, set to
+   * null.
+   */
+  private response(trigger: SimCognitoTriggerName): object {
+    if (trigger === "PreTokenGeneration" && this.version(trigger) !== "1") {
+      return { claimsAndScopeOverrideDetails: null };
+    }
+
+    return simCognitoBlankTriggerResponse(trigger);
+  }
+
+  /**
+   * The event version, which only the token trigger has more than one of.
+   */
+  private version(trigger: SimCognitoTriggerName): string {
+    return trigger === "PreTokenGeneration"
+      ? simCognitoTokenEventVersion(this.context.pool)
+      : "1";
   }
 }

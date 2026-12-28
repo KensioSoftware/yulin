@@ -1,5 +1,7 @@
-import type { SimAwsRunAsOwner } from "../../aws/caller/sim-aws-run-as-context.js";
-import { simAwsRunAsContext } from "../../aws/caller/sim-aws-run-as-context.js";
+import {
+  type SimAwsRunAsOwner,
+  simAwsRunAsContext,
+} from "../../aws/caller/sim-aws-run-as-context.js";
 import { simAwsAccountRegionScopeFactory } from "../../aws/sim-aws-account-region-scope.factory.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import {
@@ -17,9 +19,14 @@ import {
   SimLambdaHandlerReferenceCode,
 } from "./code/sim-lambda-executable-code.js";
 import type { SimLambdaCodePackage } from "./code/sim-lambda-code-package.js";
-import { SimLambdaEnvironment } from "./environment/sim-lambda-environment.js";
+import type { SimLambdaEnvironment } from "./environment/sim-lambda-environment.js";
 import { SimLambdaFunctionLogging } from "./logging/sim-lambda-function-logging.js";
 import { simLambdaPlatformLogged } from "./logging/sim-lambda-platform-log.js";
+import type { SimLambdaArchitecture } from "./settings/sim-lambda-architecture.js";
+import {
+  type SimLambdaFunctionSettings,
+  simLambdaDefaultSettings,
+} from "./settings/sim-lambda-function-settings.js";
 import { SimLambdaFunctionPolicy } from "./policy/sim-lambda-function-policy.js";
 import { SimLambdaFunctionTags } from "./tags/sim-lambda-function-tags.js";
 import { SimLambdaFunctionUpdates } from "./update/sim-lambda-function-updates.js";
@@ -28,11 +35,12 @@ import { SimLambdaInvocation } from "./invoke/sim-lambda-invocation.js";
 import { SimLambdaFunctionMetrics } from "../metric/sim-lambda-function-metrics.js";
 import { runSimLambdaInHostScope } from "./invoke/sim-lambda-host-scope.js";
 import type { SimLambdaOutboundHttp } from "./outbound/sim-lambda-outbound-http.js";
-import type { BackgroundScheduler } from "../../../util/background/background.js";
 import { type SimClock, SimRealClock } from "../../../util/clock/sim-clock.js";
 import { defaultLambdaHandler } from "./sim-lambda-handler.type.js";
+import { simLambdaPublishableMembers } from "./version/sim-lambda-publishable-members.js";
 import {
   reconfigureSimLambdaFunction,
+  simLambdaUndeclaredEnvironment,
   type SimLambdaFunctionConfigurationUpdate,
 } from "./sim-lambda-function-reconfiguration.js";
 import type {
@@ -71,6 +79,9 @@ export class SimLambdaFunction {
   public memorySizeMb: number;
   public environment: SimLambdaEnvironment;
 
+  /** How the code was built, and the storage, tracing and logging settings. */
+  public settings: SimLambdaFunctionSettings;
+
   /** Where this function's abandoned asynchronous events go, if anywhere. */
   public deadLetterTargetArn: string | undefined;
   /**
@@ -82,7 +93,7 @@ export class SimLambdaFunction {
   /** The function's tags, shared with every version published from it. */
   public readonly tags: SimLambdaFunctionTags;
   /** Where the function stands with the changes made to it. */
-  public readonly updates = new SimLambdaFunctionUpdates();
+  public readonly updates: SimLambdaFunctionUpdates;
   /** The function's reserved concurrency, shared with its versions. */
   public readonly concurrency: SimLambdaFunctionConcurrency;
   /** What this function publishes about its own work into `AWS/Lambda`. */
@@ -93,62 +104,51 @@ export class SimLambdaFunction {
   private readonly properties: SimLambdaFunctionProperties;
   private readonly runAsOwner: SimAwsRunAsOwner;
   private readonly clock: SimClock;
-  private readonly background: BackgroundScheduler | undefined;
-  private readonly logging: SimLambdaFunctionLogging;
+  private logging: SimLambdaFunctionLogging;
   private readonly outboundHttp: SimLambdaOutboundHttp | undefined;
 
   constructor(properties: SimLambdaFunctionProperties) {
     const {
       name,
-      roleArn,
       accountRegionScope = simAwsAccountRegionScopeFactory.make(),
       handlerFunction = defaultLambdaHandler,
       code,
       state = "Pending",
-      handlerName,
-      runtimeName,
-      description,
       timeoutSeconds = DEFAULT_SIM_LAMBDA_TIMEOUT_SECONDS,
       memorySizeMb = DEFAULT_SIM_LAMBDA_MEMORY_SIZE_MB,
-      environment,
-      deadLetterTargetArn,
       runAsOwner = this,
       version = SIM_LAMBDA_LATEST_VERSION,
       clock = new SimRealClock(),
-      background,
       metrics,
-      outboundHttp,
     } = properties;
     this.properties = properties;
     this.clock = clock;
-    this.background = background;
+    this.updates = new SimLambdaFunctionUpdates(clock);
     this.version = version;
     this.name = name as SimLambdaFunctionName;
-    this.roleArn = roleArn;
+    this.roleArn = properties.roleArn;
     this.accountRegionScope = accountRegionScope;
     this.#code = code ?? new SimLambdaHandlerReferenceCode(handlerFunction);
     this.#state = state;
-    this.handlerName = handlerName;
-    this.runtimeName = runtimeName;
-    this.description = description;
+    this.handlerName = properties.handlerName;
+    this.runtimeName = properties.runtimeName;
+    this.description = properties.description;
     this.timeoutSeconds = timeoutSeconds;
     this.memorySizeMb = memorySizeMb;
+    this.settings = properties.settings ?? simLambdaDefaultSettings(name);
     this.environment =
-      environment ??
-      new SimLambdaEnvironment({
-        functionName: name,
-        regionName: accountRegionScope.regionName,
-        memorySizeMb,
-      });
-    this.deadLetterTargetArn = deadLetterTargetArn;
+      properties.environment ?? simLambdaUndeclaredEnvironment(this);
+    this.deadLetterTargetArn = properties.deadLetterTargetArn;
     this.tags = properties.tags ?? new SimLambdaFunctionTags();
     this.concurrency =
       properties.concurrency ?? new SimLambdaFunctionConcurrency();
     this.runAsOwner = runAsOwner;
-    this.outboundHttp = outboundHttp;
+    this.outboundHttp = properties.outboundHttp;
     this.metrics = new SimLambdaFunctionMetrics({ metrics, clock });
     this.logging = new SimLambdaFunctionLogging({
       functionName: name,
+      version,
+      config: this.settings.logging,
       logs: properties.logs,
       output: properties.output,
       clock,
@@ -183,16 +183,8 @@ export class SimLambdaFunction {
   publishedAs(version: string, description?: string): SimLambdaFunction {
     return new SimLambdaFunction({
       ...this.properties,
-      roleArn: this.roleArn,
-      handlerName: this.handlerName,
-      runtimeName: this.runtimeName,
-      timeoutSeconds: this.timeoutSeconds,
-      memorySizeMb: this.memorySizeMb,
+      ...simLambdaPublishableMembers(this),
       code: this.#code,
-      environment: this.environment,
-      deadLetterTargetArn: this.deadLetterTargetArn,
-      tags: this.tags,
-      concurrency: this.concurrency,
       runAsOwner: this.runAsOwner,
       state: "Active",
       description: description ?? this.description,
@@ -206,6 +198,8 @@ export class SimLambdaFunction {
    */
   updateConfiguration(update: SimLambdaFunctionConfigurationUpdate): void {
     this.#code = reconfigureSimLambdaFunction(this, update, this.#code);
+    this.logging = this.logging.reconfigured(this.settings.logging);
+    this.updates.changed();
   }
 
   /**
@@ -213,8 +207,13 @@ export class SimLambdaFunction {
    * as UpdateFunctionCode does. A version published beforehand keeps its own
    * reference to the code it was published with.
    */
-  updateCode(code: SimLambdaExecutableCode): void {
+  updateCode(
+    code: SimLambdaExecutableCode,
+    architecture: SimLambdaArchitecture = this.settings.architecture,
+  ): void {
     this.#code = code;
+    this.settings = { ...this.settings, architecture };
+    this.updates.changed();
   }
 
   /** The deployment package this function's code came from. */
@@ -254,7 +253,7 @@ export class SimLambdaFunction {
       timeoutSeconds: this.timeoutSeconds,
       memorySizeMb: this.memorySizeMb,
       clock: this.clock,
-      background: this.background,
+      background: this.properties.background,
       logGroupName: this.logging.logGroupName,
       logStreamName: this.logging.logStreamName(),
     });

@@ -1,6 +1,11 @@
 export { SimApiGatewayV2 } from "./sim-api-gateway-v2.js";
 export type { SimApiGatewayV2RequestOptions } from "./command/sim-api-gateway-v2-request-options.js";
 export { SimHttpApi } from "./api/sim-http-api.js";
+export { SimHttpApiCors } from "./api/cors/sim-http-api-cors.js";
+export type {
+  SimHttpApiCorsConfiguration,
+  SimHttpApiCorsConfigurationView,
+} from "./api/cors/sim-http-api-cors.type.js";
 export type { SimHttpApiMatch } from "./api/sim-http-api-match.js";
 export { SimHttpApiRequest } from "./api/sim-http-api-request.js";
 export type {

@@ -1,36 +1,56 @@
-import { SimLogsUnsupportedOperationException } from "../error/sim-logs.error.js";
-import {
-  simLogsFilterTerms,
-  type SimLogsFilterTerm,
-} from "./sim-logs-filter-terms.js";
+import { SimLogsInvalidParameterException } from "../error/sim-logs.error.js";
+import { SimLogsDelimitedPattern } from "./pattern/sim-logs-delimited-pattern.js";
+import { SimLogsJsonPattern } from "./pattern/sim-logs-json-pattern.js";
+import type {
+  SimLogsCompiledPattern,
+  SimLogsPatternMatch,
+} from "./pattern/sim-logs-structured-pattern.js";
+import { SimLogsTextPattern } from "./pattern/sim-logs-text-pattern.js";
 
 /**
- * The two pattern syntaxes real CloudWatch Logs reads structurally rather than
- * as text, recognised by the character they open with.
+ * How long a filter pattern may be.
  */
-const structuredPatternOpeners = new Map<string, string>([
-  ["{", "JSON property"],
-  ["[", "space delimited field"],
-]);
+const maximumPatternLength = 1024;
 
 /**
- * A plain text CloudWatch Logs filter pattern, and what it matches.
+ * Which of the three syntaxes a pattern is written in.
+ */
+export type SimLogsFilterPatternSyntax = "text" | "json" | "delimited";
+
+/**
+ * A CloudWatch Logs filter pattern, and what it matches.
  *
- * Terms are matched as case sensitive substrings, which is how real CloudWatch
- * Logs matches them. Required terms must all appear, excluded terms must not
- * appear, and where the pattern carries `?` alternatives at least one of them
- * must appear.
+ * The character a pattern opens with decides its syntax. `{` opens a JSON
+ * pattern, `[` a space-delimited one, and anything else is plain text.
  *
- * The structured syntaxes are refused rather than approximated. A pattern this
- * simulator cannot read is worth failing on: a filter quietly treated as
- * matching everything turns an assertion about one log line into an assertion
- * about any log line at all.
+ * A pattern is compiled when it is built. One that cannot be read is refused
+ * there, before any event is matched against it.
  */
 export class SimLogsFilterPattern {
-  readonly #terms: readonly SimLogsFilterTerm[];
+  readonly syntax: SimLogsFilterPatternSyntax;
+  readonly #compiled: SimLogsCompiledPattern;
 
   constructor(pattern = "") {
-    this.#terms = simLogsFilterTerms(refuseStructured(pattern).trim());
+    if (pattern.length > maximumPatternLength) {
+      throw new SimLogsInvalidParameterException(
+        `1 validation error detected: Value at 'filterPattern' failed to ` +
+          `satisfy constraint: Member must have length less than or equal to ` +
+          `${maximumPatternLength}`,
+      );
+    }
+
+    const trimmed = pattern.trim();
+
+    this.syntax = patternSyntax(trimmed);
+    this.#compiled = compiledPatterns[this.syntax](trimmed);
+  }
+
+  /**
+   * Whether the pattern carries a regular expression, which CloudWatch Logs
+   * limits the number of on one log group.
+   */
+  get hasRegex(): boolean {
+    return this.#compiled.regexCount > 0;
   }
 
   /**
@@ -40,48 +60,41 @@ export class SimLogsFilterPattern {
    * pattern does on real CloudWatch Logs.
    */
   matches(message: string): boolean {
-    return (
-      this.every("required", (term) => message.includes(term)) &&
-      this.every("excluded", (term) => !message.includes(term)) &&
-      this.someAlternative(message)
-    );
+    return this.match(message) !== undefined;
   }
 
-  private every(
-    kind: SimLogsFilterTerm["kind"],
-    holds: (text: string) => boolean,
-  ): boolean {
-    return this.textOf(kind).every((text) => holds(text));
+  /**
+   * Match a log event message, and read the fields the pattern names.
+   */
+  match(message: string): SimLogsPatternMatch | undefined {
+    return this.#compiled.match(message);
   }
 
-  private someAlternative(message: string): boolean {
-    const alternatives = this.textOf("optional");
-
-    return (
-      alternatives.length === 0 ||
-      alternatives.some((text) => message.includes(text))
-    );
-  }
-
-  private textOf(kind: SimLogsFilterTerm["kind"]): readonly string[] {
-    return this.#terms
-      .filter((term) => term.kind === kind)
-      .map((term) => term.text);
+  /**
+   * Refuse a reference to a field, such as `$.latency` or `$bytes`, that this
+   * pattern's syntax cannot read.
+   */
+  checkReference(reference: string): void {
+    this.#compiled.checkReference(reference);
   }
 }
 
-/**
- * Refuse a pattern written in one of the structured syntaxes.
- */
-function refuseStructured(pattern: string): string {
-  const opener = structuredPatternOpeners.get(pattern.trim().charAt(0));
+const compiledPatterns: Readonly<
+  Record<SimLogsFilterPatternSyntax, (text: string) => SimLogsCompiledPattern>
+> = {
+  text: (text) => new SimLogsTextPattern(text),
+  json: (text) => new SimLogsJsonPattern(text),
+  delimited: (text) => new SimLogsDelimitedPattern(text),
+};
 
-  if (opener !== undefined) {
-    throw new SimLogsUnsupportedOperationException(
-      `Simulated CloudWatch Logs does not support ${opener} filter patterns ` +
-        `yet: ${pattern}`,
-    );
+function patternSyntax(pattern: string): SimLogsFilterPatternSyntax {
+  if (pattern.startsWith("{")) {
+    return "json";
   }
 
-  return pattern;
+  if (pattern.startsWith("[")) {
+    return "delimited";
+  }
+
+  return "text";
 }

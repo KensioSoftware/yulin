@@ -2,6 +2,7 @@ import { GetApiCommand, GetRoutesCommand } from "@aws-sdk/client-apigatewayv2";
 import {
   assertIdentical,
   assertResponseStatus,
+  assertTrue,
   assertTypeString,
   describeResponse,
 } from "@kensio/smartass";
@@ -124,8 +125,9 @@ describe("Deploying a sim HTTP API from an AWS::ApiGatewayV2::Api Body", () => {
     );
   });
 
-  it("creates an imported API without a property it would drop", async () => {
-    // Given a template describing the API it imports
+  it("applies the properties ImportApi does not take", async () => {
+    // Given a template describing the API it imports and turning its
+    // generated endpoint off
     const simAws = simAwsInEuWest2();
 
     // When it is deployed
@@ -133,16 +135,24 @@ describe("Deploying a sim HTTP API from an AWS::ApiGatewayV2::Api Body", () => {
       simAws,
       simCfnImportedHttpApiTemplateFactory.make({
         paths: ordersPaths,
-        apiProperties: { Description: "Order intake" },
+        apiProperties: {
+          Description: "Order intake",
+          DisableExecuteApiEndpoint: true,
+          CorsConfiguration: { AllowOrigins: ["*"] },
+        },
       }),
     );
 
-    // Then the API is created from the document without the description, since
-    // ImportApi does not take it and nothing here updates an API afterwards
-    const [reason] = ignoredReasons(stack);
-    expect(reason).toContain(
-      "property Description is not applied: ImportApi does not take it",
-    );
+    // Then the imported API has all three, and nothing is recorded as ignored
+    const apiId = stack.getResource("Api")?.refValue;
+    assertTypeString(apiId);
+    const api = await simAws
+      .apiGatewayV2()
+      .getApi(new GetApiCommand({ ApiId: apiId }));
+    assertIdentical(api.Description, "Order intake");
+    assertTrue(api.DisableExecuteApiEndpoint);
+    expect(api.CorsConfiguration).toStrictEqual({ AllowOrigins: ["*"] });
+    expect(ignoredReasons(stack)).toStrictEqual([]);
   });
 
   it("creates an Api that imports nothing without its FailOnWarnings", async () => {

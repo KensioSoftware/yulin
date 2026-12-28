@@ -5,6 +5,7 @@ import type { SimCognitoUserPoolClient } from "../user-pool/client/sim-cognito-u
 import type { SimCognitoGroup } from "../user-pool/group/sim-cognito-group.js";
 import type { SimCognitoUserPoolDomain } from "../user-pool/domain/sim-cognito-user-pool-domain.js";
 import type { SimCognitoUserPoolIdentityProvider } from "../user-pool/idp/sim-cognito-user-pool-identity-provider.js";
+import type { SimCognitoResourceServer } from "../user-pool/resource-server/sim-cognito-resource-server.js";
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
@@ -15,8 +16,8 @@ interface SimCfnCognitoResourceDeleterProperties {
 /**
  * Deletes the simulated Cognito resources a CloudFormation Stack created.
  *
- * An app client, a group, a domain and an identity provider all belong to a
- * pool, and each carries the pool it belongs to, so none of them has to be
+ * An app client, a group, a domain, an identity provider and a resource server
+ * all belong to a pool, and each carries the pool it belongs to, so none of them has to be
  * found from the template again.
  */
 export class SimCfnCognitoResourceDeleter {
@@ -115,7 +116,31 @@ export class SimCfnCognitoResourceDeleter {
           await this.deleteIdentityProvider(resource, options);
         },
       ],
+      [
+        "UserPoolResourceServer",
+        async (resource: SimCfnResource): Promise<void> => {
+          await this.deleteResourceServer(resource, options);
+        },
+      ],
     ]);
+  }
+
+  private async deleteResourceServer(
+    resource: SimCfnResource,
+    options: SimCfnResourceCallerOptions,
+  ): Promise<void> {
+    const server =
+      SimCfnCognitoResourceDeleter.created<SimCognitoResourceServer>(
+        resource,
+        "resource server",
+      );
+
+    await this.cognito.deleteResourceServer(
+      {
+        input: { UserPoolId: server.userPoolId, Identifier: server.identifier },
+      },
+      options,
+    );
   }
 
   private async deleteDomain(

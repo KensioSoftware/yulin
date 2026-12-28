@@ -16,6 +16,8 @@ import type { SimLambdaFunction } from "./sim-lambda-function.js";
 import type { SimLambdaFunctionTags } from "./tags/sim-lambda-function-tags.js";
 import type { SimLambdaFunctionConcurrency } from "./concurrency/sim-lambda-function-concurrency.js";
 
+import type { SimLambdaFunctionSettings } from "./settings/sim-lambda-function-settings.js";
+
 export type SimLambdaFunctionName = Brand<string, "SimLambdaFunctionName">;
 
 export type SimLambdaFunctionMap = Map<
@@ -48,6 +50,8 @@ export interface SimLambdaFunctionProperties {
    * to, which is what `DeadLetterConfig.TargetArn` names.
    */
   deadLetterTargetArn?: string | undefined;
+  /** How the code was built, and the storage, tracing and logging settings. */
+  settings?: SimLambdaFunctionSettings | undefined;
   runAsOwner?: SimAwsRunAsOwner;
   /**
    * The function's tags. A version published from a function is given the

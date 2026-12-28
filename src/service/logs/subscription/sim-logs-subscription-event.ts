@@ -1,5 +1,5 @@
 import { gzipSync } from "node:zlib";
-import type { SimLogsStoredEvent } from "../event/sim-logs-event.js";
+import type { SimLogsSubscribedEvent } from "./sim-logs-subscribed-event.js";
 
 /**
  * What a subscription filter is delivering, before it is encoded.
@@ -9,7 +9,7 @@ export interface SimLogsSubscriptionDelivery {
   readonly logGroupName: string;
   readonly logStreamName: string;
   readonly filterName: string;
-  readonly events: readonly SimLogsStoredEvent[];
+  readonly events: readonly SimLogsSubscribedEvent[];
 }
 
 /**
@@ -32,6 +32,9 @@ export interface SimLogsSubscriptionLogEvent {
   readonly id: string;
   readonly timestamp: number;
   readonly message: string;
+
+  /** The fields a space-delimited filter pattern read out of the message. */
+  readonly extractedFields?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -50,6 +53,9 @@ export function simLogsSubscriptionEventDocument(
       id: event.eventId,
       timestamp: event.timestamp,
       message: event.message,
+      ...(event.extractedFields !== undefined && {
+        extractedFields: event.extractedFields,
+      }),
     })),
   };
 }
