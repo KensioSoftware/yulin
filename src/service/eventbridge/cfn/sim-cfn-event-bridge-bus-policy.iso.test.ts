@@ -7,9 +7,11 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
 import { SimAws } from "../../aws/sim-aws.js";
 import type { SimCfnDeployedStack } from "../../cloudformation/stack/sim-cfn-deployed-stack.type.js";
 import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
+import { simIamRoleWithPolicyFactory } from "../../iam/role/sim-iam-role-with-policy.factory.js";
 import { simEventBusPolicyStatements } from "../bus/sim-event-bus-policy.js";
 
 describe("EventBridge CloudFormation bus policies", () => {
@@ -22,10 +24,13 @@ describe("EventBridge CloudFormation bus policies", () => {
   async function deploy(
     simAws: SimAws,
     Resources: SimCfnTemplateValueRecord,
+    caller?: SimAwsCaller,
   ): Promise<SimCfnDeployedStack> {
-    const stack = await simAws
-      .cloudFormation()
-      .deployTemplate({ stackName: "orders-stack", template: { Resources } });
+    const stack = await simAws.cloudFormation().deployTemplate({
+      stackName: "orders-stack",
+      template: { Resources },
+      caller,
+    });
 
     await stack.waitForDeployComplete();
 
@@ -224,29 +229,68 @@ describe("EventBridge CloudFormation bus policies", () => {
     assertArrayEquals(statementIds(simAws), ["audit", "partner"]);
   });
 
-  it("leaves no bus behind a Policy it could not put on", async () => {
-    // Given a bus whose policy names nobody.
-    const simAws = new SimAws();
+  /** Deploy a bus with its own policy, as a role allowed these actions. */
+  async function refusedBus(
+    simAws: SimAws,
+    actions: readonly string[],
+    statement: SimCfnTemplateValueRecord,
+  ): Promise<Error> {
+    const role = await simIamRoleWithPolicyFactory.make(
+      { actions: ["cloudformation:*", ...actions], resource: "*" },
+      simAws,
+    );
 
-    // When it is deployed.
-    const error = await assertThrowsErrorAsync(async () =>
-      deploy(simAws, {
-        OrdersBus: {
-          ...ordersBus,
-          Properties: {
-            Name: "orders",
-            Policy: {
-              Statement: [
-                { Effect: "Allow", Action: "events:PutEvents", Resource: "*" },
-              ],
+    return await assertThrowsErrorAsync(async () =>
+      deploy(
+        simAws,
+        {
+          OrdersBus: {
+            ...ordersBus,
+            Properties: {
+              Name: "orders",
+              Policy: {
+                Statement: [
+                  {
+                    Effect: "Allow",
+                    Action: "events:PutEvents",
+                    Resource: "*",
+                    ...statement,
+                  },
+                ],
+              },
             },
           },
         },
-      }),
+        { kind: "arn", arn: role.Arn },
+      ),
+    );
+  }
+
+  it("creates no bus for a Policy no bus would take", async () => {
+    // Given a policy naming nobody, and a caller that may not delete a bus.
+    const simAws = new SimAws();
+    const error = await refusedBus(
+      simAws,
+      ["events:CreateEventBus", "events:PutPermission"],
+      {},
     );
 
-    // Then the deployment says why, and the bus is gone.
+    // Then the deployment says why, and there is no bus.
     assertStringIncludes(error.message, "Principal");
+    assertUndefined(simAws.eventBridge().findEventBus("orders"));
+  });
+
+  it("deletes a bus whose Policy the caller may not put on it", async () => {
+    // Given a policy a bus takes, and a caller that may not change policies.
+    const simAws = new SimAws();
+    const error = await refusedBus(
+      simAws,
+      ["events:CreateEventBus", "events:DeleteEventBus"],
+      { Principal: "*" },
+    );
+
+    // Then the deployment names the missing action, and the bus is gone.
+    assertStringIncludes(error.message, "events:PutPermission");
     assertUndefined(simAws.eventBridge().findEventBus("orders"));
   });
 });

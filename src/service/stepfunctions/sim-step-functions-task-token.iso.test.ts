@@ -107,7 +107,9 @@ describe("A Task state waiting for its token", () => {
     using simSdk = new SimSdk({ simAws: waiting.simAws });
     simSdk.intercept(SFNClient);
 
-    await new SFNClient({}).send(
+    // The client names the Region the execution is in, whatever Region the
+    // machine running the test is configured for.
+    await new SFNClient({ region: "us-east-1" }).send(
       new SendTaskSuccessCommand({
         taskToken: firstToken(waiting),
         output: '{"approved":true}',

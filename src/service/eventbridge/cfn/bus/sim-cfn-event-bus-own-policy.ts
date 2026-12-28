@@ -1,5 +1,20 @@
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
+import { SimEventBusPolicy } from "../../bus/sim-event-bus-policy.js";
+import { simEventBridgePolicyDocument } from "../../command/permission/sim-event-bridge-policy-document.js";
 import type { SimEventBridge } from "../../sim-event-bridge.js";
+
+/**
+ * Refuse a bus's own `Policy` that no bus would take, before there is a bus.
+ *
+ * Deleting the bus afterwards needs a permission the caller may not have.
+ */
+export function refuseInvalidSimCfnEventBusPolicy(
+  policy: string | undefined,
+): void {
+  if (policy !== undefined) {
+    new SimEventBusPolicy().replace(simEventBridgePolicyDocument(policy));
+  }
+}
 
 /**
  * Delete a bus that did not finish creating, where the caller may.
