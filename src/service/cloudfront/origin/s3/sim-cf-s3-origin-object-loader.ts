@@ -1,11 +1,14 @@
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import type { SimS3BucketName } from "../../../s3/bucket/sim-s3-bucket.js";
+import type { SimS3ReadPrecondition } from "../../../s3/command/object/sim-s3-read-precondition.js";
 import type { SimS3RequestOptions } from "../../../s3/command/sim-s3-request-options.js";
 import { SimS3NoSuchKey } from "../../../s3/error/sim-s3.error.js";
+import { SimS3NotModified } from "../../../s3/error/sim-s3-not-modified.error.js";
 import { SimS3Object } from "../../../s3/object/s3-object.js";
 import { simS3WriteMetadata } from "../../../s3/object/s3-write-metadata.js";
 import type { SimS3 } from "../../../s3/sim-s3.js";
 import { simS3BodyToBuffer } from "../../../s3/storage/s3-body-buffer.js";
+import { simCfHttpDateInstant } from "../../cache/sim-cf-http-date.js";
 import type { SimCfS3OriginBucket } from "./sim-cf-s3-origin-bucket.js";
 
 /**
@@ -31,7 +34,8 @@ export class SimCfS3OriginObjectLoader {
 
   /**
    * Load an Object, nothing when the Bucket holds no such key, or the denial
-   * when the Bucket policy does not allow the read.
+   * when the Bucket policy does not allow the read. A read whose conditional
+   * headers name the Object as it stands is answered as not modified.
    *
    * A denial is reported rather than raised because it is an Origin response
    * of its own: absence is 404 and denial is 403, and the Distribution can
@@ -39,11 +43,18 @@ export class SimCfS3OriginObjectLoader {
    */
   async load(
     objectKey: string,
+    requestHeaders: Headers,
     requestOptions: SimS3RequestOptions,
-  ): Promise<SimS3Object | SimIamAccessDenied | undefined> {
+  ): Promise<SimS3Object | SimS3NotModified | SimIamAccessDenied | undefined> {
     try {
       const output = await this.simS3.getObject(
-        { input: { Bucket: this.bucketName, Key: objectKey } },
+        {
+          input: {
+            Bucket: this.bucketName,
+            Key: objectKey,
+            ...readConditions(requestHeaders),
+          },
+        },
         requestOptions,
       );
 
@@ -61,7 +72,10 @@ export class SimCfS3OriginObjectLoader {
         return undefined;
       }
 
-      if (error instanceof SimIamAccessDenied) {
+      if (
+        error instanceof SimIamAccessDenied ||
+        error instanceof SimS3NotModified
+      ) {
         return error;
       }
 
@@ -70,4 +84,21 @@ export class SimCfS3OriginObjectLoader {
       throw error;
     }
   }
+}
+
+/**
+ * The conditions a request's headers put on reading the Object.
+ */
+function readConditions(headers: Headers): SimS3ReadPrecondition {
+  const ifNoneMatch = headers.get("if-none-match");
+  const ifModifiedSince = simCfHttpDateInstant(
+    headers.get("if-modified-since") ?? "",
+  );
+
+  return {
+    ...(ifNoneMatch !== null && { IfNoneMatch: ifNoneMatch }),
+    ...(ifModifiedSince !== undefined && {
+      IfModifiedSince: new Date(ifModifiedSince),
+    }),
+  };
 }

@@ -20,9 +20,7 @@ export interface SimUpdateFunctionCodeCommand {
  *
  * `RevisionId` updates only a function still at that revision, and `DryRun`
  * checks the request and the caller's permission without changing anything.
- * Real Lambda also takes `Architectures` and `SourceKMSKeyArn` to describe how
- * the code was built and encrypted. Neither is simulated, so both are left out
- * rather than accepted and ignored.
+ * `Architectures` is reported back and changes nothing about how code runs.
  */
 export interface SimUpdateFunctionCodeCommandInput {
   readonly FunctionName?: string | undefined;
@@ -34,6 +32,7 @@ export interface SimUpdateFunctionCodeCommandInput {
   readonly Publish?: boolean | undefined;
   readonly RevisionId?: string | undefined;
   readonly DryRun?: boolean | undefined;
+  readonly Architectures?: readonly string[] | undefined;
 }
 
 /**

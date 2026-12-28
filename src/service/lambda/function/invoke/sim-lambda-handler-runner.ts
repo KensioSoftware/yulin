@@ -2,6 +2,7 @@ import type {
   SimLambdaCallback,
   SimLambdaHandler,
 } from "../sim-lambda-handler.type.js";
+import { simLambdaRejectedError } from "./sim-lambda-rejected-error.js";
 import type { SimLambdaInvokeContextBuilder } from "./sim-lambda-invoke-context-builder.js";
 import { isSimLambdaStreamingHandler } from "../stream/sim-lambda-awslambda-global.js";
 import { simLambdaStreamingRun } from "../stream/sim-lambda-streaming-run.js";
@@ -12,36 +13,6 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     value !== null &&
     typeof (value as PromiseLike<unknown>).then === "function"
   );
-}
-
-function toHandlerError(error: Error | string): Error {
-  return error instanceof Error ? error : new Error(error);
-}
-
-/**
- * The Error a rejected handler rejected with.
- *
- * Zip code runs in a vm sandbox with its own realm, so the Error it throws is
- * not an instance of this realm's Error, and stringifying it into the message
- * of a new one would give whoever reads it `Error: Boom` where the handler said
- * `Boom`. A thrown value carrying a string message is rebuilt as an Error of
- * this realm instead, saying what the handler said and keeping the value it
- * threw as the cause.
- */
-function toRejectedError(error: unknown): Error {
-  if (error instanceof Error) {
-    return error;
-  }
-
-  if (
-    typeof error !== "object" ||
-    error === null ||
-    typeof (error as Error).message !== "string"
-  ) {
-    return new Error(String(error));
-  }
-
-  return new Error((error as Error).message, { cause: error });
 }
 
 /**
@@ -70,7 +41,7 @@ export class SimLambdaHandlerRunner {
           contextBuilder,
         );
       } catch (error) {
-        throw toRejectedError(error);
+        throw simLambdaRejectedError(error);
       }
     }
 
@@ -80,7 +51,7 @@ export class SimLambdaHandlerRunner {
           resolve(result);
           return;
         }
-        reject(toHandlerError(error));
+        reject(simLambdaRejectedError(error));
       };
 
       const context = contextBuilder.build(callback);
@@ -91,7 +62,7 @@ export class SimLambdaHandlerRunner {
         // this cannot await; the callback path may still settle first.
         // oxlint-disable-next-line unicorn-js/prefer-await
         returned.then(resolve, (error: unknown) => {
-          reject(toRejectedError(error));
+          reject(simLambdaRejectedError(error));
         });
         return;
       }

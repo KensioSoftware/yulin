@@ -30,10 +30,7 @@ export async function simLambdaRequestResponse(
   // Read before the attempt, so a payload that is not JSON reaches the
   // caller as a request error rather than as a handler failure.
   const event = parseInvokeEvent(command.input.Payload);
-  const request = simLambdaInvokeRequestOf(
-    command.input,
-    simFunction.logGroupName,
-  );
+  const request = simLambdaInvokeRequestOf(command.input, simFunction.name);
 
   const refusalsBefore = simFunction.concurrency.refusals;
   const invocation = simLambdaInvokeRequestContext.run(request, async () =>

@@ -1,5 +1,5 @@
-import { SimKmsInvalidKeyUsageException } from "../../error/sim-kms.error.js";
 import { assertDefined } from "../../../../util/type-guard/defined.js";
+import { SimKmsAlgorithmChoice } from "./sim-kms-algorithm-choice.js";
 import type { SimKmsSigningAlgorithm } from "./sim-kms-signing-algorithm.js";
 
 /**
@@ -9,6 +9,7 @@ import type { SimKmsSigningAlgorithm } from "./sim-kms-signing-algorithm.js";
 export const SimKmsKeyUsage = {
   EncryptDecrypt: "ENCRYPT_DECRYPT",
   SignVerify: "SIGN_VERIFY",
+  GenerateVerifyMac: "GENERATE_VERIFY_MAC",
 } as const;
 
 export type SimKmsKeyUsage =
@@ -38,6 +39,7 @@ interface SimKmsKeySpecProperties {
   readonly keyPair?: SimKmsKeyPairParameters | undefined;
   readonly signingAlgorithms?: readonly SimKmsSigningAlgorithm[] | undefined;
   readonly encryptionAlgorithms?: readonly string[] | undefined;
+  readonly macAlgorithms?: readonly string[] | undefined;
 }
 
 /**
@@ -46,12 +48,16 @@ interface SimKmsKeySpecProperties {
  * The spec is the single answer to three questions that used to be constants:
  * what material the key holds, which operations it answers, and which
  * algorithms those operations accept.
+ *
+ * An RSA key can be made to sign or to encrypt, and each of the two is a spec
+ * of its own here under the same name.
  */
 export class SimKmsKeySpec {
   public readonly name: string;
   public readonly keyUsage: SimKmsKeyUsage;
   public readonly signingAlgorithms: readonly SimKmsSigningAlgorithm[];
   public readonly encryptionAlgorithms: readonly string[];
+  public readonly macAlgorithms: readonly string[];
 
   private readonly keyPair: SimKmsKeyPairParameters | undefined;
 
@@ -61,6 +67,7 @@ export class SimKmsKeySpec {
     this.keyPair = properties.keyPair;
     this.signingAlgorithms = properties.signingAlgorithms ?? [];
     this.encryptionAlgorithms = properties.encryptionAlgorithms ?? [];
+    this.macAlgorithms = properties.macAlgorithms ?? [];
   }
 
   /**
@@ -89,36 +96,56 @@ export class SimKmsKeySpec {
 
   /**
    * Resolve the signing algorithm a Sign or Verify request asks for.
-   *
-   * AWS requires the algorithm on every signing request rather than defaulting
-   * it, because the choice is part of what the signature means, so an omitted
-   * one is refused here too.
    */
   requireSigningAlgorithm(
     algorithmName: string | undefined,
   ): SimKmsSigningAlgorithm {
-    if (this.signingAlgorithms.length === 0) {
-      throw new SimKmsInvalidKeyUsageException(
-        `A ${this.name} key cannot sign or verify: its KeyUsage is ${this.keyUsage}`,
-      );
-    }
-
-    if (algorithmName === undefined) {
-      throw new SimKmsInvalidKeyUsageException(
-        `SigningAlgorithm is required, and must be one of ${this.signingAlgorithmNames().join(", ")}`,
-      );
-    }
-
+    const name = this.choice(
+      "SigningAlgorithm",
+      "sign or verify",
+      this.signingAlgorithmNames(),
+    ).require(algorithmName);
     const algorithm = this.signingAlgorithms.find(
-      (candidate) => candidate.name === algorithmName,
+      (candidate) => candidate.name === name,
     );
-
-    if (algorithm === undefined) {
-      throw new SimKmsInvalidKeyUsageException(
-        `SigningAlgorithm '${algorithmName}' is not valid for a ${this.name} key: use one of ${this.signingAlgorithmNames().join(", ")}`,
-      );
-    }
+    assertDefined(algorithm, `signing algorithm ${name}`);
 
     return algorithm;
+  }
+
+  /**
+   * Resolve the encryption algorithm a request asks for.
+   */
+  requireEncryptionAlgorithm(algorithmName: string): string {
+    return this.choice(
+      "EncryptionAlgorithm",
+      "encrypt or decrypt",
+      this.encryptionAlgorithms,
+    ).require(algorithmName);
+  }
+
+  /**
+   * Resolve the MAC algorithm a GenerateMac or VerifyMac request asks for.
+   */
+  requireMacAlgorithm(algorithmName: string | undefined): string {
+    return this.choice(
+      "MacAlgorithm",
+      "generate or verify a MAC",
+      this.macAlgorithms,
+    ).require(algorithmName);
+  }
+
+  private choice(
+    parameterName: string,
+    purpose: string,
+    algorithmNames: readonly string[],
+  ): SimKmsAlgorithmChoice {
+    return new SimKmsAlgorithmChoice({
+      keySpecName: this.name,
+      keyUsage: this.keyUsage,
+      parameterName,
+      purpose,
+      algorithmNames,
+    });
   }
 }

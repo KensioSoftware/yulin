@@ -1,5 +1,6 @@
 import type { SimLambdaExecutableCode } from "./code/sim-lambda-executable-code.js";
 import { SimLambdaEnvironment } from "./environment/sim-lambda-environment.js";
+import type { SimLambdaFunctionSettings } from "./settings/sim-lambda-function-settings.js";
 import type { SimLambdaFunction } from "./sim-lambda-function.js";
 
 /**
@@ -28,6 +29,8 @@ export interface SimLambdaFunctionConfigurationUpdate {
    * dead-lettering, which is how AWS takes a target away.
    */
   readonly deadLetterTargetArn?: string | undefined;
+  /** The storage, tracing and logging settings, with the changes applied. */
+  readonly settings?: SimLambdaFunctionSettings | undefined;
 }
 
 /**
@@ -57,6 +60,7 @@ export function reconfigureSimLambdaFunction(
     update.timeoutSeconds ?? simFunction.timeoutSeconds;
   simFunction.memorySizeMb = update.memorySizeMb ?? simFunction.memorySizeMb;
   simFunction.environment = updatedEnvironment(simFunction, update);
+  simFunction.settings = update.settings ?? simFunction.settings;
   simFunction.deadLetterTargetArn = updatedDeadLetterTarget(
     simFunction,
     update,
@@ -76,10 +80,25 @@ export function reconfigureSimLambdaFunction(
 }
 
 /**
+ * The environment of a function built without one, declaring no variables of
+ * its own.
+ */
+export function simLambdaUndeclaredEnvironment(
+  simFunction: SimLambdaFunction,
+): SimLambdaEnvironment {
+  return new SimLambdaEnvironment({
+    functionName: simFunction.name,
+    regionName: simFunction.accountRegionScope.regionName,
+    memorySizeMb: simFunction.memorySizeMb,
+    logging: simFunction.settings.logging,
+  });
+}
+
+/**
  * The environment a function runs with after a settings change.
  *
- * Rebuilt when the declared variables change, and when the memory size does,
- * because the runtime reports that as a variable of its own. A rebuilt
+ * Rebuilt when the declared variables change, and when the memory size or the
+ * logging does, because the runtime reports those as variables of its own. A rebuilt
  * environment is a cold one, so a variable a handler wrote into `process.env`
  * goes with the old one, as it goes on real Lambda when the configuration
  * changes.
@@ -89,8 +108,13 @@ function updatedEnvironment(
   update: SimLambdaFunctionConfigurationUpdate,
 ): SimLambdaEnvironment {
   const { environmentVariables } = update;
+  const logging = update.settings?.logging ?? simFunction.settings.logging;
 
-  if (environmentVariables === undefined && update.memorySizeMb === undefined) {
+  if (
+    environmentVariables === undefined &&
+    update.memorySizeMb === undefined &&
+    logging === simFunction.settings.logging
+  ) {
     return simFunction.environment;
   }
 
@@ -98,6 +122,7 @@ function updatedEnvironment(
     functionName: simFunction.name,
     regionName: simFunction.accountRegionScope.regionName,
     memorySizeMb: simFunction.memorySizeMb,
+    logging,
     declaredVariables:
       environmentVariables ?? simFunction.environment.declaredVariables,
   });

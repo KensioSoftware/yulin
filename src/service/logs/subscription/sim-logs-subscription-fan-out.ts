@@ -3,6 +3,7 @@ import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-
 import type { SimLogsStoredEvent } from "../event/sim-logs-event.js";
 import type { SimLogsLogGroup } from "../group/sim-logs-log-group.js";
 import type { SimLogsSubscriptionDestinations } from "./sim-logs-subscription-destinations.js";
+import type { SimLogsSubscribedEvent } from "./sim-logs-subscribed-event.js";
 import type { SimLogsSubscriptionFilter } from "./sim-logs-subscription-filter.js";
 
 /**
@@ -68,7 +69,7 @@ export class SimLogsSubscriptionFanOut {
     events: readonly SimLogsStoredEvent[],
   ): void {
     for (const filter of group.subscriptionFilters.all) {
-      const matched = events.filter((event) => filter.wants(event.message));
+      const matched = filter.wanted(events);
 
       if (matched.length > 0) {
         this.schedule(filter, logStreamName, matched);
@@ -79,7 +80,7 @@ export class SimLogsSubscriptionFanOut {
   private schedule(
     filter: SimLogsSubscriptionFilter,
     logStreamName: string,
-    events: readonly SimLogsStoredEvent[],
+    events: readonly SimLogsSubscribedEvent[],
   ): void {
     this.#background.schedule(async () => {
       try {

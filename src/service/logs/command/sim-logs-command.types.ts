@@ -55,10 +55,14 @@ export type {
   SimDescribeMetricFiltersCommandInput,
   SimDescribeMetricFiltersCommandOutput,
   SimLogsMetricFilterDetail,
+  SimLogsMetricFilterMatch,
   SimLogsMetricTransformationInput,
   SimPutMetricFilterCommand,
   SimPutMetricFilterCommandInput,
   SimPutMetricFilterCommandOutput,
+  SimTestMetricFilterCommand,
+  SimTestMetricFilterCommandInput,
+  SimTestMetricFilterCommandOutput,
 } from "./metric/metric-filter.command.js";
 export type {
   SimDeleteSubscriptionFilterCommand,

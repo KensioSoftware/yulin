@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
-import type { SimLambdaPlatformLogInvocation } from "../logging/sim-lambda-platform-log.js";
+import type { SimLambdaPlatformLogInvocation } from "../logging/sim-lambda-platform-lines.js";
 import type { SimLambdaHandler } from "../sim-lambda-handler.type.js";
 import { SimLambdaHandlerRunner } from "./sim-lambda-handler-runner.js";
 import { SimLambdaInvokeContextBuilder } from "./sim-lambda-invoke-context-builder.js";

@@ -26,10 +26,8 @@ export { SimLogsEventIds } from "./event/sim-logs-event-ids.js";
 export { SimLogsFilterPattern } from "./event/sim-logs-filter-pattern.js";
 export { SimLogsMetricFilter } from "./metric/sim-logs-metric-filter.js";
 export { SimLogsMetricFilterStore } from "./metric/sim-logs-metric-filter-store.js";
-export {
-  SimLogsMetricTransformation,
-  simLogsMaximumMetricDimensions,
-} from "./metric/sim-logs-metric-transformation.js";
+export { simLogsMaximumMetricDimensions } from "./metric/sim-logs-metric-field-dimensions.js";
+export { SimLogsMetricTransformation } from "./metric/sim-logs-metric-transformation.js";
 export type {
   SimLogsMetricDatapoint,
   SimLogsMetricDimension,

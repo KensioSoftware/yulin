@@ -71,16 +71,29 @@ it lives in one place both readers share.
 
 ## Filter patterns
 
-`SimLogsFilterPattern` reads the plain text pattern syntax: terms are case sensitive substrings,
-all unprefixed terms must appear, `-` excludes, and `?` makes a term one of a set of alternatives.
-`simLogsFilterTerms` does the reading, which needs a scanner rather than a split because a quoted
-phrase may carry spaces and escaped quotes.
+`SimLogsFilterPattern` picks one of three compilers from the character a pattern opens with. They
+live under `event/pattern/`. `SimLogsTextPattern` reads plain text terms, `SimLogsJsonPattern` reads
+`{ $.level = "ERROR" }`, and `SimLogsDelimitedPattern` reads `[level, ..., size > 1000]`.
 
-The structured syntaxes are refused rather than approximated. A JSON property pattern, a space
-delimited field pattern and a regular expression term each raise
-`SimLogsUnsupportedOperationException`, because a filter quietly treated as matching everything
-turns an assertion about one log line into an assertion about any log line at all: the test still
-passes, and it no longer tests anything.
+The two structured compilers share `SimLogsPatternReader`. It holds the tokens and reads conditions
+joined by `&&` and `||`. A compiler supplies the condition itself, which is a selector and a
+comparison in one and a field name and a comparison in the other.
+
+A match answers with the values the pattern read. `TestMetricFilter` reports them, a metric filter
+publishes from them, and a subscription delivery carries the space-delimited ones as
+`extractedFields`.
+
+A pattern that cannot be read raises `InvalidParameterException`. Matching everything in its place
+would leave a test passing for a reason unrelated to what it asserts.
+
+Four behaviours are inferred, because the AWS documentation leaves them open:
+
+- The last field of a space-delimited pattern takes the rest of a longer line. The documented
+  `[w1=ERROR, w2]` matches lines of seven words, and the CloudWatch Logs blueprint for OpenSearch
+  reads a whole JSON document out of the last field of `[timestamp, request_id, event]`.
+- `!=` on a selector that points at nothing does not match.
+- A boolean is compared with `IS` only. The guide calls a value node a string or a number.
+- An ordering operator reads a JSON number, and does not read a string holding one.
 
 ## Commands
 
@@ -223,10 +236,9 @@ Nothing else here holds tags. A stream's `storedBytes` is always zero too, which
 real CloudWatch Logs: it stopped reporting the figure per stream in 2019.
 
 Metric filters are here, in `metric/`, and publish into the simulated CloudWatch of the log
-group's own Account and Region. What they cannot do is read a value out of the matched event. A
-`metricValue` or a dimension value beginning `$` needs the pattern to have been parsed
-structurally, and `SimLogsFilterPattern` refuses both structured syntaxes, so such a filter is
-refused where it is put.
+group's own Account and Region. A `metricValue` naming a field the matched event has no number in
+publishes nothing, and `metricPublicationFailures` says so. Real CloudWatch Logs disables a filter
+that generates too many dimension values, and nothing here counts them.
 
 No log file is ever delivered. A delivery records that a source was joined to a destination and how
 the records would be written, which is what a test of a construct that sets logging up has to assert

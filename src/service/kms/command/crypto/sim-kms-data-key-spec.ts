@@ -45,20 +45,12 @@ export class SimKmsDataKeySpec {
     );
   }
 
-  private specLength(keySpec: string): number {
-    const length = specLengths.get(keySpec);
-
-    if (length === undefined) {
-      throw new SimKmsValidationException(
-        `Unsupported KeySpec '${keySpec}': simulated KMS supports ${specLengths.keys().toArray().join(" and ")}`,
-      );
-    }
-
-    return length;
-  }
-
-  private byteCount(numberOfBytes: number): number {
+  /**
+   * The number of random bytes a request asks for.
+   */
+  byteCount(numberOfBytes: number | undefined): number {
     if (
+      numberOfBytes === undefined ||
       !Number.isSafeInteger(numberOfBytes) ||
       numberOfBytes < minBytes ||
       numberOfBytes > maxBytes
@@ -69,5 +61,17 @@ export class SimKmsDataKeySpec {
     }
 
     return numberOfBytes;
+  }
+
+  private specLength(keySpec: string): number {
+    const length = specLengths.get(keySpec);
+
+    if (length === undefined) {
+      throw new SimKmsValidationException(
+        `Unsupported KeySpec '${keySpec}': simulated KMS supports ${specLengths.keys().toArray().join(" and ")}`,
+      );
+    }
+
+    return length;
   }
 }

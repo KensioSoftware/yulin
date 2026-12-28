@@ -4,6 +4,11 @@ import {
   requireLambdaCodeSource,
   type SimLambdaCodeSource,
 } from "../../function/code/lambda-code-source.js";
+import {
+  requireLambdaArchitecture,
+  type SimLambdaArchitecture,
+} from "../../function/settings/sim-lambda-architecture.js";
+import { refuseUnsimulatedFunctionInput } from "../function/function-input-refusals.js";
 import type { SimUpdateFunctionCodeCommand } from "./update-function-code.command.js";
 
 /**
@@ -26,6 +31,7 @@ export interface UpdateFunctionCodeInput {
   revisionId: string | undefined;
   /** Whether to check the request without changing anything. */
   dryRun: boolean;
+  architecture: SimLambdaArchitecture | undefined;
 }
 
 /**
@@ -40,6 +46,7 @@ export function requireUpdateFunctionCodeInput(
     input.FunctionName,
     "UpdateFunctionCodeCommand.input.FunctionName required",
   );
+  refuseUnsimulatedFunctionInput(input);
 
   return {
     name: input.FunctionName,
@@ -56,5 +63,6 @@ export function requireUpdateFunctionCodeInput(
     publish: input.Publish ?? false,
     revisionId: input.RevisionId,
     dryRun: input.DryRun ?? false,
+    architecture: requireLambdaArchitecture(input.Architectures),
   };
 }

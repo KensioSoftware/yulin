@@ -10,8 +10,15 @@ const legacyAuthFlows: readonly string[] = [
   "USER_PASSWORD_AUTH",
 ];
 
+/**
+ * The flow that lets an application get a token for itself with
+ * `GetClientToken`. A client allowed it signs nobody in.
+ */
+export const simCognitoClientTokenFlow = "ALLOW_CLIENT_TOKEN_AUTH";
+
 const currentAuthFlows: readonly string[] = [
   "ALLOW_ADMIN_USER_PASSWORD_AUTH",
+  simCognitoClientTokenFlow,
   "ALLOW_CUSTOM_AUTH",
   "ALLOW_REFRESH_TOKEN_AUTH",
   "ALLOW_USER_AUTH",
@@ -53,6 +60,7 @@ export class SimCognitoExplicitAuthFlows {
     }
 
     SimCognitoExplicitAuthFlows.refuseMixedGenerations(requested);
+    SimCognitoExplicitAuthFlows.refuseSharedClientToken(requested);
 
     this.values = [...requested];
   }
@@ -82,6 +90,21 @@ export class SimCognitoExplicitAuthFlows {
       throw new SimCognitoInvalidParameterException(
         "ExplicitAuthFlows cannot mix the legacy flows " +
           `(${legacyAuthFlows.join(", ")}) with the ALLOW_ prefixed ones`,
+      );
+    }
+  }
+
+  /**
+   * Refuse a client that would both sign users in and get tokens for itself.
+   */
+  private static refuseSharedClientToken(requested: readonly string[]): void {
+    if (
+      requested.includes(simCognitoClientTokenFlow) &&
+      requested.some((flow) => flow !== simCognitoClientTokenFlow)
+    ) {
+      throw new SimCognitoInvalidParameterException(
+        `ExplicitAuthFlows cannot combine ${simCognitoClientTokenFlow} with ` +
+          `any other flow`,
       );
     }
   }
