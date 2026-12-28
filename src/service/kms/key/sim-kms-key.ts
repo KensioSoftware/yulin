@@ -1,6 +1,5 @@
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { SimKmsInvalidStateException } from "../error/sim-kms.error.js";
-import type { SimKmsCiphertextBlobParts } from "./sim-kms-ciphertext-blob.js";
 import type { SimKmsEncryptionContext } from "./sim-kms-encryption-context.js";
 import {
   SimKmsKeyLifecycle,
@@ -8,8 +7,10 @@ import {
 } from "./sim-kms-key-lifecycle.js";
 import type { SimKmsKeyMaterial } from "./sim-kms-key-material.js";
 import type { SimKmsKeyPolicy } from "./sim-kms-key-policy.js";
+import type { SimKmsMessage } from "./sim-kms-message.js";
 import { simKmsKeyTags } from "./sim-kms-key-tags.js";
 import type { SimKmsKeySpec } from "./spec/sim-kms-key-spec.js";
+import { simKmsSymmetricKeySpecName } from "./spec/sim-kms-key-specs.js";
 import type { SimKmsSigningAlgorithm } from "./spec/sim-kms-signing-algorithm.js";
 
 export { SimKmsKeyState } from "./sim-kms-key-lifecycle.js";
@@ -145,26 +146,28 @@ export class SimKmsKey {
   encrypt(
     plaintext: Uint8Array,
     encryptionContext?: SimKmsEncryptionContext,
+    algorithm: string = simKmsSymmetricKeySpecName,
   ): Uint8Array {
     this.lifecycle.requireUsable();
-    return this.material.encrypt(plaintext, encryptionContext);
+    return this.material.encrypt(plaintext, encryptionContext, algorithm);
   }
 
   /**
    * Decrypt a ciphertext produced under this key.
    */
   decrypt(
-    parts: SimKmsCiphertextBlobParts,
+    ciphertext: Uint8Array,
     encryptionContext?: SimKmsEncryptionContext,
+    algorithm: string = simKmsSymmetricKeySpecName,
   ): Uint8Array {
     this.lifecycle.requireUsable();
-    return this.material.decrypt(parts, encryptionContext);
+    return this.material.decrypt(ciphertext, encryptionContext, algorithm);
   }
 
   /**
-   * Sign a message under this key.
+   * Sign a message, or a digest of one, under this key.
    */
-  sign(message: Uint8Array, algorithm: SimKmsSigningAlgorithm): Uint8Array {
+  sign(message: SimKmsMessage, algorithm: SimKmsSigningAlgorithm): Uint8Array {
     this.lifecycle.requireUsable();
     return this.material.sign(message, algorithm);
   }
@@ -173,12 +176,28 @@ export class SimKmsKey {
    * Check a signature made under this key.
    */
   verify(
-    message: Uint8Array,
+    message: SimKmsMessage,
     signature: Uint8Array,
     algorithm: SimKmsSigningAlgorithm,
   ): boolean {
     this.lifecycle.requireUsable();
     return this.material.verify(message, signature, algorithm);
+  }
+
+  /**
+   * Generate the MAC of a message under this key.
+   */
+  generateMac(message: Uint8Array): Uint8Array {
+    this.lifecycle.requireUsable();
+    return this.material.generateMac(message);
+  }
+
+  /**
+   * Check a MAC made under this key.
+   */
+  verifyMac(message: Uint8Array, mac: Uint8Array): boolean {
+    this.lifecycle.requireUsable();
+    return this.material.verifyMac(message, mac);
   }
 
   /**

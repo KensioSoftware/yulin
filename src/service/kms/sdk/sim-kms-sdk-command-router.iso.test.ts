@@ -56,6 +56,11 @@ describe("SimKmsSdkCommandRouter", () => {
       "EncryptCommand",
       "DecryptCommand",
       "GenerateDataKeyCommand",
+      "GenerateDataKeyWithoutPlaintextCommand",
+      "GenerateRandomCommand",
+      "ReEncryptCommand",
+      "GenerateMacCommand",
+      "VerifyMacCommand",
     ]);
   });
 

@@ -1,7 +1,7 @@
 # Simulated KMS
 
 Yulin simulates AWS Key Management Service (KMS) in memory. Symmetric keys use AES-256 key material,
-and asymmetric keys use real key pairs. Cryptographic operations run through Node.js `crypto`, so
+HMAC keys hold a random secret, and asymmetric keys use real key pairs. Cryptographic operations run through Node.js `crypto`, so
 the wrong key or encryption context cannot decrypt a ciphertext.
 
 KMS-specific types are imported from the `@kensio/yulin/kms` subpath.
@@ -96,6 +96,54 @@ try {
 
 The context is an unordered map. The same pairs written in a different order still decrypt.
 
+## Re-encrypting
+
+`ReEncrypt` moves a ciphertext to another key, or to another encryption context, and returns the new
+ciphertext without the plaintext. The caller needs `kms:ReEncryptFrom` on the source key and
+`kms:ReEncryptTo` on the destination.
+
+```typescript sim-kms-re-encrypt
+/**
+ * Moving a simulated KMS ciphertext to another key.
+ */
+
+import {
+  CreateKeyCommand,
+  DecryptCommand,
+  EncryptCommand,
+  ReEncryptCommand,
+} from "@aws-sdk/client-kms";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const kms = simAws.kms();
+
+const oldKey = await kms.createKey(new CreateKeyCommand({}));
+const newKey = await kms.createKey(new CreateKeyCommand({}));
+
+const encrypted = await kms.encrypt(
+  new EncryptCommand({
+    KeyId: oldKey.KeyMetadata?.Arn,
+    Plaintext: Buffer.from("hunter2", "utf8"),
+  }),
+);
+
+const moved = await kms.reEncrypt(
+  new ReEncryptCommand({
+    CiphertextBlob: encrypted.CiphertextBlob,
+    DestinationKeyId: newKey.KeyMetadata?.Arn,
+  }),
+);
+
+const decrypted = await kms.decrypt(
+  new DecryptCommand({ CiphertextBlob: moved.CiphertextBlob }),
+);
+
+console.log(decrypted.KeyId === newKey.KeyMetadata?.Arn); // true
+console.log(Buffer.from(decrypted.Plaintext ?? []).toString("utf8")); // "hunter2"
+```
+
 ## Envelope encryption
 
 `Encrypt` accepts at most 4,096 bytes. For larger values, use `GenerateDataKey`. It returns a
@@ -135,6 +183,72 @@ const recovered = await kms.decrypt(
 
 console.log(recovered.Plaintext?.length); // 32
 ```
+
+`GenerateDataKeyWithoutPlaintext` returns the encrypted copy alone, and IAM authorizes it as an
+action of its own. `GenerateRandom` returns up to 1,024 random bytes and involves no key.
+
+## Encrypting with an RSA key
+
+An RSA key with `KeyUsage: ENCRYPT_DECRYPT` encrypts with `RSAES_OAEP_SHA_1` or
+`RSAES_OAEP_SHA_256`. The ciphertext is plain RSA. Code that never calls KMS can encrypt with the
+public key from `GetPublicKey`, and `Decrypt` reads the result.
+
+```typescript sim-kms-rsa-encryption
+/**
+ * Decrypting in simulated KMS what was encrypted outside it.
+ */
+
+import { constants, createPublicKey, publicEncrypt } from "node:crypto";
+
+import {
+  CreateKeyCommand,
+  DecryptCommand,
+  GetPublicKeyCommand,
+} from "@aws-sdk/client-kms";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const kms = simAws.kms();
+
+const created = await kms.createKey(
+  new CreateKeyCommand({ KeySpec: "RSA_2048", KeyUsage: "ENCRYPT_DECRYPT" }),
+);
+const KeyId = created.KeyMetadata?.KeyId;
+
+const fetched = await kms.getPublicKey(new GetPublicKeyCommand({ KeyId }));
+
+const publicKey = createPublicKey({
+  key: Buffer.from(fetched.PublicKey ?? new Uint8Array()),
+  format: "der",
+  type: "spki",
+});
+
+// Only the public key is needed from here, so this can run anywhere.
+const CiphertextBlob = publicEncrypt(
+  {
+    key: publicKey,
+    padding: constants.RSA_PKCS1_OAEP_PADDING,
+    oaepHash: "sha256",
+  },
+  Buffer.from("hunter2", "utf8"),
+);
+
+const decrypted = await kms.decrypt(
+  new DecryptCommand({
+    KeyId,
+    CiphertextBlob,
+    EncryptionAlgorithm: "RSAES_OAEP_SHA_256",
+  }),
+);
+
+console.log(Buffer.from(decrypted.Plaintext ?? []).toString("utf8")); // "hunter2"
+```
+
+An RSA ciphertext does not name its key. `Decrypt` needs both the `KeyId` and the
+`EncryptionAlgorithm`, and `ReEncrypt` needs `SourceKeyId` and `SourceEncryptionAlgorithm`. The
+plaintext limit depends on the key and the algorithm (190 bytes for `RSA_2048` with
+`RSAES_OAEP_SHA_256`). An encryption context is refused with `ValidationException`.
 
 ## Signing and verifying
 
@@ -197,6 +311,60 @@ is refused. So is `Sign` against an encryption key, and `Encrypt` against a sign
 `DescribeKey` reports the key's own spec, usage and algorithms. Code that branches on them branches
 the same way it would on AWS.
 
+### Signing a digest
+
+`Sign` takes a message of up to 4,096 bytes. For anything larger, hash it yourself and pass the
+digest with `MessageType: "DIGEST"`. The signature is the same kind of signature `RAW` gives, and it
+verifies against the whole message.
+
+```typescript sim-kms-sign-digest
+/**
+ * Signing the digest of a message too large for simulated KMS to take whole.
+ */
+
+import { createHash, createPublicKey, verify } from "node:crypto";
+
+import {
+  CreateKeyCommand,
+  GetPublicKeyCommand,
+  SignCommand,
+} from "@aws-sdk/client-kms";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const kms = simAws.kms();
+
+const created = await kms.createKey(
+  new CreateKeyCommand({ KeySpec: "ECC_NIST_P256", KeyUsage: "SIGN_VERIFY" }),
+);
+const KeyId = created.KeyMetadata?.KeyId;
+
+const document = Buffer.alloc(1_000_000, "order-1234");
+
+const signed = await kms.sign(
+  new SignCommand({
+    KeyId,
+    Message: createHash("sha256").update(document).digest(),
+    MessageType: "DIGEST",
+    SigningAlgorithm: "ECDSA_SHA_256",
+  }),
+);
+
+const fetched = await kms.getPublicKey(new GetPublicKeyCommand({ KeyId }));
+const publicKey = createPublicKey({
+  key: Buffer.from(fetched.PublicKey ?? new Uint8Array()),
+  format: "der",
+  type: "spki",
+});
+
+console.log(
+  verify("sha256", document, publicKey, signed.Signature ?? new Uint8Array()),
+); // true
+```
+
+A digest of the wrong length for the signing algorithm is refused with `ValidationException`.
+
 ### Verifying outside KMS
 
 `GetPublicKey` returns the public key as DER `SubjectPublicKeyInfo`, the encoding real KMS returns.
@@ -255,6 +423,59 @@ console.log(
 ECDSA signatures are DER encoded, and RSASSA-PSS signatures use a salt the length of the digest,
 both matching what KMS produces. `GetPublicKey` against a symmetric key is
 `UnsupportedOperationException`, since there is no public key to hand out.
+
+## Message authentication codes
+
+A key with `KeyUsage: GENERATE_VERIFY_MAC` holds an HMAC secret. Its spec is `HMAC_224`, `HMAC_256`,
+`HMAC_384` or `HMAC_512`, and each has the one algorithm its size names.
+
+```typescript sim-kms-mac
+/**
+ * Generating and verifying a MAC with a simulated HMAC KMS key.
+ */
+
+import {
+  CreateKeyCommand,
+  GenerateMacCommand,
+  VerifyMacCommand,
+} from "@aws-sdk/client-kms";
+
+import { SimAws } from "@kensio/yulin";
+import { SimKmsInvalidMacException } from "@kensio/yulin/kms";
+
+const simAws = new SimAws();
+const kms = simAws.kms();
+
+const created = await kms.createKey(
+  new CreateKeyCommand({
+    KeySpec: "HMAC_256",
+    KeyUsage: "GENERATE_VERIFY_MAC",
+  }),
+);
+const KeyId = created.KeyMetadata?.KeyId;
+
+const generated = await kms.generateMac(
+  new GenerateMacCommand({
+    KeyId,
+    Message: Buffer.from("order-1234", "utf8"),
+    MacAlgorithm: "HMAC_SHA_256",
+  }),
+);
+
+try {
+  await kms.verifyMac(
+    new VerifyMacCommand({
+      KeyId,
+      Message: Buffer.from("order-9999", "utf8"),
+      Mac: generated.Mac,
+      MacAlgorithm: "HMAC_SHA_256",
+    }),
+  );
+} catch (error) {
+  // A MAC over another message fails the request.
+  console.log(error instanceof SimKmsInvalidMacException); // true
+}
+```
 
 ## Key policies and IAM
 
@@ -339,6 +560,80 @@ try {
 
 Replacing a key policy with `PutKeyPolicyCommand` can lock an account out of its own key, as it can
 on real KMS.
+
+### Condition keys
+
+Key policies and IAM policies can both use these KMS condition keys:
+
+- `kms:EncryptionContext:<key>` and `kms:EncryptionContextKeys`, for a request with an encryption
+  context. On `ReEncrypt` each half of the request supplies its own.
+- `kms:EncryptionAlgorithm`, `kms:SigningAlgorithm`, `kms:MessageType` and `kms:MacAlgorithm`, for the
+  operations taking them
+- `kms:RequestAlias`, for a cryptographic operation, `DescribeKey` or `GetPublicKey` naming the key by
+  an alias
+- `kms:KeySpec`, `kms:KeyUsage`, `kms:KeyOrigin` and `kms:MultiRegion`, for `CreateKey` and any request
+  on a key
+- `kms:CallerAccount` and `kms:ViaService`, for any request on a key
+
+```typescript sim-kms-encryption-context-condition
+/**
+ * Limiting a Role to one tenant's ciphertexts by encryption context.
+ */
+
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import { CreateKeyCommand, EncryptCommand } from "@aws-sdk/client-kms";
+
+import { SimAws } from "@kensio/yulin";
+import { SimKmsAccessDeniedException } from "@kensio/yulin/kms";
+
+const simAws = new SimAws();
+
+const { Role } = await simAws.iam().createRole(
+  new CreateRoleCommand({
+    RoleName: "AcmeEncrypter",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { AWS: `arn:aws:iam::${simAws.defaultAccountId}:root` },
+        Action: "sts:AssumeRole",
+      },
+    }),
+  }),
+);
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "AcmeEncrypter",
+    PolicyName: "EncryptForAcme",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Action: "kms:Encrypt",
+        Resource: "*",
+        Condition: {
+          StringEquals: { "kms:EncryptionContext:tenant": "acme" },
+        },
+      },
+    }),
+  }),
+);
+
+const created = await simAws.kms().createKey(new CreateKeyCommand({}));
+
+try {
+  await simAws.kms().encrypt(
+    new EncryptCommand({
+      KeyId: created.KeyMetadata?.Arn,
+      Plaintext: Buffer.from("hunter2", "utf8"),
+      EncryptionContext: { tenant: "other" },
+    }),
+    { caller: { kind: "arn", arn: Role.Arn } },
+  );
+} catch (error) {
+  console.log(error instanceof SimKmsAccessDeniedException); // true
+}
+```
 
 ## AWS managed keys and `kms:ViaService`
 
@@ -702,12 +997,17 @@ allowed to, by both the key policy and the role's identity policy, the same as o
 
 ## Supported operations
 
-- `CreateKeyCommand`, for symmetric encryption keys and asymmetric signing keys
+- `CreateKeyCommand`, for symmetric encryption keys, RSA encryption keys, RSA and ECC signing keys,
+  and HMAC keys
 - `DescribeKeyCommand` and `ListKeysCommand`
 - `GetKeyPolicyCommand` and `PutKeyPolicyCommand`
-- `EncryptCommand` and `DecryptCommand`, including encryption context
-- `GenerateDataKeyCommand`, by `KeySpec` or `NumberOfBytes`
-- `SignCommand`, `VerifyCommand` and `GetPublicKeyCommand`, for asymmetric signing keys
+- `EncryptCommand`, `DecryptCommand` and `ReEncryptCommand`, including encryption context
+- `GenerateDataKeyCommand` and `GenerateDataKeyWithoutPlaintextCommand`, by `KeySpec` or
+  `NumberOfBytes`
+- `GenerateRandomCommand`
+- `SignCommand` and `VerifyCommand`, with `RAW` and `DIGEST` messages
+- `GenerateMacCommand` and `VerifyMacCommand`
+- `GetPublicKeyCommand`, for any key pair
 - `CreateAliasCommand` and `ListAliasesCommand`, including AWS managed key aliases
 - `EnableKeyCommand`, `DisableKeyCommand`, `ScheduleKeyDeletionCommand`, `CancelKeyDeletionCommand`
 - `TagResourceCommand`, `UntagResourceCommand` and `ListResourceTagsCommand`, with tags reaching IAM
@@ -716,18 +1016,17 @@ allowed to, by both the key policy and the role's identity policy, the same as o
 - Key ARNs, key IDs, alias names and alias ARNs as interchangeable ways to name a key
 - The `AWS::KMS::Key` and `AWS::KMS::Alias` CloudFormation resources
 - Calls made from inside a simulated Lambda handler, authorized as the function's execution role
+- All of these operations over HTTP, through [`serveSimAws`](https://yulinsim.dev/serve/)
 
 ## Limitations
 
-- Only encryption with a symmetric key and signing with an asymmetric key are simulated. Left out
-  are asymmetric encryption (`RSAES_OAEP_SHA_1` and `RSAES_OAEP_SHA_256`), HMAC keys and
-  `GENERATE_VERIFY_MAC`, key agreement and `DeriveSharedSecret`, the `SM2` key spec, and
-  `ReEncrypt`. An RSA key asked for with `KeyUsage: ENCRYPT_DECRYPT` is refused, which real KMS
-  allows.
-- `Sign` and `Verify` take a `MessageType` of `RAW` only. A `DIGEST` message is refused. Node cannot
-  sign a digest that has already been computed, because `crypto.sign` with no algorithm hashes what
-  it is given. The resulting signature would differ from the one real KMS makes, and would fail to
-  verify against the message anywhere outside the simulator.
+- Key agreement and `DeriveSharedSecret` are left out, along with `GenerateDataKeyPair`. So are the
+  SM2, Edwards curve, ML-DSA and ML-KEM key specs. `CreateKey` refuses a spec or usage it has no key
+  for.
+- `Sign` and `Verify` refuse the `EXTERNAL_MU` and `PRE_HASH` message types. They belong to key specs
+  that are left out.
+- Cryptographic operations refuse `DryRun`, `GrantTokens` and `Recipient` by name. `CreateKey` refuses
+  `MultiRegion`, `CustomKeyStoreId` and `XksKeyId`.
 - Generating an RSA key pair is real key generation. An `RSA_4096` key costs a second or so of test
   time. The ECC specs are effectively free.
 - Imported key material and custom key stores are left out. `Origin` other than `AWS_KMS` is
@@ -743,7 +1042,7 @@ allowed to, by both the key policy and the role's identity policy, the same as o
   simulated KMS applies no policy lockout safety check to bypass.
 - An `AWS::KMS::Alias` retargeted by a stack update is deleted and created again pointing at the new
   key, because a stack update replaces a changed resource and simulated KMS has no `UpdateAlias`.
-- A template declaring `AWS::KMS::Grant` or `AWS::KMS::ReplicaKey` is refused.
+- An `AWS::KMS::ReplicaKey` in a template is skipped, and the rest of the stack deploys.
 - A key pending deletion stays in that state indefinitely. Advancing the simulated clock past the
   recovery window leaves it there, and the key ID stays taken.
 - `UpdateAlias` is absent. An alias is retargeted by deleting it and creating it again.
@@ -751,9 +1050,9 @@ allowed to, by both the key policy and the role's identity policy, the same as o
   IAM policies only, so a key policy statement conditioned on one matches here and fails to match
   on AWS. A tag change also takes effect at once, where AWS documents up to five minutes before it
   affects authorization.
-- `kms:ViaService` and `kms:CallerAccount` are the KMS-specific condition keys derived. A policy
-  relying on `kms:EncryptionContext:*` or any other one fails to match. Ordinary condition operators
-  on values sim IAM does supply work as usual.
+- `kms:ReEncryptOnSameKey`, `kms:ResourceAliases` and the grant condition keys are left out, as is any
+  other KMS condition key missing from [Condition keys](#condition-keys). A policy relying on one fails
+  to match.
 - The service an AWS managed key belongs to is taken from its alias. `alias/aws/ebs` is scoped to
   `ebs.<region>.amazonaws.com`. Real AWS scopes that one to EC2. The two agree for every service
   Yulin simulates.
@@ -764,4 +1063,3 @@ allowed to, by both the key policy and the role's identity policy, the same as o
   `kms:GenerateDataKey` and `kms:Decrypt`. No other simulated service uses simulated keys. Sim S3,
   sim DynamoDB and sim Lambda environment variables leave them alone, and skip the `kms:Decrypt`
   check.
-- KMS is not served as an HTTP API by `serveSimAws`.

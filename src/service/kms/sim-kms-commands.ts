@@ -10,10 +10,13 @@ import { SimKmsAliasCommands } from "./command/alias/sim-kms-alias-commands.js";
 import { SimKmsAuthorizer } from "./command/authorize/sim-kms-authorizer.js";
 import { SimKmsCryptoCommands } from "./command/crypto/sim-kms-crypto-commands.js";
 import { SimKmsGenerateDataKey } from "./command/crypto/sim-kms-generate-data-key.js";
+import { SimKmsReEncrypt } from "./command/crypto/sim-kms-re-encrypt.js";
 import { SimKmsKeyCommands } from "./command/key/sim-kms-key-commands.js";
 import { SimKmsKeyLifecycleCommands } from "./command/key/sim-kms-key-lifecycle-commands.js";
 import { SimKmsKeyPolicyCommands } from "./command/key/sim-kms-key-policy-commands.js";
 import { SimKmsListKeys } from "./command/key/sim-kms-list-keys.js";
+import { SimKmsMacCommands } from "./command/mac/sim-kms-mac-commands.js";
+import { SimKmsGetPublicKey } from "./command/sign/sim-kms-get-public-key.js";
 import { SimKmsSignCommands } from "./command/sign/sim-kms-sign-commands.js";
 import { SimKmsTagCommands } from "./command/tag/sim-kms-tag-commands.js";
 import { SimKmsKeyFactory } from "./key/sim-kms-key-factory.js";
@@ -46,8 +49,11 @@ export class SimKmsCommands {
   public readonly policies: SimKmsKeyPolicyCommands;
   public readonly aliases: SimKmsAliasCommands;
   public readonly crypto: SimKmsCryptoCommands;
+  public readonly reEncrypt: SimKmsReEncrypt;
   public readonly signing: SimKmsSignCommands;
+  public readonly publicKeys: SimKmsGetPublicKey;
   public readonly generateDataKey: SimKmsGenerateDataKey;
+  public readonly macs: SimKmsMacCommands;
   public readonly tags: SimKmsTagCommands;
   public readonly background: BackgroundScheduler;
 
@@ -89,11 +95,14 @@ export class SimKmsCommands {
     });
     this.aliases = new SimKmsAliasCommands({ keys: this.keys, authorizer });
     this.crypto = new SimKmsCryptoCommands({ keys: this.keys, authorizer });
+    this.reEncrypt = new SimKmsReEncrypt({ keys: this.keys, authorizer });
     this.signing = new SimKmsSignCommands({ keys: this.keys, authorizer });
+    this.publicKeys = new SimKmsGetPublicKey({ keys: this.keys, authorizer });
     this.generateDataKey = new SimKmsGenerateDataKey({
       keys: this.keys,
       authorizer,
     });
+    this.macs = new SimKmsMacCommands({ keys: this.keys, authorizer });
     this.tags = new SimKmsTagCommands({ keys: this.keys, authorizer });
   }
 }

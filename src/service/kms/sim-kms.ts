@@ -5,7 +5,8 @@ import { SimKmsCfnResourceFactory } from "./cfn/sim-cfn-kms-resource-factory.js"
 import type { SimKmsAlias } from "./key/sim-kms-alias.js";
 import type { SimKmsKey } from "./key/sim-kms-key.js";
 import { SimKmsSdkCommandRouter } from "./sdk/sim-kms-sdk-command-router.js";
-import { SimKmsCommands, type SimKmsProperties } from "./sim-kms-commands.js";
+import type { SimKmsProperties } from "./sim-kms-commands.js";
+import { SimKmsCryptography } from "./sim-kms-cryptography.js";
 
 /**
  * Simulated KMS. Handles SDK commands. Emulates AWS behaviour and state.
@@ -15,13 +16,12 @@ import { SimKmsCommands, type SimKmsProperties } from "./sim-kms-commands.js";
  * ciphertext genuinely cannot be read without its key, and a decryption with
  * the wrong encryption context genuinely fails.
  */
-export class SimKms {
-  private readonly commands: SimKmsCommands;
+export class SimKms extends SimKmsCryptography {
   private readonly sdkRouter = new SimKmsSdkCommandRouter(this);
   private readonly cfnFactory = new SimKmsCfnResourceFactory({ kms: this });
 
   constructor(properties: SimKmsProperties = {}) {
-    this.commands = new SimKmsCommands(properties);
+    super(properties);
   }
 
   /**
@@ -174,72 +174,6 @@ export class SimKms {
   ): Promise<simKmsCommands.SimListAliasesCommandOutput> {
     await this.commands.background.sequence();
     return this.commands.aliases.list(command, options);
-  }
-
-  /**
-   * Handle an Encrypt Command from the SDK.
-   */
-  async encrypt(
-    command: simKmsCommands.SimEncryptCommand,
-    options?: SimKmsRequestOptions,
-  ): Promise<simKmsCommands.SimEncryptCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.crypto.encrypt(command, options);
-  }
-
-  /**
-   * Handle a Decrypt Command from the SDK.
-   */
-  async decrypt(
-    command: simKmsCommands.SimDecryptCommand,
-    options?: SimKmsRequestOptions,
-  ): Promise<simKmsCommands.SimDecryptCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.crypto.decrypt(command, options);
-  }
-
-  /**
-   * Handle a GenerateDataKey Command from the SDK.
-   */
-  async generateDataKey(
-    command: simKmsCommands.SimGenerateDataKeyCommand,
-    options?: SimKmsRequestOptions,
-  ): Promise<simKmsCommands.SimGenerateDataKeyCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.generateDataKey.handle(command, options);
-  }
-
-  /**
-   * Handle a Sign Command from the SDK.
-   */
-  async sign(
-    command: simKmsCommands.SimSignCommand,
-    options?: SimKmsRequestOptions,
-  ): Promise<simKmsCommands.SimSignCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.signing.sign(command, options);
-  }
-
-  /**
-   * Handle a Verify Command from the SDK.
-   */
-  async verify(
-    command: simKmsCommands.SimVerifyCommand,
-    options?: SimKmsRequestOptions,
-  ): Promise<simKmsCommands.SimVerifyCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.signing.verify(command, options);
-  }
-
-  /**
-   * Handle a GetPublicKey Command from the SDK.
-   */
-  async getPublicKey(
-    command: simKmsCommands.SimGetPublicKeyCommand,
-    options?: SimKmsRequestOptions,
-  ): Promise<simKmsCommands.SimGetPublicKeyCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.signing.getPublicKey(command, options);
   }
 
   /**
