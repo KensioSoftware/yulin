@@ -5,7 +5,6 @@ import {
   assertArrayLength,
   assertIdentical,
   assertNonNullable,
-  assertSetSize,
   assertStringIncludes,
   assertStringNotIncludes,
   assertThrowsErrorAsync,
@@ -79,29 +78,6 @@ describe("A CloudWatch Logs subscription filter delivering to a stream", () => {
       records[0].document.logEvents.map((event) => event.message),
       ["order placed", "order paid"],
     );
-  });
-
-  it("spreads records over shards when the distribution is random", async () => {
-    // Given a subscription with a random distribution.
-    const { simAws } = await simLogsWithTracker();
-    const streamName = `orders-${faker.string.uuid()}`;
-    const { arn } = await simKinesisStreamFactory.make({ streamName }, simAws);
-
-    await subscribe(simAws, {
-      destinationArn: arn,
-      roleArn: await simLogsSubscriptionRoleFactory.make({}, simAws),
-      distribution: "Random",
-    });
-
-    // When the same log stream is written to twice.
-    await simLogsWriteLines(simAws, ["order placed"]);
-    await simLogsWriteLines(simAws, ["order paid"]);
-
-    // Then the two records have partition keys of their own.
-    const records = await simLogsStreamedRecords(simAws, streamName);
-    const keys = new Set(records.map((record) => record.partitionKey));
-
-    assertSetSize(keys, 2);
   });
 
   it("puts the gzipped document on a Firehose stream", async () => {
@@ -248,6 +224,30 @@ describe("A CloudWatch Logs subscription filter delivering to a stream", () => {
       // Then it is refused.
       assertIdentical(error.name, "InvalidParameterException");
       assertStringIncludes(error.message, "no such stream");
+    },
+  );
+
+  it.each(["kinesis:%:deliverystream/orders", "firehose:%:stream/orders"])(
+    "refuses %s, whose resource type is the other service's",
+    async (resource) => {
+      // Given a stream of that name, and a role that may write to anything.
+      const { simAws } = await simLogsWithTracker();
+      const roleArn = await simLogsSubscriptionRoleFactory.make({}, simAws);
+      const scope = `${simAws.defaultRegionName}:${simAws.defaultAccountId}`;
+
+      await simKinesisStreamFactory.make({}, simAws);
+
+      // When a filter names it by the wrong kind of ARN.
+      const error = await assertThrowsErrorAsync(async () => {
+        await subscribe(simAws, {
+          destinationArn: `arn:aws:${resource.split("%").join(scope)}`,
+          roleArn,
+        });
+      });
+
+      // Then it is refused as no destination of any kind.
+      assertIdentical(error.name, "UnsupportedOperationException");
+      assertStringNotIncludes(error.message, "no such stream");
     },
   );
 

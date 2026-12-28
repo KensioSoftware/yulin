@@ -794,7 +794,7 @@ for (const record of Records) {
 ```
 
 `distribution` decides the partition key. `ByLogStream` is the default and uses the log stream's
-name, and `Random` gives each record a key of its own. Firehose has no shards and takes no notice of
+name, up to the 256 characters Kinesis takes. `Random` gives each record a key of its own. Firehose has no shards and takes no notice of
 it.
 
 `PutSubscriptionFilter` refuses a stream that is missing, a role CloudWatch Logs cannot assume and a

@@ -5,6 +5,7 @@ import {
   assertArrayEquals,
   assertArrayLength,
   assertIdentical,
+  assertNonNullable,
   assertStringIncludes,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
@@ -216,8 +217,27 @@ describe("AWS::Logs::SubscriptionFilter", () => {
   });
 
   it("takes the filter away with the stack", async () => {
-    // Given a stack over a log group it does not own.
-    const { simAws } = await deploySubscription(toStream);
+    // Given a stack subscribing to a log group it does not own.
+    const simAws = new SimAws();
+
+    await simAws.logs().createLogGroup({ input: { logGroupName } });
+    await simAws.cloudFormation().deployTemplate({
+      stackName: "orders",
+      template: {
+        Resources: {
+          ...streamResources,
+          OrdersErrors: {
+            Type: "AWS::Logs::SubscriptionFilter",
+            Properties: { LogGroupName: logGroupName, ...toStream },
+          },
+        },
+      },
+    });
+
+    const group = simAws.logs().findLogGroup(logGroupName);
+
+    assertNonNullable(group);
+    assertArrayLength(group.subscriptionFilters.all, 1);
 
     // When it is deleted.
     await simAws
@@ -225,9 +245,8 @@ describe("AWS::Logs::SubscriptionFilter", () => {
       .deleteStack(new DeleteStackCommand({ StackName: "orders" }));
     await simAws.backgroundTasksComplete();
 
-    // Then nothing of it is left.
-    const group = simAws.logs().findLogGroup(logGroupName);
-
-    assertArrayEmpty(group?.subscriptionFilters.all ?? []);
+    // Then the log group is still there with no filter on it.
+    assertIdentical(simAws.logs().findLogGroup(logGroupName), group);
+    assertArrayEmpty(group.subscriptionFilters.all);
   });
 });

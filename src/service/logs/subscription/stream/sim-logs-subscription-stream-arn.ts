@@ -18,7 +18,7 @@ export interface SimLogsSubscriptionStreamArn {
 }
 
 const streamArn =
-  /^arn:aws:(?:(?<kinesis>kinesis)|firehose):(?<regionName>[\w-]+):(?<accountId>\d+):(?:stream|deliverystream)\/(?<streamName>[\w.-]+)$/u;
+  /^arn:aws:(?<service>kinesis|firehose):(?<regionName>[\w-]+):(?<accountId>\d+):(?<resourceType>stream|deliverystream)\/(?<streamName>[\w.-]+)$/u;
 
 /**
  * Read a Kinesis or Firehose stream ARN, or nothing for any other destination.
@@ -35,7 +35,12 @@ export function simLogsSubscriptionStreamArn(
     return undefined;
   }
 
-  const { kinesis, regionName = "", accountId = "", streamName = "" } = parts;
+  const { regionName = "", accountId = "", streamName = "" } = parts;
+  const service = parts["resourceType"] === "stream" ? "kinesis" : "firehose";
+
+  if (service !== parts["service"]) {
+    return undefined;
+  }
 
   refuseForeignSimLogsDestination(
     destinationArn,
@@ -45,7 +50,7 @@ export function simLogsSubscriptionStreamArn(
 
   return {
     value: destinationArn,
-    service: kinesis === undefined ? "firehose" : "kinesis",
+    service,
     accountId: scope.accountId,
     streamName,
   };

@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type {
   SimAwsAccountRegionContainer,
@@ -14,6 +12,9 @@ import {
 import { putSimLogsStreamRecord } from "./sim-logs-stream-record.js";
 import type { SimLogsSubscriptionStreamArn } from "./sim-logs-subscription-stream-arn.js";
 import { permittedSimLogsStreamCaller } from "./sim-logs-stream-permission.js";
+
+/** The longest partition key Kinesis takes. A log stream name may be longer. */
+const maximumPartitionKeyLength = 256;
 
 interface SimAwsLogsSubscriptionStreamsProperties {
   readonly simAws: SimAws;
@@ -63,8 +64,8 @@ export class SimAwsLogsSubscriptionStreams {
       data: simLogsSubscriptionEventGzip(delivery),
       partitionKey:
         destination.distribution === "Random"
-          ? randomUUID()
-          : delivery.logStreamName,
+          ? this.#simAws.random.next().toString()
+          : delivery.logStreamName.slice(0, maximumPartitionKeyLength),
       caller,
     });
   }
