@@ -1235,6 +1235,11 @@ to 6 MB (6,291,456 bytes), and an `Event` payload up to 1 MB. A larger one is re
 with more than 6 MB gets a function error in place of its response, with `errorType`
 `Function.ResponseSizeTooLarge`, as on AWS. A handler error that large is answered the same way.
 
+A Function URL applies the 6 MB limit to the event it builds, and answers `413` for a larger one. A
+binary body reaches the handler as base64. That makes it a third larger, and an upload of over about
+4.5 MB is refused. A `BUFFERED` URL answers `502` when the function's response is over 6 MB.
+A `RESPONSE_STREAM` URL sends the response whatever its size.
+
 ### The log tail and the client context
 
 `LogType: "Tail"` on a synchronous `Invoke` adds `LogResult` to the output. That holds the last 4 KB
@@ -1260,6 +1265,64 @@ something, and passes each later chunk on as it is written. A test reading the b
 see the first part before the handler finishes. A `BUFFERED` Function URL, and a synchronous
 `Invoke`, answer once the stream has ended. `Invoke` answers with the bytes the handler wrote,
 prelude included, as on AWS.
+
+`InvokeWithResponseStreamCommand` streams a response to an SDK client. `EventStream` yields a
+`PayloadChunk` for each chunk the handler writes, as it is written, and closes with an
+`InvokeComplete`. A handler that fails part way through still answers `200`. Its error arrives in the
+`ErrorCode` and `ErrorDetails` of that `InvokeComplete`, after the chunks written before it. Any
+other handler's result arrives as a single chunk.
+
+```typescript sim-lambda-invoke-response-stream
+/**
+ * Read a streaming handler's response as it is written.
+ */
+
+import {
+  CreateFunctionCommand,
+  InvokeWithResponseStreamCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaCodeZip } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+const lambda = simAws.lambda();
+
+await lambda.createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "assistant",
+    Role: "arn:aws:iam::111111111111:role/AssistantRole",
+    Handler: "index.handler",
+    Code: {
+      ZipFile: makeLambdaCodeZip(`
+        exports.handler = awslambda.streamifyResponse(
+          async (event, responseStream) => {
+            responseStream.write("Your order ");
+            responseStream.write("has shipped.");
+            responseStream.end();
+          },
+        );
+      `),
+    },
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+const { EventStream = [] } = await lambda.invokeWithResponseStream(
+  new InvokeWithResponseStreamCommand({ FunctionName: "assistant" }),
+);
+
+for await (const event of EventStream) {
+  if (event.PayloadChunk !== undefined) {
+    // "Your order ", then "has shipped."
+    console.log(new TextDecoder().decode(event.PayloadChunk.Payload));
+  }
+
+  if (event.InvokeComplete?.ErrorCode !== undefined) {
+    console.error(event.InvokeComplete.ErrorDetails);
+  }
+}
+```
 
 Zip code finds `awslambda` on its global object, as it would in the real runtime. A handler imported
 into the test process reads the host's global, which a test has to provide itself.
@@ -2779,14 +2842,12 @@ the mapping's execution-role check is looking for.
 `bisectBatchOnError` is simulated, and is covered under
 [Splitting a failed batch around the record that broke it](#splitting-a-failed-batch-around-the-record-that-broke-it).
 So is `filters`, which is covered under
-[Filtering the records a mapping delivers](#filtering-the-records-a-mapping-delivers). The other
-properties a non-default `DynamoEventSource` adds are recorded and left alone. Those are
-`ParallelizationFactor` and `TumblingWindowInSeconds`.
-The mapping deploys, delivers every record whole, and each property it was created
-without is listed in
+[Filtering the records a mapping delivers](#filtering-the-records-a-mapping-delivers). `parallelizationFactor` is held and
+reported by the mapping. `TumblingWindowInSeconds` is left out. The mapping deploys, delivers every
+record whole, and lists the property in
 [`stack.ignoredProperties`](https://yulinsim.dev/services/cloudformation/#properties-a-resource-was-created-without "Properties a Resource was created without")
-with what the mapping does in its place. `CreateEventSourceMapping` still refuses the same
-properties, since a caller naming one is asking for behaviour by hand.
+with what the mapping does in its place. `CreateEventSourceMapping` refuses a
+`TumblingWindowInSeconds`, since a caller naming one is asking for behaviour by hand.
 
 A hand-written template or a SAM application usually gives the function the AWS managed policy
 `AWSLambdaDynamoDBExecutionRole` instead. Simulated IAM has no model for managed policy ARNs, so
@@ -3088,7 +3149,7 @@ therefore filters here the way it does deployed.
 
 ## Changing a mapping after it is made
 
-`UpdateEventSourceMappingCommand` changes a mapping's `BatchSize`, `Enabled` and `FilterCriteria`, its `FunctionResponseTypes`, its `DestinationConfig`, the stream retry limits (`MaximumRetryAttempts`, `MaximumRecordAgeInSeconds` and `BisectBatchOnFunctionError`), and the function it delivers to. The answer reports the mapping as `Updating`, `Enabling` or `Disabling`, and it settles in the background. A disabled mapping leaves records on its source, and enabling it again delivers what waited there.
+`UpdateEventSourceMappingCommand` changes a mapping's `BatchSize`, `Enabled` and `FilterCriteria`, its `FunctionResponseTypes`, its `DestinationConfig`, its `ScalingConfig` or `ParallelizationFactor`, the stream retry limits (`MaximumRetryAttempts`, `MaximumRecordAgeInSeconds` and `BisectBatchOnFunctionError`), and the function it delivers to. The answer reports the mapping as `Updating`, `Enabling` or `Disabling`, and it settles in the background. A disabled mapping leaves records on its source, and enabling it again delivers what waited there.
 
 ```typescript sim-lambda-update-event-source-mapping
 /**
@@ -5034,7 +5095,7 @@ Sim Lambda currently supports:
 - `InvokeCommand`, with the `RequestResponse`, `Event` and `DryRun` invocation types, the 6 MB and
   1 MB payload limits, `LogType: "Tail"` and `ClientContext`
 - Response streaming handlers wrapped in `awslambda.streamifyResponse`, streamed to a
-  `RESPONSE_STREAM` Function URL as they write
+  `RESPONSE_STREAM` Function URL as they write, and to `InvokeWithResponseStreamCommand`
 - Recursive loop detection through SQS, SNS, S3, EventBridge and direct invocations, with
   `PutFunctionRecursionConfigCommand` and `GetFunctionRecursionConfigCommand`
 - `MaximumBatchingWindowInSeconds` on queue and stream mappings
@@ -5084,6 +5145,8 @@ Sim Lambda currently supports:
   Kinesis one, with a failing batch blocking its shard until it is through or discarded
 - `MaximumRetryAttempts` and `MaximumRecordAgeInSeconds` on a stream mapping, ending the retries at
   a quota or at a record age
+- `ScalingConfig` on a queue mapping and `ParallelizationFactor` on a stream mapping, held and
+  reported
 - Every shard of a Kinesis stream read by a processor of its own, as real Lambda reads one
 - `FunctionResponseTypes: ["ReportBatchItemFailures"]` on a queue mapping, returning only the
   message ids the handler reported, and on a stream mapping, rewinding to the lowest sequence number
@@ -5189,11 +5252,13 @@ Current documented limitations:
 - A Function URL's `Cors` block is checked against the bounds the Lambda API documents for each
   member. Values inside those bounds are taken as they are. An `AllowOrigins` entry that is not a
   well-formed Origin is stored and matches no request.
-- `InvokeWithResponseStream` is absent. A streaming handler's response reaches a caller through a
-  `RESPONSE_STREAM` Function URL, or all at once through `Invoke`. A handler imported into the test
-  process finds `awslambda` only where the test assigned `simLambdaAwsLambdaGlobal` to it.
-- The payload limits apply to `Invoke`. A Function URL, an API Gateway integration and an event
-  source mapping batch are held to none.
+- A handler imported into the test process finds `awslambda` only where the test assigned
+  `simLambdaAwsLambdaGlobal` to it.
+- The 6 MB payload limit applies to `Invoke`, to the request of an `InvokeWithResponseStream` and to a
+  Function URL. An API Gateway integration and an event source mapping batch are held to none.
+  Streamed responses are unlimited, where real Lambda stops one at 200 MB.
+- The body of a Function URL's `413` is this simulation's own wording. AWS documents the limit and
+  leaves the response out.
 - A chain of requests reaches the next invocation with the work the handler started, through Node.js
   asynchronous context tracking, and through a queue message's `AWSTraceHeader`. Work that leaves
   that context, such as a timer a handler sets outside the simulation's own, starts a new chain.
@@ -5260,7 +5325,7 @@ Current documented limitations:
   simulated time. See [The time inside a handler](#the-time-inside-a-handler).
 - SQS queues, DynamoDB streams and Kinesis streams are the only event sources. Kafka, DocumentDB and
   Kinesis enhanced fan-out consumers are refused outright. `CreateEventSourceMapping` also refuses
-  `ScalingConfig`, `ParallelizationFactor`, `TumblingWindowInSeconds` and the
+  `TumblingWindowInSeconds`, `ProvisionedPollerConfig` and the
   other inputs this simulation has no behaviour for. An
   `AWS::Lambda::EventSourceMapping` naming any of them deploys instead, and records each one against
   the Resource (see
@@ -5294,6 +5359,9 @@ Current documented limitations:
   Write the grant inline to deploy either.
 - A Kinesis mapping moved onto a function with a different execution role goes on reading its
   shards as the role it started with, and reports that role in each record's `invokeIdentityArn`.
+- `ScalingConfig` on a queue mapping and `ParallelizationFactor` on a stream mapping are validated and
+  reported, and leave delivery as it is. Each one caps the batches in flight, and a simulated mapping
+  has one batch in flight for each queue or shard.
 - One poll of one shard delivers one batch. Real Lambda runs several pollers at once and scales them
   with the event source, and what that concurrency does to ordering or to a downstream service is
   invisible here. A simulated DynamoDB stream has one shard and never splits, so a mapping on one has

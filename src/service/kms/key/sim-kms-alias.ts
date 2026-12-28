@@ -29,7 +29,11 @@ interface SimKmsAliasProperties {
 export class SimKmsAlias {
   public readonly aliasName: string;
   public readonly arn: string;
-  public readonly targetKeyId: SimKmsKeyId;
+
+  /**
+   * The key the alias names, which UpdateAlias changes.
+   */
+  public targetKeyId: SimKmsKeyId;
 
   constructor(properties: SimKmsAliasProperties) {
     const { accountRegionScope } = properties;

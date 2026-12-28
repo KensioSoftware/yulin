@@ -15,6 +15,7 @@ import type {
   SimCloudFrontDistribution,
   SimCloudFrontDistributionId,
 } from "../../distribution/sim-cloudfront-distribution.js";
+import { assertSimCfDistributionDeletable } from "../../distribution/sim-cf-distribution-deletable.js";
 import { SimCloudFrontNoSuchDistribution } from "../../error/sim-cloudfront.error.js";
 import type { SimCloudFrontRegistry } from "../../registry/sim-cloud-front-registry.js";
 import { DeleteDistributionAuthorizer } from "./delete-distribution-authorizer.js";
@@ -103,7 +104,7 @@ export class DeleteDistributionCommandHandler implements CommandHandler<
       command.input.IfMatch,
       distribution.etag,
     );
-    distribution.assertDeletable();
+    assertSimCfDistributionDeletable(distribution);
 
     this.distributions.delete(distributionId);
     this.cloudFrontRegistry.deregisterDistribution(distributionId);

@@ -1,9 +1,16 @@
+import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import {
-  SimCognitoCodeMismatchException,
-  SimCognitoExpiredCodeException,
-} from "../../error/sim-cognito.error.js";
-import { SimCognitoConfirmationCode } from "./sim-cognito-confirmation-code.js";
+  requireSimCognitoCode,
+  SimCognitoConfirmationCode,
+  simCognitoRecoveryCodeValidity,
+  simCognitoVerificationCodeValidity,
+} from "./sim-cognito-confirmation-code.js";
 import type { SimCognitoUserStatus } from "./sim-cognito-user-status.js";
+
+interface SimCognitoUserConfirmationProperties {
+  readonly status: SimCognitoUserStatus;
+  readonly clock: SimClock;
+}
 
 /**
  * The code one user has outstanding.
@@ -15,28 +22,37 @@ import type { SimCognitoUserStatus } from "./sim-cognito-user-status.js";
  * whether a candidate is right, rather than reading the value out to compare
  * it.
  *
- * The value is readable, unlike a password, because nothing here delivers the
- * message that would carry it.
+ * The value is readable, unlike a password, so that a test can answer with a
+ * code it was never sent.
  */
 export class SimCognitoUserConfirmation {
+  private readonly clock: SimClock;
   #code: SimCognitoConfirmationCode | undefined;
 
-  constructor(status: SimCognitoUserStatus) {
-    this.settle(status);
+  constructor(properties: SimCognitoUserConfirmationProperties) {
+    this.clock = properties.clock;
+    this.settle(properties.status);
   }
 
   /**
-   * The code outstanding, if there is one.
+   * The code outstanding, if there is one. An expired code is still reported.
    */
   get code(): string | undefined {
     return this.#code?.value;
   }
 
   /**
-   * Issue a fresh code, forgetting any outstanding one.
+   * Issue a fresh sign-up code, forgetting any outstanding one.
    */
-  issue(): void {
-    this.#code = SimCognitoConfirmationCode.issue();
+  issueForSignUp(): void {
+    this.issue(simCognitoVerificationCodeValidity);
+  }
+
+  /**
+   * Issue a fresh password reset code, forgetting any outstanding one.
+   */
+  issueForReset(): void {
+    this.issue(simCognitoRecoveryCodeValidity);
   }
 
   /**
@@ -48,29 +64,26 @@ export class SimCognitoUserConfirmation {
    * after the move, because the code is what the reset is answered with.
    */
   settle(status: SimCognitoUserStatus): void {
-    this.#code = status.holdsCode
-      ? SimCognitoConfirmationCode.issue()
-      : undefined;
+    this.#code = undefined;
+
+    if (status.isUnconfirmed) {
+      this.issueForSignUp();
+    }
+
+    if (status.mustResetPassword) {
+      this.issueForReset();
+    }
   }
 
   /**
-   * Refuse a candidate that is not the code outstanding.
-   *
-   * A user holding no code at all is refused as having an expired one, which
-   * is what real Cognito answers a code that has already been spent with.
-   * Nothing here ages a code out, so that is the only way to reach it.
+   * Refuse a candidate that is not the code outstanding, or that arrives after
+   * the code has expired.
    */
   require(candidate: string | undefined): void {
-    if (this.#code === undefined) {
-      throw new SimCognitoExpiredCodeException(
-        "Invalid code provided, please request a code again.",
-      );
-    }
+    requireSimCognitoCode(this.#code, candidate, this.clock.now());
+  }
 
-    if (!this.#code.matches(candidate)) {
-      throw new SimCognitoCodeMismatchException(
-        "Invalid verification code provided, please try again.",
-      );
-    }
+  private issue(validity: number): void {
+    this.#code = SimCognitoConfirmationCode.issue(this.clock.now(), validity);
   }
 }

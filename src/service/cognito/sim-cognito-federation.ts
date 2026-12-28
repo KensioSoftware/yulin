@@ -8,6 +8,10 @@ import type {
   SimCognitoTokenInput,
   SimCognitoTokenOutput,
 } from "./command/hosted/hosted-auth.command.js";
+import type {
+  SimCognitoRevokeInput,
+  SimCognitoUserInfoOutput,
+} from "./command/hosted/hosted-session.command.js";
 import {
   SimCognitoUserDirectory,
   type SimCognitoIdentityProviderRequestOptions,
@@ -27,10 +31,9 @@ interface SimCognitoFederationProperties {
  * that domain serves.
  *
  * The domain and provider operations are ordinary SDK commands.
- * `hostedAuthorize`, `hostedToken` and `hostedSignOut` are not: they are the
- * three endpoints a browser and an application's own server reach over HTTP,
- * and the serving layer is what turns a request into one of them. They are
- * here because they belong to this service's state, and because a test that
+ * The `hosted` methods are the endpoints a browser and an application's own
+ * server reach over HTTP, and the serving layer is what turns a request into
+ * one of them. They are here because they belong to this service's state, and because a test that
  * wants to drive a sign-in without an HTTP round trip can call them directly.
  */
 export abstract class SimCognitoFederation extends SimCognitoUserDirectory {
@@ -166,6 +169,28 @@ export abstract class SimCognitoFederation extends SimCognitoUserDirectory {
   ): Promise<SimCognitoTokenOutput> {
     await this.background.sequence();
     return await this.commands.hosted.token.handle(pool, input);
+  }
+
+  /**
+   * Handle a request to a pool's `/oauth2/revoke` endpoint.
+   */
+  async hostedRevoke(
+    pool: SimCognitoUserPool,
+    input: SimCognitoRevokeInput,
+  ): Promise<void> {
+    await this.background.sequence();
+    this.commands.hosted.revoke.handle(pool, input);
+  }
+
+  /**
+   * Handle a request to a pool's `/oauth2/userInfo` endpoint.
+   */
+  async hostedUserInfo(
+    pool: SimCognitoUserPool,
+    accessToken: string | undefined,
+  ): Promise<SimCognitoUserInfoOutput> {
+    await this.background.sequence();
+    return this.commands.hosted.userInfo.handle(pool, accessToken);
   }
 
   /**

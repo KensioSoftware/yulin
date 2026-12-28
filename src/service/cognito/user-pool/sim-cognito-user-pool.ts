@@ -214,11 +214,15 @@ export class SimCognitoUserPool {
     return this.userNamed(username).confirmationCode;
   }
 
-  /**
-   * The code a user's authenticator app is showing now. A test that would
-   * rather compute it can do so from the `SecretCode`, which is a real shared
-   * secret.
-   */
+  /** The code a user was sent to verify its `email` or `phone_number`. */
+  attributeVerificationCode(
+    username: string,
+    name: string,
+  ): string | undefined {
+    return this.userNamed(username).verification.code(name);
+  }
+
+  /** The code a user's authenticator app is showing now. */
   softwareTokenCode(username: string): string | undefined {
     return this.userNamed(username).mfa.codeAt(this.clock.now());
   }

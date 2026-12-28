@@ -1,23 +1,15 @@
 import { SimCognitoUnsimulatedInput } from "../sim-cognito-unsimulated-input.js";
 import type { SimListUsersCommandInput } from "./list-users.command.js";
-import type {
-  SimAdminCreateUserCommandInput,
-  SimAdminUpdateUserAttributesCommandInput,
-} from "./user.command.js";
+import type { SimAdminCreateUserCommandInput } from "./user.command.js";
 
 /**
  * Refuses the user operation inputs this simulation does not model.
  *
- * Nothing here delivers a message or verifies an attribute, so an input asking
- * for either is refused rather than dropped. The data a Lambda trigger reads is
- * refused only where the trigger that would read it is one this simulation does
- * not run.
+ * An input that would change which users exist, or where a message goes, is
+ * refused rather than dropped.
  */
 export class SimCognitoUnsimulatedUserOptions {
   private readonly creation = new SimCognitoUnsimulatedInput("AdminCreateUser");
-  private readonly attributeUpdate = new SimCognitoUnsimulatedInput(
-    "AdminUpdateUserAttributes",
-  );
   private readonly listing = new SimCognitoUnsimulatedInput("ListUsers");
 
   /**
@@ -51,18 +43,6 @@ export class SimCognitoUnsimulatedUserOptions {
       "ForceAliasCreation",
       input.ForceAliasCreation,
       "moving an email or phone number alias to the new user",
-    );
-  }
-
-  /**
-   * Refuse an `AdminUpdateUserAttributes` request this simulation cannot
-   * honour.
-   */
-  refuseInUpdate(input: SimAdminUpdateUserAttributesCommandInput): void {
-    this.attributeUpdate.refuse(
-      "ClientMetadata",
-      input.ClientMetadata,
-      "passing data to a Lambda trigger",
     );
   }
 

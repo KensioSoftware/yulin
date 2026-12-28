@@ -42,7 +42,7 @@ export const simLambdaAsyncPayloadLimit = 1_048_576;
  * The response size real Lambda names when a handler answers with more than
  * a synchronous invocation can carry.
  */
-const responseLimit = 6_291_556;
+export const simLambdaSyncResponseLimit = 6_291_556;
 
 /**
  * Parse an Invoke request payload into the handler invocation event.
@@ -107,7 +107,7 @@ export function sizedResponse(
   payload: Uint8Array,
   functionError: "Unhandled" | undefined,
 ): { Payload: Uint8Array; FunctionError?: string } {
-  if (payload.byteLength <= responseLimit) {
+  if (payload.byteLength <= simLambdaSyncResponseLimit) {
     return functionError === undefined
       ? { Payload: payload }
       : { Payload: payload, FunctionError: functionError };
@@ -119,7 +119,7 @@ export function sizedResponse(
       JSON.stringify({
         errorMessage:
           "Response payload size exceeded maximum allowed payload size " +
-          `(${String(responseLimit)} bytes).`,
+          `(${String(simLambdaSyncResponseLimit)} bytes).`,
         errorType: "Function.ResponseSizeTooLarge",
       }),
     ),

@@ -29,6 +29,11 @@ export interface SimCognitoTokenClaimsProperties {
   readonly tokenId: string;
 
   /**
+   * The sign-in this token goes back to, which becomes its `origin_jti` claim.
+   */
+  readonly originId?: string | undefined;
+
+  /**
    * The groups and roles the token carries, which are the user's own unless a
    * `PreTokenGeneration` handler replaced them.
    */
@@ -74,7 +79,7 @@ export class SimCognitoSharedTokenClaims {
    * The claims every token from this pool carries.
    */
   build(): SimCognitoTokenClaims {
-    const { pool, user, issuedAt, expiresAt, tokenId } = this.properties;
+    const { pool, user, issuedAt, expiresAt } = this.properties;
 
     return {
       sub: user.sub,
@@ -82,7 +87,21 @@ export class SimCognitoSharedTokenClaims {
       auth_time: simCognitoEpochSeconds(issuedAt),
       iat: simCognitoEpochSeconds(issuedAt),
       exp: simCognitoEpochSeconds(expiresAt),
-      jti: tokenId,
+      ...this.revocationClaims(),
     };
+  }
+
+  /**
+   * The two ids a token carries where its app client has token revocation on,
+   * which is the default. Real Cognito leaves both out where it is off.
+   */
+  private revocationClaims(): SimCognitoTokenClaims {
+    const { originId, tokenId } = this.properties;
+
+    if (originId === undefined) {
+      return {};
+    }
+
+    return { origin_jti: originId, jti: tokenId };
   }
 }

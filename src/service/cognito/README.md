@@ -182,9 +182,8 @@ what stops a code computed a moment before the request being refused for crossin
 constructed `UNCONFIRMED` and when it is moved to `RESET_REQUIRED`, spends it when it leaves that
 status, and `ResendConfirmationCode` and `ForgotPassword` each replace it with another rather than
 sending the same one again. The code is readable, through
-`SimCognitoUserPool.confirmationCode`, which real Cognito never allows: nothing here delivers a
-message, so a test would otherwise have nowhere to read it from. That accessor is the one place this
-simulation knowingly tells a caller something real Cognito would not.
+`SimCognitoUserPool.confirmationCode`, which real Cognito never allows. A code expires on the
+simulated clock, 24 hours after a sign-up issued it and an hour after a reset did.
 
 `SimCognitoAdminCreateUserConfig` is whether users may sign themselves up, and
 `SimCognitoAutoVerifiedAttributes` is what confirming a sign-up marks verified. Both are pool state
@@ -224,9 +223,15 @@ The schema is fixed once the pool exists. `UpdateUserPool` has no `Schema` input
 one is refused, and the settings an update builds take the schema of the settings they replace
 rather than dropping the pool back to the standard attributes.
 
-`SimCognitoUserStore` keys users by username. Its refusal for a username that reaches nothing says
-so when the value given is some user's `sub`, because real Cognito accepts a `sub` there and this
-simulation does not.
+`SimCognitoUserStore` keys users by username. It also finds one by its `sub`, which real Cognito
+takes as the `Username` of an operation. A sign-in refuses a match made only that way.
+
+`SimCognitoUserAttributeVerification` holds what a user has still to verify: the code for its
+`email` or `phone_number`, and the value waiting to replace the current one where the pool's
+`SimCognitoAttributeUpdateSettings` keeps the original. `SimCognitoAttributeUpdate` applies an
+update for `UpdateUserAttributes` and `AdminUpdateUserAttributes` alike. It asks a
+`SimCognitoContactChange` for each of the two attributes what to write, what to hold back and
+whether a code goes out.
 
 `SimCognitoIdentifier` is the form a username and a group name share: required, at most 128
 characters, and no whitespace. Cognito gives both the same rule, so it lives in one place and
@@ -310,11 +315,8 @@ the way it owns its users.
 
 `SimCognitoSentMessage` is one recorded message: who it was for, where it would have gone, by which
 medium, what it said and what the pool was doing when it sent it. `SimCognitoSentMessageStore` holds
-them in order, and `SimCognitoUserPool.sentMessages` is where a test reads them. Nothing is
-delivered, so this record is the whole of what a message is here. It is Cognito's own delivery
-rather than a simulated SES: real Cognito with the default `EmailSendingAccount` of
-`COGNITO_DEFAULT` sends through no other service, and `EmailConfiguration` is refused, so no pool is
-configured for a delivery this would misrepresent.
+them in order, and `SimCognitoUserPool.sentMessages` is where a test reads them. A pool
+whose `EmailConfiguration` names `DEVELOPER` also sends its emails through simulated SES.
 
 `SimCognitoPoolMessenger` is what the sign-up and user commands ask to send. It resolves where the
 message goes, runs the pool's `CustomMessage` trigger, and records what is left. The steps are
@@ -690,7 +692,7 @@ resource, here or on real AWS.
 
 - A user pool reports the confirmation code a signed-up user was issued, through
   `SimCognitoUserPool.confirmationCode`. Real Cognito sends it and never reports it to anyone.
-  Nothing here delivers a message, so this is what makes a sign-up flow testable at all.
+  `attributeVerificationCode` does the same for the code verifying an attribute.
 - A user pool reports the credential a user's authenticator would have made for the passkey
   registration it started, through `SimCognitoUserPool.webAuthnCredential`. The simulator holds the
   private half of every passkey because a test has neither a browser nor a phone. Real Cognito hands
@@ -709,16 +711,9 @@ resource, here or on real AWS.
 - `AdminCreateUser` fires `PreSignUp` and never fires `PostConfirmation`, as on real Cognito, and
   what a handler answered is ignored on that occasion. It is the tempting place to hang a user
   record and the wrong one.
-- A confirmation code never expires, where a real one lasts 24 hours. `ResendConfirmationCode` is
-  what replaces one.
-- A reset code never expires either, where a real one lasts an hour. A second `ForgotPassword`
-  replaces it, and answering with it spends it. A spent code is refused as `ExpiredCodeException`.
-  That is what real Cognito calls one.
 - `ForgotPassword` sends its code to an attribute the pool verifies automatically, and refuses a
   user with none. Real Cognito chooses by the pool's `AccountRecoverySetting`, which is held here
   and read by nothing.
-- `ChangePassword` is not implemented. It is the signed-in user replacing a password it still
-  knows, which is a different flow from the reset.
 - A client-side sign-up operation naming a user the pool does not hold reports it, whatever the app
   client's `PreventUserExistenceErrors` says. The sign-ins and the two password reset operations
   honour the setting.
@@ -742,7 +737,6 @@ resource, here or on real AWS.
   `UpdateUserPool` refuses a `Schema`, because real `UpdateUserPool` has no such input.
 - A `DeveloperOnlyAttribute` is refused. A `dev:` attribute is readable and settable only by the
   developer credentials, and nothing here tells one caller from another that way.
-- Users are resolved by username only, and real Cognito also accepts a `sub` there.
 - `AdminListGroupsForUser` sorts by precedence. Real Cognito does not document an order for it.
 - The managed login pages carry an inline stylesheet approximating real managed login, and go no
   closer than that. They are at paths of this simulation's own. The authorize endpoint answers with
@@ -751,7 +745,7 @@ resource, here or on real AWS.
   hidden inputs, where real managed login carries them in a `page-data` cookie. A sign-in managed
   login would answer
   with a second page, which is a user owing a second factor and a user holding a temporary
-  password, is refused. `/oauth2/userInfo`, `/oauth2/revoke` and the SAML endpoints are not served.
+  password, is refused. The SAML endpoints are not served.
 - A simulated identity provider signs in the user `signInAs` put there, and calls nothing. A
   provider nobody is signed in at refuses the authorize request rather than inventing one.
 - A custom domain answers on its own hostname with no Route53 record, where real AWS needs an alias
@@ -773,8 +767,8 @@ resource, here or on real AWS.
   because a client that discovers a document has to be able to fetch the keys it points at. A token's
   `iss` claim still names the real AWS URL, which is what a verifier built from a pool id checks
   against, so the two disagree here and agree on real Cognito. Its `authorization_endpoint`,
-  `token_endpoint` and `end_session_endpoint` name the pool's domain, once it has one, at that
-  domain's local hostname. It names no `userinfo_endpoint`, which is not served.
+  `token_endpoint`, `userinfo_endpoint`, `revocation_endpoint` and `end_session_endpoint` name the
+  pool's domain, once it has one, at that domain's local hostname.
 - The password, refresh and choice-based flows run on both sides of the API, and
   `NEW_PASSWORD_REQUIRED`, `SMS_MFA`, `SOFTWARE_TOKEN_MFA`, `SELECT_CHALLENGE`, `PASSWORD` and
   `WEB_AUTHN` are the challenges issued. SRP, custom authentication and device tracking are refused
@@ -810,7 +804,11 @@ resource, here or on real AWS.
 - A refresh answers with no new refresh token, as real Cognito does with refresh token rotation off.
   A client created with a `RefreshTokenRotation` renews through `GetTokensFromRefreshToken` and gets
   a replacement, and `REFRESH_TOKEN_AUTH` against one is refused as an `InvalidParameterException`.
-  Real Cognito was not checked for the exception it raises there. `RevokeToken` is not implemented.
+  Real Cognito was not checked for the exception it raises there.
+- Every token of a session carries the `originId` of the sign-in it goes back to, and
+  `SimCognitoIssuedTokenStore.revokeSession` ends a session by it. `RevokeToken` and
+  `/oauth2/revoke` share `revokeSimCognitoSession`. An app client with token revocation off gives its
+  tokens no `originId`, and they carry no `jti` or `origin_jti` claim.
 - Signing out revokes the user's tokens here, and a token already handed to a verifier goes on
   verifying against the pool's JWKS until it expires. Verification asks this simulation nothing, so
   nothing here can tell a verifier the token was revoked.
@@ -819,12 +817,14 @@ resource, here or on real AWS.
   past is what produces a token such a verifier refuses.
 - `UpdateGroup` replaces all three group properties rather than merging an omitted one.
 - A password is held so a user can sign in with it, and nothing reads one back.
-- No message is delivered. A pool records what it would have sent, and
+- A text message is delivered nowhere. A pool records what it would have sent, and
   `SimCognitoUserPool.sentMessages` reads it back, which real Cognito reports to nobody.
   `AdminCreateUser` records an invitation, so `MessageAction: SUPPRESS` records none, and `RESEND`
   and `DesiredDeliveryMediums` are refused.
 - A verification message is recorded only for an attribute the pool verifies automatically, and only
-  where the user has an `email` or a `phone_number` to be reached at.
+  where the user has an `email` or a `phone_number` to be reached at. Two requests record one whatever
+  `AutoVerifiedAttributes` says. They are `GetUserAttributeVerificationCode`, and an update to an
+  attribute that `AttributesRequireVerificationBeforeUpdate` holds until it is verified.
 - An invitation for a user created with no `TemporaryPassword` keeps the `{####}` placeholder: real
   Cognito generates a password there, and this leaves the user with none at all.
 - Confirming a sign-up by following a link is refused, so a `CustomMessage` event carries no

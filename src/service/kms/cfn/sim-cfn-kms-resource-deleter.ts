@@ -1,4 +1,6 @@
 import type { SimCfnResource } from "../../cloudformation/resource/sim-cfn-resource.js";
+import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
+import { SimCfnKmsPropertyParser } from "./sim-cfn-kms-property-parser.js";
 import type { SimKms } from "../sim-kms.js";
 import type { SimKmsKey } from "../key/sim-kms-key.js";
 import type { SimKmsAlias } from "../key/sim-kms-alias.js";
@@ -13,12 +15,14 @@ interface SimCfnKmsResourceDeleterProperties {
  * Deletes the simulated KMS resources a CloudFormation Stack created.
  *
  * KMS has no DeleteKey. A key is scheduled for deletion and sits in
- * `PendingDeletion` until the window runs out, so that is what a Stack deletion
- * leaves behind: a key that is still there and can no longer be used. Anything
- * expecting the key to be gone is expecting something KMS does not do.
+ * `PendingDeletion` until its `PendingWindowInDays` runs out. A Stack deletion
+ * leaves behind a key that is still there and can no longer be used.
  */
 export class SimCfnKmsResourceDeleter {
   private readonly kms: SimKms;
+  private readonly keyPropertyParser = new SimCfnKmsPropertyParser({
+    resourceType: "AWS::KMS::Key",
+  });
 
   constructor(properties: SimCfnKmsResourceDeleterProperties) {
     this.kms = properties.kms;
@@ -30,6 +34,7 @@ export class SimCfnKmsResourceDeleter {
   async delete(
     resourceTypeName: string,
     resource: SimCfnResource,
+    properties: SimCfnTemplateValueRecord,
     options?: SimCfnResourceCallerOptions,
   ): Promise<void> {
     switch (resourceTypeName) {
@@ -41,7 +46,16 @@ export class SimCfnKmsResourceDeleter {
         );
 
         await this.kms.scheduleKeyDeletion(
-          { input: { KeyId: key.keyId } },
+          {
+            input: {
+              KeyId: key.keyId,
+              PendingWindowInDays: this.keyPropertyParser.optionalNumber(
+                resource,
+                properties["PendingWindowInDays"],
+                "PendingWindowInDays",
+              ),
+            },
+          },
           options,
         );
 

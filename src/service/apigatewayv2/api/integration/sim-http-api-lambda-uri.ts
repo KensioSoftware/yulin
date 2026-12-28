@@ -1,5 +1,5 @@
 import { simLambdaInvocationUriOf } from "../../../lambda/function/uri/sim-lambda-invocation-uri.js";
-import { SimApiGatewayV2BadRequest } from "../../error/sim-api-gateway-v2.error.js";
+import { SimApiGatewayV2Unsimulated } from "../../error/sim-api-gateway-v2.error.js";
 
 /**
  * A URI naming the Lambda function something on an API invokes: the
@@ -84,7 +84,7 @@ export class SimHttpApiLambdaUri {
     const invocation = simLambdaInvocationUriOf(uri);
 
     if (invocation === undefined) {
-      throw new SimApiGatewayV2BadRequest(
+      throw new SimApiGatewayV2Unsimulated(
         `${option} '${uri}' is not a simulated invocation target: ` +
           `${refusal}, such as ` +
           `arn:aws:lambda:eu-west-2:111111111111:function:orders or ` +

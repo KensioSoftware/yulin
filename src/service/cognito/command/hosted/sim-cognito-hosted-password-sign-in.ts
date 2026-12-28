@@ -51,7 +51,7 @@ export class SimCognitoHostedPasswordSignIn {
 
     await this.triggers.preAuthentication({ pool, client, user });
 
-    requireSimCognitoSignIn(user, password);
+    requireSimCognitoSignIn(pool, user, password);
     requireSimCognitoConfirmed(user);
     requireSimCognitoPasswordSet(user);
 

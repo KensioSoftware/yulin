@@ -13,7 +13,6 @@ import {
   type BackgroundScheduler,
   BackgroundTasks,
 } from "../../../util/background/background.js";
-import { assertSimCfDistributionDeletable } from "./sim-cf-distribution-deletable.js";
 import { SimCfDistributionCache } from "../cache/sim-cf-distribution-cache.js";
 import { makeSimCloudFrontETag } from "../sim-cf-etag.js";
 import { SimCfInvalidations } from "../invalidation/sim-cf-invalidations.js";
@@ -223,10 +222,10 @@ export class SimCloudFrontDistribution {
   }
 
   /**
-   * Refuse deletion while this sim Distribution is still serving.
+   * The domain name CloudFront gives this Distribution.
    */
-  assertDeletable(): void {
-    assertSimCfDistributionDeletable(this);
+  get domainName(): string {
+    return `${this.distributionId.toLowerCase()}.cloudfront.net`;
   }
 
   /**

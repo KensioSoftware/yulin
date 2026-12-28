@@ -1,3 +1,4 @@
+import type { SimCognitoIssuedToken } from "../../user-pool/auth/sim-cognito-issued-token.js";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { SimCognitoInvalidParameterException } from "../../error/sim-cognito.error.js";
 import { requireSimCognitoSecretHash } from "../../user-pool/auth/sim-cognito-secret-hash.js";
@@ -59,11 +60,14 @@ export class SimCognitoRefreshSignIn {
 
     requireSimCognitoNoRotation(client);
 
-    const refreshToken = pool.auth.requireRefreshToken({
-      value: parameters.require("REFRESH_TOKEN"),
-      clientId: client.id,
-      now: this.clock.now(),
-    });
+    const value = parameters.require("REFRESH_TOKEN");
+    const requireLive = (): SimCognitoIssuedToken =>
+      pool.auth.requireRefreshToken({
+        value,
+        clientId: client.id,
+        now: this.clock.now(),
+      });
+    const refreshToken = requireLive();
 
     // The hash covers the username, and the request carries none, so the one
     // the token was issued to is what it has to have been computed with.
@@ -82,6 +86,7 @@ export class SimCognitoRefreshSignIn {
         pool,
         client,
         refreshToken,
+        requireLive,
       }),
     };
   }

@@ -68,6 +68,9 @@ export type {
   SimAdminCreateUserCommand,
   SimAdminCreateUserCommandInput,
   SimAdminCreateUserCommandOutput,
+  SimAdminDeleteUserAttributesCommand,
+  SimAdminDeleteUserAttributesCommandInput,
+  SimAdminDeleteUserAttributesCommandOutput,
   SimAdminDeleteUserCommand,
   SimAdminDeleteUserCommandOutput,
   SimAdminDisableUserCommand,
@@ -237,6 +240,30 @@ export type {
   SimCognitoTokenInput,
   SimCognitoTokenOutput,
 } from "./hosted/hosted-auth.command.js";
+export type {
+  SimRevokeTokenCommand,
+  SimRevokeTokenCommandInput,
+  SimRevokeTokenCommandOutput,
+} from "./auth/revoke-token.command.js";
+export type {
+  SimChangePasswordCommand,
+  SimChangePasswordCommandInput,
+  SimChangePasswordCommandOutput,
+  SimDeleteUserCommand,
+  SimDeleteUserCommandOutput,
+  SimDeleteUserAttributesCommand,
+  SimDeleteUserAttributesCommandInput,
+  SimDeleteUserAttributesCommandOutput,
+  SimGetUserAttributeVerificationCodeCommand,
+  SimGetUserAttributeVerificationCodeCommandInput,
+  SimGetUserAttributeVerificationCodeCommandOutput,
+  SimUpdateUserAttributesCommand,
+  SimUpdateUserAttributesCommandInput,
+  SimUpdateUserAttributesCommandOutput,
+  SimVerifyUserAttributeCommand,
+  SimVerifyUserAttributeCommandInput,
+  SimVerifyUserAttributeCommandOutput,
+} from "./user/self-service.command.js";
 export type {
   SimCognitoNamedResourceServerInput,
   SimCognitoResourceServerCommandInput,

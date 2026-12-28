@@ -1,7 +1,4 @@
-import {
-  simCloudFrontDistributionArn,
-  simCloudFrontDomainName,
-} from "../../distribution/sim-cf-distribution-view.js";
+import { simCloudFrontDistributionArn } from "../../distribution/sim-cf-distribution-view.js";
 import type { SimCloudFrontDistribution } from "../../distribution/sim-cloudfront-distribution.js";
 import type { SimCfDistributionSummary } from "./sim-cf-distribution-read.types.js";
 
@@ -28,7 +25,7 @@ export function simCfDistributionSummary(
     ETag: distribution.etag,
     Status: distribution.status,
     LastModifiedTime: distribution.lastModifiedTime,
-    DomainName: simCloudFrontDomainName(distribution),
+    DomainName: distribution.domainName,
     Aliases: { Quantity: aliases.length, Items: aliases },
   };
 }

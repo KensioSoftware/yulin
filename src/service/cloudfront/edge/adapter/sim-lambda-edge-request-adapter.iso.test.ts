@@ -1,3 +1,4 @@
+import { faker } from "@faker-js/faker";
 import { assertFalse, assertIdentical } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
@@ -23,7 +24,11 @@ describe("Simulated Lambda@Edge request adaptation", () => {
       headers: { "content-type": "text/plain", "content-length": "10" },
       body: "order=1042",
     });
-    const edgeRequest = await adapter.toEdgeRequest(viewerRequest, true);
+    const edgeRequest = await adapter.toEdgeRequest(
+      viewerRequest,
+      true,
+      faker.internet.ipv4(),
+    );
 
     // When the handler replaces it with a body of a different length.
     const replaced = adapter.fromEdgeRequest(
@@ -50,7 +55,7 @@ describe("Simulated Lambda@Edge request adaptation", () => {
     });
 
     const readOnly = adapter.fromEdgeRequest(
-      await adapter.toEdgeRequest(viewerRequest, true),
+      await adapter.toEdgeRequest(viewerRequest, true, faker.internet.ipv4()),
       viewerRequest,
     );
 

@@ -1,6 +1,7 @@
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 import type { SimCognitoAccountRecoverySettingType } from "../../user-pool/sim-cognito-account-recovery.js";
 import type { SimCognitoAdminCreateUserConfigType } from "../../user-pool/sim-cognito-admin-create-user-config.js";
+import type { SimCognitoUserAttributeUpdateSettingsType } from "../../user-pool/sim-cognito-attribute-update-settings.js";
 import type { SimCognitoUserPoolPoliciesType } from "../../user-pool/sim-cognito-password-policy.js";
 import type { SimCognitoEmailConfigurationType } from "../../user-pool/message/sim-cognito-email-configuration.js";
 import type { SimCognitoVerificationMessagesType } from "../../user-pool/message/sim-cognito-verification-messages.js";
@@ -32,6 +33,9 @@ export interface SimCognitoUserPoolType extends SimCognitoVerificationMessagesTy
     | SimCognitoAdminCreateUserConfigType
     | undefined;
   readonly AutoVerifiedAttributes?: readonly string[] | undefined;
+  readonly UserAttributeUpdateSettings?:
+    | SimCognitoUserAttributeUpdateSettingsType
+    | undefined;
   readonly UsernameAttributes?: readonly string[] | undefined;
   readonly SchemaAttributes?:
     | readonly SimCognitoSchemaAttributeType[]
@@ -58,7 +62,6 @@ export interface SimCognitoUserPoolCommandInput extends SimCognitoUserPoolSettin
   readonly KeyConfiguration?: object | undefined;
   readonly SmsAuthenticationMessage?: string | undefined;
   readonly SmsConfiguration?: object | undefined;
-  readonly UserAttributeUpdateSettings?: object | undefined;
   readonly UserPoolAddOns?: object | undefined;
   readonly UserPoolTags?: Readonly<Record<string, string>> | undefined;
 }

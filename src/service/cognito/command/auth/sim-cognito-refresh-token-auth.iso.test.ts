@@ -303,7 +303,7 @@ describe("sim Cognito REFRESH_TOKEN_AUTH", () => {
     // Then it is refused: disabling a user ends its session as well as
     // stopping it signing in again.
     assertInstanceOf(error, SimCognitoNotAuthorizedException);
-    assertStringIncludes(error.message, "User is disabled");
+    assertStringIncludes(error.message, "Invalid Refresh Token");
   });
 
   it("refuses a refresh for a user that has been deleted", async () => {

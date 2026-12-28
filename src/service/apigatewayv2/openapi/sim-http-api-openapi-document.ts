@@ -122,7 +122,7 @@ export class SimHttpApiOpenApiDocument {
     const version = declared.requiredString();
 
     if (!simulatedVersion.test(version)) {
-      throw declared.refusal(
+      throw declared.unsimulated(
         `is '${version}', and only OpenAPI 3.0.x is simulated`,
       );
     }

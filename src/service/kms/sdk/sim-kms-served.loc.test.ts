@@ -71,7 +71,7 @@ describe("Serving KMS over HTTP", () => {
 
     try {
       const client = await servedClient(simAws, server.port);
-      const secret = Buffer.from(faker.internet.password());
+      const secret = Buffer.from([0x00, 0xff, 0xfe, 0x80]);
 
       // When it encrypts, moves the ciphertext to another key and decrypts.
       const source = await client.send(new CreateKeyCommand({}));
@@ -94,8 +94,8 @@ describe("Serving KMS over HTTP", () => {
 
       // Then the binary values survive the wire.
       assertIdentical(
-        Buffer.from(decrypted.Plaintext ?? []).toString("utf8"),
-        secret.toString("utf8"),
+        Buffer.from(decrypted.Plaintext ?? []).toString("hex"),
+        secret.toString("hex"),
       );
       assertIdentical(decrypted.KeyId, destination.KeyMetadata?.Arn);
 

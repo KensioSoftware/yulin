@@ -72,6 +72,7 @@ export interface SimListKeysCommand {
 
 export interface SimListKeysCommandInput {
   readonly Limit?: number | undefined;
+  readonly Marker?: string | undefined;
 }
 
 export interface SimListKeysCommandEntry {
@@ -82,6 +83,7 @@ export interface SimListKeysCommandEntry {
 export interface SimListKeysCommandOutput {
   readonly Keys?: readonly SimListKeysCommandEntry[] | undefined;
   readonly Truncated?: boolean | undefined;
+  readonly NextMarker?: string | undefined;
   readonly $metadata: SimResponseMetadata;
 }
 
@@ -195,5 +197,23 @@ export interface SimCancelKeyDeletionCommandInput {
 
 export interface SimCancelKeyDeletionCommandOutput {
   readonly KeyId?: string | undefined;
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
+ * Minimal structural sim KMS UpdateKeyDescription command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/kms/command/UpdateKeyDescriptionCommand/
+ */
+export interface SimUpdateKeyDescriptionCommand {
+  readonly input: SimUpdateKeyDescriptionCommandInput;
+}
+
+export interface SimUpdateKeyDescriptionCommandInput {
+  readonly KeyId?: string | undefined;
+  readonly Description?: string | undefined;
+}
+
+export interface SimUpdateKeyDescriptionCommandOutput {
   readonly $metadata: SimResponseMetadata;
 }

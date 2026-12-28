@@ -45,6 +45,17 @@ export class SimKmsKeyStore {
   }
 
   /**
+   * Take a key away for good, and every alias pointing at it.
+   */
+  remove(key: SimKmsKey): void {
+    this.keys.delete(key.keyId);
+
+    for (const { aliasName } of this.aliasesFor(key.keyId)) {
+      this.removeAlias(aliasName);
+    }
+  }
+
+  /**
    * Resolve a KeyId to the key it names, or refuse.
    */
   require(keyId: string | undefined): SimKmsKey {

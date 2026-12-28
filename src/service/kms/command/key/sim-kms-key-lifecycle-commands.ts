@@ -1,5 +1,8 @@
 import type { SimKmsRequestOptions } from "../sim-kms-request-options.js";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
+import type { BackgroundScheduler } from "../../../../util/background/background.js";
+import type { SimKmsKeyRotationTimer } from "../../key/rotation/sim-kms-key-rotation-timer.js";
+import { SimKmsKeyExpiry } from "../../key/sim-kms-key-expiry.js";
 import type { SimKmsKeyStore } from "../../key/sim-kms-key-store.js";
 import { SimKmsPendingWindow } from "./sim-kms-pending-window.js";
 import type { SimKmsAuthorizer } from "../authorize/sim-kms-authorizer.js";
@@ -17,7 +20,8 @@ import type {
 interface SimKmsKeyLifecycleCommandsProperties {
   readonly keys: SimKmsKeyStore;
   readonly authorizer: SimKmsAuthorizer;
-  readonly clock: SimClock;
+  readonly background: BackgroundScheduler;
+  readonly rotationTimer: SimKmsKeyRotationTimer;
 }
 
 /**
@@ -31,15 +35,19 @@ export class SimKmsKeyLifecycleCommands {
   private readonly keys: SimKmsKeyStore;
   private readonly authorizer: SimKmsAuthorizer;
   private readonly clock: SimClock;
+  private readonly rotationTimer: SimKmsKeyRotationTimer;
+  private readonly expiry: SimKmsKeyExpiry;
 
   constructor(properties: SimKmsKeyLifecycleCommandsProperties) {
     this.keys = properties.keys;
     this.authorizer = properties.authorizer;
-    this.clock = properties.clock;
+    this.clock = properties.background;
+    this.rotationTimer = properties.rotationTimer;
+    this.expiry = new SimKmsKeyExpiry(properties);
   }
 
   /**
-   * Enable a key.
+   * Enable a key. A rotation it missed while it was disabled happens now.
    */
   enable(
     command: SimEnableKeyCommand,
@@ -48,6 +56,7 @@ export class SimKmsKeyLifecycleCommands {
     const key = this.keys.require(command.input.KeyId);
     this.authorizer.authorizeKey("kms:EnableKey", key, options);
     key.enable();
+    this.rotationTimer.catchUp(key);
 
     return { $metadata: {} };
   }
@@ -71,7 +80,7 @@ export class SimKmsKeyLifecycleCommands {
    *
    * The key stays in the store while it is pending deletion, because that is
    * what recoverable means: the key is still there, refusing to be used, until
-   * the window runs out.
+   * the window runs out and takes it.
    */
   scheduleDeletion(
     command: SimScheduleKeyDeletionCommand,
@@ -83,6 +92,7 @@ export class SimKmsKeyLifecycleCommands {
 
     const deletionDate = window.deletionDateFrom(this.clock.now());
     key.scheduleDeletion(deletionDate);
+    this.expiry.scheduleRemoval(key, deletionDate);
 
     return {
       $metadata: {},

@@ -558,6 +558,10 @@ try {
 }
 ```
 
+CloudFront tries the entries of `CacheBehaviors` in the order the Distribution lists them, and uses
+the first whose `PathPattern` matches. A broad pattern listed ahead of a narrower one hides it. The
+default Behavior serves the requests no entry matched.
+
 The Origin domain is resolved for each request. The distribution and Origin service may be created
 in either order.
 
@@ -574,6 +578,33 @@ In-process routing has these limits:
   Origin it has nothing to sign for. A Function URL or an HTTP API route authorizing with `AWS_IAM`
   therefore refuses the request. [Origin access controls](#origin-access-controls) covers the
   Function URL that admits the Distribution and nothing else.
+
+## Allowed methods
+
+A cache Behavior takes `GET` and `HEAD` requests. `AllowedMethods` widens that to one of the two
+other sets CloudFront offers. `GET`, `HEAD` and `OPTIONS` lets a browser's CORS preflight through.
+All seven methods let a form or an API write reach the Origin.
+
+```typescript sim-cloudfront-allowed-methods
+import type { CacheBehavior } from "@aws-sdk/client-cloudfront";
+
+/**
+ * A cache Behavior that lets a write through to its Origin.
+ */
+export const apiBehavior: CacheBehavior = {
+  PathPattern: "/api/*",
+  TargetOriginId: "api-origin",
+  ViewerProtocolPolicy: "https-only",
+  AllowedMethods: {
+    Quantity: 7,
+    Items: ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "POST", "DELETE"],
+  },
+};
+```
+
+A request with any other method is answered with a 403 at the edge. No edge function runs for it and
+the Origin never sees it. The 403 goes through the Distribution's custom error responses, as a 403
+from the Origin does.
 
 ## Custom headers on an Origin
 
@@ -911,6 +942,9 @@ takes. Change the field you want and send the config back.
 An update and a deletion both carry the Distribution's current ETag as `IfMatch`. Every read and
 every update answers with it. A write with no `IfMatch` raises `InvalidIfMatchVersion`. One whose
 ETag has been replaced since raises `PreconditionFailed`.
+
+A disabled Distribution answers every request with a 403. Its custom error responses and edge
+functions have no part in that answer. Enabling the Distribution again brings it back into service.
 
 Once the Distribution is deleted, a request to its CloudFront domain or any of its alternate domain
 names stops resolving to it, and those alternate domain names are free for another Distribution.
@@ -3407,6 +3441,47 @@ test.
 
 An S3 Origin is unaffected. It reads its Bucket through GetObject and builds no request to narrow.
 
+### The headers CloudFront writes
+
+CloudFront adds three headers to every request it sends to a custom Origin, whatever the Behavior's
+policies name:
+
+- `Via` names the Distribution, after any proxy the viewer's request already listed.
+- `X-Amz-Cf-Id` is an ID unique to the request.
+- `X-Forwarded-For` ends with the viewer's address. An `X-Forwarded-For` the viewer sent comes first.
+
+The response carries `Via` and the same `X-Amz-Cf-Id` back to the viewer. A refusal and a custom
+error page carry them too.
+
+A request over HTTP states the viewer's address in `x-sim-aws-source-ip`, and comes from `127.0.0.1`
+without it. CloudFront Functions read that address as `event.viewer.ip` and Lambda@Edge functions
+read it as `clientIp`. A web ACL on the Distribution evaluates the same address.
+
+```http
+GET /search?q=kettle HTTP/1.1
+Host: d111111abcdef8.cloudfront.net
+x-sim-aws-source-ip: 203.0.113.7
+```
+
+CloudFront writes its own `CloudFront-` headers where the cache policy or the origin request policy
+lists them by name. These are generated here:
+
+- `CloudFront-Viewer-Address`, `CloudFront-Viewer-Http-Version` and `CloudFront-Forwarded-Proto`
+- `CloudFront-Is-Desktop-Viewer`, `CloudFront-Is-Mobile-Viewer`, `CloudFront-Is-Tablet-Viewer` and
+  `CloudFront-Is-SmartTV-Viewer`
+- `CloudFront-Is-Android-Viewer` and `CloudFront-Is-IOS-Viewer`
+
+A header listed in a cache policy is part of the cache key. A phone and a desktop browser then get
+separate entries under a policy naming `CloudFront-Is-Mobile-Viewer`.
+
+The location headers need a database of addresses that Yulin does not have. A test states the
+location by sending the header itself (`CloudFront-Viewer-Country: GB`), and it travels to the Origin
+where a policy names it.
+
+A Lambda Function URL and an API Gateway API replace `X-Forwarded-For` with the address of the
+simulated caller, and a function behind one reads `127.0.0.1` there. `CloudFront-Viewer-Address`
+reaches the function unchanged.
+
 ### Managed origin request policies
 
 CloudFront's eight managed policies are here from the start, under the IDs AWS publishes, and a
@@ -3776,6 +3851,8 @@ A CloudFormation template is the only way to make one. There is no `CreateOrigin
 command here.
 
 #### Posting to a Function URL Origin
+
+The Behavior has to allow the method first (see [Allowed methods](#allowed-methods)).
 
 A POST or PUT through an origin access control has to carry the SHA-256 of its body in an
 `x-amz-content-sha256` header. CloudFront streams the viewer's body on to the Origin without
@@ -4156,7 +4233,9 @@ Sim CloudFront currently supports:
 - Custom Origins reaching sim HTTP APIs and sim Lambda Function URLs in process
 - `CustomHeaders` and `OriginCustomHeaders` on an Origin, for an origin that admits only CloudFront
 - CloudFront Distribution hostnames such as `distro123.cloudfront.net`
-- Default cache Behavior and path-based cache Behaviors
+- Default cache Behavior and path-based cache Behaviors, matched in the order they are listed
+- `AllowedMethods` on a cache Behavior, refusing any other method with a 403
+- `Via`, `X-Amz-Cf-Id` and `X-Forwarded-For`, and the `CloudFront-` headers a policy names
 - `DefaultRootObject` and `CustomErrorResponses`, for static sites and single-page apps
 - `viewer-request` and `viewer-response` CloudFront Functions, including async ones
 - Lambda@Edge functions at all four events, through `LambdaFunctionAssociations`
@@ -4295,8 +4374,6 @@ Where sim CloudFront knowingly behaves differently from AWS:
 - **Key listing is unpaginated.** `ListKeysCommand` and `ListKeyValueStoresCommand` answer with
   everything and never set a `NextToken` or `NextMarker`, leaving a test with no paging loop to
   exercise.
-- **A disabled Distribution still serves requests.** Real CloudFront answers a disabled Distribution
-  with a 403. Only deleting a Distribution stops it serving here.
 - **A response headers policy name is unique, and that is the whole of the checking.** A second
   policy claiming a name is refused with `ResponseHeadersPolicyAlreadyExists`, as CloudFront refuses
   one. The header names and values themselves are stored as written.
@@ -4309,6 +4386,18 @@ Where sim CloudFront knowingly behaves differently from AWS:
 - **Origin requests use the Origin's `Host` header.** Real CloudFront can forward the viewer's value
   when a policy includes it. Yulin always sends the Origin domain because the request must reach the
   simulated service named by the URL.
-- **CloudFront-generated headers are absent.** Yulin omits `X-Amz-Cf-Id`, `Via`,
-  `X-Forwarded-For` and the `CloudFront-Viewer-*` family. It generates `Host`, `User-Agent` and a
-  normalized `Accept-Encoding` value.
+- **The location, TLS and fingerprint headers are absent.** `CloudFront-Viewer-Country` and the rest
+  of the location family, `CloudFront-Viewer-ASN`, `CloudFront-Viewer-TLS` and the JA3 and JA4
+  fingerprints are never generated. One the request already carries is passed on where a policy names
+  it. Real CloudFront replaces the viewer's value with its own.
+- **The device headers follow inferred rules.** AWS does not publish how CloudFront reads a
+  `User-Agent`. The platform names browsers write decide it here. A tablet is reported as a tablet
+  alone, where real CloudFront can report a device as more than one kind.
+- **Every viewer connects from port 49152 over HTTP/1.1.** `CloudFront-Viewer-Address` and
+  `CloudFront-Viewer-Http-Version` always say so.
+- **`ViewerProtocolPolicy` is recorded and never enforced.** A plain HTTP request to an `https-only`
+  or `redirect-to-https` Behavior is served. Sim AWS on localhost speaks plain HTTP, and
+  `CloudFront-Forwarded-Proto` says `https` for a localhost request to such a Behavior.
+- **The refusal pages are approximations.** AWS documents the 403 a disabled Distribution and a
+  refused method get, and leaves the body of each undocumented. Sending a refused method through the
+  custom error responses is inferred from how CloudFront treats its other 403s.

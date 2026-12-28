@@ -11,13 +11,7 @@ import type { SimCreateEventSourceMappingCommandInput } from "./event-source-map
  * would not have.
  */
 const unsimulatedInputs: ReadonlyMap<string, string> = new Map([
-  ["ScalingConfig", "polling concurrency is not simulated"],
   ["ProvisionedPollerConfig", "polling concurrency is not simulated"],
-  [
-    "ParallelizationFactor",
-    "polling concurrency is not simulated, so each shard of a stream is read " +
-      "by one reader",
-  ],
   ["TumblingWindowInSeconds", "tumbling windows are not simulated"],
   [
     "SourceAccessConfigurations",

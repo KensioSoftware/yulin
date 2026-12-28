@@ -34,6 +34,10 @@ describe("Lambda errors from zip code", () => {
       "passes to its callback",
       "(event, context, done) => { done(new TypeError(message)); }",
     ],
+    [
+      "throws before returning a promise",
+      "() => { throw new TypeError(message); }",
+    ],
   ])("reports the type and stack of an error it %s", async (_how, handler) => {
     // Given zip code failing with a typed error, in a sandbox whose error
     // constructors are its own.

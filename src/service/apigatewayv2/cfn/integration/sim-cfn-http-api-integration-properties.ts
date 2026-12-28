@@ -1,5 +1,6 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
+import { SimApiGatewayV2Unsimulated } from "../../error/sim-api-gateway-v2.error.js";
 import type { SimCreateIntegrationCommandInput } from "../../command/integration/integration.command.js";
 import { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-property-parser.js";
 
@@ -7,9 +8,8 @@ import { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-prop
  * The AWS::ApiGatewayV2::Integration properties this simulation deploys.
  *
  * `IntegrationMethod`, `ParameterMapping`, `TimeoutInMillis`, `CredentialsArn`
- * and the rest are left out, so a template carrying one is refused by name.
- * Each of them changes what the integration does with a request, and none of
- * them is modelled.
+ * and the rest are left out. A template carrying one has it recorded, and the
+ * integration is created without it.
  */
 const simulatedProperties = [
   "ApiId",
@@ -63,8 +63,14 @@ export class SimCfnHttpApiIntegrationProperties {
    * is refused by CreateIntegration with the reason it is refused rather than
    * as a shape complaint here. That includes the two URI forms a template may
    * write, which the integration model reads.
+   *
+   * An `IntegrationSubtype` is the exception. It makes the integration one that
+   * calls an AWS service, and an integration created without it would be a
+   * Lambda one naming no function.
    */
   createIntegrationInput(): SimCreateIntegrationCommandInput {
+    this.requireNoSubtype();
+
     return {
       ApiId: this.apiId(),
       IntegrationType: this.propertyParser.optionalString(
@@ -88,5 +94,20 @@ export class SimCfnHttpApiIntegrationProperties {
         "Description",
       ),
     };
+  }
+
+  private requireNoSubtype(): void {
+    const subtype = this.propertyParser.optionalString(
+      this.resource,
+      this.properties["IntegrationSubtype"],
+      "IntegrationSubtype",
+    );
+
+    if (subtype !== undefined) {
+      throw new SimApiGatewayV2Unsimulated(
+        `IntegrationSubtype ${subtype} calls an AWS service, and only a ` +
+          `Lambda proxy integration is simulated`,
+      );
+    }
   }
 }

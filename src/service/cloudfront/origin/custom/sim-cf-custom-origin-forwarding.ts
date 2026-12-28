@@ -14,7 +14,8 @@ const cloudFrontUserAgent = "Amazon CloudFront";
  * Some describe the body travelling with the request, and an Origin that lost
  * them would read the wrong bytes. The conditional ones ask the Origin for a
  * 304. A viewer can send them, and CloudFront writes its own to revalidate an
- * object that has expired.
+ * object that has expired. The others are the ones CloudFront writes on every
+ * request itself.
  */
 const alwaysForwardedHeaders = new Set([
   "content-length",
@@ -22,6 +23,9 @@ const alwaysForwardedHeaders = new Set([
   "if-modified-since",
   "if-none-match",
   "transfer-encoding",
+  "via",
+  "x-amz-cf-id",
+  "x-forwarded-for",
 ]);
 
 /**

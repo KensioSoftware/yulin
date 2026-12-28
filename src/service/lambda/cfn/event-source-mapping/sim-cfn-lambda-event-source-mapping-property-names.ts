@@ -20,6 +20,8 @@ export const simulatedPropertyNames: ReadonlySet<string> = new Set([
   "MaximumRetryAttempts",
   "BisectBatchOnFunctionError",
   "DestinationConfig",
+  "ParallelizationFactor",
+  "ScalingConfig",
   "StartingPosition",
   "StartingPositionTimestamp",
 ]);
@@ -52,14 +54,8 @@ export const unsimulatedPropertyReasons: ReadonlyMap<string, string> = new Map([
     "filter criteria are simulated in plaintext, and encrypting them is not",
   ],
   ["MetricsConfig", "the mapping publishes no CloudWatch metrics"],
-  [
-    "ParallelizationFactor",
-    "polling concurrency is not simulated, and each shard of a stream is read " +
-      "by one reader",
-  ],
   ["ProvisionedPollerConfig", "polling concurrency is not simulated"],
   ["Queues", absentEventSource],
-  ["ScalingConfig", "polling concurrency is not simulated"],
   ["SelfManagedEventSource", absentEventSource],
   ["SelfManagedKafkaEventSourceConfig", absentEventSource],
   [

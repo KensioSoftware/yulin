@@ -175,14 +175,14 @@ describe("CloudFront DeleteDistributionCommand", () => {
   });
 
   it("stops a request to the Distribution domain resolving to it", async () => {
-    // Given a disabled Distribution still answering on its CloudFront domain.
+    // Given a disabled Distribution, which refuses a request to its domain.
     const distro = await givenDistribution();
     await disable(distro);
     const cloudFrontDomain = `${distro.distributionId.toLowerCase()}.cloudfront.net`;
 
     assertResponseStatus(
       await requestDistribution(distro, cloudFrontDomain),
-      200,
+      403,
     );
 
     // When the Distribution is deleted.
@@ -207,7 +207,7 @@ describe("CloudFront DeleteDistributionCommand", () => {
 
     assertResponseStatus(
       await requestDistribution(distro, "cdn.deletable.test"),
-      200,
+      403,
     );
 
     // When the Distribution is deleted.

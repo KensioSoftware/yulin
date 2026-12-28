@@ -57,6 +57,10 @@ describe("A sim Cognito pool with a hosted domain", () => {
         "http://myapp-login.auth.eu-west-2.sim-aws.localhost/oauth2/authorize",
       token_endpoint:
         "http://myapp-login.auth.eu-west-2.sim-aws.localhost/oauth2/token",
+      userinfo_endpoint:
+        "http://myapp-login.auth.eu-west-2.sim-aws.localhost/oauth2/userInfo",
+      revocation_endpoint:
+        "http://myapp-login.auth.eu-west-2.sim-aws.localhost/oauth2/revoke",
       end_session_endpoint:
         "http://myapp-login.auth.eu-west-2.sim-aws.localhost/logout",
     });

@@ -10,6 +10,8 @@ export interface SimCognitoOpenIdConfigurationDocument {
   readonly jwks_uri: string;
   readonly authorization_endpoint?: string | undefined;
   readonly token_endpoint?: string | undefined;
+  readonly userinfo_endpoint?: string | undefined;
+  readonly revocation_endpoint?: string | undefined;
   readonly end_session_endpoint?: string | undefined;
   readonly id_token_signing_alg_values_supported: readonly string[];
   readonly response_types_supported: readonly string[];
@@ -32,10 +34,6 @@ export interface SimCognitoOpenIdConfigurationDocument {
  * until then, because until then they do not exist. They name the domain's own
  * local hostname for the same reason the issuer names the local one: a client
  * that discovers an endpoint has to be able to reach it.
- *
- * No `userinfo_endpoint` is published, because that endpoint is not
- * simulated. A client discovering nothing there fails rather than calling an
- * endpoint that would not answer.
  */
 export class SimCognitoOpenIdConfiguration {
   /**
@@ -83,6 +81,8 @@ export class SimCognitoOpenIdConfiguration {
     return {
       authorization_endpoint: `${domainUrl.origin}/oauth2/authorize`,
       token_endpoint: `${domainUrl.origin}/oauth2/token`,
+      userinfo_endpoint: `${domainUrl.origin}/oauth2/userInfo`,
+      revocation_endpoint: `${domainUrl.origin}/oauth2/revoke`,
       end_session_endpoint: `${domainUrl.origin}/logout`,
     };
   }

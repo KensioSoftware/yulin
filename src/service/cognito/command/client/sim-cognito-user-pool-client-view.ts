@@ -38,6 +38,7 @@ export class SimCognitoUserPoolClientView {
       RefreshTokenValidity: tokenValidity.refreshToken.validity,
       AuthSessionValidity: client.authSessionValidity.minutes,
       RefreshTokenRotation: client.refreshTokenRotation.toOutput(),
+      EnableTokenRevocation: client.revokesTokens,
       TokenValidityUnits: tokenValidity.unitsOutput(),
       CreationDate: client.creationDate,
       LastModifiedDate: client.lastModifiedDate,

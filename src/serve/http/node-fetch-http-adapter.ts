@@ -3,6 +3,8 @@ import type {
   OutgoingHttpHeaders,
   ServerResponse,
 } from "node:http";
+import { pipeline } from "node:stream/promises";
+
 import { assertDefined } from "../../util/type-guard/defined.js";
 
 /**
@@ -27,6 +29,10 @@ export class NodeFetchHttpAdapter {
 
   /**
    * Send a Fetch API Response through a Node HTTP response.
+   *
+   * The body is sent as it becomes available, and a streamed one reaches the
+   * client chunk by chunk. A body that fails part way through closes the
+   * connection, since its status has already been sent.
    */
   async sendFetchResponse(
     nodeResponse: ServerResponse,
@@ -39,8 +45,7 @@ export class NodeFetchHttpAdapter {
       return;
     }
 
-    const body = Buffer.from(await response.arrayBuffer());
-    nodeResponse.end(body);
+    await pipeline(response.body, nodeResponse);
   }
 
   /**

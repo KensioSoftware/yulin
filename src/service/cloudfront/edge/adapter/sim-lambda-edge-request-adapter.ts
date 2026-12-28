@@ -1,16 +1,9 @@
 import { simAwsRequestHostname } from "../../../../serve/http/url/sim-aws-request-hostname.js";
 import type { LambdaAtEdge } from "../../typings/lambda-at-edge.namespace.js";
-import { edgeRequestBody, replacementBody } from "./sim-lambda-edge-body.js";
+import { edgeRequestBody } from "./sim-lambda-edge-body.js";
+import { continuedRequest } from "./sim-lambda-edge-continued-request.js";
 import { edgeOriginDomainName } from "./sim-lambda-edge-origin.js";
-import { fromEdgeHeaders, toEdgeHeaders } from "./sim-lambda-edge-headers.js";
-
-/**
- * The client IP a simulated edge function is told the request came from.
- *
- * Everything reaching the simulator arrives in process, so there is no viewer
- * address to report. The CloudFront Functions adapter reports the same one.
- */
-const simEdgeClientIp = "127.0.0.1";
+import { toEdgeHeaders } from "./sim-lambda-edge-headers.js";
 
 /**
  * Converts a Fetch API Request into the Lambda@Edge request shape, and a
@@ -28,14 +21,15 @@ export class SimLambdaEdgeRequestAdapter {
   async toEdgeRequest(
     request: Request,
     includeBody: boolean,
+    clientIp: string,
   ): Promise<LambdaAtEdge.Request> {
-    const url = new URL(request.url);
+    const { pathname, search } = new URL(request.url);
 
     return {
-      clientIp: simEdgeClientIp,
+      clientIp,
       method: request.method,
-      uri: url.pathname,
-      querystring: url.search.replace(/^\?/u, ""),
+      uri: pathname,
+      querystring: search.slice(1),
       headers: this.viewerEdgeHeaders(request),
       ...(includeBody && { body: await edgeRequestBody(request) }),
     };
@@ -53,8 +47,13 @@ export class SimLambdaEdgeRequestAdapter {
     request: Request,
     includeBody: boolean,
     origin: LambdaAtEdge.Origin,
+    clientIp: string,
   ): Promise<LambdaAtEdge.OriginRequest> {
-    const edgeRequest = await this.toEdgeRequest(request, includeBody);
+    const edgeRequest = await this.toEdgeRequest(
+      request,
+      includeBody,
+      clientIp,
+    );
 
     return {
       ...edgeRequest,
@@ -73,30 +72,7 @@ export class SimLambdaEdgeRequestAdapter {
     edgeRequest: LambdaAtEdge.Request,
     originalRequest: Request,
   ): Request {
-    const url = new URL(originalRequest.url);
-    url.pathname = edgeRequest.uri;
-    url.search = edgeRequest.querystring;
-
-    const headers = fromEdgeHeaders(edgeRequest.headers);
-    restoreViewerHost(headers, originalRequest);
-
-    // A replaced body is a different length from the one the viewer sent, and
-    // `Content-Length` is read-only to the handler, so the header it hands
-    // back still describes the old body. Real CloudFront works the new length
-    // out for itself, and dropping the header leaves the transport to do the
-    // same.
-    if (edgeRequest.body?.action === "replace") {
-      headers.delete("content-length");
-    }
-
-    return new Request(url, {
-      method: edgeRequest.method,
-      headers,
-      body: replacementBody(edgeRequest, originalRequest),
-      duplex: "half",
-      redirect: originalRequest.redirect,
-      signal: originalRequest.signal,
-    });
+    return continuedRequest(edgeRequest, originalRequest);
   }
 
   /**
@@ -113,22 +89,4 @@ export class SimLambdaEdgeRequestAdapter {
 
     return headers;
   }
-}
-
-/**
- * Restore the host the request arrived with.
- *
- * `Host` is read-only in a viewer-request event, so a host a handler wrote is
- * discarded. That also keeps the Yulin-local host on the request continuing to
- * the origin, which is the name the rest of the simulation resolves.
- */
-function restoreViewerHost(headers: Headers, originalRequest: Request): void {
-  const viewerHost = originalRequest.headers.get("host");
-
-  if (viewerHost === null) {
-    headers.delete("host");
-    return;
-  }
-
-  headers.set("host", viewerHost);
 }

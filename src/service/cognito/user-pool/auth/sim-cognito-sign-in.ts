@@ -2,6 +2,7 @@ import {
   SimCognitoNotAuthorizedException,
   SimCognitoPasswordResetRequiredException,
   SimCognitoUserNotConfirmedException,
+  SimCognitoUserNotFoundException,
 } from "../../error/sim-cognito.error.js";
 import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
 import type { SimCognitoUserPool } from "../sim-cognito-user-pool.js";
@@ -21,21 +22,32 @@ export function requireSimCognitoSignInUser(
   client: SimCognitoUserPoolClient,
   username: string,
 ): SimCognitoUser {
-  const named = requireSimCognitoUsername(username);
+  const user = pool.findUser(requireSimCognitoUsername(username));
 
-  if (!client.preventUserExistenceErrors.hidesUserExistence) {
-    return pool.requireUser(named);
+  // The Cognito API reference takes a sub where an operation has a Username
+  // input, and says nothing about one in the parameters of a sign-in.
+  if (user?.sub === username && user.username !== username) {
+    return refuseUnknownUser(client, username);
   }
 
-  const user = pool.findUser(named);
-
   if (user === undefined) {
+    return refuseUnknownUser(client, username);
+  }
+
+  return user;
+}
+
+function refuseUnknownUser(
+  client: SimCognitoUserPoolClient,
+  username: string,
+): never {
+  if (client.preventUserExistenceErrors.hidesUserExistence) {
     throw new SimCognitoNotAuthorizedException(
       "Incorrect username or password.",
     );
   }
 
-  return user;
+  throw new SimCognitoUserNotFoundException(`User ${username} does not exist.`);
 }
 
 /**
@@ -89,16 +101,42 @@ export function requireSimCognitoPasswordSet(user: SimCognitoUser): void {
  * `TemporaryPassword` has no password at all, so nothing matches: real Cognito
  * generates one and sends it to the user, and nothing here delivers a message
  * for the user to read it from.
+ *
+ * A temporary password stops working once the pool's
+ * `TemporaryPasswordValidityDays` have passed. The right password is what
+ * reports that, so a wrong one still says no more than it did.
  */
 export function requireSimCognitoSignIn(
+  pool: SimCognitoUserPool,
   user: SimCognitoUser,
   password: string,
 ): void {
   requireSimCognitoEnabled(user);
 
-  if (!user.hasPassword(password)) {
+  if (!user.password.matches(password)) {
     throw new SimCognitoNotAuthorizedException(
       "Incorrect username or password.",
+    );
+  }
+
+  requireSimCognitoPasswordInDate(pool, user);
+}
+
+/**
+ * Refuse a temporary password the pool's policy has let expire.
+ */
+export function requireSimCognitoPasswordInDate(
+  pool: SimCognitoUserPool,
+  user: SimCognitoUser,
+): void {
+  if (
+    user.status.mustChangePassword &&
+    user.hasPasswordOlderThan(
+      pool.settings.passwordPolicy.temporaryPasswordValidityDays,
+    )
+  ) {
+    throw new SimCognitoNotAuthorizedException(
+      "Temporary password has expired and must be reset by an administrator.",
     );
   }
 }

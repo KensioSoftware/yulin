@@ -139,14 +139,22 @@ console.log(read.UserAttributes?.find((each) => each.Name === "sub")?.Value);
 A password set without `Permanent: true` is temporary, and leaves the user in
 `FORCE_CHANGE_PASSWORD` again.
 
-A user's `sub` is a generated UUID and differs from the username. Yulin's admin operations accept
-the username only. Cognito also accepts a `sub` for some operations, which Yulin reports as an
-unsupported lookup.
+A user's `sub` is a generated UUID and differs from the username. An admin operation takes either
+one as its `Username`.
 
 Attributes come back under `Attributes` from `AdminCreateUser` and `ListUsers`, and under
 `UserAttributes` from `AdminGetUser`, as the real API names them.
 
-`AdminUpdateUserAttributes` changes the attributes it names and leaves the rest alone.
+A temporary password lasts for the pool's `TemporaryPasswordValidityDays`, seven days by default.
+After that, a sign-in with it is refused with `NotAuthorizedException` until `AdminSetUserPassword`
+sets another. Advance the simulated clock to test it.
+
+`AdminUpdateUserAttributes` changes the attributes it names and leaves the rest alone. A blank value
+deletes the attribute, and so does `AdminDeleteUserAttributes`. A changed `email` or `phone_number`
+is verified as it is for
+[a user changing its own](#changing-an-email-address-or-phone-number). An administrator who also
+sets `email_verified` to `true` skips the code.
+
 `AdminDisableUser` sets `Enabled` to `false` without changing the user's status, and
 `AdminEnableUser` sets it back.
 
@@ -591,7 +599,7 @@ calls a code it will no longer take. The new password is held to the pool's pass
 `InvalidPasswordException` (the same refusal `AdminSetUserPassword` gives).
 
 Asking twice issues a second code and the first one stops working, the way `ResendConfirmationCode`
-replaces a sign-up code.
+replaces a sign-up code. A reset code lasts an hour and a sign-up code lasts 24.
 
 `ForgotPassword` sends its code to an attribute the pool verifies automatically, preferring `email`
 over `phone_number`. A user the pool can reach at neither is refused with
@@ -618,14 +626,137 @@ code, under the `ForgotPassword` occasion.
 A federated user has no password in the pool, and both the user's own reset and the administrator's
 are refused for one.
 
+## A signed-in user changing its account
+
+A settings page works with the access token of the signed-in user. The token has to carry the
+`aws.cognito.signin.user.admin` scope, and no IAM policy is evaluated.
+
+- `UpdateUserAttributes` and `DeleteUserAttributes` change the user's attributes.
+- `GetUserAttributeVerificationCode` and `VerifyUserAttribute` verify an `email` or `phone_number`.
+- `ChangePassword` replaces the password. It needs the current one as `PreviousPassword`, and the
+  tokens the user already holds go on working.
+- `DeleteUser` deletes the user and its tokens.
+
+### Changing an email address or phone number
+
+A new `email` or `phone_number` starts unverified. A pool with that attribute in its
+`AutoVerifiedAttributes` sends a code to the new value at once, and `UpdateUserAttributes` reports
+where it went in `CodeDeliveryDetailsList`. A test reads the code from `attributeVerificationCode`
+on the pool.
+
+`UserAttributeUpdateSettings` keeps the original value in use until the new one is verified. CDK
+sets it with `keepOriginal`.
+
+```typescript sim-cognito-change-email
+/**
+ * A signed-in user changing its email address and verifying the new one.
+ */
+
+import {
+  AdminCreateUserCommand,
+  AdminSetUserPasswordCommand,
+  CreateUserPoolClientCommand,
+  CreateUserPoolCommand,
+  GetUserCommand,
+  InitiateAuthCommand,
+  UpdateUserAttributesCommand,
+  VerifyUserAttributeCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const cognito = simAws.cognitoIdentityProvider();
+
+const created = await cognito.createUserPool(
+  new CreateUserPoolCommand({
+    PoolName: "myapp-users",
+    AutoVerifiedAttributes: ["email"],
+    UserAttributeUpdateSettings: {
+      AttributesRequireVerificationBeforeUpdate: ["email"],
+    },
+  }),
+);
+const userPoolId = created.UserPool!.Id!;
+const client = await cognito.createUserPoolClient(
+  new CreateUserPoolClientCommand({
+    UserPoolId: userPoolId,
+    ClientName: "web",
+    ExplicitAuthFlows: ["ALLOW_USER_PASSWORD_AUTH"],
+  }),
+);
+
+await cognito.adminCreateUser(
+  new AdminCreateUserCommand({
+    UserPoolId: userPoolId,
+    Username: "alice",
+    UserAttributes: [
+      { Name: "email", Value: "alice@example.com" },
+      { Name: "email_verified", Value: "true" },
+    ],
+  }),
+);
+await cognito.adminSetUserPassword(
+  new AdminSetUserPasswordCommand({
+    UserPoolId: userPoolId,
+    Username: "alice",
+    Password: "Sup3rSecret!",
+    Permanent: true,
+  }),
+);
+
+const signedIn = await cognito.initiateAuth(
+  new InitiateAuthCommand({
+    ClientId: client.UserPoolClient!.ClientId!,
+    AuthFlow: "USER_PASSWORD_AUTH",
+    AuthParameters: { USERNAME: "alice", PASSWORD: "Sup3rSecret!" },
+  }),
+);
+const accessToken = signedIn.AuthenticationResult!.AccessToken!;
+
+async function currentEmail(): Promise<string | undefined> {
+  const user = await cognito.getUser(
+    new GetUserCommand({ AccessToken: accessToken }),
+  );
+
+  return user.UserAttributes?.find((each) => each.Name === "email")?.Value;
+}
+
+const updated = await cognito.updateUserAttributes(
+  new UpdateUserAttributesCommand({
+    AccessToken: accessToken,
+    UserAttributes: [{ Name: "email", Value: "alice@example.org" }],
+  }),
+);
+
+console.log(updated.CodeDeliveryDetailsList?.[0]?.AttributeName); // "email"
+console.log(await currentEmail()); // "alice@example.com"
+
+await cognito.verifyUserAttribute(
+  new VerifyUserAttributeCommand({
+    AccessToken: accessToken,
+    AttributeName: "email",
+    Code: cognito
+      .userPool(userPoolId)
+      .attributeVerificationCode("alice", "email"),
+  }),
+);
+
+console.log(await currentEmail()); // "alice@example.org"
+```
+
+A code lasts 24 hours of simulated time. An expired or spent one is refused with
+`ExpiredCodeException` and a wrong one with `CodeMismatchException`. A user that writes its own
+`email_verified` or `phone_number_verified` is refused with `NotAuthorizedException`.
+
 ## Messages a pool would have sent
 
 The pool records outgoing email and text messages in `sentMessages`. Each entry contains the
 recipient, medium, subject, body and message type.
 
-A message is recorded on five occasions. Those are a `SignUp`, a `ResendConfirmationCode`, an
-`AdminCreateUser` that did not ask for `MessageAction: SUPPRESS`, an MFA code sent by text message,
-and a password reset the user or an administrator started. The verification wording is the pool's
+A message is recorded for a `SignUp`, a `ResendConfirmationCode`, an `AdminCreateUser` that did not
+ask for `MessageAction: SUPPRESS`, an MFA code sent by text message, a password reset the user or an
+administrator started, and a code that verifies an `email` or `phone_number`. The verification wording is the pool's
 own, and `{####}` is replaced with the code the user was issued. A sign-up a `PreSignUp`
 handler auto-confirmed records none. That user has no code to answer with, and real Cognito sends it
 nothing.
@@ -830,7 +961,8 @@ one occasion does for the others. A handler that throws fails the request with
 the message is recorded. A `response` of any other type than an object, or a message in it of any
 other type than a string, fails with `InvalidLambdaResponseException`.
 
-`ClientMetadata` on `SignUp`, `ResendConfirmationCode` and `AdminCreateUser` reaches the handler as
+`ClientMetadata` on `SignUp`, `ResendConfirmationCode`, `AdminCreateUser`, `UpdateUserAttributes`,
+`AdminUpdateUserAttributes` and `GetUserAttributeVerificationCode` reaches the handler as
 `request.clientMetadata`.
 
 ### Reading the messages over HTTP
@@ -1467,8 +1599,7 @@ console.log(signedIn.AuthenticationResult?.IdToken?.split(".").length); // 3
 ```
 
 Name a `TemporaryPassword` on `AdminCreateUser` when the test means to sign the user in. Real
-Cognito generates one and emails it, and nothing here delivers a message. A user created without one
-has no password that works.
+Cognito generates one and emails it. A user created without one here has no password that works.
 
 The new password is checked against the pool's policy and confirms the user, which signs in normally
 from then on. A session is single use and lasts three minutes of simulated time, so a replayed one
@@ -1787,6 +1918,102 @@ try {
   console.log(error instanceof SimCognitoNotAuthorizedException); // true
 }
 ```
+
+`AdminDisableUser` ends a user's sessions too. Enabling the user again leaves its old tokens
+revoked.
+
+### Ending one session
+
+`RevokeToken` ends the session a refresh token belongs to and leaves the user's other sessions
+alone. The access tokens issued with that refresh token, or renewed from it, stop working as well.
+The request names the app client the token was issued to, with its `ClientSecret` where it has one.
+
+```typescript sim-cognito-revoke-token
+/**
+ * Signing a user out of one session and leaving another alone.
+ */
+
+import {
+  AdminCreateUserCommand,
+  AdminSetUserPasswordCommand,
+  type AuthenticationResultType,
+  CreateUserPoolClientCommand,
+  CreateUserPoolCommand,
+  GetUserCommand,
+  InitiateAuthCommand,
+  RevokeTokenCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const cognito = simAws.cognitoIdentityProvider();
+
+const pool = await cognito.createUserPool(
+  new CreateUserPoolCommand({ PoolName: "myapp-users" }),
+);
+const userPoolId = pool.UserPool!.Id!;
+
+const appClient = await cognito.createUserPoolClient(
+  new CreateUserPoolClientCommand({
+    UserPoolId: userPoolId,
+    ClientName: "web",
+    ExplicitAuthFlows: ["ALLOW_USER_PASSWORD_AUTH"],
+  }),
+);
+const clientId = appClient.UserPoolClient!.ClientId!;
+
+await cognito.adminCreateUser(
+  new AdminCreateUserCommand({ UserPoolId: userPoolId, Username: "alice" }),
+);
+await cognito.adminSetUserPassword(
+  new AdminSetUserPasswordCommand({
+    UserPoolId: userPoolId,
+    Username: "alice",
+    Password: "Sup3rSecret!",
+    Permanent: true,
+  }),
+);
+
+async function signIn(): Promise<AuthenticationResultType> {
+  const signedIn = await cognito.initiateAuth(
+    new InitiateAuthCommand({
+      ClientId: clientId,
+      AuthFlow: "USER_PASSWORD_AUTH",
+      AuthParameters: { USERNAME: "alice", PASSWORD: "Sup3rSecret!" },
+    }),
+  );
+
+  return signedIn.AuthenticationResult!;
+}
+
+const phone = await signIn();
+const laptop = await signIn();
+
+await cognito.revokeToken(
+  new RevokeTokenCommand({ ClientId: clientId, Token: phone.RefreshToken! }),
+);
+
+try {
+  await cognito.getUser(
+    new GetUserCommand({ AccessToken: phone.AccessToken! }),
+  );
+} catch (error) {
+  console.log((error as Error).message); // "Access Token has been revoked."
+}
+
+const user = await cognito.getUser(
+  new GetUserCommand({ AccessToken: laptop.AccessToken! }),
+);
+
+console.log(user.Username); // "alice"
+```
+
+Every token of a session carries the same `origin_jti` claim, and each has a `jti` of its own. An
+app client created with `EnableTokenRevocation: false` issues tokens with neither, and `RevokeToken`
+refuses it with `UnsupportedOperationException`.
+
+A pool with a domain serves the same thing at `POST /oauth2/revoke`.
 
 ## Signing in through a hosted domain
 
@@ -2510,6 +2737,16 @@ Three parts of the real behaviour are modelled with it.
 A user disabled since the session started is refused the way every other sign-in refuses one, and a
 user deleted since then leaves the session with nobody to sign in, so the form answers instead.
 Attribute and password changes go by without disturbing it.
+
+### Reading the signed-in user
+
+`GET /oauth2/userInfo` returns the attributes of the user an access token was issued to. The token
+goes in an `Authorization: Bearer` header and has to carry the `openid` scope. A token from an API
+sign-in has no such scope and gets a 401.
+
+`openid` alone returns every attribute. Adding `email`, `phone` or `profile` narrows the answer to
+the attributes of the scopes that were granted. `profile` includes the pool's custom attributes. The
+user's `sub` and `username` are always there.
 
 ### Signing out
 
@@ -5212,9 +5449,16 @@ Sim Cognito currently supports:
 - `CreateUserPoolClientCommand`, `DescribeUserPoolClientCommand`, `UpdateUserPoolClientCommand`,
   `DeleteUserPoolClientCommand` and `ListUserPoolClientsCommand`
 - `AdminCreateUserCommand`, `AdminGetUserCommand`, `AdminDeleteUserCommand`,
-  `AdminSetUserPasswordCommand`, `AdminUpdateUserAttributesCommand`, `AdminDisableUserCommand`,
-  `AdminEnableUserCommand` and `ListUsersCommand`, and `GetUserCommand`, the signed-in user reading
-  itself
+  `AdminSetUserPasswordCommand`, `AdminUpdateUserAttributesCommand`,
+  `AdminDeleteUserAttributesCommand`, `AdminDisableUserCommand`, `AdminEnableUserCommand` and
+  `ListUsersCommand`
+- `GetUserCommand`, `UpdateUserAttributesCommand`, `DeleteUserAttributesCommand`,
+  `GetUserAttributeVerificationCodeCommand`, `VerifyUserAttributeCommand`, `ChangePasswordCommand`
+  and `DeleteUserCommand`, authorized by the signed-in user's access token
+- `UserAttributeUpdateSettings`, which keeps an `email` or `phone_number` until its replacement is
+  verified
+- Confirmation codes, verification codes, reset codes and temporary passwords that expire on the
+  simulated clock
 - `AssociateSoftwareTokenCommand`, `VerifySoftwareTokenCommand` and `SetUserMFAPreferenceCommand`,
   which register an authenticator app for the signed-in user, and
   `AdminSetUserMFAPreferenceCommand`, which sets a named user's factors
@@ -5253,7 +5497,9 @@ Sim Cognito currently supports:
 - `InitiateAuthCommand` and `RespondToAuthChallengeCommand`, for the client-side
   `USER_PASSWORD_AUTH` and `REFRESH_TOKEN_AUTH` flows, authorized by no IAM policy as they are on
   real Cognito
-- `GlobalSignOutCommand` and `AdminUserGlobalSignOutCommand`, which revoke the tokens a user holds
+- `GlobalSignOutCommand` and `AdminUserGlobalSignOutCommand`, which revoke the tokens a user holds,
+  and `RevokeTokenCommand`, which revokes one session
+- An app client's `EnableTokenRevocation`, with the `origin_jti` and `jti` claims it adds
 - The `PreAuthentication` and `PostAuthentication` Lambda triggers, invoked with the real event
   around a sign-in, with the sign-in's own `ClientMetadata` reaching them
 - The `PreTokenGeneration` Lambda trigger at `V1_0`, `V2_0` and `V3_0`, changing the claims of the ID
@@ -5284,9 +5530,9 @@ Sim Cognito currently supports:
 - `AdminLinkProviderForUserCommand`, with a linked subject signing in as the user it was linked to,
   whether the link was made beforehand or by a `PreSignUp` handler during the sign-in
 - `ListUsersCommand` with a `Filter` of `=` or `^=` on the attributes AWS lets it search
-- The `/oauth2/authorize`, `/oauth2/token` and `/logout` endpoints of a pool's domain, served on the
-  domain's own hostname, for an authorization code grant through an external identity provider,
-  with PKCE and with a `refresh_token` grant
+- The `/oauth2/authorize`, `/oauth2/token`, `/oauth2/revoke`, `/oauth2/userInfo` and `/logout`
+  endpoints of a pool's domain, served on the domain's own hostname, for an authorization code grant
+  through an external identity provider, with PKCE and with a `refresh_token` grant
 - An authorize request naming no identity provider, signing one of the pool's own users in from a
   `username` and a `password` it carries
 - The managed login session a sign-in starts for the browser, held in the `cognito` cookie for an
@@ -5370,8 +5616,13 @@ Current documented limitations:
   it. `SimCognitoUserPool.webAuthnCredential` is what reads a credential out of it, and it is a
   deliberate divergence rather than an operation to write application code against. The signatures
   are real, and a credential built from another key is refused.
-- `RevokeToken` is unimplemented. A refresh token is revoked by signing the user out, or by the
-  rotation that replaces it.
+- `RevokeToken` answers an unknown app client or a wrong `ClientSecret` with
+  `UnauthorizedException`. AWS lists that error for the operation without saying which cases raise
+  it. A token issued to another app client changes nothing and gets a success, as AWS documents for
+  an invalid token at `/oauth2/revoke`. `RevokeAssociatedSessions` is accepted and changes nothing,
+  because a pool here has no session tracking.
+- Revoking a rotated session revokes the refresh tokens it has replaced as well, including one still
+  in its grace period. AWS does not say what happens to those.
 - `GetTokensFromRefreshToken` refuses a `DeviceKey`, because device remembering is unsimulated, and
   passes a `ClientMetadata` to the pool's `PreTokenGeneration` trigger. `REFRESH_TOKEN_AUTH` passes
   none, as real `InitiateAuth` passes none.
@@ -5392,14 +5643,13 @@ Current documented limitations:
   generated with `node:crypto` the first time the pool signs or publishes one, and kept in memory
   for the life of the simulation.
 - A password is kept so a user can sign in with it, and no operation reads one back.
-- Users are resolved by username only. Real Cognito also accepts a user's `sub` where an admin
-  operation asks for a username, and that fails here with `UserNotFoundException`.
+- A sign-in, a sign-up confirmation and a password reset refuse a user's `sub` as the username. AWS
+  documents the `sub` as a `Username` for the operations that take one, and says nothing about the
+  `USERNAME` of a sign-in.
 - A pool reports the confirmation code a signed-up user is waiting to answer with, through
   `confirmationCode` on the pool object. Real Cognito sends the code and never reports it to anyone.
-  Nothing here delivers a message, and this is what makes a registration flow testable. It is a
-  deliberate divergence rather than an operation to write application code against.
-- A confirmation code never expires, where a real one lasts 24 hours. `ResendConfirmationCode` is
-  what replaces one.
+  `attributeVerificationCode` is the same for a code that verifies an attribute. Both make a flow
+  testable without an inbox. It is a deliberate divergence rather than an operation to write application code against.
 - `AdminConfirmSignUp` verifies nothing, whatever the pool's `AutoVerifiedAttributes` say, as it
   verifies nothing on real Cognito. `ConfirmSignUp` sets `email_verified` and
   `phone_number_verified`, and only where the user has the attribute to verify, and a `PreSignUp`
@@ -5409,35 +5659,32 @@ Current documented limitations:
 - `ConfirmSignUp` and `ResendConfirmationCode` report a user the pool lacks whatever the app
   client's `PreventUserExistenceErrors` says. The sign-ins and the two password reset operations
   honour the setting.
-- A reset code never expires either, where a real one lasts an hour. A second `ForgotPassword`
-  replaces it, and answering with it spends it. A spent code is refused with `ExpiredCodeException`.
-  That is what real Cognito calls a code it will no longer take.
+- The code `AdminResetUserPassword` issues lasts an hour, the documented lifetime of a
+  `ForgotPassword` code. AWS states no lifetime for the administrator's one.
 - `ForgotPassword` sends its code to an attribute the pool verifies automatically, and refuses a
   user the pool can reach at neither `email` nor `phone_number`. Real Cognito chooses by the pool's
   `AccountRecoverySetting`, which is recorded here and read by nothing, so a pool that recovers by
   email alone behaves here exactly as one that recovers by phone number would.
 - The destination `ForgotPassword` reports is masked in real Cognito's shape rather than in a shape
   read back from a live account. Assert that a destination came back and which medium carried it.
-- `ChangePassword` is unimplemented. It is the signed-in user replacing a password it still knows,
-  and it belongs to a different flow.
+- The messages of the refusals for an expired temporary password and for a user writing its own
+  `email_verified` were not checked against a live account. The error names are the documented ones.
 - Unsimulated sign-up inputs are refused rather than ignored: `AnalyticsMetadata` and
   `UserContextData` on the three client-side operations and on the two password reset ones, and
   `ForceAliasCreation` and `Session` on `ConfirmSignUp`. `ClientMetadata` is absent from that list,
   because each reaches a trigger that runs here.
-- No message is ever delivered. A pool records what it would have sent and `sentMessages` reads it
-  back, which real Cognito reports to nobody. Nothing leaves the simulation, and no
+- Text messages, and emails a pool sends through Cognito's own email, are recorded by the pool and
+  sent nowhere. An `EmailConfiguration` of `DEVELOPER` sends through simulated SES. No
   `CodeDeliveryDetails` is reported by `SignUp` or `ResendConfirmationCode`. `ForgotPassword`
   reports one, as real Cognito does.
-- A message is recorded on five occasions, being `SignUp`, `ResendConfirmationCode`,
-  `AdminCreateUser`, `Authentication` (an MFA code sent by text message) and `ForgotPassword`, which
-  covers the reset an administrator starts as well as the one the user asks for. Attribute
-  verification and the account-taken-over notices are occasions real Cognito sends on and this
-  simulation never reaches.
+- The account-taken-over notices are messages real Cognito sends and this simulation never reaches.
 - A verification message is recorded only for an attribute the pool verifies automatically. A pool
   with no `AutoVerifiedAttributes` records none, and only for a user that has to confirm. One a
   `PreSignUp` handler auto-confirmed is sent nothing, as on real Cognito. An invitation is recorded
   whatever the pool verifies, and both are recorded only where the user has an `email` or a
-  `phone_number` to be reached at.
+  `phone_number` to be reached at. A signed-in user asking for a code with
+  `GetUserAttributeVerificationCode` is sent one whatever the pool verifies. The same goes for a
+  change to an attribute named in `AttributesRequireVerificationBeforeUpdate`.
 - `DesiredDeliveryMediums` is refused. The medium comes from the attribute the message is written
   to. A request naming `SMS` for a user with an email address would be recorded as an email. Real
   Cognito defaults `AdminCreateUser` to `SMS`, and this records an email where the user has an
@@ -5445,10 +5692,8 @@ Current documented limitations:
 - An invitation for a user created with no `TemporaryPassword` keeps the `{####}` placeholder,
   because real Cognito generates a password there and this simulation leaves the user with none at
   all.
-- `EmailConfiguration` and `SmsConfiguration` stay refused. A pool configured to send through SES or
-  an SNS SMS role would still only record here, and accepting the configuration would say the
-  messages went that way. The record is Cognito's own, what the default `EmailSendingAccount` of
-  `COGNITO_DEFAULT` sends by, and there is no simulated SES.
+- `SmsConfiguration` is refused. A text message is recorded by the pool and never published through
+  SNS.
 - Confirming a sign-up by following a link is outside the simulation. A
   `VerificationMessageTemplate` with `DefaultEmailOption: CONFIRM_WITH_LINK`, an
   `EmailMessageByLink` or an `EmailSubjectByLink` is refused, and a `CustomMessage` event carries no
@@ -5468,13 +5713,10 @@ Current documented limitations:
   code as an AWS Encryption SDK ciphertext to decrypt through KMS, that envelope is outside the
   simulation anywhere here, and a version handing over a plain code would give a handler that cannot
   decrypt anything on real AWS.
-- A temporary password never expires. `TemporaryPasswordValidityDays` is stored on the pool and
-  acted on nowhere.
 - Unsimulated `AdminCreateUser` inputs are refused, never ignored: `DesiredDeliveryMediums`,
   `ForceAliasCreation`, and a `MessageAction` of `RESEND`, which invites a user that already exists.
   Its `ValidationData` and `ClientMetadata` are read, and reach the `PreSignUp` and `CustomMessage`
-  triggers. `AdminUpdateUserAttributes` refuses `ClientMetadata`, because the message an attribute
-  update would have sent is one this simulation never sends.
+  triggers.
 - `ListUsers` refuses `AttributesToGet` outright, and lists users in creation order. Real Cognito
   chooses its own order and promises none. AWS documents `username` and `status` filters as case
   sensitive and `cognito:user_status` as case insensitive, and leaves the others unstated. They
@@ -5494,8 +5736,7 @@ Current documented limitations:
 - A pool holds the standard user attributes and the ones its `Schema` declared, and an attribute no
   schema declares is refused, as is a request setting `sub`. A `DeveloperOnlyAttribute` is refused,
   because a `dev:` attribute needs the developer credentials that read and write it.
-  `AdminDeleteUserAttributes` is unimplemented, so an attribute can be changed and never removed. An
-  app client's `ReadAttributes` and `WriteAttributes` are refused, so every client of a pool sees
+  An app client's `ReadAttributes` and `WriteAttributes` are refused, so every client of a pool sees
   and sets every attribute the pool holds.
 - `EstimatedNumberOfUsers` is how many users the pool holds now. Real Cognito refreshes that number
   periodically rather than on each write, and it can lag there in a way it never does here.
@@ -5583,6 +5824,9 @@ Current documented limitations:
   one of its own users. Real Cognito reports the same two. A browser signed in from the managed
   login session it was already holding reports the local source whichever way that session started,
   because the session records nothing about the method that began it.
+- A `CustomMessage` handler that throws during an attribute update fails the request, and the changed
+  address stays written and unverified. `GetUserAttributeVerificationCode` sends another code. What
+  real Cognito leaves behind there was not checked against a live account.
 - A `PostConfirmation` or `PostAuthentication` handler that throws fails the request, and what it
   ran after stands. A confirmed user stays confirmed and the tokens a pool issued stay issued, as
   they do on real Cognito.
@@ -5609,8 +5853,8 @@ Current documented limitations:
   `AdminCreateUser` and an `AdminResetUserPassword`, as real Cognito does for an admin operation,
   and names the app client for the occasions that come through one.
 - Unsimulated `CreateUserPool` inputs are refused, never ignored: `AliasAttributes`,
-  `UsernameConfiguration`, `UserAttributeUpdateSettings`, `DeviceConfiguration`, `UserPoolAddOns`,
-  `KeyConfiguration`, `IssuerConfiguration`, `UserPoolTags`, the email and SMS configurations, an
+  `UsernameConfiguration`, `DeviceConfiguration`, `UserPoolAddOns`,
+  `KeyConfiguration`, `IssuerConfiguration`, `UserPoolTags`, an `SmsConfiguration`, an
   `SmsAuthenticationMessage`, a `UserPoolTier` other than `ESSENTIALS`, and a
   `PasswordHistorySize`.
 - `Policies.SignInPolicy` is recorded and reported back by `DescribeUserPool`. The four factor names
@@ -5632,7 +5876,7 @@ Current documented limitations:
 - `AdminCreateUserConfig.AllowAdminCreateUserOnly` is acted on, and the two keys beside it are
   refused. `InviteMessageTemplate` is the wording of the invitation, and a pool cannot set its own
   yet, leaving an invitation recorded at Cognito's default wording. `UnusedAccountValidityDays`
-  expires a temporary password, and no code here expires one.
+  is the older name for the password policy's `TemporaryPasswordValidityDays`, and that one is read.
 - `UsernameAttributes` is simulated, and `AliasAttributes` is outside it. The two differ in what the
   username is. A `UsernameAttributes` pool generates one, and that is what this stores. An
   `AliasAttributes` pool keeps the username the request chose and takes the attribute as a second
@@ -5640,9 +5884,8 @@ Current documented limitations:
 - A `UsernameAttributes` pool resolves the address for its admin operations and its sign-ins, and
   refuses a second user holding an address another user already signs in by.
 - Unsimulated `CreateUserPoolClient` inputs are refused the same way. They are a `ClientSecret` of
-  your own, `AnalyticsConfiguration`, `EnablePropagateAdditionalUserContextData`, `ReadAttributes`,
-  `WriteAttributes`, and an `EnableTokenRevocation` of `false`. `UpdateUserPoolClient` refuses the
-  same inputs, in the same words.
+  your own, `AnalyticsConfiguration`, `EnablePropagateAdditionalUserContextData`, `ReadAttributes`
+  and `WriteAttributes`. `UpdateUserPoolClient` refuses the same inputs, in the same words.
 - The OAuth settings need `AllowedOAuthFlowsUserPoolClient` to be true before they can be set, as
   they do on real Cognito. `AllowedOAuthScopes` takes the system scopes and the custom scopes
   that the pool's resource servers define. A client allowing `client_credentials` alone can still be
@@ -5661,8 +5904,8 @@ Current documented limitations:
   There is no script on them, and `AWS::Cognito::ManagedLoginBranding` is an unsupported resource
   type. They are also at paths of this simulation's own. Real managed login serves its sign-in form
   at `/login` and confirms a sign-up within `/signup`, where here the authorize endpoint answers
-  with the form itself and `/confirm` is a page. `/oauth2/userInfo`, `/oauth2/revoke`,
-  `/oauth2/idpresponse` and the SAML endpoints go unserved.
+  with the form itself and `/confirm` is a page. `/oauth2/idpresponse` and the SAML
+  endpoints go unserved.
 - The pages carry the authorize parameters in hidden inputs, where real managed login carries them
   in a `page-data` cookie. The `cognito` session cookie is set and read, and the `XSRF-TOKEN`,
   `csrf-state`, `lang` and `page-data` cookies real managed login also sets go unset.
@@ -5679,9 +5922,15 @@ Current documented limitations:
 - The public user pool API operations reached over the SDK, `SignUp` and `InitiateAuth` among them,
   are evaluated against no web ACL. Real WAF inspects them, including their bodies. They arrive here
   as SDK Commands and carry no HTTP request for a rule to read.
-- The served OpenID configuration names its `authorization_endpoint`, `token_endpoint` and
-  `end_session_endpoint` once the pool has a domain, at that domain's local hostname. It carries no
-  `userinfo_endpoint`, where real Cognito names one.
+- The served OpenID configuration names its `authorization_endpoint`, `token_endpoint`,
+  `userinfo_endpoint`, `revocation_endpoint` and `end_session_endpoint` once the pool has a domain,
+  at that domain's local hostname.
+- `/oauth2/token`, `/oauth2/revoke` and `/oauth2/userInfo` answer with
+  `Access-Control-Allow-Origin: *`, and refuse a preflight `OPTIONS` request. A browser sends a
+  preflight before any request with an `Authorization` header, including every `/oauth2/userInfo`
+  request. AWS documents the header and says nothing about a preflight.
+- `/oauth2/userInfo` answers a token with no `openid` scope as an `invalid_token`. AWS says such a
+  token is not accepted and names no error for it.
 - Nothing calls an external identity provider. A provider's `ProviderDetails` are recorded and
   validated for presence, and never used. The user a simulated provider signs in is the one
   `signInAs` put there, or the one the served stand-in page for that provider posted back. Both are

@@ -13,8 +13,10 @@ export type SimCognitoOAuthErrorCode =
   | "invalid_grant"
   | "invalid_scope"
   | "unauthorized_client"
+  | "invalid_token"
   | "unsupported_grant_type"
-  | "unsupported_response_type";
+  | "unsupported_response_type"
+  | "unsupported_token_type";
 
 interface SimCognitoOAuthErrorProperties {
   readonly code: SimCognitoOAuthErrorCode;

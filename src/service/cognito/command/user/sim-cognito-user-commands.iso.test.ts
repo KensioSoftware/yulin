@@ -12,7 +12,6 @@ import {
   assertNonNullable,
   assertNotEqual,
   assertObjectMatches,
-  assertStringIncludes,
   assertThrowsErrorAsync,
   assertUuidV4,
 } from "@kensio/smartass";
@@ -91,7 +90,7 @@ describe("sim Cognito user commands", () => {
     assertUuidV4(sub);
   });
 
-  it("refuses an admin operation naming a user's sub", async () => {
+  it("reads a user by the sub Cognito allocated it", async () => {
     // Given a created user.
     const { cognito, userPoolId } = await simCognitoWithPool();
     const created = await cognito.adminCreateUser(
@@ -99,17 +98,13 @@ describe("sim Cognito user commands", () => {
     );
     const sub = attributeValue(created.User?.Attributes, "sub");
 
-    // When it is read by its sub rather than its username.
-    const error = await assertThrowsErrorAsync(async () => {
-      await cognito.adminGetUser(
-        new AdminGetUserCommand({ UserPoolId: userPoolId, Username: sub }),
-      );
-    });
+    // When an admin operation names it by that sub.
+    const read = await cognito.adminGetUser(
+      new AdminGetUserCommand({ UserPoolId: userPoolId, Username: sub }),
+    );
 
-    // Then it is refused, and the refusal says which of the two this
-    // simulation resolves users by.
-    assertInstanceOf(error, SimCognitoUserNotFoundException);
-    assertStringIncludes(error.message, "that is the sub of user alice");
+    // Then the same user answers, under its own username.
+    assertIdentical(read.Username, "alice");
   });
 
   it("reads a user back with its attributes", async () => {

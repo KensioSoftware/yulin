@@ -85,7 +85,7 @@ export class SimCognitoPasswordSignIn {
       clientMetadata,
     });
 
-    requireSimCognitoSignIn(user, parameters.require("PASSWORD"));
+    requireSimCognitoSignIn(pool, user, parameters.require("PASSWORD"));
     requireSimCognitoConfirmed(user);
     requireSimCognitoPasswordSet(user);
 

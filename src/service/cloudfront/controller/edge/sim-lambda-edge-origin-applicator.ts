@@ -58,6 +58,7 @@ export class SimLambdaEdgeOriginApplicator {
         association.includeBody,
         simCfEdgeDistributionConfig(distribution),
         edgeOrigin,
+        bound.viewerIp,
       );
 
       const result = this.eventAdapter.fromOriginRequestResult(
@@ -76,6 +77,7 @@ export class SimLambdaEdgeOriginApplicator {
       return {
         request: result.request,
         origin: bound.origin.withEdgeOrigin(result.origin),
+        viewerIp: bound.viewerIp,
       };
     });
   }
@@ -106,6 +108,7 @@ export class SimLambdaEdgeOriginApplicator {
         response,
         simCfEdgeDistributionConfig(distribution),
         bound.origin.toEdgeOrigin(),
+        bound.viewerIp,
       );
 
       return this.eventAdapter.fromResponseResult(

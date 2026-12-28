@@ -386,9 +386,8 @@ empty.
   `TreatMissingData` treatments including `ignore`, which leaves the alarm where it is.
 - `ActionsEnabled: false` still evaluates and records state. It just publishes no notification.
 - `DescribeAlarmHistory` reports the state changes with the simulated time each happened at.
-- An SNS topic ARN is the only action target. Auto Scaling, EC2, Systems Manager and Lambda actions
-  are refused, never stored and ignored, because an alarm that fired into nowhere would let a test
-  pass while the thing the alarm exists to do never happened.
+- An SNS topic ARN is the only action target. `PutMetricAlarm` refuses Auto Scaling, EC2, Systems
+  Manager and Lambda actions.
 - Composite alarms, anomaly detection and metric math alarms are all refused.
 
 ## Declaring an alarm in a template
@@ -433,16 +432,15 @@ These are the properties acted on: `AlarmName`, `AlarmDescription`, `ActionsEnab
 `Statistic`, `Unit`, `Period`, `EvaluationPeriods`, `DatapointsToAlarm`, `Threshold`,
 `ComparisonOperator` and `TreatMissingData`.
 
-`Metrics`, `ThresholdMetricId`, `ExtendedStatistic` and `EvaluateLowSampleCountPercentile` are
-refused, in the same words `PutMetricAlarm` refuses them with. Each of them changes what the alarm
-watches or how it decides. An alarm deployed with one ignored would sit in a test looking configured
-and evaluating something else.
+An alarm Yulin has no way to evaluate is skipped, and the rest of the stack deploys. That covers
+metric math and multi-metric alarms (`Metrics`), anomaly detection (`ThresholdMetricId`), percentiles
+(`ExtendedStatistic`) and a `Period` of 10, 20 or 30 seconds. `stack.skippedResources` says which
+alarms went and why. `PutMetricAlarm` refuses the same alarms by name.
 
-`Tags` is the one difference from the command, which refuses it outright. Real CloudFormation tags
-the alarm it creates, and this leaves the alarm untagged. A template's tags are usually the whole
-stack's rather than the alarm's, and they are recorded as an ignored property, leaving the deploy
-standing. Nothing reads them back either. An alarm deployed with tags behaves as though the template
-had never named them.
+An action other than an SNS topic is left off the alarm and recorded as an ignored property. The
+alarm still evaluates, and still notifies any topic it names. `Tags` and
+`EvaluateLowSampleCountPercentile` are recorded as ignored properties too. `PutMetricAlarm` refuses
+all three.
 
 `AWS::CloudWatch::CompositeAlarm`, `AWS::CloudWatch::Dashboard` and
 `AWS::CloudWatch::AnomalyDetector` are left undeployed, and recorded as gaps in the stack.
@@ -536,9 +534,10 @@ await simAws.cloudWatch().putMetricData(
 - `AWS::CloudWatch::Alarm` in simulated CloudFormation, deployed through `PutMetricAlarm` and taken
   down with the stack.
 
-## Unsupported operations and options
+## Limitations
 
-Yulin rejects unsupported CloudWatch behavior instead of ignoring it:
+`PutMetricAlarm` and the metric operations refuse an input Yulin cannot act on. A template using one
+deploys without that input or without that alarm.
 
 - **Composite and anomaly detection alarms.** `Metrics` and `ThresholdMetricId` on `PutMetricAlarm`
   are refused. There is no trained model here for an anomaly band to come from.
@@ -558,7 +557,19 @@ Yulin rejects unsupported CloudWatch behavior instead of ignoring it:
   metric can come from one. A test seeds what it needs from one of those
   through the service writer. A CloudWatch Logs metric filter naming a reserved namespace is refused
   when it publishes, as `PutMetricData` refuses a caller naming one.
-
-Two behaviors differ from AWS. Yulin accepts datapoints more than two weeks old or more than two
-hours in the future, which makes it easier to seed a test window. It also returns datapoints in
-ascending timestamp order so tests receive deterministic results.
+- **Alarm actions other than an SNS topic.** Lambda, Auto Scaling, EC2 and Systems Manager actions.
+- **`EnableAlarmActions` and `DisableAlarmActions`.** Absent. `PutMetricAlarm` with `ActionsEnabled`
+  turns an alarm's actions on and off.
+- **Tags.** `PutMetricAlarm` refuses `Tags`, and `TagResource`, `UntagResource` and
+  `ListTagsForResource` are absent.
+- **Alarm state change events.** A real alarm sends EventBridge a `CloudWatch Alarm State Change`
+  event. An alarm here sends none, and a rule matching one never fires.
+- **`Entity` and `EntityMetricData` on `PutMetricData`.** Ignored. An entity links a metric to a
+  service in Application Signals.
+- **Dashboards, metric streams, Contributor Insights rules and `GetMetricWidgetImage`.** Absent.
+- **How old a datapoint may be.** Yulin takes a datapoint more than two weeks old or more than two
+  hours in the future. That makes it easier to seed a test window.
+- **How long a datapoint is kept.** Yulin keeps every datapoint at the period it was published with.
+  CloudWatch rolls datapoints up into longer periods after 15 days and drops them after 15 months.
+- **The order of `GetMetricStatistics` datapoints.** Ascending by timestamp. CloudWatch promises no
+  order.

@@ -251,24 +251,24 @@ describe("SimCfnParameters", () => {
     );
   });
 
-  it("ignores non-string default values", () => {
+  it("ignores a list default value", () => {
     const parameters = new SimCfnParameters({
       stackName: "TestStack",
       definitions: {
-        NumberValue: {
-          Type: "Number",
-          Default: 123,
+        Names: {
+          Type: "CommaDelimitedList",
+          Default: ["a", "b"],
         },
       },
     });
 
     const error = assertThrowsError(() => {
-      parameters.value("NumberValue");
+      parameters.value("Names");
     });
 
     assertIdentical(
       error.message,
-      "Sim CloudFormation Stack TestStack parameter NumberValue is missing a value",
+      "Sim CloudFormation Stack TestStack parameter Names is missing a value",
     );
   });
 

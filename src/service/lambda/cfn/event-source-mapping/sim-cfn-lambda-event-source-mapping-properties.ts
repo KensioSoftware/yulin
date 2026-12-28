@@ -5,6 +5,7 @@ import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template
 import type { SimCreateEventSourceMappingCommandInput } from "../../command/event-source-mapping/event-source-mapping.command.js";
 import type { SimLambdaFunctionResponseType } from "../../event-source/sim-lambda-event-source-mapping.js";
 import { SimCfnLambdaPropertyParser } from "../function/sim-cfn-lambda-property-parser.js";
+import { simCfnLambdaEventSourceConcurrency } from "./sim-cfn-lambda-event-source-concurrency.js";
 import { recordUnsimulatedEventSourceMappingProperties } from "./sim-cfn-lambda-event-source-mapping-property-rules.js";
 
 /**
@@ -57,6 +58,11 @@ export class SimCfnLambdaEventSourceMappingProperties {
 
     return {
       EventSourceArn: eventSourceArn,
+      ...simCfnLambdaEventSourceConcurrency(
+        this.resource,
+        this.properties,
+        eventSourceArn,
+      ),
       DestinationConfig: simLambdaStreamDestinationConfig(
         this.properties["DestinationConfig"],
       ),

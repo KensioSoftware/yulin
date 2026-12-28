@@ -12,8 +12,8 @@ interface SimCfnKmsUnsimulatedKeyPropertiesProperties {
  *
  * Each of these changes what the key is, not merely how it is described, so
  * dropping one without a word would leave a template deploying a key that
- * behaves differently here than it would on AWS: rotation that never happens,
- * or a multi-Region key whose replica cannot exist.
+ * behaves differently here than it would on AWS, such as a multi-Region key
+ * whose replica cannot exist.
  * None of them stops a key existing and encrypting, though, so the key is
  * created without them and each one is recorded against the Resource, where a
  * test written against the behaviour can find out it was never configured.
@@ -33,42 +33,7 @@ export class SimCfnKmsUnsimulatedKeyProperties {
    * create.
    */
   apply(resource: SimCfnResource, properties: SimCfnTemplateValueRecord): void {
-    this.applyToRotation(resource, properties);
     this.applyToRegion(resource, properties);
-  }
-
-  /**
-   * Automatic key rotation is not simulated.
-   *
-   * `EnableKeyRotation: false` is the AWS default and says nothing, so there
-   * is nothing to record for it.
-   */
-  private applyToRotation(
-    resource: SimCfnResource,
-    properties: SimCfnTemplateValueRecord,
-  ): void {
-    const enabled = this.propertyParser.optionalBoolean(
-      resource,
-      properties["EnableKeyRotation"],
-      "EnableKeyRotation",
-    );
-
-    if (enabled === true) {
-      resource.ignoreProperty(
-        "EnableKeyRotation",
-        "EnableKeyRotation is not simulated: simulated KMS keys keep the " +
-          "same key material for their lifetime, so the key is created " +
-          "without rotation and a rotated ciphertext is not modelled",
-      );
-    }
-
-    if (properties["RotationPeriodInDays"] !== undefined) {
-      resource.ignoreProperty(
-        "RotationPeriodInDays",
-        "RotationPeriodInDays is not simulated: simulated KMS does not " +
-          "rotate key material",
-      );
-    }
   }
 
   /**

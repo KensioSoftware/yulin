@@ -2,7 +2,6 @@ import {
   assertArrayEmpty,
   assertIdentical,
   assertInstanceOf,
-  assertNonNullable,
   assertObjectEquals,
   assertStringIncludes,
   assertThrowsError,
@@ -77,47 +76,6 @@ async function createKmsResource(
 }
 
 describe("KMS CloudFormation Resource validation", () => {
-  it("records EnableKeyRotation", async () => {
-    // Given a template asking for automatic key rotation, which simulated KMS
-    // does not model.
-    // When the Resource is created, then the key exists and the rotation that
-    // never happens is recorded against it.
-    const ignored = await createdKmsResource({ EnableKeyRotation: true });
-
-    const [rotation] = ignored;
-    assertNonNullable(rotation);
-    assertIdentical(rotation.logicalId, "BadKey");
-    assertIdentical(rotation.resourceType, "AWS::KMS::Key");
-    assertStringIncludes(rotation.reason, "EnableKeyRotation is not simulated");
-  });
-
-  it("accepts EnableKeyRotation false, which is the AWS default", async () => {
-    // Given a template turning rotation explicitly off, as CDK synthesises.
-    const simAws = new SimAws({ defaultAccountId: accountIdOneOnes });
-    const factory = new SimKmsCfnResourceFactory({ kms: simAws.kms() });
-
-    // When the Resource is created.
-    const created = await factory.create(
-      "Key",
-      kmsResource("AWS::KMS::Key", { EnableKeyRotation: false }),
-      { simAws, resources: new Map() },
-    );
-
-    // Then it deploys, because it asked for nothing that is not simulated.
-    assertInstanceOf(created, SimKmsKey);
-  });
-
-  it("records RotationPeriodInDays", async () => {
-    // Given a template setting a rotation period.
-    // When the Resource is created, then it is recorded.
-    const ignored = await createdKmsResource({ RotationPeriodInDays: 180 });
-
-    assertStringIncludes(
-      ignored[0]?.reason ?? "",
-      "RotationPeriodInDays is not simulated",
-    );
-  });
-
   it("records MultiRegion", async () => {
     // Given a template asking for a multi-Region key, whose whole point is a
     // replica in another region that simulated KMS cannot produce.

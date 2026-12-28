@@ -198,7 +198,7 @@ describe("Simulated CloudFront local HTTP controller routing", () => {
     assertIdentical(await response.text(), "<h1>Default origin page</h1>");
   });
 
-  it("uses the most specific matching Behavior for the request path", async () => {
+  it("uses the first listed Behavior that matches the request path", async () => {
     const simAws = new SimAws();
 
     await simAws.s3().createBucket(
@@ -279,13 +279,13 @@ describe("Simulated CloudFront local HTTP controller routing", () => {
             Quantity: 2,
             Items: [
               {
-                PathPattern: "/assets/*",
-                TargetOriginId: "asset-origin",
+                PathPattern: "/assets/images/*",
+                TargetOriginId: "image-origin",
                 ViewerProtocolPolicy: "allow-all",
               },
               {
-                PathPattern: "/assets/images/*",
-                TargetOriginId: "image-origin",
+                PathPattern: "/assets/*",
+                TargetOriginId: "asset-origin",
                 ViewerProtocolPolicy: "allow-all",
               },
             ],

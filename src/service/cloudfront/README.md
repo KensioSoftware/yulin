@@ -125,14 +125,14 @@ everything derived from the previous config, and the same configurators then app
 scratch. The alternate domain names are resynchronized in the registry around that, so a name the
 update drops is free for another Distribution.
 
-`assertDeletable` on the Distribution holds the rule that CloudFront will not delete a Distribution
+`assertSimCfDistributionDeletable` holds the rule that CloudFront will not delete a Distribution
 that is still serving. Deleting also deregisters the Distribution from `SimCloudFrontRegistry`,
 which is what actually stops it serving: request routing reads the registry rather than one
 Account's own Distribution map.
 
 A Distribution takes a new ETag from each update. `assertSimCfIfMatch` compares it with the
 `IfMatch` of a write, for Distributions and Functions alike. A Distribution is `InProgress` until the
-background scheduler deploys it, and `assertDeletable` refuses it until then.
+background scheduler deploys it, and `assertSimCfDistributionDeletable` refuses it until then.
 
 `SimCfDistributionReads` holds `GetDistributionConfig` and `ListDistributions`. `simCfPage` takes one
 page from a listing for every command that pages.
@@ -223,9 +223,19 @@ HTTP request behaviour is split across a few directories:
   blocked request is answered with the web ACL's 403, and no Behavior, viewer-request function or
   Origin sees it. An allowing rule's custom request handling headers are added to the request that
   carries on.
+  `controller/refusal/` holds the admission stage. It runs the web ACL guard, substitutes the default
+  root object, resolves the Behavior and refuses a method the Behavior does not allow. Every request
+  that gets past it has a Behavior and is one the Origin may see. A disabled Distribution is turned
+  away before that stage.
+  `controller/edge-headers/` writes the headers CloudFront adds. `Via`, `X-Amz-Cf-Id` and
+  `X-Forwarded-For` go on every Origin request, and the first two go on every response. The
+  `CloudFront-` headers go on only where one of the Behavior's policies lists them. They are written
+  before the cache key is computed because a cache policy can key on them. `SimCfViewer` carries the
+  viewer's address and the request ID through the pipeline.
 - `router/` resolves an incoming `Request` to a simulated Distribution by CloudFront hostname or
   alternate domain name.
-- `resolver/` chooses the matching Cache Behavior for a request path.
+- `resolver/` chooses the Cache Behavior for a request path. The first listed pattern that matches
+  wins, and the default Behavior is the one with no pattern.
 - `controller/content/` answers a request from the Distribution's cache or from the Origin, and is
   where the custom error responder and the Origin stage now sit.
 - `origin/` adapts CloudFront Origin requests/responses. `origin/s3/` reads a sim S3 Bucket through

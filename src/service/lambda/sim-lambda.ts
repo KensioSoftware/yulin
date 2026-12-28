@@ -62,8 +62,7 @@ export class SimLambda extends SimLambdaEventInvokeOperations {
   /**
    * Where this simulated Lambda's functions send what they print, besides the
    * log group they always reach. The host console gets a copy until told
-   * otherwise, and these settings belong to one Account and Region as the
-   * functions do.
+   * otherwise. One Account and Region shares these settings.
    *
    * ```typescript
    * simAws.lambda().output().captureOnly();
@@ -127,6 +126,14 @@ export class SimLambda extends SimLambdaEventInvokeOperations {
     options?: SimLambdaRequestOptions,
   ): Promise<simLambdaCommands.SimInvokeCommandOutput> {
     return await this.commands.functions.invoke(command, options);
+  }
+
+  /** Handle an Invoke With Response Stream Command from the SDK. */
+  async invokeWithResponseStream(
+    command: simLambdaCommands.SimInvokeWithResponseStreamCommand,
+    options?: SimLambdaRequestOptions,
+  ): Promise<simLambdaCommands.SimInvokeWithResponseStreamCommandOutput> {
+    return await this.commands.functions.invokeStreamed(command, options);
   }
 
   /** Handle a Publish Version Command from the SDK. */

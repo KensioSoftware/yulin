@@ -63,6 +63,20 @@ export class SimCognitoMessageDelivery {
   }
 
   /**
+   * Where a code verifying one attribute goes, which is the value the user is
+   * claiming.
+   */
+  static toAttribute(
+    attributeName: string,
+    value: string,
+  ): SimCognitoMessageDelivery {
+    return new SimCognitoMessageDelivery(
+      value,
+      attributeName === "email" ? "EMAIL" : "SMS",
+    );
+  }
+
+  /**
    * The attributes this occasion could write to, in the order Cognito prefers
    * them.
    *

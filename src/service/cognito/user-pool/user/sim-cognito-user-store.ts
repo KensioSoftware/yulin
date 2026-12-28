@@ -69,10 +69,15 @@ export class SimCognitoUserStore {
   }
 
   /**
-   * Find a user by username, or by a value the pool signs users in by.
+   * Find a user by username, by a value the pool signs users in by, or by its
+   * `sub`, which real Cognito takes wherever an operation names a user.
    */
   find(username: string): SimCognitoUser | undefined {
-    return this.users.get(username) ?? this.findBySignInValue(username);
+    return (
+      this.users.get(username) ??
+      this.findBySignInValue(username) ??
+      this.all.find((user) => user.sub === username)
+    );
   }
 
   /**
@@ -82,7 +87,9 @@ export class SimCognitoUserStore {
     const found = this.find(username);
 
     if (found === undefined) {
-      throw new SimCognitoUserNotFoundException(this.missingMessage(username));
+      throw new SimCognitoUserNotFoundException(
+        `User ${username} does not exist.`,
+      );
     }
 
     return found;
@@ -115,28 +122,5 @@ export class SimCognitoUserStore {
         );
       }
     }
-  }
-
-  /**
-   * Say why a username reached no user.
-   *
-   * A value that is some user's `sub` gets its own message. Real Cognito
-   * accepts a `sub` where an admin operation asks for a username, and this
-   * simulation resolves users by username only, so the refusal explains
-   * itself rather than looking like the user was never created.
-   */
-  private missingMessage(username: SimCognitoUsername): string {
-    const bySub = this.all.find((user) => user.sub === username);
-
-    if (bySub !== undefined) {
-      return (
-        `User ${username} does not exist: that is the sub of user ` +
-        `${bySub.username}. Real Cognito also accepts a sub where an admin ` +
-        `operation asks for a username, and this simulation resolves users ` +
-        `by username only.`
-      );
-    }
-
-    return `User ${username} does not exist.`;
   }
 }

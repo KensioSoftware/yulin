@@ -85,7 +85,7 @@ export class SimAwsLocalRequestHandler {
 
   private respondWithError(error: unknown, nodeResponse: ServerResponse): void {
     /* v8 ignore if */
-    if (nodeResponse.writableEnded) {
+    if (nodeResponse.writableEnded || nodeResponse.destroyed) {
       return;
     }
 
