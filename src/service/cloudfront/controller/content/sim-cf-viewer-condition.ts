@@ -5,7 +5,8 @@ import { simCfHttpDateInstant } from "../../cache/sim-cf-http-date.js";
  *
  * A viewer sends `If-None-Match` or `If-Modified-Since` for a copy it holds. A
  * copy that is current gets a 304 with no body. `If-None-Match` is the only one
- * read where a viewer sends both, as HTTP says.
+ * read where a viewer sends both, as HTTP says. HTTP gives neither a 304 to
+ * answer with outside GET and HEAD.
  *
  * https://www.rfc-editor.org/rfc/rfc9110#section-13.2.2
  */
@@ -13,7 +14,11 @@ export function simCfViewerConditionResponse(
   request: Request,
   response: Response,
 ): Response {
-  if (response.status !== 200 || !viewerHolds(request.headers, response)) {
+  if (
+    !["GET", "HEAD"].includes(request.method) ||
+    response.status !== 200 ||
+    !viewerHolds(request.headers, response)
+  ) {
     return response;
   }
 
@@ -42,18 +47,17 @@ function viewerHolds(viewerHeaders: Headers, response: Response): boolean {
 
 /**
  * Whether an `If-None-Match` lists an ETag, by the weak comparison HTTP gives
- * this header.
+ * this header. A `*` matches any object. An ETag may have a comma inside its
+ * quotes, and the list is read a whole ETag at a time.
  */
 function matchesETag(ifNoneMatch: string, etag: string | null): boolean {
-  if (etag === null) {
-    return false;
+  if (ifNoneMatch.trim() === "*") {
+    return true;
   }
 
-  const listed = new Set(
-    ifNoneMatch.split(",").map((value) => weakETag(value)),
-  );
+  const listed = new Set<string>(ifNoneMatch.match(/"[^"]*"/gu));
 
-  return listed.has("*") || listed.has(weakETag(etag));
+  return etag !== null && listed.has(weakETag(etag));
 }
 
 function weakETag(etag: string): string {

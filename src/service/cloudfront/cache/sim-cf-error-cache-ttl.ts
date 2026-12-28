@@ -15,6 +15,12 @@ const cachedErrorStatuses = new Set([404, 414, 500, 501, 502, 503, 504]);
  */
 const conditionallyCachedErrorStatuses = new Set([400, 403, 405, 412, 415]);
 
+/**
+ * The error statuses CloudFront does not cache under a `no-store`, `no-cache`
+ * or `private`. It ignores all three on the rest.
+ */
+const uncacheableErrorStatuses = new Set([404, 414, 501]);
+
 interface SimCfErrorCacheTtlProperties {
   /** The status the error is held as, which is the Origin's own. */
   readonly errorStatus: number;
@@ -27,6 +33,9 @@ interface SimCfErrorCacheTtlProperties {
    * decides.
    */
   readonly customErrorResponses: readonly SimCloudFrontCustomErrorResponse[];
+
+  /** The Behavior's `MaxTTL`, which caps the time the Origin asks for. */
+  readonly maxTtlSec: number;
 }
 
 /**
@@ -34,11 +43,12 @@ interface SimCfErrorCacheTtlProperties {
  * not at all.
  *
  * An error is held for the longer of its `ErrorCachingMinTTL` and the
- * `max-age` or `s-maxage` the Origin sent with it. Some statuses are held only
+ * `max-age` or `s-maxage` the Origin sent with it, up to `MaxTTL`. Some statuses are held only
  * where the Origin sent one of the two, and a status on neither of CloudFront's
  * lists (a 401 or a 429) is never held.
  *
  * https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/HTTPStatusCodes.html
+ * https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/custom-error-pages-expiration.html
  */
 export function simCfErrorCacheTtlSec(
   properties: SimCfErrorCacheTtlProperties,
@@ -47,6 +57,10 @@ export function simCfErrorCacheTtlSec(
   const control = simCfCacheControl(originHeaders.get("cache-control") ?? "");
   const askedSec = control.sharedMaxAgeSec ?? control.maxAgeSec;
 
+  if (control.uncacheable && uncacheableErrorStatuses.has(errorStatus)) {
+    return 0;
+  }
+
   const isCached =
     cachedErrorStatuses.has(errorStatus) ||
     (conditionallyCachedErrorStatuses.has(errorStatus) &&
@@ -54,7 +68,7 @@ export function simCfErrorCacheTtlSec(
 
   return isCached
     ? Math.max(
-        askedSec ?? 0,
+        Math.min(askedSec ?? 0, properties.maxTtlSec),
         simCfErrorCachingMinTtlSec(errorStatus, customErrorResponses),
       )
     : 0;

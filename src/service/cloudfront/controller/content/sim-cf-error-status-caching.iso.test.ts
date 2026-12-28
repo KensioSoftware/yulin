@@ -6,6 +6,9 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+/* oxlint-disable typescript/no-deprecated -- the legacy cache settings are the
+   shortest way for a Behavior here to name a MaxTTL. */
+
 import { SimAws } from "../../../aws/sim-aws.js";
 import { distributionServing } from "../../../../../test/cloudfront/cache-fixture.js";
 import {
@@ -64,6 +67,63 @@ describe("Which errors a sim CloudFront Distribution holds", () => {
       await simAws.clock().advanceBy({ seconds: 59 });
       await simCfSiteRequest(simAws, distributionId, "/page");
       assertArrayLength(page.requests, 3);
+    },
+  );
+
+  it("holds an error no longer than MaxTTL on the Origin's word", async () => {
+    // Given an Origin asking for a day, under a MaxTTL of a minute.
+    const simAws = new SimAws();
+    const page = originPageFactory.make({
+      statusCode: 404,
+      headers: { "cache-control": "max-age=86400" },
+    });
+    const distributionId = await distributionServing(
+      simAws,
+      await pageOrigin(simAws, page),
+      {
+        CachePolicyId: undefined,
+        ForwardedValues: { QueryString: false, Cookies: { Forward: "none" } },
+        MaxTTL: 60,
+      },
+    );
+    await simCfSiteRequest(simAws, distributionId, "/page");
+
+    // When the path is asked for inside the minute and then past it.
+    await simAws.clock().advanceBy({ seconds: 59 });
+    await simCfSiteRequest(simAws, distributionId, "/page");
+    assertArrayLength(page.requests, 1);
+    await simAws.clock().advanceBy({ seconds: 2 });
+    await simCfSiteRequest(simAws, distributionId, "/page");
+
+    // Then the second reached the Origin.
+    assertArrayLength(page.requests, 2);
+  });
+
+  it.each([
+    { statusCode: 404, reads: 2 },
+    { statusCode: 414, reads: 2 },
+    { statusCode: 501, reads: 2 },
+    { statusCode: 500, reads: 1 },
+  ])(
+    "reads the Origin $reads times for a $statusCode sent with no-store",
+    async ({ statusCode, reads }) => {
+      // Given an Origin asking for its error to be kept out of the cache.
+      const simAws = new SimAws();
+      const page = originPageFactory.make({
+        statusCode,
+        headers: { "cache-control": "no-store" },
+      });
+      const distributionId = await distributionServing(
+        simAws,
+        await pageOrigin(simAws, page),
+      );
+
+      // When the path is asked for twice.
+      await simCfSiteRequest(simAws, distributionId, "/page");
+      await simCfSiteRequest(simAws, distributionId, "/page");
+
+      // Then CloudFront did as it was asked for the statuses it does so for.
+      assertArrayLength(page.requests, reads);
     },
   );
 

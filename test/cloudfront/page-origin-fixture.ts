@@ -23,6 +23,9 @@ export interface OriginPage {
 
   /** The headers of every request the Origin has been sent, oldest first. */
   readonly requests: Record<string, string | undefined>[];
+
+  /** What happens elsewhere while the Origin is answering. */
+  onRequest?: () => void;
 }
 
 /**
@@ -50,7 +53,12 @@ export async function pageOrigin(
     simAws,
     `page-origin-${faker.string.alphanumeric(8)}`,
     (event: SimPayload2Event) => {
-      page.requests.push({ ...event.headers });
+      // A Function URL event holds the cookies apart from the other headers.
+      page.requests.push({
+        ...event.headers,
+        cookie: event.cookies?.join("; "),
+      });
+      page.onRequest?.();
 
       const { statusCode, headers, body } = page;
       const isHeld =

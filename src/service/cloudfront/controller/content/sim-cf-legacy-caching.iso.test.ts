@@ -1,4 +1,5 @@
 import {
+  assertArrayEquals,
   assertArrayLength,
   assertIdentical,
   assertNonNullable,
@@ -150,6 +151,7 @@ describe("Caching on the legacy sim CloudFront cache settings", () => {
       authorization: "Bearer token",
       cookie: "session=a",
       referer: "https://www.example.com/",
+      "x-edge-hint": "near",
       "x-request-source": "newsletter",
     };
 
@@ -167,6 +169,7 @@ describe("Caching on the legacy sim CloudFront cache settings", () => {
     assertNonNullable(get);
     assertNonNullable(post);
     assertIdentical(get["x-request-source"], "newsletter");
+    assertUndefined(get["x-edge-hint"]);
     assertUndefined(get["cookie"]);
     assertUndefined(get["referer"]);
     assertIdentical(get["user-agent"], "Amazon CloudFront");
@@ -194,6 +197,58 @@ describe("Caching on the legacy sim CloudFront cache settings", () => {
     // Then both requests reached the Origin, whole.
     assertArrayLength(page.requests, 2);
     assertIdentical(page.requests[0]["accept"], "text/html");
+  });
+
+  it("filters the cookies where every header is forwarded", async () => {
+    // Given a Behavior forwarding every header and no cookie.
+    const simAws = new SimAws();
+    const page = originPageFactory.make();
+    const distributionId = await legacyDistribution(simAws, page, {
+      QueryString: true,
+      Cookies: { Forward: "none" },
+      Headers: { Quantity: 1, Items: ["*"] },
+    });
+
+    // When a viewer sends both.
+    await simCfSiteRequest(simAws, distributionId, "/page", {
+      headers: { accept: "text/html", cookie: "session=a" },
+    });
+
+    // Then the Origin reads the header alone.
+    assertIdentical(page.requests[0]?.["accept"], "text/html");
+    assertUndefined(page.requests[0]["cookie"]);
+  });
+
+  it("reads wildcards in the cookie names", async () => {
+    // Given a Behavior keying on every cookie of a family.
+    const simAws = new SimAws();
+    const page = originPageFactory.make();
+    const distributionId = await legacyDistribution(simAws, page, {
+      QueryString: false,
+      Cookies: {
+        Forward: "whitelist",
+        WhitelistedNames: { Quantity: 2, Items: ["user.id_*", "lang?"] },
+      },
+    });
+
+    // When requests differ in cookies the names match, and in ones they do not.
+    const visit = async (cookie: string): Promise<void> => {
+      await simCfSiteRequest(simAws, distributionId, "/page", {
+        headers: { cookie },
+      });
+    };
+    await visit("user.id_1=a");
+    await visit("user.id_2=b");
+    await visit("lang1=cy");
+    await visit("lang=cy");
+    await visit("userXid_1=a");
+
+    // Then each match was keyed on and forwarded, and the last two shared an
+    // entry that no cookie went into.
+    assertArrayEquals(
+      page.requests.map((request) => request["cookie"]),
+      ["user.id_1=a", "user.id_2=b", "lang1=cy", undefined],
+    );
   });
 
   it("reads the settings off a template", async () => {

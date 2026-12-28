@@ -60,7 +60,11 @@ export function simCfForwardedOriginHeaders(
   const headers = new Headers();
 
   for (const [name, value] of viewerHeaders) {
-    if (alwaysForwardedHeaders.has(name) || forwarded.forwardsHeader(name)) {
+    // CloudFront takes every `X-Edge-` header off a request.
+    if (
+      alwaysForwardedHeaders.has(name) ||
+      (!name.startsWith("x-edge-") && forwarded.forwardsHeader(name))
+    ) {
       headers.set(name, value);
     }
   }

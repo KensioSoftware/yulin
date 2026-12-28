@@ -283,7 +283,8 @@ alone for the error's `ErrorCachingMinTTL`. A Behavior forwarding cookies sends 
 CloudFront sends none.
 
 `simCfViewerConditionResponse` compares what the cache answered with the viewer's own conditional
-headers. An answer the Origin gave has been compared already, since those headers reach the Origin.
+headers. It also compares an answer to a revalidation, whose request carried the entry's conditions in
+place of the viewer's. Any other answer from the Origin has been compared there.
 
 `SimCfLegacyCacheSettings` under `cache-policy/` holds a Behavior's `ForwardedValues` as the cache
 policy it amounts to. The rest of the caching code reads that policy like any other.
@@ -316,6 +317,9 @@ which Distribution IDs exist.
 `simCfCacheEntryKeyPath`. Matching a batch is then one pass over the keys, and the entry map needs
 no second index from path to entry. The edge in the key is ignored, because an invalidation reaches
 every point of presence.
+
+`SimCfCacheFiller` notes the cache's `clearedCount` before it reads the Origin. An answer whose key a
+later batch named is passed on without being stored.
 
 The entries go as the invalidation is created, and the invalidation reaches `Completed` on the
 background scheduler afterwards. Clearing on completion would leave a test waiting on the simulator

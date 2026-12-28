@@ -51,6 +51,34 @@ describe("Serving a stale sim CloudFront object", () => {
     assertArrayLength(page.requests, 2);
   });
 
+  it("leaves the viewer's own conditions off the background fetch", async () => {
+    // Given a stale page with no ETag, and a viewer holding the new version.
+    const simAws = new SimAws();
+    const page = originPageFactory.make();
+    page.headers = {
+      "cache-control": "max-age=60, stale-while-revalidate=600",
+    };
+    const distributionId = await distributionServing(
+      simAws,
+      await pageOrigin(simAws, page),
+    );
+    await simCfSiteRequest(simAws, distributionId, "/page");
+    const fresh = originPageFactory.make();
+    page.body = fresh.body;
+    page.headers = fresh.headers;
+    await simAws.clock().advanceBy({ seconds: 61 });
+
+    // When that viewer asks for it.
+    await simCfSiteRequest(simAws, distributionId, "/page", {
+      headers: { "if-none-match": String(fresh.headers["etag"]) },
+    });
+    await simAws.backgroundTasksComplete();
+
+    // Then the fetch brought the new version in for everyone else.
+    const next = await simCfSiteRequest(simAws, distributionId, "/page");
+    assertIdentical(await next.text(), fresh.body);
+  });
+
   it("waits for the Origin once the window has passed", async () => {
     // Given a page past both its max-age and its stale-while-revalidate.
     const simAws = new SimAws();

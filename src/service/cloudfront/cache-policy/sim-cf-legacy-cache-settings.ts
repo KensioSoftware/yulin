@@ -92,15 +92,15 @@ export class SimCfLegacyCacheSettings {
    * and leaves it on the rest.
    */
   forwardedToOrigin(method: string): SimCfForwardedToOrigin {
-    const headers = this.cachedMethods.has(method)
+    const removed = this.cachedMethods.has(method)
       ? [...removedHeaders, "authorization"]
       : removedHeaders;
     const forwarding = new SimCfOriginRequestForwarding({
       queryStringBehavior:
         this.forwardedValues.QueryString === true ? "all" : "none",
-      ...(this.forwardsEveryHeader
-        ? { headerBehavior: "allViewer" }
-        : { headerBehavior: "allExcept", headers }),
+      headerBehavior: "allExcept",
+      // Forwarding every header leaves the cookies to their own setting.
+      headers: this.forwardsEveryHeader ? ["cookie"] : removed,
     });
 
     return new SimCfForwardedToOrigin({
@@ -126,6 +126,7 @@ function legacyCacheKey(
   return new SimCloudFrontCacheKey({
     cookieBehavior: forwardedValues.Cookies?.Forward ?? "none",
     cookies: forwardedValues.Cookies?.WhitelistedNames?.Items ?? [],
+    hasCookieWildcards: true,
     headerBehavior: headers.length === 0 ? "none" : "whitelist",
     headers,
     queryStringBehavior:

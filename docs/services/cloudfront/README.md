@@ -2529,10 +2529,14 @@ An error is held for a TTL of its own, and its status decides whether it is held
 - Any other error status (a 401 or a 429, say) goes to the Origin every time.
 
 The TTL is the longer of the Origin's `max-age` or `s-maxage` and the `ErrorCachingMinTTL` of the
-custom error response matching the status. `ErrorCachingMinTTL` is ten seconds where the
-Distribution configures no rule for that status. A rule with `ErrorCachingMinTTL: 0` holds an error
-the Origin gave no lifetime for no time at all, and every failing request reaches the Origin. A rule is matched on the status the Origin answered with. A 404 the Distribution
-serves as a 200 error page is held for the seconds the 404's own rule allows.
+custom error response matching the status. The Origin's figure counts up to the Behavior's `MaxTTL`.
+`ErrorCachingMinTTL` is ten seconds where the Distribution configures no rule for that status. A rule
+with `ErrorCachingMinTTL: 0` holds an error the Origin gave no lifetime for no time at all, and every
+failing request reaches the Origin. A rule is matched on the status the Origin answered with. A 404
+the Distribution serves as a 200 error page is held for the seconds the 404's own rule allows.
+
+An Origin keeps a 404, 414 or 501 out of the cache with `Cache-Control: no-store`, `no-cache` or
+`private`. CloudFront ignores those directives on the other errors.
 
 ### How long an entry is held
 
@@ -2814,8 +2818,9 @@ A Behavior with no `CachePolicyId` can carry `ForwardedValues`, with `MinTTL`, `
 day and a year.
 
 The key takes the query strings, cookies and headers `ForwardedValues` names. `QueryStringCacheKeys`
-narrows the query strings in the key, and every query string still reaches the Origin. `Headers`
-holding `*` forwards every header and caches nothing.
+narrows the query strings in the key, and every query string still reaches the Origin. A name in
+`WhitelistedNames` can use `*` for any run of characters and `?` for one. `Headers` holding `*`
+forwards every header and caches nothing, and `Cookies` still decides which cookies travel.
 
 A custom Origin is sent more under these settings than under a cache policy. The viewer's headers
 travel unless CloudFront removes them (`Accept`, `Accept-Language`, `Cookie` and `Referer` are some
@@ -3019,7 +3024,8 @@ Distribution holds. A path arriving without its leading slash is read as though 
 bare `*` a console user types is the same batch as `/*`.
 
 An invalidation reaches every edge. A page cached at three points of presence is cleared at all
-three, whichever edge the requests that filled them arrived at.
+three, whichever edge the requests that filled them arrived at. An answer the Origin was part way
+through giving is passed to its viewer and kept out of the cache.
 
 The entries go as the invalidation is created. Real CloudFront clears each point of presence over
 the following seconds, and a test waiting for that before asking again would be waiting on the

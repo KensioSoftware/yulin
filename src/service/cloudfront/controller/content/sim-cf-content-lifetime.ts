@@ -39,6 +39,7 @@ export function simCfContentLifetime(
     errorStatus: status,
     originHeaders: response.headers,
     customErrorResponses: distribution.customErrorResponses,
+    maxTtlSec: policy.maxTtlSec,
   });
 
   return ttlSec > 0

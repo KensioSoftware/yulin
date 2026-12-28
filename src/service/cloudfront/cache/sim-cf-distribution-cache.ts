@@ -32,6 +32,7 @@ interface SimCfCacheable {
  */
 export class SimCfDistributionCache {
   private readonly entries = new Map<string, SimCfCacheEntry>();
+  private readonly clearedBatches: (readonly string[])[] = [];
   private readonly clock: SimClock;
 
   /**
@@ -85,12 +86,41 @@ export class SimCfDistributionCache {
    * arrive at.
    */
   clearPaths(paths: readonly string[]): void {
-    for (const key of this.entries.keys()) {
-      const path = simCfCacheEntryKeyPath(key);
+    this.clearedBatches.push(paths);
 
-      if (path !== undefined && simCfInvalidationBatchCovers(paths, path)) {
+    for (const key of this.entries.keys()) {
+      if (covers(paths, key)) {
         this.entries.delete(key);
       }
     }
   }
+
+  /**
+   * How many batches of paths have been cleared, which a fetch notes as it
+   * starts.
+   */
+  get clearedCount(): number {
+    return this.clearedBatches.length;
+  }
+
+  /**
+   * Whether a batch cleared since that count names a key.
+   *
+   * An answer the Origin gave before an invalidation may be the very object the
+   * invalidation was for, and is not stored after it.
+   */
+  isClearedSince(clearedCount: number, key: string): boolean {
+    return this.clearedBatches
+      .slice(clearedCount)
+      .some((paths) => covers(paths, key));
+  }
+}
+
+/**
+ * Whether an invalidation's paths name the path in a key.
+ */
+function covers(paths: readonly string[], key: string): boolean {
+  const path = simCfCacheEntryKeyPath(key);
+
+  return path !== undefined && simCfInvalidationBatchCovers(paths, path);
 }

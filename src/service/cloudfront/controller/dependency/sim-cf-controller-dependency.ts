@@ -11,6 +11,7 @@ import { SimAwsCfEdgeFunctions } from "../../edge/sim-aws-cf-edge-functions.js";
 import { SimCloudFrontOriginFetcher } from "../origin/sim-cloudfront-origin-fetcher.js";
 import { SimCfOriginStage } from "../origin/sim-cf-origin-stage.js";
 import { SimCfCacheFiller } from "../content/sim-cf-cache-filler.js";
+import { SimCfContentKeeper } from "../content/sim-cf-content-keeper.js";
 import { SimCfContentStage } from "../content/sim-cf-content-stage.js";
 import { SimCfCustomErrorResponder } from "../error/sim-cf-custom-error-responder.js";
 import { SimCfResponseHeadersApplicator } from "../response-headers/sim-cf-response-headers-applicator.js";
@@ -96,7 +97,10 @@ export class SimCloudFrontControllerDependenciesFactory {
         properties.edgeApplicator ??
         new SimLambdaEdgeApplicator({ edgeFunctions }),
       contentStage: new SimCfContentStage(
-        new SimCfCacheFiller(originStage, customErrorResponder),
+        new SimCfCacheFiller(
+          originStage,
+          new SimCfContentKeeper(customErrorResponder),
+        ),
       ),
       responseHeadersApplicator:
         properties.responseHeadersApplicator ??

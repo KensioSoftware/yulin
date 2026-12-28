@@ -1,21 +1,13 @@
 import type { SimCfCacheEntry } from "../../cache/sim-cf-cache-entry.js";
 import type { SimCfCacheableRequest } from "../../cache/sim-cf-cacheable-request.js";
 import { simCfRevalidatedResponse } from "../../cache/sim-cf-revalidated-response.js";
-import type { SimCfCustomErrorResponder } from "../error/sim-cf-custom-error-responder.js";
-import type {
-  SimCfOriginStage,
-  SimCfOriginStageResult,
-} from "../origin/sim-cf-origin-stage.js";
+import type { SimCfOriginStage } from "../origin/sim-cf-origin-stage.js";
 import {
   simCfOriginContent,
   type SimCfContentRequest,
   type SimCfContentStageResult,
 } from "./sim-cf-content.js";
-import {
-  simCfContentLifetime,
-  simCfHeldStatus,
-  simCfPartialStatuses,
-} from "./sim-cf-content-lifetime.js";
+import type { SimCfContentKeeper } from "./sim-cf-content-keeper.js";
 import { simCfRevalidationRequest } from "./sim-cf-revalidation-request.js";
 import { simCfStaleStandIn } from "./sim-cf-stale-stand-in.js";
 
@@ -31,7 +23,7 @@ import { simCfStaleStandIn } from "./sim-cf-stale-stand-in.js";
 export class SimCfCacheFiller {
   constructor(
     private readonly originStage: SimCfOriginStage,
-    private readonly customErrorResponder: SimCfCustomErrorResponder,
+    private readonly contentKeeper: SimCfContentKeeper,
   ) {}
 
   /**
@@ -47,6 +39,7 @@ export class SimCfCacheFiller {
       stale === undefined || cacheable?.isRevalidated !== true
         ? undefined
         : simCfRevalidationRequest(request, stale);
+    const { clearedCount } = distribution.cache;
     const origin = await this.originStage.fetch(
       revalidation ?? request,
       distribution,
@@ -54,7 +47,9 @@ export class SimCfCacheFiller {
     );
 
     if (cacheable === undefined) {
-      return simCfOriginContent(await this.withErrorPage(content, origin));
+      return simCfOriginContent(
+        await this.contentKeeper.withErrorPage(content, origin),
+      );
     }
 
     const standIn = simCfStaleStandIn(content, origin, stale);
@@ -68,11 +63,17 @@ export class SimCfCacheFiller {
       revalidation !== undefined &&
       origin.response.status === 304
     ) {
-      const response = await this.keep(content, cacheable, {
+      const refreshed = {
         ...origin,
         response: simCfRevalidatedResponse(stale.toResponse(), origin.response),
         originStatus: stale.originStatus,
-      });
+      };
+      const response = await this.contentKeeper.keep(
+        content,
+        cacheable,
+        refreshed,
+        clearedCount,
+      );
 
       return {
         response,
@@ -83,51 +84,12 @@ export class SimCfCacheFiller {
 
     return simCfOriginContent({
       ...origin,
-      response: await this.keep(content, cacheable, origin),
-    });
-  }
-
-  /**
-   * Store what the Origin answered for as long as it may be held, and hand
-   * back the response to carry on with.
-   */
-  private async keep(
-    content: SimCfContentRequest,
-    cacheable: SimCfCacheableRequest,
-    origin: SimCfOriginStageResult,
-  ): Promise<Response> {
-    const { cache } = content.distribution;
-    const lifetime = simCfContentLifetime(content, cacheable, origin);
-    const { response } = await this.withErrorPage(content, origin);
-
-    if (lifetime !== undefined) {
-      return await cache.store(cacheable.key, {
-        response,
-        originStatus: simCfHeldStatus(origin),
-        lifetime,
-      });
-    }
-
-    // An answer that is not kept still replaces the entry it was asked for in
-    // place of. A 304 to a viewer's own condition says nothing about the entry.
-    if (!simCfPartialStatuses.has(response.status)) {
-      cache.forget(cacheable.key);
-    }
-
-    return response;
-  }
-
-  private async withErrorPage(
-    { request, distribution }: SimCfContentRequest,
-    origin: SimCfOriginStageResult,
-  ): Promise<SimCfOriginStageResult> {
-    return {
-      ...origin,
-      response: await this.customErrorResponder.apply(
-        request,
-        distribution,
-        origin.response,
+      response: await this.contentKeeper.keep(
+        content,
+        cacheable,
+        origin,
+        clearedCount,
       ),
-    };
+    });
   }
 }

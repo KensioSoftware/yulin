@@ -212,6 +212,7 @@ describe("Revalidating an expired sim CloudFront object", () => {
     const etag = String(page.headers["etag"]);
     assertIdentical(await answered({ "if-none-match": etag }), 304);
     assertIdentical(await answered({ "if-none-match": `W/${etag}` }), 304);
+    assertIdentical(await answered({ "if-none-match": `"a", ${etag}` }), 304);
     assertIdentical(await answered({ "if-none-match": "*" }), 304);
     assertIdentical(await answered({ "if-none-match": '"other"' }), 200);
     assertIdentical(
@@ -223,6 +224,102 @@ describe("Revalidating an expired sim CloudFront object", () => {
       200,
     );
     assertArrayLength(page.requests, 1);
+  });
+
+  it("reads a comma inside an ETag's quotes as part of the ETag", async () => {
+    // Given a cached page whose ETag has a comma in it.
+    const simAws = new SimAws();
+    const etag = `"${faker.string.alphanumeric(8)},${faker.string.alphanumeric(8)}"`;
+    const page = originPageFactory.make({ headers: { etag } });
+    const distributionId = await distributionServing(
+      simAws,
+      await pageOrigin(simAws, page),
+    );
+    await simCfSiteRequest(simAws, distributionId, "/page");
+
+    // When a viewer holding it asks again.
+    const response = await simCfSiteRequest(simAws, distributionId, "/page", {
+      headers: { "if-none-match": etag },
+    });
+
+    // Then the whole ETag matched.
+    assertResponseStatus(response, 304, await describeResponse(response));
+  });
+
+  it("answers 304 to a viewer holding the version a refresh brings in", async () => {
+    // Given an expired page, and a viewer that has the Origin's new version.
+    const simAws = new SimAws();
+    const page = originPageFactory.make();
+    const distributionId = await distributionServing(
+      simAws,
+      await pageOrigin(simAws, page),
+    );
+    await simCfSiteRequest(simAws, distributionId, "/page");
+    Object.assign(page, originPageFactory.make({ requests: page.requests }));
+    await simAws.clock().advanceBy({ seconds: 61 });
+
+    // When that viewer asks for it.
+    const response = await simCfSiteRequest(simAws, distributionId, "/page", {
+      headers: { "if-none-match": String(page.headers["etag"]) },
+    });
+
+    // Then the new version is compared with the viewer's.
+    assertResponseStatus(response, 304, await describeResponse(response));
+    assertIdentical(response.headers.get("x-cache"), "Miss from cloudfront");
+  });
+
+  it("leaves an If-Match for the Origin to judge", async () => {
+    // Given an expired page behind a Behavior forwarding If-Match.
+    const simAws = new SimAws();
+    const page = originPageFactory.make();
+    const distributionId = await distributionServing(
+      simAws,
+      await pageOrigin(simAws, page),
+      {
+        OriginRequestPolicyId:
+          simCfManagedOriginRequestPolicyIds.allViewerExceptHostHeader,
+      },
+    );
+    await simCfSiteRequest(simAws, distributionId, "/page");
+    await simAws.clock().advanceBy({ seconds: 61 });
+
+    // When a viewer asks for it on condition that it is another version.
+    const ifMatch = `"${faker.string.uuid()}"`;
+    await simCfSiteRequest(simAws, distributionId, "/page", {
+      headers: { "if-match": ifMatch },
+    });
+
+    // Then the Origin reads the condition.
+    assertIdentical(page.requests[1]?.["if-match"], ifMatch);
+  });
+
+  it("keeps out of the cache an answer invalidated as it was fetched", async () => {
+    // Given an expired page, and an Origin that is invalidated part way
+    // through answering for it.
+    const simAws = new SimAws();
+    const page = originPageFactory.make();
+    const distributionId = await distributionServing(
+      simAws,
+      await pageOrigin(simAws, page),
+    );
+    await simCfSiteRequest(simAws, distributionId, "/page");
+    await simAws.clock().advanceBy({ seconds: 61 });
+    page.onRequest = (): void => {
+      simAws
+        .cloudFront()
+        .getSimDistributionById(distributionId)
+        ?.cache.clearPaths(["/page"]);
+    };
+
+    // When a viewer asks for it, and another one does afterwards.
+    const during = await simCfSiteRequest(simAws, distributionId, "/page");
+    delete page.onRequest;
+    const after = await simCfSiteRequest(simAws, distributionId, "/page");
+
+    // Then the first is answered in full and the second reaches the Origin.
+    assertIdentical(await during.text(), page.body);
+    assertIdentical(after.headers.get("x-cache"), "Miss from cloudfront");
+    assertArrayLength(page.requests, 3);
   });
 
   it("keeps a viewer's own 304 out of the cache", async () => {

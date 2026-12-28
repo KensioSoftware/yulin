@@ -33,32 +33,38 @@ export class SimCfContentStage {
       return await this.cacheFiller.readOrigin(content, undefined);
     }
 
-    const answer = await this.answer(content, cacheable);
+    const entry = content.distribution.cache.entry(cacheable.key);
 
-    // An answer the Origin gave has already been compared with the viewer's
-    // copy, since the viewer's conditional headers travelled to the Origin.
-    return answer.cacheStatus === "Hit" || answer.cacheStatus === "RefreshHit"
-      ? {
+    // The viewer's conditional headers travel to the Origin, which has compared
+    // its answer with the viewer's copy.
+    if (entry === undefined) {
+      return await this.cacheFiller.readOrigin(content, cacheable);
+    }
+
+    const answer = await this.answer(content, cacheable, entry);
+
+    // An answer from the entry has not been compared, and neither has one the
+    // Origin gave to a request carrying the entry's conditions.
+    return answer.originStatus >= 400
+      ? answer
+      : {
           ...answer,
           response: simCfViewerConditionResponse(
             content.request,
             answer.response,
           ),
-        }
-      : answer;
+        };
   }
 
+  /**
+   * Answer a request the cache holds an entry for, expired or not.
+   */
   private async answer(
     content: SimCfContentRequest,
     cacheable: SimCfCacheableRequest,
+    entry: SimCfCacheEntry,
   ): Promise<SimCfContentStageResult> {
-    const { cache, background } = content.distribution;
-    const entry = cache.entry(cacheable.key);
-
-    if (entry === undefined) {
-      return await this.cacheFiller.readOrigin(content, cacheable);
-    }
-
+    const { background } = content.distribution;
     const now = background.now();
 
     if (entry.servesAlone(now)) {
