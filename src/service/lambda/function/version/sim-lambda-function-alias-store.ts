@@ -1,7 +1,8 @@
-import { SimLambdaResourceConflictException } from "../../error/sim-lambda.error.js";
 import { SimLambdaResourceNotFoundException } from "../../error/sim-lambda.error.js";
 import type { SimLambdaFunction } from "../sim-lambda-function.js";
 import { SimLambdaFunctionAlias } from "./sim-lambda-function-alias.js";
+import type { SimLambdaAliasRoutingConfig } from "./sim-lambda-alias-routing.js";
+import { requireRoutableVersion } from "./sim-lambda-routable-version.js";
 import type { SimLambdaFunctionVersionStore } from "./sim-lambda-function-version-store.js";
 import { simLambdaQualifiedFunctionArn } from "./sim-lambda-function-versions.js";
 
@@ -14,6 +15,7 @@ interface SimLambdaCreateAliasProperties {
   readonly name: string;
   readonly functionVersion: string;
   readonly description?: string | undefined;
+  readonly routingConfig?: SimLambdaAliasRoutingConfig | undefined;
 }
 
 interface SimLambdaUpdateAliasProperties {
@@ -21,6 +23,8 @@ interface SimLambdaUpdateAliasProperties {
   readonly name: string;
   readonly functionVersion?: string | undefined;
   readonly description?: string | undefined;
+  /** Split the alias's traffic, or stop splitting it where it is empty. */
+  readonly routingConfig?: SimLambdaAliasRoutingConfig | undefined;
   /** Update the alias only while it is still at this revision. */
   readonly revisionId?: string | undefined;
 }
@@ -44,19 +48,18 @@ export class SimLambdaFunctionAliasStore {
   create(properties: SimLambdaCreateAliasProperties): SimLambdaFunctionAlias {
     const { simFunction, name, functionVersion, description } = properties;
 
-    this.versions.requireVersion(simFunction, functionVersion);
-
-    if (this.versions.of(simFunction).alias(name) !== undefined) {
-      throw new SimLambdaResourceConflictException(
-        `Alias already exists: ${simLambdaQualifiedFunctionArn(simFunction, name)}`,
-      );
-    }
+    const route = requireRoutableVersion(this.versions, {
+      simFunction,
+      current: { functionVersion },
+      routingConfig: properties.routingConfig,
+    });
 
     const alias = new SimLambdaFunctionAlias({
       arn: simLambdaQualifiedFunctionArn(simFunction, name),
       name,
       functionVersion,
       description,
+      route,
     });
     this.versions.of(simFunction).addAlias(alias);
 
@@ -71,11 +74,14 @@ export class SimLambdaFunctionAliasStore {
     const alias = this.require(simFunction, name);
     alias.assertRevision(properties.revisionId);
 
-    if (functionVersion !== undefined) {
-      this.versions.requireVersion(simFunction, functionVersion);
-    }
+    const route = requireRoutableVersion(this.versions, {
+      simFunction,
+      functionVersion,
+      routingConfig: properties.routingConfig,
+      current: alias,
+    });
 
-    alias.update({ functionVersion, description });
+    alias.update({ functionVersion, description, route });
 
     return alias;
   }
@@ -109,15 +115,9 @@ export class SimLambdaFunctionAliasStore {
     simFunction: SimLambdaFunction,
     functionVersion?: string,
   ): readonly SimLambdaFunctionAlias[] {
-    const aliases = this.versions.of(simFunction).allAliases();
-
-    if (functionVersion === undefined) {
-      return aliases;
-    }
-
     this.versions.require(simFunction, functionVersion);
 
-    return aliases.filter((alias) => alias.functionVersion === functionVersion);
+    return this.versions.of(simFunction).allAliases(functionVersion);
   }
 
   /**

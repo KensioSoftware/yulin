@@ -5,6 +5,8 @@ import type { SimLambdaFunctionAlias } from "../../function/version/sim-lambda-f
 import type { SimLambda } from "../../sim-lambda.js";
 import { SimCfnLambdaPropertyParser } from "../function/sim-cfn-lambda-property-parser.js";
 import { simCfnLambdaTargetFunctionName } from "../function/sim-cfn-lambda-target-function.js";
+import { ignoreUnsimulatedVersionProperties } from "../version/sim-cfn-lambda-version-unsimulated-properties.js";
+import { simCfnLambdaAliasRoutingConfig } from "./sim-cfn-lambda-alias-routing.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 interface SimCfnLambdaAliasCreatorProperties {
@@ -19,9 +21,7 @@ interface SimCfnLambdaAliasCreatorProperties {
  * an integration deployed beside it reaches the version the alias names rather
  * than `$LATEST`.
  *
- * `RoutingConfig` weights and `ProvisionedConcurrencyConfig` are not
- * simulated. An alias here names one version, so a template splitting traffic
- * across two gets the version its `FunctionVersion` names.
+ * `ProvisionedConcurrencyConfig` is recorded as ignored.
  */
 export class SimCfnLambdaAliasCreator {
   private readonly lambda: SimLambda;
@@ -51,16 +51,24 @@ export class SimCfnLambdaAliasCreator {
       properties["Name"],
       "Name",
     );
+    const functionVersion = this.propertyParser.requiredString(
+      resource,
+      properties["FunctionVersion"],
+      "FunctionVersion",
+    );
+
+    ignoreUnsimulatedVersionProperties(resource, properties);
 
     await this.lambda.createAlias(
       {
         input: {
           FunctionName: functionName,
           Name: name,
-          FunctionVersion: this.propertyParser.requiredString(
+          FunctionVersion: functionVersion,
+          RoutingConfig: simCfnLambdaAliasRoutingConfig(
             resource,
-            properties["FunctionVersion"],
-            "FunctionVersion",
+            properties["RoutingConfig"],
+            functionVersion,
           ),
           Description: this.propertyParser.optionalString(
             resource,
