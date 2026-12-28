@@ -11,12 +11,16 @@ const cloudFrontUserAgent = "Amazon CloudFront";
 /**
  * The headers CloudFront sends whatever the policies name.
  *
- * These describe the body travelling with the request rather than the viewer
- * making it, and an Origin that lost them would read the wrong bytes.
+ * Some describe the body travelling with the request, and an Origin that lost
+ * them would read the wrong bytes. The conditional ones ask the Origin for a
+ * 304. A viewer can send them, and CloudFront writes its own to revalidate an
+ * object that has expired.
  */
-const bodyHeaders = new Set([
+const alwaysForwardedHeaders = new Set([
   "content-length",
   "content-type",
+  "if-modified-since",
+  "if-none-match",
   "transfer-encoding",
 ]);
 
@@ -56,7 +60,7 @@ export function simCfForwardedOriginHeaders(
   const headers = new Headers();
 
   for (const [name, value] of viewerHeaders) {
-    if (bodyHeaders.has(name) || forwarded.forwardsHeader(name)) {
+    if (alwaysForwardedHeaders.has(name) || forwarded.forwardsHeader(name)) {
       headers.set(name, value);
     }
   }

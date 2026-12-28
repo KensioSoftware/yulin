@@ -2,16 +2,25 @@ import {
   simCloudFrontDefaultErrorCachingMinTtlSec,
   type SimCloudFrontCustomErrorResponse,
 } from "../custom-error/sim-cloudfront-custom-error-response.js";
+import { simCfCacheControl } from "./sim-cf-cache-control.js";
+
+/**
+ * The error statuses CloudFront caches whatever the Origin's headers say.
+ */
+const cachedErrorStatuses = new Set([404, 414, 500, 501, 502, 503, 504]);
+
+/**
+ * The error statuses CloudFront caches where the Origin sent a
+ * `Cache-Control: max-age` or `s-maxage` with them.
+ */
+const conditionallyCachedErrorStatuses = new Set([400, 403, 405, 412, 415]);
 
 interface SimCfErrorCacheTtlProperties {
-  /**
-   * The status the Origin answered with, before an origin-response function
-   * or a custom error page could replace it.
-   */
-  readonly originStatus: number;
+  /** The status the error is held as, which is the Origin's own. */
+  readonly errorStatus: number;
 
-  /** The response carrying on towards the viewer. */
-  readonly response: Response;
+  /** The headers the Origin sent the error with. */
+  readonly originHeaders: Headers;
 
   /**
    * The Distribution's custom error responses, whose `ErrorCachingMinTTL`
@@ -21,34 +30,44 @@ interface SimCfErrorCacheTtlProperties {
 }
 
 /**
- * How many seconds a Distribution holds an error for, or none where this
- * answer is no error at all.
+ * How many seconds a Distribution holds an error for. Zero says it holds it
+ * not at all.
  *
- * An error has a TTL of its own, and the Origin's cache headers and the
- * Behavior's cache policy have no say in it. It comes from the custom error
- * response matching the status, and from CloudFront's ten seconds where the
- * Distribution configures no rule for that status. An `ErrorCachingMinTTL` of
- * zero holds the error for no time at all, which is how a Distribution turns
- * error caching off.
- *
- * The Origin's status is what a rule is matched against. A 404 the
- * Distribution answers with a 200 error page is still held as the error it
- * was, for the seconds the 404's own rule allows. An error that only an
- * origin-response function made has no Origin error behind it, and its own
- * status stands in.
+ * An error is held for the longer of its `ErrorCachingMinTTL` and the
+ * `max-age` or `s-maxage` the Origin sent with it. Some statuses are held only
+ * where the Origin sent one of the two, and a status on neither of CloudFront's
+ * lists (a 401 or a 429) is never held.
  *
  * https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/HTTPStatusCodes.html
  */
 export function simCfErrorCacheTtlSec(
   properties: SimCfErrorCacheTtlProperties,
-): number | undefined {
-  const { originStatus, response, customErrorResponses } = properties;
-  const errorStatus = originStatus >= 400 ? originStatus : response.status;
+): number {
+  const { errorStatus, originHeaders, customErrorResponses } = properties;
+  const control = simCfCacheControl(originHeaders.get("cache-control") ?? "");
+  const askedSec = control.sharedMaxAgeSec ?? control.maxAgeSec;
 
-  if (errorStatus < 400) {
-    return undefined;
-  }
+  const isCached =
+    cachedErrorStatuses.has(errorStatus) ||
+    (conditionallyCachedErrorStatuses.has(errorStatus) &&
+      askedSec !== undefined);
 
+  return isCached
+    ? Math.max(
+        askedSec ?? 0,
+        simCfErrorCachingMinTtlSec(errorStatus, customErrorResponses),
+      )
+    : 0;
+}
+
+/**
+ * The `ErrorCachingMinTTL` of the custom error response matching a status, or
+ * CloudFront's ten seconds where the Distribution has no rule for it.
+ */
+export function simCfErrorCachingMinTtlSec(
+  errorStatus: number,
+  customErrorResponses: readonly SimCloudFrontCustomErrorResponse[],
+): number {
   return (
     customErrorResponses.find(
       (customErrorResponse) => customErrorResponse.errorCode === errorStatus,
