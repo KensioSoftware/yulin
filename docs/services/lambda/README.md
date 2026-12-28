@@ -2779,14 +2779,12 @@ the mapping's execution-role check is looking for.
 `bisectBatchOnError` is simulated, and is covered under
 [Splitting a failed batch around the record that broke it](#splitting-a-failed-batch-around-the-record-that-broke-it).
 So is `filters`, which is covered under
-[Filtering the records a mapping delivers](#filtering-the-records-a-mapping-delivers). The other
-properties a non-default `DynamoEventSource` adds are recorded and left alone. Those are
-`ParallelizationFactor` and `TumblingWindowInSeconds`.
-The mapping deploys, delivers every record whole, and each property it was created
-without is listed in
+[Filtering the records a mapping delivers](#filtering-the-records-a-mapping-delivers). `parallelizationFactor` is held and
+reported by the mapping. `TumblingWindowInSeconds` is left out. The mapping deploys, delivers every
+record whole, and lists the property in
 [`stack.ignoredProperties`](https://yulinsim.dev/services/cloudformation/#properties-a-resource-was-created-without "Properties a Resource was created without")
-with what the mapping does in its place. `CreateEventSourceMapping` still refuses the same
-properties, since a caller naming one is asking for behaviour by hand.
+with what the mapping does in its place. `CreateEventSourceMapping` refuses a
+`TumblingWindowInSeconds`, since a caller naming one is asking for behaviour by hand.
 
 A hand-written template or a SAM application usually gives the function the AWS managed policy
 `AWSLambdaDynamoDBExecutionRole` instead. Simulated IAM has no model for managed policy ARNs, so
@@ -3088,7 +3086,7 @@ therefore filters here the way it does deployed.
 
 ## Changing a mapping after it is made
 
-`UpdateEventSourceMappingCommand` changes a mapping's `BatchSize`, `Enabled` and `FilterCriteria`, its `FunctionResponseTypes`, its `DestinationConfig`, the stream retry limits (`MaximumRetryAttempts`, `MaximumRecordAgeInSeconds` and `BisectBatchOnFunctionError`), and the function it delivers to. The answer reports the mapping as `Updating`, `Enabling` or `Disabling`, and it settles in the background. A disabled mapping leaves records on its source, and enabling it again delivers what waited there.
+`UpdateEventSourceMappingCommand` changes a mapping's `BatchSize`, `Enabled` and `FilterCriteria`, its `FunctionResponseTypes`, its `DestinationConfig`, its `ScalingConfig` or `ParallelizationFactor`, the stream retry limits (`MaximumRetryAttempts`, `MaximumRecordAgeInSeconds` and `BisectBatchOnFunctionError`), and the function it delivers to. The answer reports the mapping as `Updating`, `Enabling` or `Disabling`, and it settles in the background. A disabled mapping leaves records on its source, and enabling it again delivers what waited there.
 
 ```typescript sim-lambda-update-event-source-mapping
 /**
@@ -5084,6 +5082,8 @@ Sim Lambda currently supports:
   Kinesis one, with a failing batch blocking its shard until it is through or discarded
 - `MaximumRetryAttempts` and `MaximumRecordAgeInSeconds` on a stream mapping, ending the retries at
   a quota or at a record age
+- `ScalingConfig` on a queue mapping and `ParallelizationFactor` on a stream mapping, held and
+  reported
 - Every shard of a Kinesis stream read by a processor of its own, as real Lambda reads one
 - `FunctionResponseTypes: ["ReportBatchItemFailures"]` on a queue mapping, returning only the
   message ids the handler reported, and on a stream mapping, rewinding to the lowest sequence number
@@ -5260,7 +5260,7 @@ Current documented limitations:
   simulated time. See [The time inside a handler](#the-time-inside-a-handler).
 - SQS queues, DynamoDB streams and Kinesis streams are the only event sources. Kafka, DocumentDB and
   Kinesis enhanced fan-out consumers are refused outright. `CreateEventSourceMapping` also refuses
-  `ScalingConfig`, `ParallelizationFactor`, `TumblingWindowInSeconds` and the
+  `TumblingWindowInSeconds`, `ProvisionedPollerConfig` and the
   other inputs this simulation has no behaviour for. An
   `AWS::Lambda::EventSourceMapping` naming any of them deploys instead, and records each one against
   the Resource (see
@@ -5294,6 +5294,9 @@ Current documented limitations:
   Write the grant inline to deploy either.
 - A Kinesis mapping moved onto a function with a different execution role goes on reading its
   shards as the role it started with, and reports that role in each record's `invokeIdentityArn`.
+- `ScalingConfig` on a queue mapping and `ParallelizationFactor` on a stream mapping are validated and
+  reported, and leave delivery as it is. Each one caps the batches in flight, and a simulated mapping
+  has one batch in flight for each queue or shard.
 - One poll of one shard delivers one batch. Real Lambda runs several pollers at once and scales them
   with the event source, and what that concurrency does to ordering or to a downstream service is
   invisible here. A simulated DynamoDB stream has one shard and never splits, so a mapping on one has

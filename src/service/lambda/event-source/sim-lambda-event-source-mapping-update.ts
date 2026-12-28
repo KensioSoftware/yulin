@@ -1,4 +1,5 @@
 import type { SimLambdaFunctionArn } from "../function/sim-lambda-function-configuration.js";
+import type { SimLambdaEventSourceConcurrency } from "./sim-lambda-event-source-concurrency.js";
 import type { SimLambdaFilterCriteria } from "./filter/sim-lambda-filter-criteria.js";
 import type {
   SimLambdaEventSourceMappingState,
@@ -33,6 +34,7 @@ export interface SimLambdaEventSourceMappingUpdate {
     | SimLambdaStreamDestinationConfiguration
     | undefined;
   readonly retryLimits?: SimLambdaEventSourceRetryLimitsInput | undefined;
+  readonly concurrency?: SimLambdaEventSourceConcurrency | undefined;
   readonly target?: SimLambdaEventSourceMappingTarget | undefined;
   readonly updatedAt: Date;
 }
