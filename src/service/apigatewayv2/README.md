@@ -410,11 +410,8 @@ simulation exists to avoid:
 - an `AuthorizerResultTtlInSeconds` outside the range AWS accepts, and one set on an authorizer
   with no `IdentitySource`, since there would be nothing to key the held decision on
 - an `AuthorizerCredentialsArn`, since the function's own resource policy is the whole decision
-- a `REQUEST` authorizer declared by `AWS::ApiGatewayV2::Authorizer` or by an OpenAPI security
-  scheme, which `CreateAuthorizer` does create
-- more than one `IdentitySource` on a `JWT` authorizer, no `IdentitySource` at all on a `REQUEST`
-  one, `$context.routeKey` on a `JWT` one, and an identity source naming none of the three forms
-  read here
+- more than one `IdentitySource` on a `JWT` authorizer, `$context.routeKey` on a `JWT` one, and an
+  identity source naming none of the three forms read here
 - a stage name that is neither `$default` nor something a URL path segment could hold, and a stage
   without `AutoDeploy: true`, since Deployments are not simulated and such a stage serves nothing on
   real AWS
