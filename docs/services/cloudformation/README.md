@@ -3499,6 +3499,9 @@ reaches an API the template declared, and how an `AWS::ApiGatewayV2::Route` reso
 does. An API naming a `DefinitionUri` is recorded as unsupported, because nothing here reads a
 document off disk or out of S3.
 
+`CorsConfiguration` takes SAM's shorthands as well as the object. `true` allows every origin, and a
+string or an intrinsic function gives the allowed origins alone.
+
 An `Auth` block becomes the authorizer resources it declares, covered under
 [API authorizers](#api-authorizers) below. A `Domain` is deployed by SAM as a custom domain name
 resource, and an API declaring one is deployed without it.

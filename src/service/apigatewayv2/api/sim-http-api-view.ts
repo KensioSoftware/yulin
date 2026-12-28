@@ -1,3 +1,6 @@
+import type { SimHttpApiCors } from "./cors/sim-http-api-cors.js";
+import type { SimHttpApiCorsConfigurationView } from "./cors/sim-http-api-cors.type.js";
+
 /**
  * The only protocol type simulated. WebSocket APIs are a different service
  * shape behind the same API, and none of it is modelled here.
@@ -15,6 +18,7 @@ export interface SimHttpApiView {
   CreatedDate: Date;
   DisableExecuteApiEndpoint: boolean;
   Description?: string;
+  CorsConfiguration?: SimHttpApiCorsConfigurationView;
 }
 
 /**
@@ -28,6 +32,7 @@ interface SimHttpApiViewParts {
   readonly createdDate: Date;
   readonly disableExecuteApiEndpoint: boolean;
   readonly description?: string | undefined;
+  readonly cors?: SimHttpApiCors | undefined;
 }
 
 /**
@@ -48,6 +53,9 @@ export function simHttpApiView(parts: SimHttpApiViewParts): SimHttpApiView {
     DisableExecuteApiEndpoint: parts.disableExecuteApiEndpoint,
     ...(parts.description !== undefined && {
       Description: parts.description,
+    }),
+    ...(parts.cors !== undefined && {
+      CorsConfiguration: parts.cors.view(),
     }),
   };
 
