@@ -1,4 +1,5 @@
 import { isRecord } from "../../../../util/type-guard/record.js";
+import { simCfnScalarString } from "./sim-cfn-scalar-string.js";
 import type { SimCfnTemplateValue } from "./sim-cfn-template-value.js";
 
 /**
@@ -23,28 +24,14 @@ export function simCfnTagRecord(
         return [];
       }
 
-      const key = scalarString(tag["Key"]);
+      const key = simCfnScalarString(tag["Key"]);
       // CloudFormation declares Value optional, and a tag without one carries
       // an empty value.
-      const value = scalarString(tag["Value"] ?? "");
+      const value = simCfnScalarString(tag["Value"] ?? "");
 
       return key === undefined || value === undefined ? [] : [[key, value]];
     },
   );
 
   return Object.fromEntries(entries);
-}
-
-function scalarString(
-  value: SimCfnTemplateValue | undefined,
-): string | undefined {
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return String(value);
-  }
-
-  return undefined;
 }
