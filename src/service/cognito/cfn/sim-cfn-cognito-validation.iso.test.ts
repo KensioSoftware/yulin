@@ -314,25 +314,24 @@ describe("Cognito CloudFormation validation", () => {
   });
 
   it("reports an unsimulated Cognito Resource type as unsupported", async () => {
-    // Given a template declaring a resource server, which defines the custom
-    // scopes of a machine to machine grant and is not simulated.
+    // Given a template declaring a user, which is made here with
+    // AdminCreateUser and not from a template.
     const simAws = simAwsInEuWest2();
 
     // When it is deployed.
     const stack = await simAws.cloudFormation().deployTemplate({
-      stackName: "resource-server-stack",
+      stackName: "pool-user-stack",
       template: {
         Resources: {
           AppPool: {
             Type: "AWS::Cognito::UserPool",
             Properties: { UserPoolName: "myapp-users" },
           },
-          AppApi: {
-            Type: "AWS::Cognito::UserPoolResourceServer",
+          AppUser: {
+            Type: "AWS::Cognito::UserPoolUser",
             Properties: {
               UserPoolId: { Ref: "AppPool" },
-              Identifier: "https://api.example.com",
-              Name: "api",
+              Username: "alice",
             },
           },
         },
@@ -340,10 +339,10 @@ describe("Cognito CloudFormation validation", () => {
     });
     await stack.waitForDeployComplete();
 
-    // Then the resource server is skipped rather than deployed, and the pool
+    // Then the user is skipped rather than deployed, and the pool
     // beside it is created as usual.
     assertArrayLength(stack.skippedResources, 1);
-    assertIdentical(stack.skippedResources[0].logicalId, "AppApi");
+    assertIdentical(stack.skippedResources[0].logicalId, "AppUser");
     assertInstanceOf(
       stack.getResource("AppPool")?.simResource,
       SimCognitoUserPool,

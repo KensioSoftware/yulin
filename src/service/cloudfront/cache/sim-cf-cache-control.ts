@@ -2,9 +2,8 @@
  * What an Origin's `Cache-Control` header says about holding the object at an
  * edge.
  *
- * Only the directives that move CloudFront's own cache duration are read.
- * `stale-while-revalidate` and `stale-if-error` are left out, because serving
- * a stale object is a behaviour of its own that this simulation does not have.
+ * Only the directives that move CloudFront's own cache duration are read, and
+ * the two that say how long the object may be served for once it is stale.
  *
  * https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html
  */
@@ -20,6 +19,18 @@ export interface SimCfCacheControl {
 
   /** The seconds `max-age` names, where it names a usable number of them. */
   readonly maxAgeSec: number | undefined;
+
+  /**
+   * How long past its expiry the object may be served while a fresh one is
+   * fetched.
+   */
+  readonly staleWhileRevalidateSec: number | undefined;
+
+  /**
+   * How long past its expiry the object may be served while the Origin is
+   * failing.
+   */
+  readonly staleIfErrorSec: number | undefined;
 }
 
 /**
@@ -42,6 +53,10 @@ export function simCfCacheControl(header: string): SimCfCacheControl {
     ),
     sharedMaxAgeSec: directiveSeconds(directives.get("s-maxage")),
     maxAgeSec: directiveSeconds(directives.get("max-age")),
+    staleWhileRevalidateSec: directiveSeconds(
+      directives.get("stale-while-revalidate"),
+    ),
+    staleIfErrorSec: directiveSeconds(directives.get("stale-if-error")),
   };
 }
 

@@ -29,7 +29,7 @@ export function simLambdaAppliedCodeUpdate(
   }
 
   simFunction.updates.begin(simFunction.arn, background, input.revisionId);
-  simFunction.updateCode(code);
+  simFunction.updateCode(code, input.architecture);
 
   return input.publish ? versions.publish(simFunction) : simFunction;
 }

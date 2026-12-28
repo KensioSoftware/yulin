@@ -6,8 +6,10 @@ import {
   assertResponseStatus,
   assertStringIncludes,
   describeResponse,
+  assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
+import { triggerTokenClaims } from "../../../../test/cognito/trigger-token-fixture.js";
 
 import { SimAwsHttp } from "../../../serve/http/sim-aws-http.js";
 import { SimAwsLocalUrl } from "../../../serve/http/url/sim-aws-local-url.js";
@@ -45,7 +47,7 @@ async function postToken(
   );
 }
 
-async function errorIn(response: Response): Promise<Record<string, string>> {
+async function bodyOf(response: Response): Promise<Record<string, string>> {
   return (await response.json()) as Record<string, string>;
 }
 
@@ -94,7 +96,7 @@ describe("Exchanging a code at a sim Cognito token endpoint", () => {
 
     // Then the client authentication fails rather than the grant.
     assertResponseStatus(response, 400, await describeResponse(response));
-    const failure = await errorIn(response);
+    const failure = await bodyOf(response);
     assertIdentical(failure["error"], "invalid_client");
   });
 
@@ -140,8 +142,40 @@ describe("Exchanging a code at a sim Cognito token endpoint", () => {
     });
 
     // Then the grant is refused, which is what PKCE is for.
-    const failure = await errorIn(response);
+    const failure = await bodyOf(response);
     assertIdentical(failure["error"], "invalid_grant");
+  });
+
+  it("carries the nonce of the authorize request in the id token", async () => {
+    // Given a code from an authorize request with a nonce.
+    const setUp = await simCognitoHosted({});
+    const code = await simCognitoAuthorizationCode(setUp, {
+      nonce: "replay-guard",
+    });
+
+    // When it is exchanged, and the refresh token is then used.
+    const exchanged = await bodyOf(
+      await postToken(setUp, {
+        grant_type: "authorization_code",
+        client_id: setUp.clientId,
+        redirect_uri: simCognitoCallbackUrl,
+        code,
+      }),
+    );
+    const refreshed = await bodyOf(
+      await postToken(setUp, {
+        grant_type: "refresh_token",
+        client_id: setUp.clientId,
+        refresh_token: exchanged["refresh_token"] ?? "",
+      }),
+    );
+
+    // Then only the id token of the sign-in itself has the nonce.
+    assertIdentical(
+      triggerTokenClaims(exchanged["id_token"] ?? "")["nonce"],
+      "replay-guard",
+    );
+    assertUndefined(triggerTokenClaims(refreshed["id_token"] ?? "")["nonce"]);
   });
 
   it("refuses a code that has already been exchanged", async () => {
@@ -160,7 +194,7 @@ describe("Exchanging a code at a sim Cognito token endpoint", () => {
     const response = await postToken(setUp, fields);
 
     // Then it is refused, because a code is single use.
-    const failure = await errorIn(response);
+    const failure = await bodyOf(response);
     assertIdentical(failure["error"], "invalid_grant");
   });
 
@@ -179,7 +213,7 @@ describe("Exchanging a code at a sim Cognito token endpoint", () => {
 
     // Then it is refused the way real Cognito refuses it, which says
     // `invalid_redirect` rather than naming the grant.
-    const error = await errorIn(response);
+    const error = await bodyOf(response);
     assertIdentical(error["error"], "unauthorized_client");
     assertStringIncludes(error["error_description"] ?? "", "invalid_redirect");
   });
@@ -188,18 +222,18 @@ describe("Exchanging a code at a sim Cognito token endpoint", () => {
     // Given a pool with a domain.
     const setUp = await simCognitoHosted();
 
-    // When a client credentials grant is asked for.
+    // When a device code grant is asked for.
     const response = await postToken(setUp, {
-      grant_type: "client_credentials",
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
       client_id: setUp.clientId,
     });
 
-    // Then it is refused, saying that resource servers are what it would need.
-    const error = await errorIn(response);
+    // Then it is refused, naming the grants the endpoint does answer.
+    const error = await bodyOf(response);
     assertIdentical(error["error"], "unsupported_grant_type");
     assertStringIncludes(
       error["error_description"] ?? "",
-      "resource servers are not simulated",
+      "it answers 'authorization_code', 'refresh_token' and 'client_credentials'",
     );
   });
 
@@ -215,7 +249,7 @@ describe("Exchanging a code at a sim Cognito token endpoint", () => {
     });
 
     // Then it is refused.
-    const failure = await errorIn(response);
+    const failure = await bodyOf(response);
     assertIdentical(failure["error"], "invalid_grant");
   });
 
@@ -236,7 +270,7 @@ describe("Exchanging a code at a sim Cognito token endpoint", () => {
     });
 
     // Then it is refused, naming the settings that would let it.
-    const error = await errorIn(response);
+    const error = await bodyOf(response);
     assertIdentical(error["error"], "unauthorized_client");
     assertStringIncludes(
       error["error_description"] ?? "",

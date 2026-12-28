@@ -6,16 +6,6 @@ import type { SimCognitoUserPool } from "../../user-pool/sim-cognito-user-pool.j
 import type { SimCognitoAuthorizeInput } from "./hosted-auth.command.js";
 
 /**
- * The response type an authorization code grant asks for.
- */
-const codeResponseType = "code";
-
-/**
- * The response type the implicit grant asks for, which is not simulated.
- */
-const tokenResponseType = "token";
-
-/**
  * The provider name the pool's own users sign in under.
  *
  * Real Cognito takes this in an `identity_provider` to mean the local sign-in
@@ -33,34 +23,6 @@ const simCognitoLocalProviderName = "COGNITO";
  * endpoint itself, where the answer goes to the browser instead.
  */
 export class SimCognitoAuthorizeRequest {
-  /**
-   * Refuse a response type this endpoint does not answer.
-   */
-  requireResponseType(responseType: string | undefined): void {
-    if (responseType === codeResponseType) {
-      return;
-    }
-
-    if (responseType === tokenResponseType) {
-      throw new SimCognitoOAuthError({
-        code: "unauthorized_client",
-        description:
-          "response_type 'token' is the implicit grant, which is not " +
-          "simulated: it hands tokens to the browser, and AWS advises the " +
-          "authorization code grant instead",
-        redirectable: true,
-      });
-    }
-
-    throw new SimCognitoOAuthError({
-      code: "unsupported_response_type",
-      description:
-        `response_type '${String(responseType)}' is not a response type: an ` +
-        `authorization code grant asks for '${codeResponseType}'`,
-      redirectable: true,
-    });
-  }
-
   /**
    * Check the PKCE parameters, which arrive together or not at all.
    *

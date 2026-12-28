@@ -29,19 +29,37 @@ enabled, or which of the two failures an unusable key produces.
 
 `SimKmsKeyMaterial` is what a key holds and operates through. It declares every operation and
 refuses each one by default, because that is how AWS answers one: an `Encrypt` against a signing key
-is not an unknown operation, it is `InvalidKeyUsageException` on a key that cannot do it. Two
+is not an unknown operation, it is `InvalidKeyUsageException` on a key that cannot do it. Four
 subclasses override what their usage allows.
 
 `SimKmsSymmetricKeyMaterial` holds the AES-256 bytes and performs the cipher operations.
-`SimKmsSigningKeyMaterial` holds a key pair and performs the signing ones. Neither exposes its
-private material, mirroring the fact that real key material never leaves KMS. That is a modelling
+`SimKmsHmacKeyMaterial` holds a secret and makes MACs. `SimKmsSigningKeyMaterial` and
+`SimKmsRsaEncryptionKeyMaterial` share a base holding a key pair. None of them exposes its private
+material, mirroring the fact that real key material never leaves KMS. That is a modelling
 choice, not a security boundary: this all runs in one process.
 
 `key/spec/` is the third answer that used to be a constant. `SimKmsKeySpec` says what a key of one
 spec can do: which usage it has, which algorithms it offers, and which Node key pair it needs.
 `sim-kms-key-specs.ts` is the catalogue, and a spec absent from it is a spec `CreateKey` refuses.
-`SimKmsKeyType` resolves a requested spec and usage pair against that catalogue, and reports which
+An RSA name has two specs, one for signing and one for encryption, and `simKmsKeySpecFor` tells them
+apart by usage. `SimKmsKeyType` resolves a requested spec and usage pair against that catalogue, and reports which
 of the ways it can fail applies.
+
+`key/digest/` signs a digest the caller already computed. Node has no call for that. `crypto.sign`
+hashes whatever it is given, even with no algorithm named. Each `SimKmsDigestScheme` builds the
+signature from a lower-level operation:
+
+- PKCS#1 v1.5 puts the digest in a DER `DigestInfo` and applies the private key with
+  `privateEncrypt`.
+- PSS does the RFC 8017 encoding itself, then applies the private key with no padding.
+- ECDSA computes the signature with `BigInt` arithmetic. `ECDH` supplies the one curve
+  multiplication signing needs. That multiplication gives only an x coordinate for a base point
+  multiple, and verification needs the sum of two points. Verifying uses the private key KMS holds
+  to turn the sum into a single multiple.
+
+`sim-kms-digest-signing.iso.test.ts` checks every algorithm against Node's own verifier, which is
+given the whole message. The arithmetic runs in variable time and is unfit for keys that matter
+outside a test.
 
 `SimKmsCiphertextBlob` encodes the opaque blob KMS hands back. Real blobs are opaque to the caller
 but not to KMS, which is why `Decrypt` needs no `KeyId` for a symmetric key. The layout keeps that
@@ -66,24 +84,21 @@ rather than one class per command, so the `SimKms` facade stays a delegation:
 
 - `command/key/` — `CreateKey` and `DescribeKey`; `ListKeys`; the lifecycle commands; the key policy
   commands
-- `command/crypto/` — `Encrypt` and `Decrypt`; `GenerateDataKey`
-- `command/sign/` — `Sign`, `Verify` and `GetPublicKey`, which go together because they are the
-  operations an asymmetric signing key answers and each has to refuse a key that is not one
+- `command/crypto/` — `Encrypt`, `Decrypt` and `ReEncrypt`; the data key commands and
+  `GenerateRandom`
+- `command/mac/` — `GenerateMac` and `VerifyMac`
+- `command/sign/` — `Sign`, `Verify` and `GetPublicKey`
 - `command/alias/` — `CreateAlias`, `ListAliases`
-- `command/authorize/` — the shared IAM authorizer
+- `command/authorize/` — the shared IAM authorizer, the condition values a request supplies, and
+  `SimKmsKeyAccess`, which resolves a `KeyId` and authorizes the caller on it in one step
 - `command/sim-kms-command.types.ts` — the command types gathered for the facade
 
 Input validation that is a rule in its own right lives beside the commands that apply it, rather
 than inside them: `SimKmsKeyType` for the key types this simulation models, `SimKmsPendingWindow`
 for the deletion recovery window, `SimKmsDataKeySpec` for data key lengths, `SimKmsPolicyDocument`
 for the JSON policy both `CreateKey` and `PutKeyPolicy` take, `SimKmsCiphertextKey` for finding the
-key behind a ciphertext, and `SimKmsSignedMessage` for the message `Sign` and `Verify` take.
-
-`SimKmsSignedMessage` is where the one deliberate divergence in this service lives. A `MessageType`
-of `DIGEST` is refused, because Node cannot sign a digest that has already been computed:
-`crypto.sign` with no algorithm hashes what it is given rather than signing it. A signature made
-that way would not be the one real KMS makes and would not verify against the message anywhere
-outside this simulator, which is worse than not answering at all.
+key behind a ciphertext, `SimKmsSignedMessage` for the message `Sign` and `Verify` take, and
+`simKmsRefuseUnsimulated` for parameters such as `GrantTokens` that would change the answer.
 
 `SimKmsRegistry` indexes the KMS facade of each account and region for one simulation, so a service
 holding only a key ARN can reach the key it names. Simulated Route53 uses it to check the customer
@@ -141,7 +156,7 @@ a pre-existing divergence in shared IAM rather than something this service intro
 generally would change S3 bucket policy, Lambda function policy and role trust policy behaviour, so
 it wants its own change.
 
-Two KMS condition keys are supplied with every request, and they are what makes an AWS managed key
+Two KMS condition keys are supplied with every request on a key, and they are what makes an AWS managed key
 behave like one. `SimKmsCallerAccountCondition` supplies `kms:CallerAccount`, which can only be
 worked out once IAM has resolved the caller, so it reaches IAM through the `callerConditions` input
 rather than the ordinary condition context. `SimKmsViaService` supplies `kms:ViaService` from the
@@ -164,5 +179,5 @@ Operations with no key to speak of, `CreateKey`, `ListKeys` and `ListAliases`, a
 region's keys with identity policies alone, because real KMS gives those actions no resource-level
 permissions.
 
-`Decrypt` is the one operation that authorizes against a key the caller never named: the key comes
-out of the ciphertext, so resolution has to happen before authorization can.
+`Decrypt` and `ReEncrypt` can authorize against a key the caller never named. The key comes out of
+the ciphertext, and resolution has to happen before authorization can.

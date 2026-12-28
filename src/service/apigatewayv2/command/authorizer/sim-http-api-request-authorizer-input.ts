@@ -1,13 +1,11 @@
 import type { SimHttpApiAuthorizerId } from "../../api/authorizer/sim-http-api-authorizer.js";
 import { SimHttpApiIdentitySourceParser } from "../../api/authorizer/identity/sim-http-api-identity-source-parser.js";
 import { SimHttpApiIdentitySources } from "../../api/authorizer/identity/sim-http-api-identity-sources.js";
-import {
-  simHttpApiAuthorizerPayloadFormatVersion,
-  SimHttpApiRequestAuthorizer,
-} from "../../api/authorizer/sim-http-api-request-authorizer.js";
+import { SimHttpApiRequestAuthorizer } from "../../api/authorizer/sim-http-api-request-authorizer.js";
+import type { SimHttpApiPayloadFormatVersion } from "../../api/integration/sim-http-api-integration.js";
+import { simHttpApiPayloadFormatVersion } from "../sim-http-api-payload-format-version.js";
 import { SimHttpApiLambdaUri } from "../../api/integration/sim-http-api-lambda-uri.js";
 import { SimApiGatewayV2BadRequest } from "../../error/sim-api-gateway-v2.error.js";
-import { SimApiGatewayV2UnsimulatedInput } from "../sim-api-gateway-v2-unsimulated-input.js";
 import type { SimCreateAuthorizerCommandInput } from "./authorizer.command.js";
 import type { SimHttpApiAuthorizerInput } from "./sim-http-api-authorizer-input.js";
 import { SimHttpApiAuthorizerOptions } from "./sim-http-api-authorizer-options.js";
@@ -21,9 +19,8 @@ const maximumResultTtlSeconds = 3600;
  * Reads the inputs a Lambda `REQUEST` authorizer is created from.
  *
  * The function and the payload format are both required rather than defaulted.
- * An authorizer naming no function has nothing to ask, and API Gateway itself
- * defaults the payload format to `1.0`, which builds a different event and is
- * refused across this simulation, so it is named rather than assumed.
+ * An authorizer naming no function has nothing to ask, and AWS requires the
+ * payload format of an HTTP API's Lambda authorizer.
  */
 export class SimHttpApiRequestAuthorizerInput implements SimHttpApiAuthorizerInput {
   private readonly input: SimCreateAuthorizerCommandInput;
@@ -43,10 +40,7 @@ export class SimHttpApiRequestAuthorizerInput implements SimHttpApiAuthorizerInp
       this.input.JwtConfiguration,
       "and a REQUEST authorizer verifies no token: its function decides",
     );
-    this.requirePayloadFormatVersion();
-    // Read before the sources are parsed, so an authorizer asking to cache a
-    // decision it could not key is told that rather than told it needs a
-    // source for the reason an uncached authorizer needs one.
+    const payloadFormatVersion = this.payloadFormatVersion();
     const resultTtlSeconds = this.resultTtlSeconds();
 
     return new SimHttpApiRequestAuthorizer({
@@ -54,7 +48,8 @@ export class SimHttpApiRequestAuthorizerInput implements SimHttpApiAuthorizerInp
       name: this.input.Name ?? "",
       lambdaUri: this.lambdaUri(),
       identitySources: this.identitySources(),
-      enableSimpleResponses: this.input.EnableSimpleResponses ?? false,
+      payloadFormatVersion,
+      enableSimpleResponses: this.enableSimpleResponses(payloadFormatVersion),
       resultTtlSeconds,
     });
   }
@@ -78,30 +73,41 @@ export class SimHttpApiRequestAuthorizerInput implements SimHttpApiAuthorizerInp
   }
 
   /**
-   * Require payload format 2.0 by name.
-   *
-   * A `REQUEST` authorizer with no payload format is a `1.0` authorizer on
-   * real AWS, which builds a different event and answers in a different shape,
-   * so an unstated format is refused rather than read as the one simulated.
+   * The payload format, which has to be stated.
    */
-  private requirePayloadFormatVersion(): void {
+  private payloadFormatVersion(): SimHttpApiPayloadFormatVersion {
     const version = this.input.AuthorizerPayloadFormatVersion;
 
     if (version === undefined) {
       throw new SimApiGatewayV2BadRequest(
         "CreateAuthorizer with AuthorizerType REQUEST requires " +
-          "AuthorizerPayloadFormatVersion: AWS defaults it to '1.0', which " +
-          "builds a different event and is not simulated",
+          "AuthorizerPayloadFormatVersion: AWS has '1.0' and '2.0'",
       );
     }
 
-    new SimApiGatewayV2UnsimulatedInput("CreateAuthorizer").refuseUnless(
-      "AuthorizerPayloadFormatVersion",
+    return simHttpApiPayloadFormatVersion(
+      "CreateAuthorizer AuthorizerPayloadFormatVersion",
       version,
-      simHttpApiAuthorizerPayloadFormatVersion,
-      "a 1.0 authorizer receives a different event and answers a policy " +
-        "against a method ARN, and none of that is built here",
     );
+  }
+
+  /**
+   * Whether the function answers yes or no in place of a policy, which AWS
+   * documents for payload format 2.0 alone.
+   */
+  private enableSimpleResponses(
+    payloadFormatVersion: SimHttpApiPayloadFormatVersion,
+  ): boolean {
+    const enabled = this.input.EnableSimpleResponses ?? false;
+
+    if (enabled && payloadFormatVersion === "1.0") {
+      throw new SimApiGatewayV2BadRequest(
+        "CreateAuthorizer EnableSimpleResponses is set on an authorizer " +
+          "taking payload format 1.0, which answers with an IAM policy",
+      );
+    }
+
+    return enabled;
   }
 
   /**
@@ -141,26 +147,13 @@ export class SimHttpApiRequestAuthorizerInput implements SimHttpApiAuthorizerInp
 
   /**
    * The identity sources every request has to carry before the function is
-   * invoked at all.
-   *
-   * At least one is required. An authorizer with none is invoked for every
-   * request on real AWS, including requests carrying nothing, and that is a
-   * different thing from the authorizer this simulation runs, so it is refused
-   * rather than treated as an authorizer nothing gates.
+   * invoked at all. An authorizer with none is invoked for every request.
    */
   private identitySources(): SimHttpApiIdentitySources {
-    const sources = this.input.IdentitySource ?? [];
-
-    if (sources.length === 0) {
-      throw new SimApiGatewayV2BadRequest(
-        "CreateAuthorizer requires IdentitySource: an authorizer with none " +
-          "is invoked for every request on AWS, including one carrying " +
-          "nothing, and that is not simulated",
-      );
-    }
-
     return new SimHttpApiIdentitySources(
-      sources.map((source) => this.identitySourceParser.parse(source)),
+      (this.input.IdentitySource ?? []).map((source) =>
+        this.identitySourceParser.parse(source),
+      ),
     );
   }
 }

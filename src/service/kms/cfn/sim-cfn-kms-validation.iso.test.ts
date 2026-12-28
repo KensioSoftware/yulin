@@ -151,19 +151,40 @@ describe("KMS CloudFormation Resource validation", () => {
     assertArrayEmpty(resource.ignoredProperties);
   });
 
-  it("refuses an asymmetric KeySpec used for encryption", async () => {
-    // Given a template asking for an RSA key to encrypt with, which real KMS
-    // allows and this simulation does not.
+  it.each([
+    { KeySpec: "RSA_2048", KeyUsage: "ENCRYPT_DECRYPT" },
+    { KeySpec: "HMAC_256", KeyUsage: "GENERATE_VERIFY_MAC" },
+  ])("creates a $KeySpec key for $KeyUsage", async (properties) => {
+    // Given a template asking for a key that is neither symmetric nor signing.
+    const simAws = new SimAws({ defaultAccountId: accountIdOneOnes });
+    const factory = new SimKmsCfnResourceFactory({ kms: simAws.kms() });
+
+    // When the Resource is created.
+    const created = await factory.create(
+      "Key",
+      kmsResource("AWS::KMS::Key", properties),
+      { simAws, resources: new Map() },
+    );
+
+    // Then the key has the type the template declares.
+    assertInstanceOf(created, SimKmsKey);
+    assertIdentical(created.keySpec.name, properties.KeySpec);
+    assertIdentical(created.keySpec.keyUsage, properties.KeyUsage);
+  });
+
+  it("refuses an elliptic curve KeySpec used for encryption", async () => {
+    // Given a template asking for a curve to encrypt with, which no KMS key
+    // can do.
     // When the Resource is created, then CreateKey refuses it in the same
     // terms it refuses an SDK caller.
     const error = await createKmsResource("Key", {
-      KeySpec: "RSA_2048",
+      KeySpec: "ECC_NIST_P256",
       KeyUsage: "ENCRYPT_DECRYPT",
     });
 
     assertStringIncludes(
       error.message,
-      "KeyUsage 'ENCRYPT_DECRYPT' with KeySpec 'RSA_2048' is not simulated",
+      "KeyUsage 'ENCRYPT_DECRYPT' with KeySpec 'ECC_NIST_P256' is not simulated",
     );
   });
 
@@ -175,16 +196,16 @@ describe("KMS CloudFormation Resource validation", () => {
     assertStringIncludes(error.message, "KeySpec 'SM2' is not simulated");
   });
 
-  it("refuses an HMAC KeyUsage", async () => {
-    // Given a template asking for an HMAC key.
+  it("refuses a KeyUsage this simulation has no key for", async () => {
+    // Given a template asking for a key agreement key.
     // When the Resource is created, then it is refused.
     const error = await createKmsResource("Key", {
-      KeyUsage: "GENERATE_VERIFY_MAC",
+      KeyUsage: "KEY_AGREEMENT",
     });
 
     assertStringIncludes(
       error.message,
-      "KeyUsage 'GENERATE_VERIFY_MAC' is not simulated",
+      "KeyUsage 'KEY_AGREEMENT' is not simulated",
     );
   });
 

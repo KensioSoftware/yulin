@@ -104,8 +104,8 @@ describe("Refusals from a sim Cognito authorize endpoint", () => {
     );
   });
 
-  it("sends a bad response type back to the application", async () => {
-    // Given a pool with a domain.
+  it("sends an implicit grant the client lacks back to the application", async () => {
+    // Given an app client allowed the code grant alone.
     const setUp = await simCognitoHosted();
 
     // When an authorize request asks for the implicit grant.
@@ -122,7 +122,7 @@ describe("Refusals from a sim Cognito authorize endpoint", () => {
     assertIdentical(error.get("state"), "csrf-token");
     assertStringIncludes(
       error.get("error_description") ?? "",
-      "the implicit grant, which is not simulated",
+      "is not allowed the implicit grant",
     );
   });
 

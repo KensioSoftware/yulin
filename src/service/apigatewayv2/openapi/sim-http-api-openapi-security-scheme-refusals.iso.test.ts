@@ -169,18 +169,18 @@ describe("What a sim HTTP API import refuses in a security scheme", () => {
     );
   });
 
-  it("refuses a request authorizer asking for payload format 1.0", async () => {
-    // Given and when a Lambda authorizer written for the payload format AWS
-    // defaults to
+  it("refuses a request authorizer asking for an unknown payload format", async () => {
+    // Given and when a Lambda authorizer asking for a version
+    // nothing builds an event in
     const refusal = await refusalFor(
-      requestSchemeCarrying({ authorizerPayloadFormatVersion: "1.0" }),
+      requestSchemeCarrying({ authorizerPayloadFormatVersion: "3.0" }),
     );
 
-    // Then it is refused, naming the requirement's own pointer, since a 1.0
-    // authorizer receives an event nothing here builds
+    // Then it is refused, naming the requirement's own pointer
     expect(refusal).toContain("#/paths/~1orders/get/security/0");
     expect(refusal).toContain(
-      "CreateAuthorizer AuthorizerPayloadFormatVersion '1.0' is not simulated",
+      "CreateAuthorizer AuthorizerPayloadFormatVersion '3.0' is not a " +
+        "payload format",
     );
   });
 

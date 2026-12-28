@@ -5,12 +5,14 @@ import { assertDefined } from "../../../util/type-guard/defined.js";
 import { simApiGatewayServicePrincipal } from "../../apigateway/sim-api-gateway-service-principal.js";
 import { DEFAULT_SIM_AWS_ACCOUNT_ID } from "../../aws/sim-aws-account.js";
 import type { SimAws } from "../../aws/sim-aws.js";
+import type { SimHttpApiCorsConfiguration } from "./cors/sim-http-api-cors.type.js";
 import { makeLambdaZipFileInput } from "../../lambda/function/code/lambda-zip-file-input.js";
 import type { SimHttpApiAccessLogSettingsInput } from "./stage/access-log/sim-http-api-access-log-settings.type.js";
 import type {
   SimHttpApiRouteSettings,
   SimHttpApiRouteSettingsMap,
 } from "./stage/settings/sim-http-api-route-settings.type.js";
+import type { SimHttpApiPayloadFormatVersion } from "./integration/sim-http-api-integration.js";
 import type { SimHttpApi } from "./sim-http-api.js";
 import {
   simHttpApiProxyAuthorization,
@@ -32,7 +34,14 @@ export interface SimHttpApiLambdaProxyInput {
   readonly roleArn: string;
   /** The function code every route of the API hands its requests to. */
   readonly handler: (event: SimPayload2Event) => unknown;
+  /**
+   * The format the handler is sent its event in. A handler taking `1.0` reads
+   * its event as `unknown`, or casts it.
+   */
+  readonly payloadFormatVersion: SimHttpApiPayloadFormatVersion;
   readonly disableExecuteApiEndpoint: boolean;
+  /** How the API answers cross-origin requests, if it answers them itself. */
+  readonly corsConfiguration: SimHttpApiCorsConfiguration | undefined;
   /** The route keys the API routes, all onto the one integration. */
   readonly routeKeys: readonly string[];
   /**
@@ -109,7 +118,9 @@ export const simHttpApiLambdaProxyFactory = new AsyncMappedFactory<
     functionAccountId: DEFAULT_SIM_AWS_ACCOUNT_ID,
     roleArn: "arn:aws:iam::111111111111:role/OrdersRole",
     handler: (): string => "hello",
+    payloadFormatVersion: "2.0",
     disableExecuteApiEndpoint: false,
+    corsConfiguration: undefined,
     routeKeys: ["$default"],
     jwtAuthorizer: undefined,
     requestAuthorizer: undefined,
@@ -138,6 +149,7 @@ export const simHttpApiLambdaProxyFactory = new AsyncMappedFactory<
         Name: input.apiName,
         ProtocolType: "HTTP",
         DisableExecuteApiEndpoint: input.disableExecuteApiEndpoint,
+        CorsConfiguration: input.corsConfiguration,
       },
     });
 
@@ -147,7 +159,7 @@ export const simHttpApiLambdaProxyFactory = new AsyncMappedFactory<
           ApiId: apiId,
           IntegrationType: "AWS_PROXY",
           IntegrationUri: functionArn,
-          PayloadFormatVersion: "2.0",
+          PayloadFormatVersion: input.payloadFormatVersion,
         },
       });
 

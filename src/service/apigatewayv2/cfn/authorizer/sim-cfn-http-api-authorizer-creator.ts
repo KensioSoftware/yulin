@@ -17,7 +17,7 @@ interface SimCfnHttpApiAuthorizerCreatorProperties {
  *
  * The authorizer goes through the ordinary CreateAuthorizer command, so a
  * missing issuer or audience, an identity source that is not a header or query
- * string, and a `REQUEST` authorizer asking for payload format `1.0` are all
+ * string, and a `REQUEST` authorizer stating no payload format are all
  * refused here with the reason the command gives.
  */
 export class SimCfnHttpApiAuthorizerCreator {

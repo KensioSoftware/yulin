@@ -246,15 +246,15 @@ right sim Distribution, Origin and Behavior.
 ## Caching
 
 `cache/` holds the cache itself, and `SimCfContentStage` under `controller/content/` is what the
-pipeline asks. The stage reads the key first. A hit is answered there, and the Origin stage runs on
-a miss alone, the way CloudFront runs it. Which of the two origin events run on that miss is the
+pipeline asks. The stage reads the key first. A hit is answered there. `SimCfCacheFiller` runs the
+Origin stage for everything else and stores what it answers. Which of the two origin events run on that miss is the
 Origin stage's own business, since an `origin-request` function answering with a response of its own
 leaves the Origin unread and nothing for `origin-response` to run on.
 
 `simCfCacheableRequest` decides whether a request has a key at all, and answers with the policy
 beside it. Four things leave a request without a key. Caching may be off for the `SimAws`. The
-Behavior's `cachePolicyId` may resolve to no policy this simulation holds, which covers a Behavior
-naming none. The policy it resolves to may have a `MaxTTL` of zero, which counts as caching nothing.
+Behavior may have no cache settings here. Its `cachePolicyId` may resolve to no policy this
+simulation holds, or it may name no policy and carry no `ForwardedValues` either. The policy it resolves to may have a `MaxTTL` of zero, which counts as caching nothing.
 That is the `MaxTTL` `CachingDisabled` carries, and it keeps that Behavior reading the Origin every
 time. And the method may be outside the Behavior's `cachedMethods`.
 
@@ -281,13 +281,25 @@ allows. `Date.parse` reads far more, including `12/31/2099` and `0`, and an HTTP
 as an object that expired already. asctime states no zone and HTTP reads it as GMT, so it is
 rewritten with the zone spelled out before it is parsed.
 
-An entry records the instant it expires, off the Distribution's clock. `read` drops one that has
-reached that instant, and the request goes to the Origin. What the Origin answers then takes the
-expired entry's place. A test reaches the moment an object goes stale with
-`simAws.clock().advanceBy()`.
+A `SimCfCacheEntry` records the instant it was stored, off the Distribution's clock, and a
+`SimCfCacheLifetime`. The lifetime is the TTL and two stale windows after it, one for
+`stale-while-revalidate` and one for a failing Origin. `simCfContentLifetime` works it out and
+answers with none where the response is not to be held. The policy's `MaxTTL` bounds both windows.
 
-`store` takes its seconds from the caller. That is what holds an Origin's answer for as long as its
-cache policy allows, and it leaves room for an error to be held for its own `ErrorCachingMinTTL`.
+An expired entry stays in the cache until something replaces it, because the Origin has to be asked
+about it. `SimCfContentStage` serves one inside its `stale-while-revalidate` window and schedules the
+refresh on the background scheduler. Any other goes to `SimCfCacheFiller`, which sends the entry's
+own `ETag` and `Last-Modified` as conditions. A 304 stores the entry's body again under the 304's
+headers. A 5xx is answered from the entry through `simCfStaleStandIn`, and the entry then serves
+alone for the error's `ErrorCachingMinTTL`. A Behavior forwarding cookies sends no conditions, as
+CloudFront sends none.
+
+`simCfViewerConditionResponse` compares what the cache answered with the viewer's own conditional
+headers. It also compares an answer to a revalidation, whose request carried the entry's conditions in
+place of the viewer's. Any other answer from the Origin has been compared there.
+
+`SimCfLegacyCacheSettings` under `cache-policy/` holds a Behavior's `ForwardedValues` as the cache
+policy it amounts to. The rest of the caching code reads that policy like any other.
 
 `simCfRequestEdge` reads `x-sim-aws-cloudfront-edge` and takes it off the request, at the top of the
 pipeline before the web ACL. The name follows the `x-sim-aws-*` convention. The header is
@@ -295,8 +307,11 @@ deliberately outside `simAwsControlHeaderNames`, whose members the HTTP boundary
 controller sees them. This one has to survive as far as CloudFront.
 
 The response headers policy is applied after the content stage. A policy change therefore takes
-effect on entries already stored. An Origin error is left unstored. Real CloudFront holds one for
-the `ErrorCachingMinTTL` its custom error response carries, and nothing here reads that yet.
+effect on entries already stored.
+
+`simCfErrorCacheTtlSec` holds the two lists of error statuses CloudFront caches, and gives an error
+its TTL. An entry keeps the Origin's status beside the response, because a custom error page can be
+served under another one and the viewer-response event is skipped on the Origin's.
 
 Caching is on. `SimCloudFrontRegistry` holds the flag, one registry per `SimAws` across every
 Account and Region, and `SimCloudFront.configureCaching` is how a test turns it off.
@@ -314,6 +329,9 @@ which Distribution IDs exist.
 `simCfCacheEntryKeyPath`. Matching a batch is then one pass over the keys, and the entry map needs
 no second index from path to entry. The edge in the key is ignored, because an invalidation reaches
 every point of presence.
+
+`SimCfCacheFiller` notes the cache's `clearedCount` before it reads the Origin. An answer whose key a
+later batch named is passed on without being stored.
 
 The entries go as the invalidation is created, and the invalidation reaches `Completed` on the
 background scheduler afterwards. Clearing on completion would leave a test waiting on the simulator

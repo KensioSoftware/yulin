@@ -1,38 +1,30 @@
 import { SimKmsInvalidSignatureException } from "../../error/sim-kms.error.js";
-import type { SimKmsKey } from "../../key/sim-kms-key.js";
-import type { SimKmsKeyStore } from "../../key/sim-kms-key-store.js";
-import type { SimKmsAuthorizer } from "../authorize/sim-kms-authorizer.js";
+import {
+  SimKmsKeyAccess,
+  type SimKmsKeyAccessProperties,
+} from "../authorize/sim-kms-key-access.js";
 import type { SimKmsRequestOptions } from "../sim-kms-request-options.js";
 import { SimKmsSignedMessage } from "./sim-kms-signed-message.js";
+import { SimKmsSigningRequestReader } from "./sim-kms-signing-request.js";
 import type {
-  SimGetPublicKeyCommand,
-  SimGetPublicKeyCommandOutput,
   SimSignCommand,
   SimSignCommandOutput,
   SimVerifyCommand,
   SimVerifyCommandOutput,
 } from "./sign.command.js";
 
-interface SimKmsSignCommandsProperties {
-  readonly keys: SimKmsKeyStore;
-  readonly authorizer: SimKmsAuthorizer;
-}
-
 /**
- * The Sign, Verify and GetPublicKey commands of one simulated KMS scope.
- *
- * The three go together: they are the operations an asymmetric signing key
- * answers, they share the key store and the authorizer, and each of them has
- * to refuse a key whose usage is not SIGN_VERIFY.
+ * The Sign and Verify commands of one simulated KMS scope, which are the
+ * operations an asymmetric signing key answers.
  */
 export class SimKmsSignCommands {
-  private readonly keys: SimKmsKeyStore;
-  private readonly authorizer: SimKmsAuthorizer;
+  private readonly requests: SimKmsSigningRequestReader;
   private readonly message = new SimKmsSignedMessage();
 
-  constructor(properties: SimKmsSignCommandsProperties) {
-    this.keys = properties.keys;
-    this.authorizer = properties.authorizer;
+  constructor(properties: SimKmsKeyAccessProperties) {
+    this.requests = new SimKmsSigningRequestReader(
+      new SimKmsKeyAccess(properties),
+    );
   }
 
   /**
@@ -42,13 +34,10 @@ export class SimKmsSignCommands {
     command: SimSignCommand,
     options?: SimKmsRequestOptions,
   ): SimSignCommandOutput {
-    const message = this.message.require(
-      command.input.Message,
-      command.input.MessageType,
-    );
-    const key = this.authorizedKey("kms:Sign", command.input.KeyId, options);
-    const algorithm = key.keySpec.requireSigningAlgorithm(
-      command.input.SigningAlgorithm,
+    const { key, message, algorithm } = this.requests.read(
+      "kms:Sign",
+      command.input,
+      options,
     );
 
     return {
@@ -70,13 +59,10 @@ export class SimKmsSignCommands {
     command: SimVerifyCommand,
     options?: SimKmsRequestOptions,
   ): SimVerifyCommandOutput {
-    const message = this.message.require(
-      command.input.Message,
-      command.input.MessageType,
-    );
-    const key = this.authorizedKey("kms:Verify", command.input.KeyId, options);
-    const algorithm = key.keySpec.requireSigningAlgorithm(
-      command.input.SigningAlgorithm,
+    const { key, message, algorithm } = this.requests.read(
+      "kms:Verify",
+      command.input,
+      options,
     );
     const signature = this.message.requireSignature(command.input.Signature);
 
@@ -92,41 +78,5 @@ export class SimKmsSignCommands {
       SignatureValid: true,
       SigningAlgorithm: algorithm.name,
     };
-  }
-
-  /**
-   * Get a key's public key.
-   */
-  getPublicKey(
-    command: SimGetPublicKeyCommand,
-    options?: SimKmsRequestOptions,
-  ): SimGetPublicKeyCommandOutput {
-    const key = this.authorizedKey(
-      "kms:GetPublicKey",
-      command.input.KeyId,
-      options,
-    );
-    const keySpec = key.keySpec;
-
-    return {
-      $metadata: {},
-      KeyId: key.arn,
-      PublicKey: key.publicKeyDer(),
-      KeySpec: keySpec.name,
-      CustomerMasterKeySpec: keySpec.name,
-      KeyUsage: keySpec.keyUsage,
-      SigningAlgorithms: keySpec.signingAlgorithmNames(),
-    };
-  }
-
-  private authorizedKey(
-    action: string,
-    keyId: string | undefined,
-    options: SimKmsRequestOptions | undefined,
-  ): SimKmsKey {
-    const key = this.keys.require(keyId);
-    this.authorizer.authorizeKey(action, key, options);
-
-    return key;
   }
 }

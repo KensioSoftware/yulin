@@ -6,6 +6,7 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import {
   assertIdentical,
+  assertInstanceOf,
   assertNonNullable,
   assertStringIncludes,
   assertThrowsErrorAsync,
@@ -14,10 +15,11 @@ import {
 import { describe, it } from "vitest";
 
 import type { SimAws } from "../../aws/sim-aws.js";
+import { SimCognitoUserPool } from "../user-pool/sim-cognito-user-pool.js";
 import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
 import {
-  deployFailure,
   deploySuccess,
+  ignoredReason,
   simAwsInEuWest2,
 } from "../../../../test/cognito/cfn-deploy.js";
 
@@ -174,23 +176,27 @@ describe("Sim CloudFormation Cognito user pool Lambda triggers", () => {
     );
   });
 
-  it("fails a stack asking for a trigger this simulation does not run", async () => {
+  it("leaves off a trigger this simulation does not run", async () => {
     // Given a template naming a user migration trigger.
     const simAws = simAwsInEuWest2();
 
     // When the stack is deployed.
-    const error = await deployFailure(
+    const stack = await deploySuccess(
       simAws,
       poolWithTrigger({
+        PreSignUp: { "Fn::GetAtt": ["Trigger", "Arn"] },
         UserMigration: { "Fn::GetAtt": ["Trigger", "Arn"] },
       }),
     );
 
-    // Then the stack fails rather than deploying a pool that would never call
-    // the function the template named.
+    // Then the pool keeps the trigger that runs here, and the stack records the
+    // one that would never have been called.
+    const pool = stack.getResource("AppPool")?.simResource;
+    assertInstanceOf(pool, SimCognitoUserPool);
+    assertNonNullable(pool.settings.lambdaConfig.find("PreSignUp"));
     assertStringIncludes(
-      error.message,
-      "CreateUserPool LambdaConfig UserMigration is not simulated",
+      ignoredReason(stack, "LambdaConfig UserMigration"),
+      "importing a user from an external directory on first sign-in",
     );
   });
 });

@@ -1026,9 +1026,9 @@ it does on real API Gateway. An ID token's `aud` is the app client id, and match
 and recommends route scopes as the way to tell the two apart. A Cognito ID token has no `scope` claim
 at all, so any route scope refuses it.
 
-Sign-in through the user pool API issues one scope, `aws.cognito.signin.user.admin`, and that is the
-only scope a simulated flow can put in a token. Resource servers, custom scopes and the client
-credentials grant are outside the simulation. No other route scope is satisfiable.
+Sign-in through the user pool API issues one scope, `aws.cognito.signin.user.admin`. Custom scopes
+come from a resource server of the pool, on a token from the hosted domain or from [the client
+credentials grant](https://yulinsim.dev/services/cognito/#signing-in-an-application).
 
 ### The claims the handler receives
 
@@ -1437,6 +1437,29 @@ request matched, carrying the route key's path template. `GET /orders/{orderId}`
 There is no `body` and no `isBase64Encoded`. AWS's published example of this event carries neither, and
 an authorizer cannot read the request body here or on AWS.
 
+With `AuthorizerPayloadFormatVersion: "1.0"` the event is `SimHttpApiPayload1AuthorizerEvent`:
+
+```json
+{
+  "version": "1.0",
+  "type": "REQUEST",
+  "methodArn": "arn:aws:execute-api:us-east-1:888888888888:a1b2c3d4e5/$default/GET/account",
+  "identitySource": "session=valid",
+  "authorizationToken": "session=valid",
+  "resource": "/account",
+  "path": "/account",
+  "httpMethod": "GET",
+  "headers": { "cookie": "session=valid" },
+  "queryStringParameters": {},
+  "pathParameters": {},
+  "stageVariables": {},
+  "requestContext": { "...": "as the integration receives it" }
+}
+```
+
+`identitySource` and `authorizationToken` both hold the identity source values, joined with commas. A
+1.0 authorizer always answers with a policy, for the ARN in `methodArn`.
+
 ### Answering with a policy
 
 With `EnableSimpleResponses` left off, the function answers a `principalId` and an IAM policy
@@ -1695,6 +1718,16 @@ API's own hostname, in place of the localhost one the request arrived at. `x-for
 
 The stage's variables, when it has any, reach the handler as `event.stageVariables`.
 
+### Payload format 1.0
+
+An integration with `PayloadFormatVersion: "1.0"` sends a `SimHttpApiPayload1Event`. It is close to the
+event a REST API sends. The path template is in `resource`, repeated headers and query parameters are
+in `multiValueHeaders` and `multiValueQueryStringParameters`, and an empty field is `null`.
+
+`requestContext.authorizer` holds the `claims` and `scopes` of a JWT, both `null` on an open route. A
+Lambda authorizer's `principalId` and the members of its context are in the same block. `path` keeps
+the base path of an API mapping.
+
 ### Making one without an API
 
 A test of the integration handler on its own, with no API in front of it, still has to pass it a
@@ -1764,6 +1797,9 @@ A result with `statusCode` becomes the HTTP response. `headers` are sent as resp
 A handler returning anything else produces a 200 whose body is that value as JSON. That includes an
 object with no `statusCode` in it. A handler returning `{ body: "hi" }` produces a 200 whose body is
 the JSON `{"body":"hi"}` with `content-type: application/json`. Real API Gateway does the same.
+
+A payload format 1.0 handler has to return a `statusCode`. Any other result is a 500. It sends a header
+more than once with `multiValueHeaders`.
 
 ## Reading an API back
 
@@ -1888,6 +1924,77 @@ console.log(routes.Items.length, integrations.Items.length);
 ```
 
 `DeleteApiCommand` deletes the API and all of its resources.
+
+## Changing an API
+
+`UpdateApiCommand` changes the `Name`, `Description`, `DisableExecuteApiEndpoint` and
+`CorsConfiguration` it names, and keeps the rest. A `CorsConfiguration` replaces the previous one
+whole. `DeleteCorsConfigurationCommand` removes it.
+
+## Answering cross-origin requests
+
+An API with a `CorsConfiguration` answers a browser's preflight request itself and adds the CORS
+headers to what an integration returns.
+
+```typescript sim-apigatewayv2-cors
+/**
+ * Answering a browser's preflight request from a simulated HTTP API.
+ */
+
+import {
+  CreateApiCommand,
+  CreateStageCommand,
+} from "@aws-sdk/client-apigatewayv2";
+
+import { SimAws } from "@kensio/yulin";
+import { serveSimAws } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+const apiGateway = simAws.apiGatewayV2();
+
+const { ApiId, ApiEndpoint } = await apiGateway.createApi(
+  new CreateApiCommand({
+    Name: "orders",
+    ProtocolType: "HTTP",
+    CorsConfiguration: {
+      AllowOrigins: ["https://app.example.com"],
+      AllowMethods: ["GET", "POST"],
+      AllowHeaders: ["authorization", "content-type"],
+      MaxAge: 300,
+    },
+  }),
+);
+
+await apiGateway.createStage(
+  new CreateStageCommand({ ApiId, StageName: "$default", AutoDeploy: true }),
+);
+
+const srv = await serveSimAws({ simAws });
+
+const preflight = await fetch(srv.localUrl(`${ApiEndpoint}/orders`), {
+  method: "OPTIONS",
+  headers: {
+    origin: "https://app.example.com",
+    "access-control-request-method": "POST",
+  },
+});
+
+console.log(preflight.status); // 204
+console.log(preflight.headers.get("access-control-allow-methods")); // "GET,POST"
+
+await srv.close();
+```
+
+An `AllowOrigins` entry is an exact origin, `*`, `https://*` or `http://*`. An origin outside the list
+gets the same response without the CORS headers, and the browser refuses it.
+
+The configuration replaces every CORS header the integration returns. An API with no configuration
+passes the integration's own headers through.
+
+A route that takes `OPTIONS` takes the preflight as well. That includes a `$default` route and an
+`ANY` route. When such a route has an authorizer, the preflight is refused for want of credentials
+and the browser never sends the request. Add an `OPTIONS /{proxy+}` route with no authorizer to
+answer it, as [AWS advises](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html).
 
 ## Turning the generated endpoint off
 
@@ -2422,8 +2529,8 @@ naming the Resource type, the logical id and the ones this can act on instead. T
 integration, route or stage is created either way. The stack deploys, and the record says which of its
 parts behaves differently to the template. The simulated properties are:
 
-- `Api`: `Name`, `ProtocolType`, `Description`, `DisableExecuteApiEndpoint`, `Body`,
-  `FailOnWarnings`
+- `Api`: `Name`, `ProtocolType`, `Description`, `DisableExecuteApiEndpoint`, `CorsConfiguration`,
+  `Body`, `FailOnWarnings`
 - `Authorizer`: `ApiId`, `Name`, `AuthorizerType`, `IdentitySource`, `JwtConfiguration`,
   `AuthorizerUri`, `AuthorizerPayloadFormatVersion`, `EnableSimpleResponses`,
   `AuthorizerResultTtlInSeconds`
@@ -2452,9 +2559,8 @@ work. The `AWS::Lambda::Permission` alongside it needs a `SourceArn` of
 writes, and what the authorizer is invoked under. A function used both as an integration and as an
 authorizer needs two permissions, as it does on AWS.
 
-CDK's `HttpLambdaAuthorizer` deploys when it is given `responseTypes: [HttpLambdaResponseType.SIMPLE]`.
-Its default is `IAM`, which sets `AuthorizerPayloadFormatVersion` to `1.0`, and that authorizer event
-is [not simulated](#limitations).
+CDK's `HttpLambdaAuthorizer` deploys. It takes payload format 1.0 by default, and 2.0 with
+`responseTypes: [HttpLambdaResponseType.SIMPLE]`:
 
 ```typescript
 const authorizer = new HttpLambdaAuthorizer("SessionAuthorizer", authorizerFn, {
@@ -2499,9 +2605,8 @@ Api:
 
 `Name` and `ProtocolType` are both optional alongside a `Body`, as AWS documents. A `ProtocolType`
 that is present has to be `HTTP`, and a `Name` that is present names the API in place of the
-document's `info.title`. `Description` and `DisableExecuteApiEndpoint` are recorded rather than
-applied alongside a `Body`, because `ImportApi` takes neither, and no command here changes an API
-after it is created. The API is created from the document without them, and the stack deploys.
+document's `info.title`. `Description`, `DisableExecuteApiEndpoint` and `CorsConfiguration` are applied
+to the API once the document is imported.
 
 A template combining an `Api` with a `Body` and a separate `Route`, `Integration` or `Authorizer`
 Resource for that same API fails the stack, naming both logical IDs. The document already declares
@@ -2554,6 +2659,9 @@ the simulation without being given one. See the
 
 - `CreateApi`, `GetApi`, `GetApis` and `DeleteApi`, with the API id, the generated endpoint, and the
   Account and Region scoping a real API has
+- `UpdateApi` for an API's name, description, `DisableExecuteApiEndpoint` and `CorsConfiguration`
+- `CorsConfiguration` and `DeleteCorsConfiguration`, with preflight requests answered by the endpoint
+  and the CORS headers of an integration's response replaced
 - `CreateIntegration`, `GetIntegrations` and `DeleteIntegration` for an `AWS_PROXY` integration
   naming a Lambda function, with an integration a route still targets refused, never deleted
 - `CreateRoute`, `GetRoutes` and `DeleteRoute`, with route keys parsed and validated at creation,
@@ -2598,7 +2706,7 @@ the simulation without being given one. See the
 - A 403 with `x-amzn-errortype: ForbiddenException` for a request carrying a `Host` the API neither
   generated nor has mapped
 - `DisableExecuteApiEndpoint`, refusing requests to the generated endpoint
-- `ImportApi` for an OpenAPI 3.0 document, creating one route and one integration per operation and
+- `ImportApi` for an OpenAPI 3.0 document, taking `x-amazon-apigateway-cors` and creating one route and one integration per operation and
   one JWT or Lambda `REQUEST` authorizer per security scheme an operation names
 - Deployment of `AWS::ApiGatewayV2::Api`, `Authorizer`, `Integration`, `Route`, `Stage`, `DomainName`
   and `ApiMapping` from a CloudFormation template, including one synthesized by CDK from an `HttpApi`,
@@ -2645,8 +2753,12 @@ Current documented limitations:
   does. A version or alias qualifier on the end is kept and resolved at each request (see
   [Routing to a published version or an alias](#routing-to-a-published-version-or-an-alias)). HTTP
   proxy integrations and AWS service integrations are outside the simulation.
-- Payload format 1.0 is refused. A handler written for 1.0 reads event fields absent from a 2.0
-  event, so treating one as the other would pass here and fail on AWS.
+- AWS publishes one example of each payload format 1.0 event an HTTP API sends. Three parts are
+  inferred. A `$default` route's `resource` is `$default`. A Lambda authorizer's `principalId` and
+  context are in `requestContext.authorizer` directly, as a REST API has them. A handler result with
+  no `statusCode` is a 500.
+- A repeated request header reaches `multiValueHeaders` as one joined value, where real API Gateway
+  lists each one.
 - `AuthorizationScopes` on an `AWS_IAM` or `CUSTOM` route is refused. This is stricter than AWS, which
   documents route scopes as meaningful only for `JWT` and ignores them here. Accepting one would let a
   test assert on a scope restriction no code applies.
@@ -2673,12 +2785,8 @@ Current documented limitations:
 - HTTP API resource policies are outside the simulation, because AWS has none. A caller from another
   Account is therefore always refused, since a cross-Account request needs an Allow from the resource
   side. Assume a Role in the API's Account instead. That is the route through on AWS as well.
-- `AuthorizerPayloadFormatVersion: "2.0"` is required on a `REQUEST` authorizer, and omitting it is
-  refused too. AWS defaults it to `1.0`, which builds a different event and answers a policy
-  against a method ARN, and none of that is built here. CDK defaults `HttpLambdaAuthorizer` to
-  `responseTypes: [HttpLambdaResponseType.IAM]`, which sets the format to `1.0`, so a default
-  `new HttpLambdaAuthorizer(...)` fails the stack. Pass
-  `responseTypes: [HttpLambdaResponseType.SIMPLE]` to get an authorizer that deploys.
+- `AuthorizerPayloadFormatVersion` is required on a `REQUEST` authorizer, as AWS documents.
+  `EnableSimpleResponses` is refused with `1.0`, which AWS documents as answering with a policy.
 - A `REQUEST` authorizer's event carries no `body` and no `isBase64Encoded`. AWS's published example
   of that event carries neither, so an authorizer cannot read the request body.
 - An authorizer function that throws is a 500 rather than a 401. Real Lambda turns a thrown error
@@ -2695,8 +2803,8 @@ Current documented limitations:
   source is the documented way to separate routes.
 - An authorizer that could not answer at all, by throwing or by replying in neither format, is never
   held. There is no answer to hold, and the next request asks the function again.
-- A `REQUEST` authorizer requires at least one `IdentitySource`. An authorizer with none is invoked
-  for every request on AWS, including one carrying nothing, and that is outside the simulation.
+- A `REQUEST` authorizer with no `IdentitySource` is invoked for every request. The `identitySource`
+  its function is sent is empty, which is inferred.
 - A `REQUEST` authorizer's identity source is `$request.header.<name>`,
   `$request.querystring.<name>` or `$context.routeKey`. The rest of `$context` and all of
   `$stageVariables`, which a `REQUEST` authorizer may also name on AWS, are refused, with nowhere to
@@ -2713,9 +2821,6 @@ Current documented limitations:
 - `token_use` goes unchecked, as it does on real API Gateway. An ID token passes an authorizer that
   configures only an audience. See
   [Route scopes, and access tokens versus ID tokens](#route-scopes-and-access-tokens-versus-id-tokens).
-- `aws.cognito.signin.user.admin` is the only scope any simulated Cognito flow issues, and the only
-  satisfiable route scope. Resource servers, custom scopes and the client credentials grant are
-  outside the simulation.
 - A token invalidated by `GlobalSignOut` still passes. Real API Gateway knows nothing about the pool's
   issued tokens, so consulting them here would refuse a token AWS would accept.
 - The pool's JWKS is read in process rather than fetched. A pool's published OpenID configuration
@@ -2734,7 +2839,7 @@ Current documented limitations:
   [Granting the API permission to invoke the function](#granting-the-api-permission-to-invoke-the-function).
 - An integration `CredentialsArn`, the IAM Role alternative to a resource policy grant, is refused
   by `CreateIntegration`. A permission on the function is the only way to admit the invocation.
-- No `Update*` commands. A route, integration or stage is changed by deleting it and creating it
+- `UpdateApi` is the only `Update*` command. A route, integration or stage is changed by deleting it and creating it
   again. `DeleteApi` deletes everything under the API, as it does on AWS.
 - A domain name's `DomainNameConfigurations` are recorded and never applied. A simulated request
   arrives over plain HTTP on localhost, so a certificate and a TLS security policy have nothing to
@@ -2763,12 +2868,19 @@ Current documented limitations:
   API Gateway refuses either is unestablished.
 - No paging. `MaxResults` and `NextToken` are refused, never ignored, and every list command answers
   in full.
-- `CorsConfiguration` and `Tags` are refused, as is the `RouteKey`/`Target` quick-create shorthand on
+- `Tags` is refused, as is the `RouteKey`/`Target` quick-create shorthand on
   `CreateApi`. Anything else the real commands accept and this one lacks is refused by name rather
   than dropped.
-- `AWS::ApiGatewayV2::Api` records `CorsConfiguration` rather than applying it. CORS request handling
-  is outside the simulation, so a CDK stack using `corsPreflight` deploys and its API answers preflight
-  requests here differently from AWS. The record is where a test checks that.
+- AWS documents which CORS headers an API sends and leaves some of the exchange unpublished. A
+  preflight the endpoint answers has status 204 here. `AllowMethods` and `AllowHeaders` are sent as
+  configured, whatever the preflight asked for. A refusal of the endpoint's own (such as a 401, 403,
+  404 or 429) carries no CORS headers. All three are inferred.
+- `AllowCredentials: true` is accepted alongside an `AllowOrigins` of `*`. CDK refuses the pair before
+  it reaches AWS, and what API Gateway does with it is unestablished. A browser rejects the response.
+- A preflight the endpoint answers writes no access log line.
+- A `CorsConfiguration` member AWS does not have is refused by the commands and by an import. On
+  `AWS::ApiGatewayV2::Api` it is recorded, and the API is created without it. A `MaxAge` outside -1 to
+  86400 seconds goes the same way. The range is in the API's service model.
 - Only OpenAPI 3.0.x is imported. A `swagger: "2.0"` document and an `openapi: "3.1.0"` one are both
   refused by version, and only JSON is parsed, not YAML.
 - `FailOnWarnings` is honoured only in its strict sense. Everything an import cannot apply is refused
@@ -2777,7 +2889,7 @@ Current documented limitations:
 - `Basepath` on `ImportApi`, `BasePath` on `AWS::ApiGatewayV2::Api` and `servers` in the document are
   all refused. A base path changes the path every route matches on, which belongs with custom domain
   names.
-- `ReimportApi` is outside the simulation, as every `Update*` command is. Delete the API and import
+- `ReimportApi` is outside the simulation. Delete the API and import
   again.
 - An imported `operationId` is dropped. AWS maps it to the route's
   `OperationName`, and no command here takes one.
@@ -2794,7 +2906,6 @@ Current documented limitations:
   `credentials`, `tlsConfig`, `responseTransferMode`, `connectionId` and `connectionType` in an
   imported integration are all refused by name, as their `AWS::ApiGatewayV2::Integration`
   counterparts are.
-- `x-amazon-apigateway-cors` is refused, alongside the `CorsConfiguration` refusal above.
 - A referenced `x-amazon-apigateway-integrations` definition becomes one shared integration, so two
   operations naming it produce one entry in `GetIntegrations`. Whether AWS shares one or creates one
   per use is unestablished. This is what a reusable definition reads as.
@@ -2811,7 +2922,7 @@ Current documented limitations:
   for a REST API, not against a gap here.
 - A stack update replaces a changed resource of these types rather than updating it in place, as it
   does for any other type. See the [CloudFormation limitations](https://yulinsim.dev/services/cloudformation/#limitations).
-- Access logging, usage plans and API keys are outside the simulation. Stage and route
+- Usage plans and API keys are outside the simulation. Stage and route
   throttling is simulated (see [Throttling a stage and a route](#throttling-a-stage-and-a-route)).
   The account-level rate and burst limits are not. A stage that names no limit throttles nothing,
   and a settings entry naming one limit alone leaves that route unthrottled.

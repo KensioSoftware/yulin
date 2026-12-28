@@ -1,6 +1,7 @@
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { requiredSimLogsLogGroupName } from "../../group/sim-logs-log-group-name.js";
 import type { SimLogsLogGroupStore } from "../../group/sim-logs-log-group-store.js";
+import { refuseTooManySimLogsRegexFilters } from "../../group/sim-logs-regex-filter-limit.js";
 import type { SimLogsMetricFanOut } from "../../metric/sim-logs-metric-fan-out.js";
 import { SimLogsMetricFilter } from "../../metric/sim-logs-metric-filter.js";
 import { simLogsSelectedMetricFilters } from "../../metric/sim-logs-metric-filter-selection.js";
@@ -8,10 +9,9 @@ import type { SimLogsAuthorizer } from "../authorize/sim-logs-authorizer.js";
 import { SimLogsPage } from "../sim-logs-page.js";
 import type { SimLogsRequestOptions } from "../sim-logs-request-options.js";
 import { requiredSimLogsFilterName } from "../subscription/sim-logs-subscription-input.js";
-import {
-  requiredSimLogsMetricTransformations,
-  simLogsMetricFilterDetail,
-} from "./sim-logs-metric-filter-input.js";
+import { simLogsMetricFilterMatches } from "./sim-logs-metric-filter-matches.js";
+import { simLogsMetricFilterDetail } from "./sim-logs-metric-filter-detail.js";
+import { requiredSimLogsMetricTransformations } from "./sim-logs-metric-filter-input.js";
 import type {
   SimDeleteMetricFilterCommand,
   SimDeleteMetricFilterCommandOutput,
@@ -19,6 +19,8 @@ import type {
   SimDescribeMetricFiltersCommandOutput,
   SimPutMetricFilterCommand,
   SimPutMetricFilterCommandOutput,
+  SimTestMetricFilterCommand,
+  SimTestMetricFilterCommandOutput,
 } from "./metric-filter.command.js";
 
 const maximumDescribeLimit = 50;
@@ -75,15 +77,16 @@ export class SimLogsMetricFilterCommands {
 
     this.#fanOut.checkPublishable();
 
-    group.metricFilters.put(
-      new SimLogsMetricFilter({
-        filterName,
-        logGroupName,
-        filterPattern: input.filterPattern,
-        transformations,
-        creationTime: this.#clock.now().getTime(),
-      }),
-    );
+    const filter = new SimLogsMetricFilter({
+      filterName,
+      logGroupName,
+      filterPattern: input.filterPattern,
+      transformations,
+      creationTime: this.#clock.now().getTime(),
+    });
+
+    refuseTooManySimLogsRegexFilters(group, group.metricFilters.all, filter);
+    group.metricFilters.put(filter);
 
     return { $metadata: {} };
   }
@@ -136,6 +139,30 @@ export class SimLogsMetricFilterCommands {
     this.#groups.require(logGroupName).metricFilters.delete(filterName);
 
     return { $metadata: {} };
+  }
+
+  /**
+   * Try a filter pattern against sample messages, and report what it matched.
+   *
+   * Nothing is stored and no log group is named. The caller is authorized for
+   * `logs:TestMetricFilter` on every resource, because real IAM gives the
+   * action no resource of its own.
+   */
+  testMetricFilter(
+    command: SimTestMetricFilterCommand,
+    options?: SimLogsRequestOptions,
+  ): SimTestMetricFilterCommandOutput {
+    const { filterPattern, logEventMessages } = command.input;
+
+    this.#authorizer.authorizeAnyLogGroup(
+      "logs:TestMetricFilter",
+      options?.caller,
+    );
+
+    return {
+      $metadata: {},
+      matches: simLogsMetricFilterMatches(filterPattern, logEventMessages),
+    };
   }
 
   /**

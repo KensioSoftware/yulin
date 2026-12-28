@@ -174,6 +174,34 @@ export interface SimCloudFrontDefaultCacheBehaviorConfig {
   readonly ResponseHeadersPolicyId?: string | undefined;
   readonly CachePolicyId?: string | undefined;
   readonly OriginRequestPolicyId?: string | undefined;
+  readonly ForwardedValues?: SimCloudFrontForwardedValues | undefined;
+  readonly MinTTL?: number | undefined;
+  readonly DefaultTTL?: number | undefined;
+  readonly MaxTTL?: number | undefined;
+}
+
+/**
+ * Minimal structural sim CloudFront ForwardedValues, the legacy settings a
+ * Behavior with no cache policy caches and forwards on.
+ */
+export interface SimCloudFrontForwardedValues {
+  readonly QueryString?: boolean | undefined;
+  readonly QueryStringCacheKeys?: SimCloudFrontNameList | undefined;
+  readonly Cookies?:
+    | {
+        readonly Forward?: "none" | "whitelist" | "all" | undefined;
+        readonly WhitelistedNames?: SimCloudFrontNameList | undefined;
+      }
+    | undefined;
+  readonly Headers?: SimCloudFrontNameList | undefined;
+}
+
+/**
+ * Minimal structural sim CloudFront list of names.
+ */
+export interface SimCloudFrontNameList {
+  readonly Quantity?: number | undefined;
+  readonly Items?: readonly string[] | undefined;
 }
 
 /**

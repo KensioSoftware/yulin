@@ -1,18 +1,6 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 
-/**
- * The properties an imported API cannot also carry.
- *
- * `ImportApi` takes neither, and nothing here changes an API after it is
- * created, so a template asking for one alongside a `Body` gets an API without
- * it. AWS applies both by updating the imported API afterwards.
- */
-const droppedAlongsideBody = new Set([
-  "Description",
-  "DisableExecuteApiEndpoint",
-]);
-
 interface SimCfnHttpApiPropertyRulesProperties {
   readonly resource: SimCfnResource;
   readonly properties: SimCfnTemplateValueRecord;
@@ -24,10 +12,8 @@ interface SimCfnHttpApiPropertyRulesProperties {
  * Each one says why that combination cannot be deployed as written, rather
  * than falling back on the generic "not simulated" wording. Which of them
  * refuses the Resource and which records it and carries on turns on what real
- * CloudFormation does with the same template: a property AWS has no such thing
- * as, or one asking for a WebSocket API, is a template AWS refuses too, and one
- * AWS quietly applies in a second step is one to create the API without and
- * report.
+ * CloudFormation does with the same template. A property AWS has no such thing
+ * as, or one asking for a WebSocket API, is a template AWS refuses too.
  */
 export class SimCfnHttpApiPropertyRules {
   private readonly resource: SimCfnResource;
@@ -69,22 +55,6 @@ export class SimCfnHttpApiPropertyRules {
       "it says what to do with the warnings an OpenAPI import finds, and " +
         "this Resource has no Body to import",
     );
-  }
-
-  /**
-   * Record the properties an imported API cannot be created with.
-   */
-  ignoreUnimportableProperties(): void {
-    for (const name of Object.keys(this.properties)) {
-      if (droppedAlongsideBody.has(name)) {
-        this.ignore(
-          name,
-          "ImportApi does not take it, and nothing here changes an API after " +
-            "it is created, so the API is created without it where real AWS " +
-            "would apply it in a second step",
-        );
-      }
-    }
   }
 
   /**

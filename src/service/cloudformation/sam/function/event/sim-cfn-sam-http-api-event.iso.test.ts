@@ -104,6 +104,45 @@ describe("SAM HttpApi event expansion", () => {
     assertIdentical(await response.text(), "GET rate for GBP");
   });
 
+  it("integrates the payload format the event states", async () => {
+    // Given an HttpApi event asking for the older payload format
+    const simAws = new SimAws();
+
+    // When it is deployed with a handler reading a member only that format has
+    const stack = await simAws.cloudFormation().deployTemplate({
+      stackName: "rates-stack",
+      template: simCfnSamFunctionTemplateFactory.make({
+        functionProperties: {
+          Events: {
+            Get: {
+              Type: "HttpApi",
+              Properties: {
+                Path: "/rates",
+                Method: "GET",
+                PayloadFormatVersion: "1.0",
+              },
+            },
+          },
+        },
+      }),
+      bindings: [
+        {
+          logicalId: samFunctionTemplateLogicalId,
+          handler: (event: { httpMethod: string }) => ({
+            statusCode: 200,
+            body: event.httpMethod,
+          }),
+        },
+      ],
+    });
+    const api = stack.getResource(samImplicitHttpApiLogicalId)
+      ?.simResource as SimHttpApi;
+    assertNonNullable(api);
+
+    // Then the handler found it
+    assertIdentical(await requestApiText(simAws, api, "/rates"), "GET");
+  });
+
   it("serves any method where the event states none", async () => {
     // Given an HttpApi event stating a path and no method
     const simAws = new SimAws();

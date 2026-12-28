@@ -39,6 +39,9 @@ export class SimCfnLambdaPropertyParser {
 
   /**
    * Parse a property value that must be a number when present.
+   *
+   * CloudFormation takes a number written as a string. A `Ref` to a `Number`
+   * parameter resolves to one.
    */
   optionalNumber(
     resource: SimCfnResource,
@@ -49,11 +52,14 @@ export class SimCfnLambdaPropertyParser {
       return undefined;
     }
 
-    if (typeof value !== "number") {
+    const number =
+      typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+
+    if (typeof number !== "number" || Number.isNaN(number)) {
       throw this.invalidPropertyError(resource, label, "a number");
     }
 
-    return value;
+    return number;
   }
 
   /**
