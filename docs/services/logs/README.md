@@ -870,7 +870,7 @@ A transformation carrying dimensions cannot also carry a `defaultValue`, and one
 ### Publishing a value from the log event
 
 A `metricValue` may name a field of the matched event. A JSON pattern reads `$.latency`, and a
-space-delimited one reads `$bytes` by name or `$4` by position. A dimension's value always names a
+space-delimited one reads `$bytes` by name. A column without a name is read by position, as `$4`. A dimension's value always names a
 field, and CloudWatch Logs takes dimensions with those two kinds of pattern only.
 
 ```typescript sim-logs-metric-filter-field-value

@@ -1,5 +1,6 @@
 import {
   assertFalse,
+  assertIdentical,
   assertInstanceOf,
   assertObjectEquals,
   assertStringIncludes,
@@ -112,5 +113,46 @@ describe("space-delimited CloudWatch Logs filter patterns", () => {
     // Then it is refused, saying what is wrong with it.
     assertInstanceOf(error, SimLogsInvalidParameterException);
     assertStringIncludes(error.message, reason);
+  });
+
+  it.for([
+    ["[value=*ab*, ...]", "xxabxx rest", true],
+    ["[value=ab*ba, ...]", "aba rest", false],
+    ["[value=a*b*c, ...]", "a-b-b-c rest", true],
+    ["[value=a*b*c, ...]", "a-c rest", false],
+  ] as const)("reads the wildcards of %s", ([pattern, message, matches]) => {
+    // When a field is compared with an operand holding wildcards.
+    const matched = new SimLogsFilterPattern(pattern).matches(message);
+
+    // Then its literal parts have to appear in order, without overlapping.
+    assertIdentical(matched, matches);
+  });
+
+  it("settles a long field that nearly matches", () => {
+    // Given a pattern of many wildcards, and fields that fail at the last
+    // character.
+    const pattern = new SimLogsFilterPattern(
+      `[value=${"*a".repeat(12)}*b, ...]`,
+    );
+    const letters = `${"a".repeat(5000)}c`;
+    const digits = `${"1".repeat(50_000)}x`;
+
+    // When they are matched.
+    // Then the answer comes back without trying every way to split the field.
+    assertFalse(pattern.matches(`${letters} ${digits}`));
+  });
+
+  it.for([
+    [String.raw`%^\{,2\}$%`, "{,2}", true],
+    [String.raw`%^\{,2\}$%`, "{0,2}", false],
+    ["%^[{,]$%", "0", false],
+    ["%^a{,2}$%", "aa", true],
+    ["%^a{,2}$%", "aaa", false],
+  ] as const)("reads the braces of %s", ([pattern, message, matches]) => {
+    // When a regular expression holds a brace followed by a comma.
+    const matched = new SimLogsFilterPattern(pattern).matches(message);
+
+    // Then only a quantifier is read as "at most".
+    assertIdentical(matched, matches);
   });
 });

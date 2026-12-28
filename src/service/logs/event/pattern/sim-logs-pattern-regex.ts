@@ -15,6 +15,9 @@ const supportedCharacters = /^[\w :#=@/;,\-^$?[\]{}|\\*+.]+$/;
  */
 const supportedEscape = /\\(?:[^A-Za-z0-9]|[dDsSwWtnr]|x[0-9A-Fa-f]{2})/g;
 
+/** An escape, a character class, or the start of a quantifier like `{,3}`. */
+const escapeClassOrOpenQuantifier = /\\.|\[(?:\\.|[^\]\\])*\]|\{,/g;
+
 /**
  * Compile the regular expression a filter pattern carries between two `%`.
  *
@@ -35,13 +38,23 @@ export function simLogsPatternRegex(source: string): RegExp {
   }
 
   try {
-    // CloudWatch Logs takes `{,n}` as "at most n", which JavaScript reads as
-    // literal text.
     // oxlint-disable-next-line security/detect-non-literal-regexp
-    return new RegExp(source.replaceAll("{,", "{0,"));
+    return new RegExp(withLowerBounds(source));
   } catch {
     throw simLogsInvalidFilterPattern(
       `%${source}% is not a regular expression`,
     );
   }
+}
+
+/**
+ * Write out the lower bound of every `{,n}`.
+ *
+ * CloudWatch Logs takes it as "at most n". JavaScript reads it as literal text.
+ * An escaped brace and one inside a character class are left alone.
+ */
+function withLowerBounds(source: string): string {
+  return source.replaceAll(escapeClassOrOpenQuantifier, (part) =>
+    part === "{," ? "{0," : part,
+  );
 }

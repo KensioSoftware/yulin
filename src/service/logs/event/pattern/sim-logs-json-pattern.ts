@@ -127,11 +127,9 @@ function jsonObject(message: string): object | undefined {
   try {
     const document: unknown = JSON.parse(message);
 
-    if (typeof document === "object" && document !== null) {
-      return document;
-    }
-
-    return undefined;
+    return typeof document === "object" && !Array.isArray(document)
+      ? (document ?? undefined)
+      : undefined;
   } catch {
     return undefined;
   }

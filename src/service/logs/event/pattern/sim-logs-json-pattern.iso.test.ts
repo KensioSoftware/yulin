@@ -175,4 +175,16 @@ describe("JSON CloudWatch Logs filter patterns", () => {
     assertStringIncludes(error.message, "Invalid filter pattern");
     assertStringIncludes(error.message, reason);
   });
+
+  it("takes a JSON object and no other JSON value", () => {
+    // Given a pattern looking for a missing property.
+    const pattern = new SimLogsFilterPattern("{ $.level NOT EXISTS }");
+
+    // Then an object without it matches, and a value of another kind does not.
+    assertTrue(pattern.matches("{}"));
+
+    for (const message of ["[]", "null", "5"]) {
+      assertFalse(pattern.matches(message));
+    }
+  });
 });

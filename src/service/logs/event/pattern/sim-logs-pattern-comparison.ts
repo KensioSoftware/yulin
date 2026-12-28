@@ -1,3 +1,4 @@
+import { simLogsWildcardMatcher } from "./sim-logs-pattern-wildcard.js";
 import { simLogsInvalidFilterPattern } from "./sim-logs-filter-pattern-error.js";
 import type {
   SimLogsPatternReader,
@@ -75,11 +76,11 @@ function equality(operand: SimLogsPatternToken): Comparison {
     return ({ text }) => regex.test(text);
   }
 
-  const wildcard = wildcardText(operand);
+  const matchesText = simLogsWildcardMatcher(unescaped(operand));
   const operandValue = operandNumber(operand);
 
   return ({ text, number }) =>
-    wildcard.test(text) ||
+    matchesText(text) ||
     (operandValue !== undefined && number === operandValue);
 }
 
@@ -99,24 +100,11 @@ function operandNumber(operand: SimLogsPatternToken): number | undefined {
  */
 export function simLogsPatternNumber(text: string): number | undefined {
   // oxlint-disable-next-line security/detect-unsafe-regex -- no digit can be matched by two of its parts.
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
     return undefined;
   }
 
   return Number(text);
-}
-
-/**
- * Text to match in full, where `*` stands for any run of characters.
- */
-function wildcardText(operand: SimLogsPatternToken): RegExp {
-  const literal = unescaped(operand)
-    .split("*")
-    .map((part) => RegExp.escape(part))
-    .join(String.raw`[\s\S]*`);
-
-  // oxlint-disable-next-line security/detect-non-literal-regexp
-  return new RegExp(`^${literal}$`);
 }
 
 /**
