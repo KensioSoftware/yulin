@@ -121,6 +121,50 @@ describe("Lambda CloudFormation function settings", () => {
     assertUndefined(invoked.FunctionError);
   });
 
+  it("reads a number a template takes from a parameter", async () => {
+    // Given a template sizing its function from a Number parameter.
+    const simAws = new SimAws();
+    const functionName = `fn-${faker.string.alphanumeric(12)}`;
+    const size = faker.number.int({ min: 512, max: 900 });
+    const sized = { Ref: "Size" };
+
+    // When it is deployed.
+    const stack = await simAws.cloudFormation().deployTemplate({
+      stackName: `stack-${faker.string.alphanumeric(8)}`,
+      template: {
+        Parameters: { Size: { Type: "Number", Default: String(size) } },
+        Resources: {
+          Orders: {
+            Type: "AWS::Lambda::Function",
+            Properties: {
+              FunctionName: functionName,
+              Role: "arn:aws:iam::111111111111:role/OrdersRole",
+              Handler: "index.handler",
+              Runtime: "nodejs22.x",
+              Code: { ZipFile: "exports.handler = async () => null;" },
+              MemorySize: sized,
+              Timeout: sized,
+              EphemeralStorage: { Size: sized },
+            },
+          },
+        },
+      },
+    });
+    await stack.waitForDeployComplete();
+
+    // Then the function has the parameter's value as each number.
+    const read = await simAws
+      .lambda()
+      .getFunctionConfiguration(
+        new GetFunctionConfigurationCommand({ FunctionName: functionName }),
+      );
+    assertObjectMatches(read, {
+      MemorySize: size,
+      Timeout: size,
+      EphemeralStorage: { Size: size },
+    });
+  });
+
   it("refuses a setting of the wrong shape", async () => {
     // Given a template whose logging is a string.
     const simAws = new SimAws();
