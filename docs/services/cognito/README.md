@@ -5733,13 +5733,12 @@ Current documented limitations:
   on real Cognito, and a client created without a secret never gains one.
 - A redeployed template reaches neither update. Sim CloudFormation replaces a resource whose
   resolved template entry changed rather than updating it in place, whatever the resource type.
-- `PreSignUp`, `PostConfirmation`, `PreAuthentication`, `PostAuthentication`, `PreTokenGeneration`
-  and `CustomMessage` are the only Lambda triggers that run. Every other `LambdaConfig` key is
-  refused when the pool is created or updated, naming the trigger, because a pool that accepted one
-  would never call the function the template named. The custom challenge triggers would need a
-  challenge loop this simulation lacks, and the migration and inbound federation triggers have no
-  external directory to reach. A simulated identity provider answers with the user `signInAs` put
-  there, beyond the reach of a trigger.
+- `PreSignUp`, `PostConfirmation`, `PreAuthentication`, `PostAuthentication`, `PreTokenGeneration`,
+  `CustomMessage` and the three custom challenge triggers are the only Lambda triggers that run.
+  Every other `LambdaConfig` key is refused when the pool is created or updated, naming the trigger,
+  because a pool that accepted one would never call the function the template named. The migration
+  and inbound federation triggers have no external directory to reach. A simulated identity provider
+  answers with the user `signInAs` put there, beyond the reach of a trigger.
 - `AdminCreateUser` leaves `PostConfirmation` unfired, here and on real Cognito. It is the tempting
   place to hang the trigger and the wrong one. A project relying on it would pass here and write no
   record in production.
