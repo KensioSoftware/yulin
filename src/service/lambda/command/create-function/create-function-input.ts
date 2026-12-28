@@ -6,6 +6,16 @@ import {
 import { requireLambdaEnvironmentVariables } from "../../function/environment/lambda-environment-variables.js";
 import { requireLambdaDeadLetterTarget } from "../../function/event-invoke/lambda-dead-letter-target.js";
 import { SimLambdaFunctionTags } from "../../function/tags/sim-lambda-function-tags.js";
+import { requireLambdaArchitecture } from "../../function/settings/sim-lambda-architecture.js";
+import {
+  requireLambdaFunctionSettings,
+  simLambdaChangedSettings,
+  simLambdaDefaultSettings,
+  type SimLambdaFunctionSettings,
+} from "../../function/settings/sim-lambda-function-settings.js";
+import { requireLambdaEnum } from "../../function/settings/sim-lambda-validated-member.js";
+import { requireLambdaFunctionBounds } from "../function/function-input-constraints.js";
+import { refuseUnsimulatedFunctionInput } from "../function/function-input-refusals.js";
 import type { SimCreateFunctionCommand } from "./create-function.command.js";
 
 /**
@@ -27,6 +37,9 @@ export interface CreateFunctionInput {
    * Lambda puts on them before the function exists.
    */
   tags: SimLambdaFunctionTags;
+  settings: SimLambdaFunctionSettings;
+  /** Whether to publish the new function as version 1. */
+  publish: boolean;
 }
 
 /**
@@ -42,11 +55,16 @@ export function requireCreateFunctionInput(
     "CreateFunctionCommand.input.FunctionName required",
   );
   assertDefined(input.Role, "CreateFunctionCommand.input.Role required");
+  refuseUnsimulatedFunctionInput(input);
+  refuseUnsimulatedFunctionInput(input.Code ?? {});
+  requireLambdaFunctionBounds(input);
+
+  const codeSource = requireLambdaCodeSource(input.Code);
 
   return {
     name: input.FunctionName,
     roleArn: input.Role,
-    codeSource: requireLambdaCodeSource(input.Code),
+    codeSource,
     handlerName: input.Handler,
     runtimeName: input.Runtime,
     description: input.Description,
@@ -55,6 +73,17 @@ export function requireCreateFunctionInput(
     environmentVariables: requireLambdaEnvironmentVariables(input.Environment),
     deadLetterTargetArn: requireLambdaDeadLetterTarget(input.DeadLetterConfig),
     tags: tagsIn(input.Tags),
+    settings: {
+      ...simLambdaChangedSettings(
+        simLambdaDefaultSettings(input.FunctionName),
+        requireLambdaFunctionSettings(input),
+      ),
+      architecture: requireLambdaArchitecture(input.Architectures) ?? "x86_64",
+      packageType:
+        requireLambdaEnum("packageType", input.PackageType, ["Zip", "Image"]) ??
+        (codeSource.kind === "container-image" ? "Image" : "Zip"),
+    },
+    publish: input.Publish ?? false,
   };
 }
 

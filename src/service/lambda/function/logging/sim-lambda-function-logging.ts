@@ -1,17 +1,22 @@
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import type { SimLogsServiceWriter } from "../../../logs/write/sim-logs-service-writer.js";
-import type { SimLambdaOutputSink } from "./sim-lambda-output-sink.js";
+import type { SimLambdaInvocationLog } from "./sim-lambda-invocation-log.js";
 import { SimLambdaOutput } from "./sim-lambda-output.js";
 import type { SimLambdaExecutableCode } from "../code/sim-lambda-executable-code.js";
+import { SimLambdaJsonLogWriter } from "./json/sim-lambda-json-log-writer.js";
+import { simLambdaLoggedRequest } from "./json/sim-lambda-logged-request.js";
 import { SimLambdaLogWriter } from "./sim-lambda-log-writer.js";
-import { simLambdaRecordInvokeError } from "./sim-lambda-invoke-error-log.js";
-import {
-  simLambdaLogGroupName,
-  simLambdaLogStreamName,
-} from "./sim-lambda-log-stream-name.js";
+import { simLambdaLogStreamName } from "./sim-lambda-log-stream-name.js";
+import type { SimLambdaLoggingConfig } from "../settings/sim-lambda-logging-config.js";
 
 interface SimLambdaFunctionLoggingProperties {
   readonly functionName: string;
+
+  /** The version whose output this is, which a log stream's name states. */
+  readonly version: string;
+
+  /** The log group to record to, and the format to record in. */
+  readonly config: SimLambdaLoggingConfig;
   readonly clock: SimClock;
 
   /**
@@ -48,16 +53,27 @@ export class SimLambdaFunctionLogging {
   /** Where this function's output goes besides its log group. */
   readonly output: SimLambdaOutput;
 
+  readonly #properties: SimLambdaFunctionLoggingProperties;
   readonly #logs: SimLogsServiceWriter | undefined;
-  readonly #clock: SimClock;
-  #writer: SimLambdaLogWriter | undefined;
+  #writer: SimLambdaInvocationLog | undefined;
   #logStreamName: string | undefined;
 
   constructor(properties: SimLambdaFunctionLoggingProperties) {
-    this.logGroupName = simLambdaLogGroupName(properties.functionName);
+    this.#properties = properties;
+    this.logGroupName = properties.config.logGroupName;
     this.#logs = properties.logs;
-    this.#clock = properties.clock;
     this.output = properties.output ?? new SimLambdaOutput();
+  }
+
+  /**
+   * This logging under a changed configuration, which a new execution
+   * environment writes to. A configuration that has not changed keeps the
+   * stream it has.
+   */
+  reconfigured(config: SimLambdaLoggingConfig): SimLambdaFunctionLogging {
+    return config === this.#properties.config
+      ? this
+      : new SimLambdaFunctionLogging({ ...this.#properties, config });
   }
 
   /**
@@ -98,7 +114,7 @@ export class SimLambdaFunctionLogging {
    * one the process console and standard streams tee into.
    */
   outputScope(): {
-    readonly output: SimLambdaOutputSink | undefined;
+    readonly output: SimLambdaInvocationLog | undefined;
     readonly outputSettings: SimLambdaOutput;
   } {
     return { output: this.#writer, outputSettings: this.output };
@@ -113,13 +129,15 @@ export class SimLambdaFunctionLogging {
    * of, and real Lambda records the output either way. The platform lines
    * around an invocation are written outside this, so they follow the flush.
    */
-  async around<T>(run: () => Promise<T>): Promise<T> {
+  async around<T>(requestId: string, run: () => Promise<T>): Promise<T> {
     const writer = this.#writer;
 
     try {
-      return await run();
+      return await simLambdaLoggedRequest.run(requestId, run);
     } catch (error) {
-      simLambdaRecordInvokeError(writer, error);
+      simLambdaLoggedRequest.run(requestId, () => {
+        writer?.failed(error);
+      });
       throw error;
     } finally {
       writer?.flush();
@@ -127,15 +145,26 @@ export class SimLambdaFunctionLogging {
   }
 
   private coldStart(): string {
-    const logStreamName = simLambdaLogStreamName(this.#clock);
+    const { functionName, version, clock, config } = this.#properties;
+    const { logGroupName } = this;
+    const logStreamName = simLambdaLogStreamName(clock, {
+      functionName,
+      version,
+      logGroupName,
+    });
     const logs = this.#logs;
 
     if (logs !== undefined) {
-      this.#writer = new SimLambdaLogWriter({
-        logGroupName: this.logGroupName,
-        logStreamName,
-        logs,
-      });
+      const stream = { functionName, logGroupName, logStreamName, logs };
+
+      this.#writer =
+        config.json === undefined
+          ? new SimLambdaLogWriter(stream)
+          : new SimLambdaJsonLogWriter({
+              ...stream,
+              clock,
+              levels: config.json,
+            });
     }
 
     return logStreamName;
