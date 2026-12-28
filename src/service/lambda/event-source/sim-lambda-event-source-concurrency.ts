@@ -69,7 +69,14 @@ function refuseOnSource(name: string, value: unknown, source: string): void {
  * ceiling, as on real Lambda.
  */
 function scalingConfigIn(value: unknown): SimLambdaEventSourceConcurrency {
-  const maximum = isRecord(value) ? value["MaximumConcurrency"] : value;
+  if (!isRecord(value)) {
+    throw new SimLambdaValidationException(
+      `1 validation error detected: Value '${JSON.stringify(value)}' at ` +
+        "'scalingConfig' failed to satisfy constraint: Member must be a structure",
+    );
+  }
+
+  const maximum = value["MaximumConcurrency"];
 
   return maximum === undefined
     ? {}

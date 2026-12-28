@@ -1,5 +1,9 @@
+import { isRecord } from "../../../../util/type-guard/record.js";
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
-import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
+import type {
+  SimCfnTemplateValue,
+  SimCfnTemplateValueRecord,
+} from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import { SimLambdaError } from "../../error/sim-lambda.error.js";
 import { simLambdaEventSourceArnOf } from "../../event-source/sim-lambda-event-source-arn.js";
 import {
@@ -34,7 +38,7 @@ export function simCfnLambdaEventSourceConcurrency(
 
     try {
       return simLambdaEventSourceConcurrency(
-        { [name]: value },
+        { [name]: numbersIn(value) },
         simLambdaEventSourceArnOf(eventSourceArn).kind,
       );
     } catch (error) {
@@ -52,4 +56,20 @@ export function simCfnLambdaEventSourceConcurrency(
       throw error;
     }
   }
+}
+
+/**
+ * A setting with its whole numbers read as numbers. A `Ref` to a `Number`
+ * parameter resolves to a string.
+ */
+function numbersIn(value: SimCfnTemplateValue): unknown {
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([name, member]) => [name, numbersIn(member)]),
+    );
+  }
+
+  return typeof value === "string" && /^\d+$/.test(value)
+    ? Number(value)
+    : value;
 }

@@ -22,6 +22,7 @@ describe("event source mapping concurrency in a template", () => {
     const stack = await simAws.cloudFormation().deployTemplate({
       stackName: "mapping",
       template: {
+        Parameters: { Ceiling: { Type: "Number", Default: "5" } },
         Resources: {
           Mapping: {
             Type: "AWS::Lambda::EventSourceMapping",
@@ -68,5 +69,35 @@ describe("event source mapping concurrency in a template", () => {
     // Then the mapping is there without it, and the property is recorded.
     assertUndefined(mapping.ParallelizationFactor);
     assertObjectEquals(ignored, ["ParallelizationFactor"]);
+  });
+
+  it("reads a setting taken from a Number parameter", async () => {
+    // Given templates taking each setting from a parameter.
+    const ceiling = { Ref: "Ceiling" };
+
+    // When they are deployed.
+    const queue = await deployed(await unmappedQueue(), {
+      ScalingConfig: { MaximumConcurrency: ceiling },
+    });
+    const stream = await deployed(await unmappedStream(), {
+      ParallelizationFactor: ceiling,
+    });
+
+    // Then each mapping has the parameter's value as a number.
+    assertObjectEquals(queue.mapping.ScalingConfig, { MaximumConcurrency: 5 });
+    assertIdentical(stream.mapping.ParallelizationFactor, 5);
+    assertArrayEmpty([...queue.ignored, ...stream.ignored]);
+  });
+
+  it("deploys without a scaling config of the wrong shape", async () => {
+    // Given a template writing the ceiling where the object belongs.
+    // When it is deployed.
+    const { mapping, ignored } = await deployed(await unmappedQueue(), {
+      ScalingConfig: 5,
+    });
+
+    // Then the mapping has no ceiling, and the property is recorded.
+    assertUndefined(mapping.ScalingConfig);
+    assertObjectEquals(ignored, ["ScalingConfig"]);
   });
 });
