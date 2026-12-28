@@ -7,6 +7,11 @@ import type {
   SimLogsTagResourceCommand,
   SimLogsUntagResourceCommand,
 } from "../command/group/tag.command.js";
+import type {
+  SimListTagsLogGroupCommand,
+  SimTagLogGroupCommand,
+  SimUntagLogGroupCommand,
+} from "../command/group/log-group-tag.command.js";
 import type { SimLogs } from "../sim-logs.js";
 
 /**
@@ -37,6 +42,30 @@ export function simLogsSdkTagRoutes(
       async (command, context): Promise<unknown> =>
         await simLogs.listTagsForResource(
           command as SimLogsListTagsForResourceCommand,
+          simSdkCallerOptions(context),
+        ),
+    ],
+    [
+      "TagLogGroupCommand",
+      async (command, context): Promise<unknown> =>
+        await simLogs.tagLogGroup(
+          command as SimTagLogGroupCommand,
+          simSdkCallerOptions(context),
+        ),
+    ],
+    [
+      "UntagLogGroupCommand",
+      async (command, context): Promise<unknown> =>
+        await simLogs.untagLogGroup(
+          command as SimUntagLogGroupCommand,
+          simSdkCallerOptions(context),
+        ),
+    ],
+    [
+      "ListTagsLogGroupCommand",
+      async (command, context): Promise<unknown> =>
+        await simLogs.listTagsLogGroup(
+          command as SimListTagsLogGroupCommand,
           simSdkCallerOptions(context),
         ),
     ],

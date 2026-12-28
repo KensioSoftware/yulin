@@ -13,6 +13,7 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import { SimFixedClock } from "../../util/clock/sim-clock.js";
 import { SimAws } from "../aws/sim-aws.js";
 import {
   SimLogsInvalidParameterException,
@@ -27,7 +28,9 @@ const logStreamName = "2026/08/16/[$LATEST]abc";
  * A stream carrying one event per second, numbered from one.
  */
 async function logsWithEvents(count: number): Promise<SimLogs> {
-  const logs = new SimAws().logs();
+  // The timestamps written below count from the epoch.
+  const clock = new SimFixedClock(new Date(60_000));
+  const logs = new SimAws({ clock }).logs();
 
   await logs.createLogGroup(new CreateLogGroupCommand({ logGroupName }));
   await logs.createLogStream(

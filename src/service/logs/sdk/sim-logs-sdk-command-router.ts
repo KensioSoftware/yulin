@@ -17,29 +17,16 @@ import type {
 } from "../command/group/group.command.js";
 import type {
   SimCreateLogStreamCommand,
+  SimDeleteLogStreamCommand,
   SimDescribeLogStreamsCommand,
 } from "../command/stream/stream.command.js";
-import type {
-  SimDeleteDeliveryDestinationCommand,
-  SimDescribeDeliveryDestinationsCommand,
-  SimPutDeliveryDestinationCommand,
-} from "../command/delivery/delivery-destination.command.js";
-import type {
-  SimDeleteDeliverySourceCommand,
-  SimDescribeDeliverySourcesCommand,
-  SimPutDeliverySourceCommand,
-} from "../command/delivery/delivery-source.command.js";
-import type {
-  SimCreateDeliveryCommand,
-  SimDeleteDeliveryCommand,
-  SimDescribeDeliveriesCommand,
-} from "../command/delivery/delivery.command.js";
 import type {
   SimDeleteSubscriptionFilterCommand,
   SimDescribeSubscriptionFiltersCommand,
   SimPutSubscriptionFilterCommand,
 } from "../command/subscription/subscription.command.js";
 import type { SimLogs } from "../sim-logs.js";
+import { simLogsSdkDeliveryRoutes } from "./sim-logs-sdk-delivery-routes.js";
 import { simLogsSdkMetricRoutes } from "./sim-logs-sdk-metric-routes.js";
 import { simLogsSdkTagRoutes } from "./sim-logs-sdk-tag-routes.js";
 
@@ -96,6 +83,14 @@ export class SimLogsSdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simLogs.createLogStream(
             command as SimCreateLogStreamCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "DeleteLogStreamCommand",
+        async (command, context): Promise<unknown> =>
+          await simLogs.deleteLogStream(
+            command as SimDeleteLogStreamCommand,
             simSdkCallerOptions(context),
           ),
       ],
@@ -157,78 +152,7 @@ export class SimLogsSdkCommandRouter implements SimSdkCommandRouter {
             simSdkCallerOptions(context),
           ),
       ],
-      [
-        "PutDeliverySourceCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.putDeliverySource(
-            command as SimPutDeliverySourceCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "DescribeDeliverySourcesCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.describeDeliverySources(
-            command as SimDescribeDeliverySourcesCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "DeleteDeliverySourceCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.deleteDeliverySource(
-            command as SimDeleteDeliverySourceCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "PutDeliveryDestinationCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.putDeliveryDestination(
-            command as SimPutDeliveryDestinationCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "DescribeDeliveryDestinationsCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.describeDeliveryDestinations(
-            command as SimDescribeDeliveryDestinationsCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "DeleteDeliveryDestinationCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.deleteDeliveryDestination(
-            command as SimDeleteDeliveryDestinationCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "CreateDeliveryCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.createDelivery(
-            command as SimCreateDeliveryCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "DescribeDeliveriesCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.describeDeliveries(
-            command as SimDescribeDeliveriesCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "DeleteDeliveryCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.deleteDelivery(
-            command as SimDeleteDeliveryCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
+      ...simLogsSdkDeliveryRoutes(simLogs),
     ]);
   }
 

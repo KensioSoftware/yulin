@@ -1,6 +1,8 @@
 import { assertArrayEmpty, assertUndefined } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import { SimRealClock } from "../../../util/clock/sim-clock.js";
+import { SimLogsEventExpiry } from "../group/sim-logs-event-expiry.js";
 import { SimLogsLogStream } from "./sim-logs-log-stream.js";
 
 describe("SimLogsLogStream", () => {
@@ -10,6 +12,7 @@ describe("SimLogsLogStream", () => {
       logStreamName: "stream-a",
       arn: "arn:aws:logs:us-east-1:111111111111:log-group:orders:log-stream:stream-a",
       creationTime: 1000,
+      expiry: new SimLogsEventExpiry(new SimRealClock()),
     });
 
     // When an empty batch is appended.

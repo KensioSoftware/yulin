@@ -12,6 +12,7 @@ import type {
   SimPutLogEventsCommand,
   SimPutLogEventsCommandOutput,
 } from "./event.command.js";
+import { SimLogsAcceptedEvents } from "../../event/sim-logs-accepted-events.js";
 
 interface SimLogsPutLogEventsProperties {
   readonly groups: SimLogsLogGroupStore;
@@ -53,6 +54,9 @@ export class SimLogsPutLogEvents {
    * refuses a write to either one that is not there, which is what makes a
    * missing `logs:CreateLogStream` permission show up as a failure rather than
    * as logs that quietly never appear.
+   *
+   * An event too old or too new is left out, and the rest of the batch is
+   * written. The response is where a caller sees it.
    */
   handle(
     command: SimPutLogEventsCommand,
@@ -78,10 +82,23 @@ export class SimLogsPutLogEvents {
     const group = this.#groups.require(logGroupName);
     const stream = group.requireStream(logStreamName);
 
-    stream.append(batch.events, ingestionTime);
-    this.#fanOut.written(group, logStreamName, batch.events);
-    this.#metricFanOut.written(group, batch.events);
+    const { events, rejectedLogEventsInfo } = new SimLogsAcceptedEvents({
+      events: batch.events,
+      group,
+      now: ingestionTime,
+    });
 
-    return { $metadata: {}, nextSequenceToken: stream.uploadSequenceToken };
+    stream.append(events, ingestionTime);
+
+    if (events.length > 0) {
+      this.#fanOut.written(group, logStreamName, events);
+      this.#metricFanOut.written(group, events);
+    }
+
+    return {
+      $metadata: {},
+      nextSequenceToken: stream.uploadSequenceToken,
+      rejectedLogEventsInfo,
+    };
   }
 }

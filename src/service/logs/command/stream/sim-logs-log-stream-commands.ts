@@ -1,6 +1,9 @@
+import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import { requiredSimLogsIdentifiedGroupName } from "../sim-logs-identified-group.js";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { requiredSimLogsLogGroupName } from "../../group/sim-logs-log-group-name.js";
 import type { SimLogsLogGroupStore } from "../../group/sim-logs-log-group-store.js";
+import { simLogsLogStreamArn } from "../../group/sim-logs-arn.js";
 import type { SimLogsLogStream } from "../../stream/sim-logs-log-stream.js";
 import { requiredSimLogsLogStreamName } from "../../stream/sim-logs-log-stream-name.js";
 import type { SimLogsAuthorizer } from "../authorize/sim-logs-authorizer.js";
@@ -10,6 +13,8 @@ import { orderedSimLogsLogStreams } from "./sim-logs-log-stream-order.js";
 import type {
   SimCreateLogStreamCommand,
   SimCreateLogStreamCommandOutput,
+  SimDeleteLogStreamCommand,
+  SimDeleteLogStreamCommandOutput,
   SimDescribeLogStreamsCommand,
   SimDescribeLogStreamsCommandOutput,
   SimLogsLogStreamDetail,
@@ -20,20 +25,23 @@ const maximumDescribeLimit = 50;
 interface SimLogsLogStreamCommandsProperties {
   readonly groups: SimLogsLogGroupStore;
   readonly authorizer: SimLogsAuthorizer;
+  readonly accountRegionScope: SimAwsAccountRegionScope;
   readonly clock: SimClock;
 }
 
 /**
- * The commands that make and describe log streams.
+ * The commands that make, remove and describe log streams.
  */
 export class SimLogsLogStreamCommands {
   readonly #groups: SimLogsLogGroupStore;
   readonly #authorizer: SimLogsAuthorizer;
+  readonly #scope: SimAwsAccountRegionScope;
   readonly #clock: SimClock;
 
   constructor(properties: SimLogsLogStreamCommandsProperties) {
     this.#groups = properties.groups;
     this.#authorizer = properties.authorizer;
+    this.#scope = properties.accountRegionScope;
     this.#clock = properties.clock;
   }
 
@@ -65,6 +73,34 @@ export class SimLogsLogStreamCommands {
   }
 
   /**
+   * Remove a stream and every event on it.
+   *
+   * The action names the stream itself. A policy written against the group's
+   * ARN with its trailing `:*` covers it.
+   */
+  deleteLogStream(
+    command: SimDeleteLogStreamCommand,
+    options?: SimLogsRequestOptions,
+  ): SimDeleteLogStreamCommandOutput {
+    const logGroupName = requiredSimLogsLogGroupName(
+      command.input.logGroupName,
+    );
+    const logStreamName = requiredSimLogsLogStreamName(
+      command.input.logStreamName,
+    );
+
+    this.#authorizer.authorizeResource(
+      "logs:DeleteLogStream",
+      simLogsLogStreamArn(this.#scope, logGroupName, logStreamName),
+      options?.caller,
+    );
+
+    this.#groups.require(logGroupName).deleteStream(logStreamName);
+
+    return { $metadata: {} };
+  }
+
+  /**
    * Describe the streams in a log group.
    */
   describeLogStreams(
@@ -72,7 +108,7 @@ export class SimLogsLogStreamCommands {
     options?: SimLogsRequestOptions,
   ): SimDescribeLogStreamsCommandOutput {
     const input = command.input;
-    const logGroupName = requiredSimLogsLogGroupName(input.logGroupName);
+    const logGroupName = requiredSimLogsIdentifiedGroupName(input, this.#scope);
 
     this.#authorizer.authorizeLogGroup(
       "logs:DescribeLogStreams",

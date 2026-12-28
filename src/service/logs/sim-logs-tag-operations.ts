@@ -39,4 +39,31 @@ export abstract class SimLogsTagOperations extends SimLogsMetricOperations {
     await this.commands.background.sequence();
     return this.commands.tags.listTagsForResource(command, options);
   }
+
+  /** Handle a TagLogGroup Command from the SDK. */
+  async tagLogGroup(
+    command: simLogsCommands.SimTagLogGroupCommand,
+    options?: SimLogsRequestOptions,
+  ): Promise<simLogsCommands.SimTagLogGroupCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.groupTags.tagLogGroup(command, options);
+  }
+
+  /** Handle an UntagLogGroup Command from the SDK. */
+  async untagLogGroup(
+    command: simLogsCommands.SimUntagLogGroupCommand,
+    options?: SimLogsRequestOptions,
+  ): Promise<simLogsCommands.SimUntagLogGroupCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.groupTags.untagLogGroup(command, options);
+  }
+
+  /** Handle a ListTagsLogGroup Command from the SDK. */
+  async listTagsLogGroup(
+    command: simLogsCommands.SimListTagsLogGroupCommand,
+    options?: SimLogsRequestOptions,
+  ): Promise<simLogsCommands.SimListTagsLogGroupCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.groupTags.listTagsLogGroup(command, options);
+  }
 }

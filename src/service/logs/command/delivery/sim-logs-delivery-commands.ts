@@ -11,6 +11,8 @@ import type { SimLogsAuthorizer } from "../authorize/sim-logs-authorizer.js";
 import { SimLogsPage } from "../sim-logs-page.js";
 import type { SimLogsRequestOptions } from "../sim-logs-request-options.js";
 import type {
+  SimGetDeliveryCommand,
+  SimGetDeliveryCommandOutput,
   SimCreateDeliveryCommand,
   SimCreateDeliveryCommandOutput,
   SimDeleteDeliveryCommand,
@@ -123,6 +125,27 @@ export class SimLogsDeliveryCommands {
       $metadata: {},
       deliveries: page.items.map((delivery) => simLogsDeliveryDetail(delivery)),
       nextToken: page.nextToken,
+    };
+  }
+
+  /**
+   * Get one delivery by its identifier.
+   */
+  getDelivery(
+    command: SimGetDeliveryCommand,
+    options?: SimLogsRequestOptions,
+  ): SimGetDeliveryCommandOutput {
+    const id = requiredSimLogsDeliveryValue(command.input.id, "id");
+
+    this.#authorizer.authorizeResource(
+      "logs:GetDelivery",
+      simLogsDeliveryArn(this.#scope, id),
+      options?.caller,
+    );
+
+    return {
+      $metadata: {},
+      delivery: simLogsDeliveryDetail(this.#deliveries.require(id)),
     };
   }
 

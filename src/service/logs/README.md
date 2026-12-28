@@ -1,13 +1,15 @@
 # Simulated CloudWatch Logs implementation
 
 This directory contains the simulated CloudWatch Logs service implementation. Log groups, log
-streams, the events in them, and retention as a property to assert on.
+streams, the events in them, and how long they are kept.
 
-The guiding decision here is that nothing expires. Retention is stored and reported rather than
-acted on, because a test would have to move the clock by months to see an event expire, and what
-teams actually get wrong about retention is the value they deployed rather than the deletion that
-eventually follows from it. A log group with no retention keeps its events forever, which is both
-the AWS default and the mistake worth catching.
+An event expires on simulated time, once it is older than its group's retention. `SimLogsEventExpiry`
+holds a group's retention beside the clock, and each stream drops what has expired as it is read. A
+change of retention drops the expired events first. A log group with no retention keeps its events
+forever, which is the AWS default.
+
+`SimLogsAcceptedEvents` applies the same clock to a write. It turns away events too new, too old or
+already expired, and reports where each run of them ends.
 
 ## Entry points
 
@@ -103,10 +105,12 @@ against that group's wildcard ARN; `DescribeLogGroups` names no particular group
 against `log-group:*` in the account and region, which is the resource it actually reaches. A
 policy scoped to one group therefore fails to describe them all, as it would in an account.
 
-`SimLogsPage` is shared by the three listings that page on an offset. `SimLogsEventCursor` is
-separate because `GetLogEvents` pages in both directions and answers with two tokens: reaching
-either end gives the same token back rather than nothing, which is how a caller polling a stream
-knows to keep it and ask again.
+`SimLogsPage` is shared by the listings that page on an offset. The two reads of log events have
+pages of their own, because events expire from the front of a stream while a caller is still paging
+through it. Their tokens name an event (`sim-logs-event-token.ts`). `SimLogsSearchPage` is the
+`FilterLogEvents` one, and its token carries the sort order too. `SimLogsEventCursor` pages
+`GetLogEvents` in both directions and answers with two tokens. Reaching either end gives the same
+token back, and a caller polling a stream keeps it and asks again.
 
 `refuseUnsimulatedLogGroupInput` refuses `kmsKeyId` and a non-standard log group class rather than
 dropping them, following the same rule as the rest of the simulator: something accepted and
@@ -227,7 +231,7 @@ shares.
 
 ## What is not simulated
 
-Nothing expires, as above. Logs Insights queries, export tasks, encryption and data protection
+Logs Insights queries, export tasks, encryption and data protection
 policies are all absent. Log groups hold tags, through the shared `SimAwsResourceTags`, and
 `simLogsTagConditionIam` gives a group's tags to a request naming the group or a stream in it.
 Nothing else here holds tags. A stream's `storedBytes` is always zero too, which matches

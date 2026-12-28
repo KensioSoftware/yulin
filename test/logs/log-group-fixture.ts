@@ -21,9 +21,18 @@ import {
   PutLogEventsCommand,
 } from "@aws-sdk/client-cloudwatch-logs";
 
-import type { SimClock } from "../../src/util/clock/sim-clock.js";
+import {
+  type SimClock,
+  SimFixedClock,
+} from "../../src/util/clock/sim-clock.js";
 import { SimAws } from "../../src/service/aws/sim-aws.js";
 import type { SimLogs } from "../../src/service/logs/sim-logs.js";
+
+/**
+ * When these tests write their events. Their timestamps count from the epoch,
+ * and the clock is stopped shortly after it to keep them recent.
+ */
+const writtenAt = new Date(60_000);
 
 /** The log group nearly every one of these tests writes to. */
 export const simLogsGroupName = "/aws/lambda/orders";
@@ -33,9 +42,9 @@ export const simLogsGroupName = "/aws/lambda/orders";
  */
 export async function simLogsWithStreams(
   logStreamNames: readonly string[],
-  clock?: SimClock,
+  clock: SimClock = new SimFixedClock(writtenAt),
 ): Promise<SimLogs> {
-  const logs = new SimAws(clock === undefined ? {} : { clock }).logs();
+  const logs = new SimAws({ clock }).logs();
 
   await logs.createLogGroup(
     new CreateLogGroupCommand({ logGroupName: simLogsGroupName }),

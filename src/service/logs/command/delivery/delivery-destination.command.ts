@@ -79,3 +79,21 @@ export interface SimDeleteDeliveryDestinationCommandInput {
 export interface SimDeleteDeliveryDestinationCommandOutput {
   readonly $metadata: SimResponseMetadata;
 }
+
+/**
+ * Minimal structural sim CloudWatch Logs GetDeliveryDestination command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/cloudwatch-logs/command/GetDeliveryDestinationCommand/
+ */
+export interface SimGetDeliveryDestinationCommand {
+  readonly input: SimGetDeliveryDestinationCommandInput;
+}
+
+export interface SimGetDeliveryDestinationCommandInput {
+  readonly name?: string | undefined;
+}
+
+export interface SimGetDeliveryDestinationCommandOutput {
+  readonly deliveryDestination?: SimLogsDeliveryDestinationDetail | undefined;
+  readonly $metadata: SimResponseMetadata;
+}

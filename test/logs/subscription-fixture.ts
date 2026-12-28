@@ -127,7 +127,7 @@ export async function simLogsWriteLines(
       logGroupName: simLogsSubscribedGroupName,
       logStreamName: simLogsSubscribedStreamName,
       logEvents: lines.map((message, index) => ({
-        timestamp: 1000 + index,
+        timestamp: simAws.now().getTime() + index,
         message,
       })),
     }),
