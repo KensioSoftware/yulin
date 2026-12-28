@@ -33,18 +33,24 @@ export class SimLambdaHandlerRunner {
     event: unknown,
     contextBuilder: SimLambdaInvokeContextBuilder,
   ): Promise<unknown> {
-    if (isSimLambdaStreamingHandler(handlerFunction)) {
-      try {
-        return await simLambdaStreamingRun(
-          handlerFunction,
-          event,
-          contextBuilder,
-        );
-      } catch (error) {
-        throw simLambdaRejectedError(error);
-      }
+    try {
+      return isSimLambdaStreamingHandler(handlerFunction)
+        ? await simLambdaStreamingRun(handlerFunction, event, contextBuilder)
+        : await this.completionOf(handlerFunction, event, contextBuilder);
+    } catch (error) {
+      throw simLambdaRejectedError(error);
     }
+  }
 
+  /**
+   * Run a handler that completes by returning, by its promise or by its
+   * callback.
+   */
+  private async completionOf(
+    handlerFunction: SimLambdaHandler,
+    event: unknown,
+    contextBuilder: SimLambdaInvokeContextBuilder,
+  ): Promise<unknown> {
     return await new Promise((resolve, reject) => {
       const callback: SimLambdaCallback = (error, result) => {
         if (error === undefined || error === null) {
@@ -61,9 +67,7 @@ export class SimLambdaHandlerRunner {
         // Bridging handler completion styles inside a promise executor, so
         // this cannot await; the callback path may still settle first.
         // oxlint-disable-next-line unicorn-js/prefer-await
-        returned.then(resolve, (error: unknown) => {
-          reject(simLambdaRejectedError(error));
-        });
+        returned.then(resolve, reject);
         return;
       }
 
