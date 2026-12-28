@@ -6,9 +6,11 @@ import {
 import type {
   SimCreateApiCommand,
   SimDeleteApiCommand,
+  SimDeleteCorsConfigurationCommand,
   SimGetApiCommand,
   SimGetApisCommand,
   SimImportApiCommand,
+  SimUpdateApiCommand,
 } from "../command/api/api.command.js";
 import type {
   SimCreateAuthorizerCommand,
@@ -81,6 +83,22 @@ export class SimApiGatewayV2SdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simApiGatewayV2.getApis(
             command as SimGetApisCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "UpdateApiCommand",
+        async (command, context): Promise<unknown> =>
+          await simApiGatewayV2.updateApi(
+            command as SimUpdateApiCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "DeleteCorsConfigurationCommand",
+        async (command, context): Promise<unknown> =>
+          await simApiGatewayV2.deleteCorsConfiguration(
+            command as SimDeleteCorsConfigurationCommand,
             simSdkCallerOptions(context),
           ),
       ],

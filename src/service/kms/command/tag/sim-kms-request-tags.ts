@@ -41,9 +41,10 @@ export function simKmsRequestTags(
     tagged: tags.length > 0,
     options: {
       ...options,
-      requestConditions: simIamRequestTagRecordConditions(
-        Object.fromEntries(tags),
-      ),
+      requestConditions: {
+        ...options?.requestConditions,
+        ...simIamRequestTagRecordConditions(Object.fromEntries(tags)),
+      },
     },
   };
 }

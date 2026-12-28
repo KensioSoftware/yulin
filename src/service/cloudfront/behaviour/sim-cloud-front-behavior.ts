@@ -1,5 +1,6 @@
 import { StaticFactory } from "@kensio/part-factory";
 import type { SimArn } from "../../aws/arn.js";
+import type { SimCfLegacyCacheSettings } from "../cache-policy/sim-cf-legacy-cache-settings.js";
 import type { SimCfEdgeAssociations } from "../edge/sim-cf-edge-association.js";
 
 export interface SimCloudFrontBehavior {
@@ -23,6 +24,12 @@ export interface SimCloudFrontBehavior {
    * Behavior naming no policy this simulation holds caches nothing.
    */
   cachePolicyId?: string | undefined;
+  /**
+   * The `ForwardedValues` and TTLs of a Behavior written before cache policies
+   * existed. They decide what is cached and forwarded where the Behavior names
+   * no cache policy.
+   */
+  legacyCacheSettings?: SimCfLegacyCacheSettings | undefined;
   /**
    * The origin request policy this Behavior was given, whether a template
    * created it or AWS manages it. What reaches the Origin does not read it

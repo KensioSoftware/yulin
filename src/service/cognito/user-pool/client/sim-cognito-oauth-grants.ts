@@ -1,58 +1,90 @@
 import { SimCognitoInvalidParameterException } from "../../error/sim-cognito.error.js";
+import {
+  SimCognitoInvalidOAuthFlowException,
+  SimCognitoScopeDoesNotExistException,
+} from "../../error/sim-cognito-oauth-client.error.js";
+import { simCognitoUserPoolAdminScope } from "../token/sim-cognito-access-token.js";
 
 /**
- * The OAuth grant this simulation runs.
- *
- * The implicit grant hands tokens to the browser in a URL fragment, and the
- * client credentials grant needs the resource servers that define the scopes
- * it is made for. Neither is simulated, so a client asking for one is refused
- * rather than given an authorization server that would not answer it.
+ * The OAuth grants an app client can be allowed, by their `AllowedOAuthFlows`
+ * names.
  */
-export const simCognitoSimulatedOAuthFlow = "code";
+export const simCognitoCodeFlow = "code";
+export const simCognitoImplicitFlow = "implicit";
+export const simCognitoClientCredentialsFlow = "client_credentials";
 
-const oauthFlows = new Set([
-  simCognitoSimulatedOAuthFlow,
-  "implicit",
-  "client_credentials",
-]);
+const oauthFlows: readonly string[] = [
+  simCognitoCodeFlow,
+  simCognitoImplicitFlow,
+  simCognitoClientCredentialsFlow,
+];
 
 /**
  * The scopes a pool defines without a resource server.
- *
- * A custom scope belongs to a resource server, which is not simulated, so a
- * client is held to these.
  */
-const systemScopes = new Set([
+const systemScopes: readonly string[] = [
   "openid",
   "email",
   "phone",
   "profile",
-  "aws.cognito.signin.user.admin",
-]);
+  simCognitoUserPoolAdminScope,
+];
+
+/**
+ * What the app client holding the OAuth settings is, as far as those settings
+ * depend on it.
+ */
+export interface SimCognitoOAuthHolder {
+  /** Whether the app client has a secret. */
+  readonly hasSecret: boolean;
+
+  /** The pool's resource servers, which define its custom scopes. */
+  readonly resourceServers: { defines(scope: string): boolean };
+}
+
+/**
+ * Whether a scope belongs to Cognito rather than to a resource server.
+ */
+export function isSimCognitoSystemScope(scope: string): boolean {
+  return systemScopes.includes(scope);
+}
 
 /**
  * The OAuth grants an app client asked to be able to make.
+ *
+ * The client credentials grant signs in an application rather than a person,
+ * so it needs a client with a secret and cannot share one with the other two.
  */
 export function simCognitoRequiredOAuthFlows(
   requested: readonly string[] | undefined,
+  holder: SimCognitoOAuthHolder,
 ): readonly string[] {
   const flows = [...(requested ?? [])];
+  const unknown = flows.find((flow) => !oauthFlows.includes(flow));
 
-  for (const flow of flows) {
-    if (!oauthFlows.has(flow)) {
-      throw new SimCognitoInvalidParameterException(
-        `AllowedOAuthFlows '${flow}' is not an OAuth flow: the flows are ` +
-          `${oauthFlows.values().toArray().join(", ")}.`,
-      );
-    }
+  if (unknown !== undefined) {
+    throw new SimCognitoInvalidParameterException(
+      `AllowedOAuthFlows '${unknown}' is not an OAuth flow: the flows are ` +
+        `${oauthFlows.join(", ")}.`,
+    );
+  }
 
-    if (flow !== simCognitoSimulatedOAuthFlow) {
-      throw new SimCognitoInvalidParameterException(
-        `AllowedOAuthFlows '${flow}' is not simulated: the grant would be ` +
-          `offered here and answered on real AWS. Only '${simCognitoSimulatedOAuthFlow}' ` +
-          `is supported.`,
-      );
-    }
+  if (!flows.includes(simCognitoClientCredentialsFlow)) {
+    return flows;
+  }
+
+  if (flows.some((flow) => flow !== simCognitoClientCredentialsFlow)) {
+    throw new SimCognitoInvalidOAuthFlowException(
+      "client_credentials flow can not be selected along with code flow or " +
+        "implicit flow.",
+    );
+  }
+
+  if (!holder.hasSecret) {
+    throw new SimCognitoInvalidOAuthFlowException(
+      "client_credentials flow can not be selected if client does not have " +
+        "a client secret.",
+    );
   }
 
   return flows;
@@ -60,18 +92,25 @@ export function simCognitoRequiredOAuthFlows(
 
 /**
  * The scopes an app client asked to be able to grant.
+ *
+ * A custom scope has to be one a resource server of the pool defines already,
+ * so a template creates the resource server before the client.
  */
 export function simCognitoRequiredOAuthScopes(
   requested: readonly string[] | undefined,
+  holder: SimCognitoOAuthHolder,
 ): readonly string[] {
   const scopes = [...(requested ?? [])];
 
   for (const scope of scopes) {
-    if (!systemScopes.has(scope)) {
-      throw new SimCognitoInvalidParameterException(
-        `AllowedOAuthScopes '${scope}' is not simulated: a custom scope ` +
-          `belongs to a resource server, which is not simulated. The ` +
-          `system scopes are ${systemScopes.values().toArray().join(", ")}.`,
+    if (
+      !isSimCognitoSystemScope(scope) &&
+      !holder.resourceServers.defines(scope)
+    ) {
+      throw new SimCognitoScopeDoesNotExistException(
+        `Invalid scope requested: ${scope}. It is not a system scope ` +
+          `(${systemScopes.join(", ")}), and no resource server of the pool ` +
+          `defines it.`,
       );
     }
   }

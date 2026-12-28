@@ -1,6 +1,10 @@
 import { SimCognitoName } from "../sim-cognito-name.js";
 import { SimCognitoAuthSessionValidity } from "./sim-cognito-auth-session-validity.js";
-import { SimCognitoExplicitAuthFlows } from "./sim-cognito-explicit-auth-flows.js";
+import {
+  simCognitoClientTokenFlow,
+  SimCognitoExplicitAuthFlows,
+} from "./sim-cognito-explicit-auth-flows.js";
+import type { SimCognitoOAuthHolder } from "./sim-cognito-oauth-grants.js";
 import {
   SimCognitoOAuthSettings,
   type SimCognitoOAuthSettingsType,
@@ -71,7 +75,10 @@ export class SimCognitoUserPoolClientSettings {
    */
   public readonly oauth: SimCognitoOAuthSettings;
 
-  constructor(properties: SimCognitoUserPoolClientSettingsProperties) {
+  constructor(
+    properties: SimCognitoUserPoolClientSettingsProperties,
+    holder: SimCognitoOAuthHolder,
+  ) {
     this.name = new SimCognitoName({
       field: "ClientName",
       value: properties.ClientName,
@@ -90,6 +97,11 @@ export class SimCognitoUserPoolClientSettings {
       properties.RefreshTokenRotation,
     );
     this.revokesTokens = properties.EnableTokenRevocation ?? true;
-    this.oauth = new SimCognitoOAuthSettings(properties);
+    this.oauth = new SimCognitoOAuthSettings(properties, {
+      ...holder,
+      allowsClientToken: this.explicitAuthFlows.allows(
+        simCognitoClientTokenFlow,
+      ),
+    });
   }
 }

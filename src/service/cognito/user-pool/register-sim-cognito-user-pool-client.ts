@@ -44,10 +44,13 @@ export function registerSimCognitoUserPoolClient(
     id: clientId,
     pool,
     generateSecret: registration.generateSecret,
-    settings: new SimCognitoUserPoolClientSettings({
-      ...registration.settings,
-      ClientName: registration.name,
-    }),
+    settings: new SimCognitoUserPoolClientSettings(
+      { ...registration.settings, ClientName: registration.name },
+      {
+        hasSecret: registration.generateSecret === true,
+        resourceServers: pool.auth.resourceServers,
+      },
+    ),
   });
 
   pool.addClient(client);

@@ -1,13 +1,14 @@
 import type { SimCognitoUserPool } from "../sim-cognito-user-pool.js";
 import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
-import type { SimCognitoIdentityClaim } from "../idp/sim-cognito-federated-identity.js";
+import type { SimCognitoGroupConfiguration } from "./sim-cognito-group-configuration.js";
 import type { SimCognitoUser } from "../user/sim-cognito-user.js";
 
 export type SimCognitoClaimValue =
   | string
   | number
-  | readonly string[]
-  | readonly SimCognitoIdentityClaim[];
+  | boolean
+  | readonly unknown[]
+  | Readonly<Record<string, unknown>>;
 
 /**
  * The claims of one token, in the shape they are signed in.
@@ -33,16 +34,31 @@ export interface SimCognitoTokenClaimsProperties {
   readonly originId?: string | undefined;
 
   /**
+   * The groups and roles the token carries, which are the user's own unless a
+   * `PreTokenGeneration` handler replaced them.
+   */
+  readonly groups: SimCognitoGroupConfiguration;
+
+  /**
    * The scopes the sign-in was granted, which an access token carries.
    *
    * A sign-in through the API is granted the one scope that authorizes the
    * pool's own self-service operations, and one through the hosted endpoints
    * is granted what the authorize request asked its app client for.
    */
-  readonly scopes?: readonly string[] | undefined;
+  readonly scopes: readonly string[];
+
+  /**
+   * The `nonce` an authorize request carried, which the id token of that
+   * sign-in repeats. A refreshed id token has none.
+   */
+  readonly nonce?: string | undefined;
 }
 
-function epochSeconds(instant: Date): number {
+/**
+ * An instant as the whole seconds a token timestamp counts in.
+ */
+export function simCognitoEpochSeconds(instant: Date): number {
   return Math.floor(instant.getTime() / 1000);
 }
 
@@ -50,9 +66,7 @@ function epochSeconds(instant: Date): number {
  * The claims a simulated id token and access token share.
  *
  * `sub` is the same on both, as it is on real Cognito, so code keying on it
- * gets the same user whichever token it read. `cognito:groups` is on both too,
- * in precedence order, and is left out entirely when the user is in no groups
- * rather than reported as an empty list.
+ * gets the same user whichever token it read.
  */
 export class SimCognitoSharedTokenClaims {
   private readonly properties: SimCognitoTokenClaimsProperties;
@@ -70,11 +84,10 @@ export class SimCognitoSharedTokenClaims {
     return {
       sub: user.sub,
       iss: pool.issuerUrl,
-      auth_time: epochSeconds(issuedAt),
-      iat: epochSeconds(issuedAt),
-      exp: epochSeconds(expiresAt),
+      auth_time: simCognitoEpochSeconds(issuedAt),
+      iat: simCognitoEpochSeconds(issuedAt),
+      exp: simCognitoEpochSeconds(expiresAt),
       ...this.revocationClaims(),
-      ...this.groupClaim(),
     };
   }
 
@@ -90,16 +103,5 @@ export class SimCognitoSharedTokenClaims {
     }
 
     return { origin_jti: originId, jti: tokenId };
-  }
-
-  private groupClaim(): SimCognitoTokenClaims {
-    const { pool, user } = this.properties;
-    const groups = pool.groupsOf(user.username).map((group) => group.name);
-
-    if (groups.length === 0) {
-      return {};
-    }
-
-    return { "cognito:groups": groups };
   }
 }

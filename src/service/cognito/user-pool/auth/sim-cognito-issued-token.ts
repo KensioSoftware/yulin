@@ -45,10 +45,10 @@ export class SimCognitoIssuedToken {
   public readonly expiresAt: Date;
 
   /**
-   * The scopes the sign-in was granted, which a token from the API carries
-   * none of: the scope of one of those is settled where the token is signed.
+   * The scopes the sign-in was granted. A refresh token from an API sign-in
+   * has none, because the API grants no scopes of its own.
    */
-  public readonly scopes: readonly string[];
+  public readonly scopes: readonly string[] | undefined;
 
   /**
    * The sign-in this token goes back to, where it can be revoked.
@@ -67,7 +67,7 @@ export class SimCognitoIssuedToken {
     this.clientId = properties.clientId;
     this.issuedAt = properties.issuedAt;
     this.expiresAt = properties.expiresAt;
-    this.scopes = properties.scopes ?? [];
+    this.scopes = properties.scopes;
     this.originId = properties.originId;
     this.revokedAt = properties.revokedAt;
   }
@@ -76,16 +76,13 @@ export class SimCognitoIssuedToken {
    * Whether this token may act on the user it was issued to.
    *
    * Real Cognito refuses an operation a user performs on itself where the
-   * access token does not carry `aws.cognito.signin.user.admin`. A token from
-   * an API sign-in always carries it, which is what an empty scope list here
-   * means, and a hosted sign-in carries it only where the app client asked for
-   * it among its `AllowedOAuthScopes`.
+   * access token does not carry `aws.cognito.signin.user.admin`. An API sign-in
+   * is given it. A hosted sign-in carries it only where the app client allows
+   * it among its `AllowedOAuthScopes`, and a token trigger can take it off
+   * either.
    */
   get actsForUser(): boolean {
-    return (
-      this.scopes.length === 0 ||
-      this.scopes.includes(simCognitoUserPoolAdminScope)
-    );
+    return this.scopes?.includes(simCognitoUserPoolAdminScope) ?? false;
   }
 
   /**

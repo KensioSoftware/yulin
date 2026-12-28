@@ -1,3 +1,6 @@
+import type { SimLambdaArchitecture } from "./settings/sim-lambda-architecture.js";
+import type { SimLambdaPackageType } from "./settings/sim-lambda-function-settings.js";
+import type { SimLambdaLoggingConfigInput } from "./settings/sim-lambda-logging-config.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 
 /**
@@ -81,4 +84,11 @@ export interface SimLambdaFunctionConfiguration {
   Description?: string | undefined;
   Environment?: { Variables: Record<string, string> } | undefined;
   DeadLetterConfig?: { TargetArn: string } | undefined;
+  /** When the function's code or settings last changed. */
+  LastModified: string;
+  PackageType: SimLambdaPackageType;
+  Architectures: SimLambdaArchitecture[];
+  EphemeralStorage: { Size: number };
+  TracingConfig: { Mode: "Active" | "PassThrough" };
+  LoggingConfig: SimLambdaLoggingConfigInput;
 }

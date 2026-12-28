@@ -160,6 +160,10 @@ function publishableContent(simFunction: SimLambdaFunction): string {
     configuration.Description,
     configuration.Environment,
     configuration.DeadLetterConfig,
+    configuration.Architectures,
+    configuration.EphemeralStorage,
+    configuration.TracingConfig,
+    configuration.LoggingConfig,
   ]);
 }
 

@@ -78,6 +78,7 @@ describe("SimLogsSdkCommandRouter", () => {
       "ListTagsForResourceCommand",
       "DescribeMetricFiltersCommand",
       "DeleteMetricFilterCommand",
+      "TestMetricFilterCommand",
       "PutDeliverySourceCommand",
       "DescribeDeliverySourcesCommand",
       "DeleteDeliverySourceCommand",

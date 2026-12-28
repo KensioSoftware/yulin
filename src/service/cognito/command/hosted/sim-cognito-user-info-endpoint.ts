@@ -42,7 +42,7 @@ export class SimCognitoUserInfoEndpoint {
     // federated user's `identities` is among them.
     const attributes = user.attributes
       .map(({ Name: name = "", Value: value = "" }) => [name, value] as const)
-      .filter(([name]) => simCognitoUserInfoReturns(token.scopes, name));
+      .filter(([name]) => simCognitoUserInfoReturns(token.scopes ?? [], name));
 
     return {
       sub: user.sub,
@@ -58,7 +58,7 @@ export class SimCognitoUserInfoEndpoint {
     const token = pool.auth.findAccessToken(accessToken);
 
     if (
-      token?.scopes.includes(openIdScope) !== true ||
+      token?.scopes?.includes(openIdScope) !== true ||
       token.isExpiredAt(this.clock.now())
     ) {
       throw new SimCognitoOAuthError({

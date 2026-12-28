@@ -65,7 +65,13 @@ export class SimHttpApiImportCommands {
     const document = new SimHttpApiImportInput(command.input).document();
 
     const created = this.apiCommands.createApi(
-      { input: { Name: document.title(), ProtocolType: "HTTP" } },
+      {
+        input: {
+          Name: document.title(),
+          ProtocolType: "HTTP",
+          CorsConfiguration: document.cors(),
+        },
+      },
       options,
     );
 

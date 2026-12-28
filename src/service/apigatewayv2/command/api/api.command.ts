@@ -1,4 +1,5 @@
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
+import type { SimHttpApiCorsConfiguration } from "../../api/cors/sim-http-api-cors.type.js";
 import type { SimHttpApiView } from "../../api/sim-http-api-view.js";
 
 /**
@@ -15,6 +16,7 @@ export interface SimCreateApiCommandInput {
   readonly ProtocolType?: string | undefined;
   readonly Description?: string | undefined;
   readonly DisableExecuteApiEndpoint?: boolean | undefined;
+  readonly CorsConfiguration?: SimHttpApiCorsConfiguration | undefined;
 }
 
 export interface SimCreateApiCommandOutput extends SimHttpApiView {
@@ -93,5 +95,43 @@ export interface SimDeleteApiCommandInput {
 }
 
 export interface SimDeleteApiCommandOutput {
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
+ * Minimal structural sim API Gateway v2 UpdateApi command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/apigatewayv2/command/UpdateApiCommand/
+ */
+export interface SimUpdateApiCommand {
+  readonly input: SimUpdateApiCommandInput;
+}
+
+export interface SimUpdateApiCommandInput {
+  readonly ApiId?: string | undefined;
+  readonly Name?: string | undefined;
+  readonly Description?: string | undefined;
+  readonly DisableExecuteApiEndpoint?: boolean | undefined;
+  readonly CorsConfiguration?: SimHttpApiCorsConfiguration | undefined;
+}
+
+export interface SimUpdateApiCommandOutput extends SimHttpApiView {
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
+ * Minimal structural sim API Gateway v2 DeleteCorsConfiguration command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/apigatewayv2/command/DeleteCorsConfigurationCommand/
+ */
+export interface SimDeleteCorsConfigurationCommand {
+  readonly input: SimDeleteCorsConfigurationCommandInput;
+}
+
+export interface SimDeleteCorsConfigurationCommandInput {
+  readonly ApiId?: string | undefined;
+}
+
+export interface SimDeleteCorsConfigurationCommandOutput {
   readonly $metadata: SimResponseMetadata;
 }

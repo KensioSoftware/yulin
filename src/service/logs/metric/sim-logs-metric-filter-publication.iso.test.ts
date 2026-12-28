@@ -33,6 +33,7 @@ const startedAt = new Date("2026-08-30T09:00:00.000Z");
  */
 async function simAwsWithMetricFilter(
   transformation: Partial<MetricTransformation> = {},
+  filterPattern = "ERROR",
 ): Promise<SimAws> {
   const simAws = new SimAws();
 
@@ -49,7 +50,7 @@ async function simAwsWithMetricFilter(
     new PutMetricFilterCommand({
       logGroupName,
       filterName: "handler-errors",
-      filterPattern: "ERROR",
+      filterPattern,
       metricTransformations: [
         {
           metricNamespace: "Orders",
@@ -195,13 +196,13 @@ describe("sim CloudWatch Logs metric filter publication", () => {
 
   it("publishes under the transformation's dimensions and unit", async () => {
     // Given a filter publishing under a dimension, in a named unit.
-    const simAws = await simAwsWithMetricFilter({
-      dimensions: { service: "orders" },
-      unit: "Count",
-    });
+    const simAws = await simAwsWithMetricFilter(
+      { dimensions: { service: "$.service" }, unit: "Count" },
+      "{ $.level = ERROR }",
+    );
 
     // When a matching line is written.
-    await write(simAws, "ERROR order failed");
+    await write(simAws, '{"level":"ERROR","service":"orders"}');
 
     // Then the datapoint is under that dimension set, and nothing landed on
     // the undimensioned metric.

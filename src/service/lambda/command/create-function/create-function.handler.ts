@@ -27,13 +27,16 @@ import {
   type SimLambdaFunctionMap,
   type SimLambdaFunctionName,
 } from "../../function/sim-lambda-function.js";
+import type { SimLambdaFunctionProperties } from "../../function/sim-lambda-function.type.js";
 import {
   DEFAULT_SIM_LAMBDA_MEMORY_SIZE_MB,
   simLambdaFunctionArn,
 } from "../../function/sim-lambda-function-configuration.js";
+import { SimLambdaFunctionVersionStore } from "../../function/version/sim-lambda-function-version-store.js";
 import { CreateFunctionAuthorizer } from "./create-function-authorizer.js";
 import { CreateFunctionTagAuthorizer } from "./create-function-tag-authorizer.js";
 import { simLambdaRequestTagConditions } from "../../function/tags/sim-lambda-request-tag-conditions.js";
+import { createdFunctionAnswer } from "./created-function-answer.js";
 import {
   type CreateFunctionInput,
   requireCreateFunctionInput,
@@ -57,7 +60,21 @@ interface CreateFunctionCommandHandlerProperties {
   output?: SimLambdaOutput | undefined;
   metrics?: SimCloudWatchServiceWriter | undefined;
   outboundHttp?: SimLambdaOutboundHttp | undefined;
+  versions?: SimLambdaFunctionVersionStore | undefined;
 }
+
+type CreatedFunctionSurroundings = Pick<
+  SimLambdaFunctionProperties,
+  | "accountRegionScope"
+  | "background"
+  | "clock"
+  | "environmentConflicts"
+  | "logs"
+  | "metrics"
+  | "outboundHttp"
+  | "output"
+  | "runAsOwner"
+>;
 
 interface CreateFunctionCommandHandlerOptions {
   readonly caller?: SimAwsCaller;
@@ -74,16 +91,14 @@ export class CreateFunctionCommandHandler implements CommandHandler<
 > {
   private readonly accountRegionScope: SimAwsAccountRegionScope;
   private readonly functions: SimLambdaFunctionMap;
-  private readonly runAsOwner: SimAwsRunAsOwner;
+  /** What every function made here is given besides its own settings. */
+  private readonly surroundings: CreatedFunctionSurroundings;
   private readonly authorizer: CreateFunctionAuthorizer;
   private readonly tagAuthorizer: CreateFunctionTagAuthorizer;
   private readonly background: BackgroundScheduler;
   private readonly codeResolver: SimLambdaCodeResolver;
   private readonly environmentConflicts: SimLambdaEnvironmentConflicts;
-  private readonly logs: SimLogsServiceWriter | undefined;
-  private readonly output: SimLambdaOutput | undefined;
-  private readonly metrics: SimCloudWatchServiceWriter | undefined;
-  private readonly outboundHttp: SimLambdaOutboundHttp | undefined;
+  private readonly versions: SimLambdaFunctionVersionStore;
 
   constructor(properties: CreateFunctionCommandHandlerProperties) {
     const {
@@ -100,13 +115,24 @@ export class CreateFunctionCommandHandler implements CommandHandler<
       output,
       metrics,
       outboundHttp,
+      versions = new SimLambdaFunctionVersionStore(),
     } = properties;
     this.accountRegionScope = accountRegionScope;
     this.functions = functions;
-    this.runAsOwner = runAsOwner;
     this.authorizer = new CreateFunctionAuthorizer({ iam });
     this.tagAuthorizer = new CreateFunctionTagAuthorizer({ iam });
     this.background = background;
+    this.surroundings = {
+      accountRegionScope,
+      runAsOwner,
+      environmentConflicts,
+      clock: background,
+      background,
+      logs,
+      output,
+      metrics,
+      outboundHttp,
+    };
     this.codeResolver = new SimLambdaCodeResolver({
       codeStore,
       containerImages,
@@ -117,10 +143,7 @@ export class CreateFunctionCommandHandler implements CommandHandler<
       clock: background,
     });
     this.environmentConflicts = environmentConflicts;
-    this.logs = logs;
-    this.output = output;
-    this.metrics = metrics;
-    this.outboundHttp = outboundHttp;
+    this.versions = versions;
   }
 
   /**
@@ -168,15 +191,7 @@ export class CreateFunctionCommandHandler implements CommandHandler<
       ...input,
       code,
       environment,
-      environmentConflicts: this.environmentConflicts,
-      accountRegionScope: this.accountRegionScope,
-      runAsOwner: this.runAsOwner,
-      clock: this.background,
-      background: this.background,
-      logs: this.logs,
-      output: this.output,
-      metrics: this.metrics,
-      outboundHttp: this.outboundHttp,
+      ...this.surroundings,
     });
 
     this.functions.set(simFunction.name, simFunction);
@@ -186,7 +201,7 @@ export class CreateFunctionCommandHandler implements CommandHandler<
 
     return {
       $metadata: {},
-      ...simFunction.configuration(),
+      ...createdFunctionAnswer(simFunction, input, this.versions),
     };
   }
 
@@ -216,6 +231,7 @@ export class CreateFunctionCommandHandler implements CommandHandler<
       regionName: this.accountRegionScope.regionName,
       memorySizeMb: input.memorySizeMb ?? DEFAULT_SIM_LAMBDA_MEMORY_SIZE_MB,
       declaredVariables: input.environmentVariables,
+      logging: input.settings.logging,
     });
   }
 

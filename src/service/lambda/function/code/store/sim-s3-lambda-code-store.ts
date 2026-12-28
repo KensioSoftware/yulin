@@ -14,7 +14,9 @@ import type {
  */
 export interface SimLambdaCodeObjectSource {
   getObject(
-    command: { input: { Bucket: string; Key: string } },
+    command: {
+      input: { Bucket: string; Key: string; VersionId?: string | undefined };
+    },
     options?: { caller: SimAwsCaller },
   ): Promise<{ Body?: Readable }>;
 }
@@ -22,6 +24,13 @@ export interface SimLambdaCodeObjectSource {
 interface SimS3LambdaCodeStoreProperties {
   readonly s3: SimLambdaCodeObjectSource;
 }
+
+/** The S3 errors real Lambda reports as a problem with the code location. */
+const s3LookupErrorNames: ReadonlySet<string> = new Set([
+  "NoSuchBucket",
+  "NoSuchKey",
+  "NoSuchVersion",
+]);
 
 /**
  * Sim S3-backed storage for S3-located Lambda function code zips.
@@ -51,7 +60,13 @@ export class SimS3LambdaCodeStore implements SimLambdaCodeStore {
   ): Promise<{ Body?: Readable }> {
     try {
       return await this.properties.s3.getObject(
-        { input: { Bucket: request.bucketName, Key: request.objectKey } },
+        {
+          input: {
+            Bucket: request.bucketName,
+            Key: request.objectKey,
+            VersionId: request.objectVersion,
+          },
+        },
         this.callerOptions(request),
       );
     } catch (error) {
@@ -76,7 +91,7 @@ export class SimS3LambdaCodeStore implements SimLambdaCodeStore {
     if (!(error instanceof Error)) {
       return new Error(String(error));
     }
-    if (error.name === "NoSuchBucket" || error.name === "NoSuchKey") {
+    if (s3LookupErrorNames.has(error.name)) {
       return new SimLambdaInvalidParameterValueException(
         `Error occurred while GetObject. S3 Error Code: ${error.name}. ` +
           `S3 Error Message: ${error.message}`,

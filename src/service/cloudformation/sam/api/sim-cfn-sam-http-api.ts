@@ -11,6 +11,7 @@ import { samMergedApiProperties } from "../sim-cfn-sam-globals.js";
 import { samPickedProperties } from "../sim-cfn-sam-picked.js";
 import { samApiAuthResources } from "./auth/sim-cfn-sam-api-auth.js";
 import { samHttpApiAuth } from "./auth/sim-cfn-sam-http-api-auth.js";
+import { samHttpApiCors } from "./sim-cfn-sam-http-api-cors.js";
 import { samHttpApiStageResources } from "./sim-cfn-sam-http-api-stage.js";
 
 interface SamHttpApiExpansionProperties {
@@ -28,13 +29,12 @@ export const samHttpApiType = "AWS::Serverless::HttpApi";
  * The properties whose names and meanings are the same on both Resource types.
  * Expanding one of them is carrying it across.
  *
- * `Auth` and `Domain` are absent from the list. SAM deploys a `Domain` as a
+ * `Auth`, `CorsConfiguration` and `Domain` are absent from the list. SAM deploys a `Domain` as a
  * custom domain name Resource. That is not expanded here, and an API declaring
  * one is deployed without it. `Auth` becomes authorizer Resources of its own
- * beside the API.
+ * beside the API, and `CorsConfiguration` has shorthands to expand.
  */
 const propertyNames = new Set([
-  "CorsConfiguration",
   "Description",
   "DisableExecuteApiEndpoint",
   "FailOnWarnings",
@@ -79,6 +79,7 @@ export function samHttpApiResources(
       ...samCarriedAttributes(resource),
       Properties: {
         ...samPickedProperties(apiProperties, propertyNames),
+        ...samHttpApiCors(apiProperties),
         ...samHttpApiName(logicalId, apiProperties),
         ProtocolType: "HTTP",
         ...samHttpApiBody(apiProperties),

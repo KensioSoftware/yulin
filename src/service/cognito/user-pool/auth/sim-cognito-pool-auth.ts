@@ -1,6 +1,7 @@
 import { SimCognitoNotAuthorizedException } from "../../error/sim-cognito.error.js";
 import { SimCognitoRequestThrottle } from "./sim-cognito-request-throttle.js";
 import { SimCognitoIdentityProviderStore } from "../idp/sim-cognito-identity-provider-store.js";
+import { SimCognitoResourceServerStore } from "../resource-server/sim-cognito-resource-server-store.js";
 import type { SimCognitoUserPoolDomain } from "../domain/sim-cognito-user-pool-domain.js";
 import type { SimCognitoAuthSession } from "./sim-cognito-auth-session.js";
 import {
@@ -36,6 +37,12 @@ export class SimCognitoPoolAuth {
    * The external identity providers this pool federates to.
    */
   public readonly identityProviders = new SimCognitoIdentityProviderStore();
+
+  /**
+   * The resource servers whose custom scopes this pool's app clients can be
+   * allowed.
+   */
+  public readonly resourceServers = new SimCognitoResourceServerStore();
 
   /**
    * How many requests of each kind this pool has been told to turn away.

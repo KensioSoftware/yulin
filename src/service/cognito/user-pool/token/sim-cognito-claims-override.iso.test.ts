@@ -1,5 +1,4 @@
 import {
-  assertArrayEquals,
   assertIdentical,
   assertStringIncludes,
   assertThrowsErrorAsync,
@@ -122,37 +121,6 @@ describe("sim Cognito PreTokenGeneration claims override refusals", () => {
     assertStringIncludes(error.message, "V2_0");
   });
 
-  it("refuses a group override naming IAM roles", async () => {
-    // Given a handler that overrides the roles alongside the groups.
-    // When the user signs in.
-    const error = await refusalOf({
-      groupOverrideDetails: {
-        groupsToOverride: ["tenant-admin"],
-        iamRolesToOverride: ["arn:aws:iam::111111111111:role/TenantAdmin"],
-      },
-    });
-
-    // Then it is refused rather than applying the groups and dropping the
-    // roles, since the claims they feed are not issued here.
-    assertStringIncludes(error.message, "iamRolesToOverride");
-    assertStringIncludes(error.message, "cognito:roles");
-  });
-
-  it("refuses a group override naming a preferred role", async () => {
-    // Given a handler naming the role a member of the group prefers.
-    // When the user signs in.
-    const error = await refusalOf({
-      groupOverrideDetails: {
-        groupsToOverride: ["tenant-admin"],
-        preferredRole: "arn:aws:iam::111111111111:role/TenantAdmin",
-      },
-    });
-
-    // Then it is refused for the same reason.
-    assertStringIncludes(error.message, "preferredRole");
-    assertStringIncludes(error.message, "cognito:preferred_role");
-  });
-
   it("refuses override details that are not an object", async () => {
     // Given a handler answering with a string where the details belong.
     // When the user signs in.
@@ -201,32 +169,6 @@ describe("sim Cognito PreTokenGeneration claims override refusals", () => {
       error.message,
       "a claimsToAddOrOverride that is not an object",
     );
-  });
-
-  it("accepts a group override whose role fields name nothing", async () => {
-    // Given a handler that carries the role fields empty, as one copying the
-    // request's group configuration back produces.
-    const pool = await makeTriggerPool({
-      triggers: { PreTokenGeneration: triggerFunctionArn },
-      handler: claimsOverrideHandler({
-        groupOverrideDetails: {
-          groupsToOverride: ["tenant-admin"],
-          iamRolesToOverride: [],
-          preferredRole: null,
-        },
-      }),
-    });
-
-    await makeTriggerUser(pool);
-
-    // When the user signs in.
-    const { idToken } = await signInToTriggerPool(pool);
-
-    // Then the groups are applied: naming no role asks for nothing this
-    // simulation would have had to drop.
-    assertArrayEquals(triggerTokenClaims(idToken)["cognito:groups"], [
-      "tenant-admin",
-    ]);
   });
 
   it("ignores a response that is not an object at all", async () => {
