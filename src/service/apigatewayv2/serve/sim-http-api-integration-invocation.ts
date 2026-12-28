@@ -52,22 +52,13 @@ export class SimHttpApiIntegrationInvocation {
       return this.failed("The integration could not be invoked");
     }
 
-    try {
-      const response = this.payload.response(
-        input,
-        await target.simFunction.invoke(
-          await this.payload.event(input),
-          target.resource.arn,
-        ),
-      );
+    let result: unknown;
 
-      // Lambda answered the invocation, whatever the handler then returned.
-      // That is the distinction between the two statuses AWS logs.
-      return {
-        response,
-        integrationStatus: response.status,
-        lambdaInvokeStatus: 200,
-      };
+    try {
+      result = await target.simFunction.invoke(
+        await this.payload.event(input),
+        target.resource.arn,
+      );
     } catch (error) {
       // Real API Gateway reports an unhandled integration error as a 500, with
       // the error itself only visible in the function's logs. Reading the
@@ -75,9 +66,28 @@ export class SimHttpApiIntegrationInvocation {
       // this too.
       return this.failed(error);
     }
+
+    return { ...this.answered(input, result), lambdaInvokeStatus: 200 };
   }
 
-  /** The 500 answered whenever a handler was never reached. */
+  /**
+   * The outcome of an invocation Lambda answered, whatever the handler then
+   * returned. A result the payload format cannot read is a 500.
+   */
+  private answered(
+    input: SimHttpApiIntegrationInvocationInput,
+    result: unknown,
+  ): SimHttpApiIntegrationOutcome {
+    try {
+      const response = this.payload.response(input, result);
+
+      return { response, integrationStatus: response.status };
+    } catch (error) {
+      return this.failed(error);
+    }
+  }
+
+  /** The 500 answered whenever a handler gave the endpoint no response. */
   private failed(error: unknown): SimHttpApiIntegrationOutcome {
     return simHttpApiIntegrationFailure(
       this.errorResponse.internalServerError(),

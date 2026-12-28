@@ -8,6 +8,12 @@ import {
 } from "./sim-http-api-authorizer.js";
 import { SimHttpApiAuthorizerResultCache } from "./sim-http-api-authorizer-result-cache.js";
 
+/**
+ * Payload format 2.0, kept for code that imports it. An authorizer reports the
+ * format it asked for as `payloadFormatVersion`.
+ */
+export const simHttpApiAuthorizerPayloadFormatVersion = "2.0";
+
 interface SimHttpApiRequestAuthorizerProperties {
   readonly authorizerId: SimHttpApiAuthorizerId;
   readonly name: string;

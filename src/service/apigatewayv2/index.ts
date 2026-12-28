@@ -29,7 +29,10 @@ export {
   type SimHttpApiAuthorizerView,
 } from "./api/authorizer/sim-http-api-authorizer.js";
 export { SimHttpApiJwtAuthorizer } from "./api/authorizer/sim-http-api-jwt-authorizer.js";
-export { SimHttpApiRequestAuthorizer } from "./api/authorizer/sim-http-api-request-authorizer.js";
+export {
+  simHttpApiAuthorizerPayloadFormatVersion,
+  SimHttpApiRequestAuthorizer,
+} from "./api/authorizer/sim-http-api-request-authorizer.js";
 export type {
   SimHttpApiIdentityInput,
   SimHttpApiIdentitySource,
