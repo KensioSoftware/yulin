@@ -55,9 +55,8 @@ export class SimLogsGetLogEvents {
       .require(logGroupName)
       .requireStream(logStreamName);
 
-    const events = simLogsEventsInWindow(stream.events, input);
     const cursor = new SimLogsEventCursor({
-      eventCount: events.length,
+      events: simLogsEventsInWindow(stream.events, input),
       limit: requiredSimLogsLimit(input.limit, maximumLimit),
       startFromHead: input.startFromHead ?? false,
       nextToken: input.nextToken,
@@ -65,13 +64,11 @@ export class SimLogsGetLogEvents {
 
     return {
       $metadata: {},
-      events: events
-        .slice(cursor.startIndex, cursor.endIndex)
-        .map(({ timestamp, ingestionTime, message }) => ({
-          timestamp,
-          ingestionTime,
-          message,
-        })),
+      events: cursor.events.map(({ timestamp, ingestionTime, message }) => ({
+        timestamp,
+        ingestionTime,
+        message,
+      })),
       nextForwardToken: cursor.nextForwardToken,
       nextBackwardToken: cursor.nextBackwardToken,
     };

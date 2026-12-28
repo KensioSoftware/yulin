@@ -76,10 +76,12 @@ simulated time.
 
 `PutLogEvents` succeeds either way, as it does in an account. A test writing fixed timestamps sets
 the clock near them first, with `simAws.clock().setTo(...)`. A batch spanning more than 24 hours is
-refused whole as `InvalidParameterException`.
+refused whole as `InvalidParameterException`. Events over 14 days old or over two hours ahead are left
+out of that span.
 
 `FilterLogEvents` answers oldest first. Setting `startFromHead` to `false` asks for the newest first,
-and needs a `startTime` in 2024 or later. `FilterLogEvents`, `GetLogEvents` and `DescribeLogStreams`
+and needs a `startTime` in 2024 or later. A `nextToken` keeps the order of the search that issued it.
+`FilterLogEvents`, `GetLogEvents` and `DescribeLogStreams`
 take a `logGroupIdentifier` (a name or an ARN) in place of `logGroupName`.
 
 ## Filter patterns
@@ -176,9 +178,8 @@ caller polling a stream keeps it and asks again.
 Both readers narrow to a half open time window. An event whose timestamp equals `startTime` is
 included, and one whose timestamp equals `endTime` is left out.
 
-A token is an offset into the events the request selected, so keep `startTime` and `endTime` the
-same across a walk. Changing the window part-way through counts the offset against a different set
-of events, and the page comes back as a different page.
+A token marks a place beside one event. It holds its place when events before it expire part-way
+through a walk, and an event already read is not read again.
 
 ```typescript sim-logs-read-a-stream
 /**

@@ -11,6 +11,7 @@ import {
   assertInstanceOf,
   assertStringIncludes,
   assertThrowsErrorAsync,
+  assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
@@ -44,7 +45,7 @@ async function logsWithThree(
   return logs;
 }
 
-describe("simLogsSearchOrder", () => {
+describe("SimLogsSearchPage", () => {
   it("answers newest first when asked not to start from the head", async () => {
     // Given a log group holding three events.
     const logGroupName = `/orders/${faker.string.uuid()}`;
@@ -68,6 +69,42 @@ describe("simLogsSearchOrder", () => {
     );
     assertArrayEmpty(found.searchedLogStreams);
   });
+
+  it.each([
+    [false, undefined, ["three", "two", "one"]],
+    [false, true, ["three", "two", "one"]],
+    [true, false, ["one", "two", "three"]],
+  ])(
+    "keeps the order of a search started with %s when continued with %s",
+    async (first, next, expected) => {
+      // Given the first page of a search over three events.
+      const logGroupName = `/orders/${faker.string.uuid()}`;
+      const startTime = Date.now();
+      const logs = await logsWithThree(logGroupName, startTime);
+      const search = { logGroupName, startTime, limit: 2 };
+      const started = await logs.filterLogEvents(
+        new FilterLogEventsCommand({ ...search, startFromHead: first }),
+      );
+
+      // When the next page asks for another order, or for none.
+      const continued = await logs.filterLogEvents(
+        new FilterLogEventsCommand({
+          ...search,
+          startFromHead: next,
+          nextToken: started.nextToken,
+        }),
+      );
+
+      // Then the pages hold each event once, in the order first asked for.
+      assertArrayEquals(
+        [...(started.events ?? []), ...(continued.events ?? [])].map(
+          (event) => event.message,
+        ),
+        expected,
+      );
+      assertUndefined(continued.nextToken);
+    },
+  );
 
   it("refuses newest first without a recent start time", async () => {
     // Given a log group holding three events.

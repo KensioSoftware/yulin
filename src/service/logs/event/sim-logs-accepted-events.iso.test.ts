@@ -180,6 +180,24 @@ describe("SimLogsAcceptedEvents", () => {
     assertArrayEmpty(statistics.Datapoints);
   });
 
+  it("leaves dropped events out of the span of a batch", async () => {
+    // Given a stream in a group that keeps events forever.
+    const logGroupName = `/orders/${faker.string.uuid()}`;
+    const simAws = await simWithStream(logGroupName);
+
+    // When a batch has an event for now between two that are dropped.
+    const { rejectedLogEventsInfo } = await putAt(simAws, logGroupName, [
+      -15 * day,
+      0,
+      2 * day,
+    ]);
+
+    // Then the event for now is written, days apart as the others are.
+    assertIdentical(rejectedLogEventsInfo?.tooOldLogEventEndIndex, 1);
+    assertIdentical(rejectedLogEventsInfo.tooNewLogEventStartIndex, 2);
+    assertArrayEquals(await storedMessages(simAws, logGroupName), ["ERROR 0"]);
+  });
+
   it("refuses a batch spanning more than a day", async () => {
     // Given a stream.
     const logGroupName = `/orders/${faker.string.uuid()}`;

@@ -1,60 +1,68 @@
-import { SimLogsInvalidParameterException } from "../../error/sim-logs.error.js";
+import {
+  compareSimLogsEvents,
+  type SimLogsStoredEvent,
+} from "../../event/sim-logs-event.js";
+import {
+  requiredSimLogsPosition,
+  simLogsPositionText,
+  unknownSimLogsToken,
+} from "./sim-logs-event-token.js";
 
-const forwardPrefix = "f/";
-const backwardPrefix = "b/";
+/** The place before every event, for a read that found none. */
+const start = "start";
+const before = "before/";
+const after = "after/";
 
 interface SimLogsEventCursorProperties {
-  readonly eventCount: number;
+  /** Everything the request selected, oldest first. */
+  readonly events: readonly SimLogsStoredEvent[];
+
   readonly limit: number;
   readonly startFromHead: boolean;
   readonly nextToken?: string | undefined;
 }
 
 /**
- * Where one page of a GetLogEvents read starts and ends.
+ * One page of a GetLogEvents read, and the tokens either side of it.
  *
  * GetLogEvents pages in both directions, which is why it answers with two
  * tokens rather than one: a caller following `nextForwardToken` walks towards
  * newer events and one following `nextBackwardToken` walks towards older ones.
  * Reaching either end gives the same token back rather than nothing, which is
  * how a caller polling a stream knows to keep the token and ask again.
+ *
+ * A token is a direction and a place just before or just after one event. The
+ * place holds when events around it expire.
  */
 export class SimLogsEventCursor {
-  readonly startIndex: number;
-  readonly endIndex: number;
+  readonly events: readonly SimLogsStoredEvent[];
+  readonly nextForwardToken: string;
+  readonly nextBackwardToken: string;
 
   constructor(properties: SimLogsEventCursorProperties) {
-    const { eventCount, limit, nextToken } = properties;
-    const bounds =
-      nextToken === undefined
-        ? firstPage(properties)
-        : tokenPage(nextToken, limit, eventCount);
+    const { events, limit, startFromHead, nextToken } = properties;
+    const token = nextToken === undefined ? undefined : readToken(nextToken);
+    const forward = token?.forward ?? startFromHead;
+    const index =
+      token === undefined
+        ? firstIndex(events, startFromHead)
+        : placeIndex(events, token.place);
 
-    this.startIndex = Math.max(0, Math.min(bounds.startIndex, eventCount));
-    this.endIndex = Math.max(
-      this.startIndex,
-      Math.min(bounds.endIndex, eventCount),
-    );
+    this.events = forward
+      ? events.slice(index, index + limit)
+      : events.slice(Math.max(0, index - limit), index);
+
+    const first = this.events.at(0);
+    const last = this.events.at(-1);
+    const unmoved = token?.place ?? start;
+
+    this.nextForwardToken = `f/${
+      last === undefined ? unmoved : `${after}${simLogsPositionText(last)}`
+    }`;
+    this.nextBackwardToken = `b/${
+      first === undefined ? unmoved : `${before}${simLogsPositionText(first)}`
+    }`;
   }
-
-  /**
-   * The token that reaches the events after this page.
-   */
-  get nextForwardToken(): string {
-    return `${forwardPrefix}${this.endIndex}`;
-  }
-
-  /**
-   * The token that reaches the events before this page.
-   */
-  get nextBackwardToken(): string {
-    return `${backwardPrefix}${this.startIndex}`;
-  }
-}
-
-interface SimLogsEventCursorBounds {
-  readonly startIndex: number;
-  readonly endIndex: number;
 }
 
 /**
@@ -63,44 +71,50 @@ interface SimLogsEventCursorBounds {
  * Real CloudWatch Logs starts at the newest events unless asked to start from
  * the head, so an unpaged read of a busy stream answers with the end of it.
  */
-function firstPage(
-  properties: SimLogsEventCursorProperties,
-): SimLogsEventCursorBounds {
-  const { eventCount, limit, startFromHead } = properties;
-
-  return startFromHead
-    ? { startIndex: 0, endIndex: limit }
-    : { startIndex: eventCount - limit, endIndex: eventCount };
+function firstIndex(
+  events: readonly SimLogsStoredEvent[],
+  startFromHead: boolean,
+): number {
+  return startFromHead ? 0 : events.length;
 }
 
-function tokenPage(
-  nextToken: string,
-  limit: number,
-  eventCount: number,
-): SimLogsEventCursorBounds {
-  const index = tokenIndex(nextToken, eventCount);
+function readToken(nextToken: string): {
+  readonly forward: boolean;
+  readonly place: string;
+} {
+  const forward = nextToken.startsWith("f/");
 
-  return nextToken.startsWith(backwardPrefix)
-    ? { startIndex: index - limit, endIndex: index }
-    : { startIndex: index, endIndex: index + limit };
-}
-
-function tokenIndex(nextToken: string, eventCount: number): number {
-  const prefix = nextToken.slice(0, 2);
-  const offset = nextToken.slice(2);
-  const index = Number(offset);
-
-  if (
-    (prefix !== forwardPrefix && prefix !== backwardPrefix) ||
-    !Number.isSafeInteger(index) ||
-    index < 0 ||
-    index > eventCount ||
-    String(index) !== offset
-  ) {
-    throw new SimLogsInvalidParameterException(
-      "The specified nextToken is not a token this simulation issued",
-    );
+  if (!forward && !nextToken.startsWith("b/")) {
+    throw unknownSimLogsToken();
   }
 
-  return index;
+  return { forward, place: nextToken.slice(2) };
+}
+
+/**
+ * How many of the events come before a place.
+ */
+function placeIndex(
+  events: readonly SimLogsStoredEvent[],
+  place: string,
+): number {
+  if (place === start) {
+    return 0;
+  }
+
+  const isAfter = place.startsWith(after);
+
+  if (!isAfter && !place.startsWith(before)) {
+    throw unknownSimLogsToken();
+  }
+
+  const position = requiredSimLogsPosition(
+    place.slice(isAfter ? after.length : before.length),
+  );
+
+  return events.filter((event) => {
+    const order = compareSimLogsEvents(event, position);
+
+    return order < 0 || (isAfter && order === 0);
+  }).length;
 }

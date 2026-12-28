@@ -1,10 +1,9 @@
-import { simLogsSearchOrder } from "./sim-logs-search-order.js";
+import { SimLogsSearchPage } from "./sim-logs-search-page.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import { requiredSimLogsIdentifiedGroupName } from "../sim-logs-identified-group.js";
 import { SimLogsFilterPattern } from "../../event/sim-logs-filter-pattern.js";
 import type { SimLogsLogGroupStore } from "../../group/sim-logs-log-group-store.js";
 import type { SimLogsAuthorizer } from "../authorize/sim-logs-authorizer.js";
-import { SimLogsPage } from "../sim-logs-page.js";
 import type { SimLogsRequestOptions } from "../sim-logs-request-options.js";
 import {
   filteredSimLogsEvents,
@@ -14,8 +13,6 @@ import type {
   SimFilterLogEventsCommand,
   SimFilterLogEventsCommandOutput,
 } from "./event.command.js";
-
-const maximumLimit = 10_000;
 
 interface SimLogsFilterLogEventsProperties {
   readonly groups: SimLogsLogGroupStore;
@@ -60,20 +57,14 @@ export class SimLogsFilterLogEvents {
 
     const pattern = new SimLogsFilterPattern(input.filterPattern);
     const group = this.#groups.require(logGroupName);
-    const matched = searchedSimLogsStreams(group, input)
-      .flatMap((stream) => filteredSimLogsEvents(stream, input, pattern))
-      .toSorted(simLogsSearchOrder(input));
-
-    const page = new SimLogsPage({
-      listed: matched,
-      limit: input.limit,
-      nextToken: input.nextToken,
-      maximumLimit,
-    });
+    const matched = searchedSimLogsStreams(group, input).flatMap((stream) =>
+      filteredSimLogsEvents(stream, input, pattern),
+    );
+    const page = new SimLogsSearchPage(input, matched);
 
     return {
       $metadata: {},
-      events: page.items,
+      events: page.events,
       searchedLogStreams: [],
       nextToken: page.nextToken,
     };

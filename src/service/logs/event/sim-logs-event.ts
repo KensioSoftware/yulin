@@ -37,12 +37,20 @@ export function simLogsEventSizeBytes(message: string): number {
 }
 
 /**
+ * What decides where an event is read back among the others.
+ */
+export type SimLogsEventPosition = Pick<
+  SimLogsStoredEvent,
+  "timestamp" | "eventId"
+>;
+
+/**
  * Order events the way CloudWatch Logs reads them back: oldest first, and
  * ingestion order between two events that carry the same timestamp.
  */
 export function compareSimLogsEvents(
-  left: SimLogsStoredEvent,
-  right: SimLogsStoredEvent,
+  left: SimLogsEventPosition,
+  right: SimLogsEventPosition,
 ): number {
   return (
     left.timestamp - right.timestamp ||

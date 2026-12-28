@@ -38,6 +38,10 @@ describe("Reading a CloudWatch Logs log group ARN", () => {
       "an ARN not starting with the arn prefix",
     );
     assertUndefined(
+      simLogsParsedLogGroupArn(logGroupArn.replace("arn:aws:", "arn:aws-cn:")),
+      "an ARN in another partition",
+    );
+    assertUndefined(
       simLogsParsedLogGroupArn("arn:aws:logs::111111111111:log-group:orders"),
       "an ARN with no region",
     );

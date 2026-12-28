@@ -105,10 +105,12 @@ against that group's wildcard ARN; `DescribeLogGroups` names no particular group
 against `log-group:*` in the account and region, which is the resource it actually reaches. A
 policy scoped to one group therefore fails to describe them all, as it would in an account.
 
-`SimLogsPage` is shared by the three listings that page on an offset. `SimLogsEventCursor` is
-separate because `GetLogEvents` pages in both directions and answers with two tokens: reaching
-either end gives the same token back rather than nothing, which is how a caller polling a stream
-knows to keep it and ask again.
+`SimLogsPage` is shared by the listings that page on an offset. The two reads of log events have
+pages of their own, because events expire from the front of a stream while a caller is still paging
+through it. Their tokens name an event (`sim-logs-event-token.ts`). `SimLogsSearchPage` is the
+`FilterLogEvents` one, and its token carries the sort order too. `SimLogsEventCursor` pages
+`GetLogEvents` in both directions and answers with two tokens. Reaching either end gives the same
+token back, and a caller polling a stream keeps it and asks again.
 
 `refuseUnsimulatedLogGroupInput` refuses `kmsKeyId` and a non-standard log group class rather than
 dropping them, following the same rule as the rest of the simulator: something accepted and
