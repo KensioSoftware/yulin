@@ -149,6 +149,7 @@ export class CreateEventSourceMappingCommandHandler implements CommandHandler<
       functionResponseTypes: input.functionResponseTypes,
       streamRetryLimits: input.streamRetryLimits,
       filterCriteria: input.filterCriteria,
+      concurrency: input.concurrency,
       destinationConfig: input.destinationConfig,
       destinations: this.properties.destinations,
       createdAt: this.properties.background.now(),

@@ -2,7 +2,7 @@ import type { SimHttpApiIntegrationId } from "../../api/integration/sim-http-api
 import type { SimHttpApiRouteKey } from "../../api/route/key/sim-http-api-route-key.js";
 import type { SimHttpApi } from "../../api/sim-http-api.js";
 import {
-  SimApiGatewayV2BadRequest,
+  SimApiGatewayV2Unsimulated,
   SimApiGatewayV2Conflict,
   SimApiGatewayV2NotFound,
 } from "../../error/sim-api-gateway-v2.error.js";
@@ -25,7 +25,7 @@ export class SimHttpApiRouteTarget {
       integrationTarget.exec(target)?.groups?.["integrationId"];
 
     if (integrationId === undefined) {
-      throw new SimApiGatewayV2BadRequest(
+      throw new SimApiGatewayV2Unsimulated(
         `Target '${target}' is not a simulated route target: a route is ` +
           `simulated only for an integration, named as ` +
           `integrations/<integration-id>`,

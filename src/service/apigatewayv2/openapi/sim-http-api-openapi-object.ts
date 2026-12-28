@@ -65,7 +65,7 @@ export class SimHttpApiOpenApiObject {
       return;
     }
 
-    throw this.member(name).refusal(reason);
+    throw this.member(name).unsimulated(reason);
   }
 
   /**

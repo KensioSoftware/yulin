@@ -33,6 +33,15 @@ export class SimApiGatewayV2BadRequest extends SimApiGatewayV2Error {
 }
 
 /**
+ * A refusal of something AWS does and this simulation does not.
+ *
+ * An SDK caller sees the BadRequestException every other refusal is. A
+ * CloudFormation Resource refused with one is skipped, where a Resource AWS
+ * would refuse too fails the Stack.
+ */
+export class SimApiGatewayV2Unsimulated extends SimApiGatewayV2BadRequest {}
+
+/**
  * Simulated API Gateway v2 NotFoundException.
  */
 export class SimApiGatewayV2NotFound extends SimApiGatewayV2Error {

@@ -4,6 +4,7 @@ import type { SimHttpApiIdentitySource } from "../../api/authorizer/identity/sim
 import { SimHttpApiJwtAuthorizer } from "../../api/authorizer/sim-http-api-jwt-authorizer.js";
 import { SimHttpApiJwtConfiguration } from "../../api/authorizer/sim-http-api-jwt-configuration.js";
 import { SimApiGatewayV2BadRequest } from "../../error/sim-api-gateway-v2.error.js";
+import { simHttpApiJwtAudience } from "./sim-http-api-jwt-audience-input.js";
 import type { SimCreateAuthorizerCommandInput } from "./authorizer.command.js";
 import type { SimHttpApiAuthorizerInput } from "./sim-http-api-authorizer-input.js";
 import { SimHttpApiAuthorizerOptions } from "./sim-http-api-authorizer-options.js";
@@ -114,7 +115,7 @@ export class SimHttpApiJwtAuthorizerInput implements SimHttpApiAuthorizerInput {
 
     return new SimHttpApiJwtConfiguration({
       issuer: this.issuer(configuration.Issuer),
-      audience: this.audience(configuration.Audience),
+      audience: simHttpApiJwtAudience(configuration.Audience),
     });
   }
 
@@ -126,25 +127,5 @@ export class SimHttpApiJwtAuthorizerInput implements SimHttpApiAuthorizerInput {
     }
 
     return issuer;
-  }
-
-  /**
-   * The audiences the authorizer accepts.
-   *
-   * AWS does not document what an authorizer with an empty audience list
-   * accepts. Requiring one here may be stricter than AWS is, and it is the
-   * safe direction to be stricter in: an authorizer that states its audiences
-   * cannot quietly admit an app client nobody meant to admit.
-   */
-  private audience(audience: readonly string[] | undefined): readonly string[] {
-    if (audience === undefined || audience.length === 0) {
-      throw new SimApiGatewayV2BadRequest(
-        "CreateAuthorizer requires JwtConfiguration.Audience: what an " +
-          "authorizer with no audience accepts is not documented by AWS, and " +
-          "is not simulated",
-      );
-    }
-
-    return [...audience];
   }
 }
