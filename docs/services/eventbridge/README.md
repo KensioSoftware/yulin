@@ -285,11 +285,43 @@ field, the pattern matches when the two lists overlap, and a pattern naming one 
 event whose `resources` names several. `exists` is about the field and not its members, and a field
 carrying an empty list still exists.
 
+A nested pattern also looks inside a list of objects, such as the `findings` of a Security Hub event.
+One object in the list has to satisfy the whole nested pattern:
+
+```json
+{
+  "detail": {
+    "findings": {
+      "Severity": { "Label": ["HIGH"] },
+      "Workflow": { "Status": ["NEW"] }
+    }
+  }
+}
+```
+
+A high severity finding and a different new one do not match together. The AWS documentation leaves
+this case out. Yulin follows [`aws/event-ruler`](https://github.com/aws/event-ruler), the matcher AWS
+publishes.
+
+`exists` works on leaf nodes only. A field holding an object is absent to it, and so is any field
+inside an object the event does not have.
+
+Inside a list of objects, the answer to `{ "exists": false }` depends on the names of the keys. Keys
+are matched in alphabetical order. Once a key has matched in one object, `exists` asks about that
+object. Before then it asks about every object in the list. For the list
+`[{ "id": 1, "gift": true, "note": "x" }, { "id": 2 }]`:
+
+| Nested pattern                                 | Matches | Reason                                    |
+| ---------------------------------------------- | ------- | ----------------------------------------- |
+| `{ "id": [2], "note": [{ "exists": false }] }` | Yes     | `id` picks the second object first        |
+| `{ "id": [2], "gift": [{ "exists": false }] }` | No      | `gift` comes first, and one object has it |
+
 `prefix` and `suffix` compare regardless of case when written with a nested `equals-ignore-case`,
 as in `[{ "prefix": { "equals-ignore-case": "us-" } }]`.
 
 `$or` sits where a field name would and lists two or more patterns for the same object. The object
-matches when any one of them does, alongside every other key beside the `$or`.
+matches when any one of them does, alongside every other key beside the `$or`. A pattern whose
+`$or` lists make over 1,000 combinations is refused.
 
 `anything-but` takes strings or numbers, or one nested `prefix`, `suffix`, `equals-ignore-case` or
 `wildcard` holding a string or a list of strings. A list mixing strings and numbers is refused.
@@ -1622,8 +1654,8 @@ its own account and region.
 - Numbers are compared after JSON parsing, so `300`, `300.0` and `3.0e2` are one value here. Real
   EventBridge compares the JSON token when matching an exact value, and so may tell those forms
   apart. Use `numeric` to compare numbers. That is what it is for.
-- The complexity of a pattern is unchecked. Real EventBridge refuses a pattern whose `wildcard`
-  conditions are too complex together, and one whose `$or` lists expand to over 1,000 combinations.
+- The complexity of `wildcard` conditions is unchecked. Real EventBridge refuses a pattern whose
+  `wildcard` conditions are too complex together.
 - A rule needs an `EventPattern`, a `ScheduleExpression` or both. Real EventBridge takes a rule with
   neither, which matches nothing and fires never. Here that rule is refused.
 - A scheduled rule only fires while a test advances the simulation's clock. Nothing runs on the

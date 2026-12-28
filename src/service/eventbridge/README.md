@@ -91,12 +91,22 @@ threaded through every matcher to save a handful of comparisons.
 - `SimEventPattern` is the public thing: parse from the string a request carried, keep that string
   for DescribeRule to report back, and match an event.
 - `SimEventPatternNode` is one object of the pattern, and `SimEventPatternField` is one key's list of
-  conditions. The node holds the "every key matches" rule and the field holds the "any condition
-  matches" rule, which is the whole of the and/or behaviour.
+  conditions. The field holds the "any condition matches" rule.
+- `SimEventPatternCombination` is one way to satisfy the pattern, with an alternative picked from
+  every `$or`. It holds the "every key matches" rule. `SimEventPatternExpansion`
+  counts the combinations and builds them when the pattern is parsed.
+- `SimEventFields` holds the leaf values of an event by dotted path. Each value carries a
+  `SimEventListMembership` naming the list members it was read from. A combination only puts values
+  together when their memberships agree. One object of a list then has to satisfy a whole nested
+  pattern.
 - `match/` holds one class per operator, and `sim-event-pattern-operators.ts` is the table that picks
   between them. A name missing from the table is refused with the name in the message.
   The string operators are in `match/sim-event-string-operators.ts`, which `anything-but` also reads
   to nest one.
+
+The walk in `SimEventPatternCombination` follows `aws/event-ruler`, which flattens and sorts both
+sides the same way. The sorting is visible to a user. `{"exists": false}` is asked of the list
+members that earlier paths matched in, and changing the order changes the answer.
 
 Matchers take `unknown` for the event value they compare, and narrow it themselves. Event values are
 parsed JSON of no known shape, so the alternative was casting the envelope into a JSON type at the
