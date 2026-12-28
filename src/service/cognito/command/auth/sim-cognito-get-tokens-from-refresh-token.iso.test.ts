@@ -229,7 +229,7 @@ describe("sim Cognito GetTokensFromRefreshToken", () => {
 
     // Then it is refused: disabling a user ends its session.
     assertInstanceOf(error, SimCognitoNotAuthorizedException);
-    assertStringIncludes(error.message, "User is disabled");
+    assertStringIncludes(error.message, "Invalid Refresh Token");
   });
 
   it("refuses a request that names no refresh token", async () => {

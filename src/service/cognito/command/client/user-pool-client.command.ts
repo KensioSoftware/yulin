@@ -23,6 +23,7 @@ export interface SimCognitoUserPoolClientType extends SimCognitoOAuthSettingsTyp
   readonly IdTokenValidity?: number | undefined;
   readonly RefreshTokenValidity?: number | undefined;
   readonly AuthSessionValidity?: number | undefined;
+  readonly EnableTokenRevocation?: boolean | undefined;
   readonly RefreshTokenRotation?:
     | SimCognitoRefreshTokenRotationType
     | undefined;

@@ -3,6 +3,7 @@ import {
   assertIdentical,
   assertNonNullable,
   assertResponseStatus,
+  assertTypeString,
   assertFalse,
   describeResponse,
 } from "@kensio/smartass";
@@ -72,6 +73,10 @@ describe("The implicit grant at a sim Cognito authorize endpoint", () => {
     const accessToken = triggerTokenClaims(fragment.get("access_token") ?? "");
     assertIdentical(accessToken["scope"], "openid email");
     assertIdentical(accessToken["sub"], idToken["sub"]);
+
+    // And the two belong to one session.
+    assertTypeString(accessToken["origin_jti"]);
+    assertIdentical(accessToken["origin_jti"], idToken["origin_jti"]);
   });
 
   it("leaves the id token out of a grant without the openid scope", async () => {

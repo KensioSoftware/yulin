@@ -93,6 +93,18 @@ export abstract class SimCognitoAuthentication {
   }
 
   /**
+   * Handle a RevokeToken Command from the SDK.
+   *
+   * No caller is read, because real Cognito evaluates no IAM policy for it.
+   */
+  async revokeToken(
+    command: simCognitoCommands.SimRevokeTokenCommand,
+  ): Promise<simCognitoCommands.SimRevokeTokenCommandOutput> {
+    await this.background.sequence();
+    return this.commands.auth.revokeToken.handle(command);
+  }
+
+  /**
    * Handle a GlobalSignOut Command from the SDK.
    *
    * The access token is what authorizes this, as it does on real Cognito.

@@ -60,7 +60,7 @@ export class SimCognitoIssuedTokenStore {
    * answered with the tokens instead of being sent back to the sign-in page.
    */
   revokeRefreshTokenAt(token: SimCognitoIssuedToken, revokedAt: Date): void {
-    this.refreshTokens.set(token.value, token.rotatedOutAt(revokedAt));
+    this.refreshTokens.set(token.value, token.endedAt(revokedAt));
   }
 
   /**
@@ -129,6 +129,26 @@ export class SimCognitoIssuedTokenStore {
    */
   findAccessToken(value: string): SimCognitoIssuedToken | undefined {
     return this.accessTokens.get(value);
+  }
+
+  /**
+   * Stop honouring every token of one session, because it has been revoked.
+   *
+   * The refresh token is kept as a revoked one, so presenting it again says
+   * what happened to it. An access token is forgotten, which is what makes the
+   * pool answer that it has been revoked.
+   */
+  revokeSession(originId: string, now: Date): void {
+    for (const token of this.refreshTokens.values()) {
+      if (token.originId === originId) {
+        this.revokeRefreshTokenAt(token, now);
+      }
+    }
+
+    SimCognitoIssuedTokenStore.forgetSpent(
+      this.accessTokens,
+      (issued) => issued.originId === originId,
+    );
   }
 
   /**

@@ -61,19 +61,24 @@ export class SimCognitoOAuthResponse {
 
   /**
    * Answer a token request with the tokens it asked for.
-   *
-   * The `Access-Control-Allow-Origin` header is the one real Cognito sets on
-   * this endpoint, so a browser-based application completing a grant with PKCE
-   * can read the answer.
    */
   tokens(body: object): Response {
     return Response.json(body, {
       status: 200,
-      headers: {
-        "cache-control": "no-store",
-        "access-control-allow-origin": "*",
-      },
+      headers: { "cache-control": "no-store" },
     });
+  }
+
+  /**
+   * Let a page on any origin read an answer.
+   *
+   * Real Cognito sets this header on its token, revoke and userInfo endpoints,
+   * and takes no other origin policy.
+   */
+  crossOrigin(response: Response): Response {
+    response.headers.set("access-control-allow-origin", "*");
+
+    return response;
   }
 
   /**
@@ -115,12 +120,12 @@ export class SimCognitoOAuthResponse {
    * error, which is what the token endpoint answers with and what a client
    * library reads.
    */
-  refusedRequest(error: unknown): Response {
+  refusedRequest(error: unknown, status = 400): Response {
     const oauthError = SimCognitoOAuthResponse.oauthError(error);
 
     return Response.json(
       { error: oauthError.code, error_description: oauthError.description },
-      { status: 400 },
+      { status },
     );
   }
 
@@ -133,7 +138,8 @@ export class SimCognitoOAuthResponse {
         error: "invalid_request",
         error_description:
           `A simulated user pool domain serves nothing at ${pathname}. It ` +
-          `serves /oauth2/authorize, /oauth2/token and /logout.`,
+          `serves /oauth2/authorize, /oauth2/token, /oauth2/revoke, ` +
+          `/oauth2/userInfo and /logout.`,
       },
       { status: 404 },
     );

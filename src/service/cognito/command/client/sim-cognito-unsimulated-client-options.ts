@@ -11,9 +11,7 @@ import type { SimCognitoUserPoolClientSettingsInput } from "./user-pool-client.c
  *
  * `ClientSecret` is absent because CloudFormation has no such property. A
  * template asks for a generated secret with `GenerateSecret` and reads the
- * secret back out. `EnableTokenRevocation` is absent because its refusal
- * depends on the value: `true` is what this simulation does, and only `false`
- * is refused.
+ * secret back out.
  */
 export const simCognitoUnsimulatedClientOptions = {
   AnalyticsConfiguration: "Amazon Pinpoint analytics",
@@ -40,12 +38,6 @@ export class SimCognitoUnsimulatedUserPoolClientOptions {
    * Refuse a request carrying an input this simulation cannot honour.
    */
   refuseIn(input: SimCognitoUserPoolClientSettingsInput): void {
-    this.unsimulated.refuseUnless(
-      "EnableTokenRevocation",
-      input.EnableTokenRevocation,
-      true,
-      "token revocation",
-    );
     this.unsimulated.refuse(
       "ClientSecret",
       input.ClientSecret,
