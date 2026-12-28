@@ -1,6 +1,7 @@
 import {
   AdminDeleteUserAttributesCommand,
   AdminUpdateUserAttributesCommand,
+  VerifyUserAttributeCommand,
   type AttributeType,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { faker } from "@faker-js/faker";
@@ -31,6 +32,7 @@ import {
   type SimCognitoTriggerPool,
 } from "../../../../../test/cognito/trigger-fixture.js";
 import { recordingTriggerHandler } from "../../../../../test/cognito/trigger-handler-fixture.js";
+import { signInToTriggerPool } from "../../../../../test/cognito/trigger-token-fixture.js";
 
 describe("sim Cognito admin attribute updates", () => {
   async function update(
@@ -158,6 +160,61 @@ describe("sim Cognito admin attribute updates", () => {
 
     assertUndefined(emailSend);
     assertNonNullable(phoneSend);
+  });
+
+  it("refuses an old phone code while the first message is going out", async () => {
+    // Given a signed-in user with a code for a phone number, in a pool whose
+    // CustomMessage trigger submits that code when an email is going out.
+    const refusals: string[] = [];
+    const submissions: (() => Promise<void>)[] = [];
+    const pool = await makeTriggerPool({
+      triggers: { CustomMessage: triggerFunctionArn },
+      handler: async (event: unknown) => {
+        await Promise.all(
+          submissions.map(async (submit) => {
+            await submit();
+          }),
+        );
+
+        return event;
+      },
+      autoVerifiedAttributes: ["email", "phone_number"],
+    });
+
+    await makeTriggerUser(pool);
+    await update(pool, [{ Name: "phone_number", Value: "+15555550100" }]);
+
+    const { accessToken } = await signInToTriggerPool(pool);
+    const userPool = pool.cognito.userPool(pool.userPoolId);
+    const oldCode = userPool.attributeVerificationCode(
+      simCognitoUsername,
+      "phone_number",
+    );
+
+    assertNonNullable(oldCode);
+
+    submissions.push(async () => {
+      const error = await assertThrowsErrorAsync(async () => {
+        await pool.cognito.verifyUserAttribute(
+          new VerifyUserAttributeCommand({
+            AccessToken: accessToken,
+            AttributeName: "phone_number",
+            Code: oldCode,
+          }),
+        );
+      });
+
+      refusals.push(error.name);
+    });
+
+    // When an update changes both addresses.
+    await update(pool, [
+      { Name: "email", Value: faker.internet.email() },
+      { Name: "phone_number", Value: "+15555550101" },
+    ]);
+
+    // Then the old code was refused as the email went out.
+    assertIdentical(refusals[0], "ExpiredCodeException");
   });
 
   it("passes its metadata to the CustomMessage trigger", async () => {
