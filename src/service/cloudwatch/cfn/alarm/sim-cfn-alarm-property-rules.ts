@@ -4,9 +4,8 @@ import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template
 /**
  * The properties an alarm Resource is read from.
  *
- * The last four are read only to be refused. They go to PutMetricAlarm as the
- * template wrote them, so a template asking for metric math or an anomaly band
- * is turned down in the same words an SDK caller gets.
+ * An alarm naming `Metrics`, `ThresholdMetricId` or `ExtendedStatistic` is
+ * skipped before its properties are read.
  */
 const readProperties = new Set([
   "ActionsEnabled",
@@ -26,18 +25,14 @@ const readProperties = new Set([
   "Threshold",
   "TreatMissingData",
   "Unit",
-  "EvaluateLowSampleCountPercentile",
-  "ExtendedStatistic",
-  "Metrics",
-  "ThresholdMetricId",
 ]);
 
 /**
  * The AWS::CloudWatch::Alarm properties this simulation has nothing to act on,
  * and why.
  *
- * `Tags` is the whole list, and it is recorded rather than refused, unlike the
- * same parameter on PutMetricAlarm. An SDK caller passing tags asked for them;
+ * They are recorded rather than refused, unlike the same parameters on
+ * PutMetricAlarm. An SDK caller passing tags asked for them;
  * a template's tags are usually the stack's, applied to every Resource in it,
  * and failing a deploy over one would take down an alarm that behaves no
  * differently for having it.
@@ -47,6 +42,10 @@ const unsimulatedPropertyReasons: ReadonlyMap<string, string> = new Map([
     "Tags",
     "alarm tags are not simulated, so nothing reads them back and nothing is " +
       "grouped or billed by them",
+  ],
+  [
+    "EvaluateLowSampleCountPercentile",
+    "it applies to percentile alarms, and those are not simulated",
   ],
 ]);
 

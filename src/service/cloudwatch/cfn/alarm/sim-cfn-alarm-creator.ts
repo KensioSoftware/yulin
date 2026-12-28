@@ -4,6 +4,10 @@ import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template
 import type { SimCloudWatchAlarm } from "../../alarm/sim-cloudwatch-alarm.js";
 import type { SimCloudWatch } from "../../sim-cloudwatch.js";
 import { SimCfnAlarmProperties } from "./sim-cfn-alarm-properties.js";
+import {
+  skipUnsimulatedSimCfnAlarm,
+  withoutUnsimulatedSimCfnAlarmActions,
+} from "./sim-cfn-alarm-support.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 interface SimCfnAlarmCreatorProperties {
@@ -15,8 +19,10 @@ interface SimCfnAlarmCreatorProperties {
  *
  * The alarm is created through the ordinary PutMetricAlarm command rather than
  * constructed directly, so an alarm a template deployed is the same thing an
- * SDK caller would have got: the same validation, the same refusals, and the
- * same clock-driven evaluation from the next period boundary.
+ * SDK caller would have got: the same validation and the same clock-driven
+ * evaluation from the next period boundary. The forms PutMetricAlarm refuses
+ * for being absent here are dealt with first. A template using one still
+ * deploys.
  */
 export class SimCfnAlarmCreator {
   readonly #cloudWatch: SimCloudWatch;
@@ -33,13 +39,20 @@ export class SimCfnAlarmCreator {
     properties: SimCfnTemplateValueRecord,
     options?: SimCfnResourceCallerOptions,
   ): Promise<SimCloudWatchAlarm> {
+    skipUnsimulatedSimCfnAlarm(resource.logicalId, properties);
+
     const alarmProperties = new SimCfnAlarmProperties({ resource, properties });
     const alarmName = alarmProperties.alarmName();
 
     alarmProperties.recordIgnoredProperties();
 
     await this.#cloudWatch.putMetricAlarm(
-      { input: alarmProperties.input() },
+      {
+        input: withoutUnsimulatedSimCfnAlarmActions(
+          alarmProperties.input(),
+          resource,
+        ),
+      },
       options,
     );
 
