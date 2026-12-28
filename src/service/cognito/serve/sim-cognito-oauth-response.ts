@@ -61,19 +61,24 @@ export class SimCognitoOAuthResponse {
 
   /**
    * Answer a token request with the tokens it asked for.
-   *
-   * The `Access-Control-Allow-Origin` header is the one real Cognito sets on
-   * this endpoint, so a browser-based application completing a grant with PKCE
-   * can read the answer.
    */
   tokens(body: object): Response {
     return Response.json(body, {
       status: 200,
-      headers: {
-        "cache-control": "no-store",
-        "access-control-allow-origin": "*",
-      },
+      headers: { "cache-control": "no-store" },
     });
+  }
+
+  /**
+   * Let a page on any origin read an answer.
+   *
+   * Real Cognito sets this header on its token, revoke and userInfo endpoints,
+   * and takes no other origin policy.
+   */
+  crossOrigin(response: Response): Response {
+    response.headers.set("access-control-allow-origin", "*");
+
+    return response;
   }
 
   /**

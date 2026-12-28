@@ -50,18 +50,22 @@ export class SimCognitoDomainEndpoints {
     }
 
     if (pathname === tokenPath) {
-      return await this.token(request);
+      return this.response.crossOrigin(await this.token(request));
     }
 
     if (pathname === revokePath) {
-      return await this.answered(request, "POST", async () =>
-        this.sessionRoutes.revoke(request),
+      return this.response.crossOrigin(
+        await this.answered(request, "POST", async () =>
+          this.sessionRoutes.revoke(request),
+        ),
       );
     }
 
     if (pathname === userInfoPath) {
-      return await this.answered(request, "GET", async () =>
-        this.sessionRoutes.userInfo(request),
+      return this.response.crossOrigin(
+        await this.answered(request, "GET", async () =>
+          this.sessionRoutes.userInfo(request),
+        ),
       );
     }
 
