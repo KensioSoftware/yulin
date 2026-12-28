@@ -8,6 +8,9 @@ export type {
   SimDeleteApiCommand,
   SimDeleteApiCommandInput,
   SimDeleteApiCommandOutput,
+  SimDeleteCorsConfigurationCommand,
+  SimDeleteCorsConfigurationCommandInput,
+  SimDeleteCorsConfigurationCommandOutput,
   SimGetApiCommand,
   SimGetApiCommandInput,
   SimGetApiCommandOutput,
@@ -17,6 +20,9 @@ export type {
   SimImportApiCommand,
   SimImportApiCommandInput,
   SimImportApiCommandOutput,
+  SimUpdateApiCommand,
+  SimUpdateApiCommandInput,
+  SimUpdateApiCommandOutput,
 } from "./api/api.command.js";
 export type {
   SimCreateAuthorizerCommand,

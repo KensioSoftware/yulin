@@ -8,6 +8,7 @@ import { SimAws } from "../../aws/sim-aws.js";
 import { SimHttpApiAccessLog } from "./sim-http-api-access-log.js";
 import { SimApiGatewayV2ErrorResponse } from "./sim-api-gateway-v2-error-response.js";
 import { SimApiGatewayV2Router } from "./sim-api-gateway-v2-router.js";
+import { simHttpApiPreflightResponse } from "./sim-http-api-cors-response.js";
 import { SimHttpApiServePipeline } from "./sim-http-api-serve-pipeline.js";
 import {
   type SimHttpApiServing,
@@ -65,6 +66,12 @@ export class SimApiGatewayV2ServiceController implements SimAwsServiceController
       }
       case "refusedHost": {
         return this.errorResponse.forbiddenHost();
+      }
+      case "preflight": {
+        return simHttpApiPreflightResponse(
+          resolution.cors,
+          serviceRequest.request,
+        );
       }
       case "served": {
         return await this.serve(resolution.serving, serviceRequest);

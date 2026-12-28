@@ -67,15 +67,31 @@ export class SimCfnHttpApiCreator {
     options: SimCfnResourceCallerOptions,
   ): Promise<SimHttpApiView> {
     if (apiProperties.imported()) {
-      return await this.apiGatewayV2.importApi(
-        { input: apiProperties.importApiInput() },
-        options,
-      );
+      return await this.importedApi(apiProperties, options);
     }
 
     return await this.apiGatewayV2.createApi(
       { input: apiProperties.createApiInput() },
       options,
     );
+  }
+
+  /**
+   * Import the document this Resource declares, then apply the properties
+   * ImportApi does not take.
+   */
+  private async importedApi(
+    apiProperties: SimCfnHttpApiProperties,
+    options: SimCfnResourceCallerOptions,
+  ): Promise<SimHttpApiView> {
+    const imported = await this.apiGatewayV2.importApi(
+      { input: apiProperties.importApiInput() },
+      options,
+    );
+    const update = apiProperties.updateImportedApiInput(imported.ApiId);
+
+    return update === undefined
+      ? imported
+      : await this.apiGatewayV2.updateApi({ input: update }, options);
   }
 }

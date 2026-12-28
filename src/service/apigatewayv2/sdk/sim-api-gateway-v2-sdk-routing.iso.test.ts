@@ -7,9 +7,11 @@ import {
   CreateRouteCommand,
   CreateDomainNameCommand,
   CreateStageCommand,
+  CreateVpcLinkCommand,
   DeleteApiCommand,
   DeleteApiMappingCommand,
   DeleteAuthorizerCommand,
+  DeleteCorsConfigurationCommand,
   DeleteDomainNameCommand,
   DeleteIntegrationCommand,
   DeleteRouteCommand,
@@ -27,7 +29,7 @@ import {
   ImportApiCommand,
   UpdateApiCommand,
 } from "@aws-sdk/client-apigatewayv2";
-import { assertIdentical } from "@kensio/smartass";
+import { assertIdentical, assertUndefined } from "@kensio/smartass";
 import { describe, expect, it } from "vitest";
 
 import { SimSdk } from "../../../sdk/index.js";
@@ -246,6 +248,31 @@ describe("Intercepting an ApiGatewayV2 SDK client", () => {
     assertIdentical(routes.Items?.[0]?.RouteKey, "GET /orders");
   });
 
+  it("routes the Commands that change an API", async () => {
+    // Given a real SDK client intercepted into a simulated AWS, with an API
+    const simAws = new SimAws();
+    using simSdk = new SimSdk({ simAws });
+    const client = new ApiGatewayV2Client({ region: "eu-west-2" });
+    simSdk.intercept(client);
+    const { ApiId } = await client.send(
+      new CreateApiCommand({ Name: "orders", ProtocolType: "HTTP" }),
+    );
+
+    // When a CORS configuration is added through it and taken away again
+    const updated = await client.send(
+      new UpdateApiCommand({
+        ApiId,
+        CorsConfiguration: { AllowOrigins: ["*"] },
+      }),
+    );
+    await client.send(new DeleteCorsConfigurationCommand({ ApiId }));
+
+    // Then the simulation answered each of them
+    expect(updated.CorsConfiguration).toStrictEqual({ AllowOrigins: ["*"] });
+    const fetched = await client.send(new GetApiCommand({ ApiId }));
+    assertUndefined(fetched.CorsConfiguration);
+  });
+
   it("says which Commands it supports when sent one it does not", async () => {
     // Given a real SDK client intercepted into a simulated AWS
     const simAws = new SimAws();
@@ -256,7 +283,7 @@ describe("Intercepting an ApiGatewayV2 SDK client", () => {
     // When an unsimulated Command is sent
     // Then it fails with what is supported rather than reaching the network
     await expect(
-      client.send(new UpdateApiCommand({ ApiId: "abcdefghij", Name: "x" })),
-    ).rejects.toThrow(/does not support SDK Command UpdateApiCommand/);
+      client.send(new CreateVpcLinkCommand({ Name: "x", SubnetIds: [] })),
+    ).rejects.toThrow(/does not support SDK Command CreateVpcLinkCommand/);
   });
 });

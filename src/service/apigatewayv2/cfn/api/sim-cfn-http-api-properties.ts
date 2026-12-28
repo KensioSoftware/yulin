@@ -3,24 +3,26 @@ import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template
 import type {
   SimCreateApiCommandInput,
   SimImportApiCommandInput,
+  SimUpdateApiCommandInput,
 } from "../../command/api/api.command.js";
 import { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-property-parser.js";
+import { simCfnHttpApiCorsConfiguration } from "./sim-cfn-http-api-cors-properties.js";
 import { SimCfnHttpApiImportProperties } from "./sim-cfn-http-api-import-properties.js";
 import { SimCfnHttpApiPropertyRules } from "./sim-cfn-http-api-property-rules.js";
 
 /**
  * The AWS::ApiGatewayV2::Api properties this simulation deploys.
  *
- * `BodyS3Location`, `CorsConfiguration`, `Tags`, and the `Target`/`RouteKey`
- * quick-create shorthand are all left out, so a template carrying one is
- * refused by name. Each of them changes what the API serves, and none of them
- * is modelled.
+ * `BodyS3Location`, `Tags`, and the `Target`/`RouteKey` quick-create shorthand
+ * are all left out. A template carrying one has it recorded, and the API is
+ * created without it.
  */
 const simulatedProperties = [
   "Name",
   "ProtocolType",
   "Description",
   "DisableExecuteApiEndpoint",
+  "CorsConfiguration",
   "Body",
   "FailOnWarnings",
 ];
@@ -98,6 +100,33 @@ export class SimCfnHttpApiProperties {
         this.properties["ProtocolType"],
         "ProtocolType",
       ),
+      ...this.settings(),
+    };
+  }
+
+  /**
+   * The UpdateApi input that finishes an imported API, or undefined for one
+   * with nothing left to apply.
+   *
+   * `ImportApi` takes none of these properties, and AWS documents them as
+   * usable beside a `Body`, so they are applied to the API once it exists.
+   */
+  updateImportedApiInput(apiId: string): SimUpdateApiCommandInput | undefined {
+    const settings = this.settings();
+
+    return Object.values(settings).every((value) => value === undefined)
+      ? undefined
+      : { ApiId: apiId, ...settings };
+  }
+
+  /**
+   * The properties an API can be given when it is created or afterwards.
+   */
+  private settings(): Pick<
+    SimUpdateApiCommandInput,
+    "Description" | "DisableExecuteApiEndpoint" | "CorsConfiguration"
+  > {
+    return {
       Description: this.propertyParser.optionalString(
         this.resource,
         this.properties["Description"],
@@ -108,6 +137,11 @@ export class SimCfnHttpApiProperties {
         this.properties["DisableExecuteApiEndpoint"],
         "DisableExecuteApiEndpoint",
       ),
+      CorsConfiguration: simCfnHttpApiCorsConfiguration({
+        resource: this.resource,
+        properties: this.properties,
+        propertyParser: this.propertyParser,
+      }),
     };
   }
 }
