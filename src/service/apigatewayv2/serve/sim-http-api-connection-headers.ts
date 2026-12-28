@@ -1,11 +1,14 @@
 /**
- * The headers RFC 9110 section 7.6.1 has an intermediary remove whether or not
- * `Connection` names them.
+ * The headers removed whether or not `Connection` names them. RFC 9110 section
+ * 7.6.1 lists the connection ones. Section 11.7 has the two proxy
+ * authentication ones apply to the nearest proxy.
  */
 const connectionHeaders = [
   "connection",
   "proxy-connection",
   "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
   "te",
   "transfer-encoding",
   "upgrade",

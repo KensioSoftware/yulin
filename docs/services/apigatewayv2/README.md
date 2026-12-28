@@ -2920,8 +2920,8 @@ Current documented limitations:
 - AWS documents a `$default` route as sending the full request path to an `HTTP_PROXY` integration.
   Leaving a named stage's segment off that path is inferred, as is joining it onto a path the
   integration URI already has.
-- An `HTTP_PROXY` integration removes the connection headers RFC 9110 has an intermediary remove. AWS
-  does not publish which headers it removes.
+- An `HTTP_PROXY` integration removes the connection headers RFC 9110 has an intermediary remove, and
+  `Proxy-Authorization` and `Proxy-Authenticate`. AWS does not publish which headers it removes.
 - A request that has been through 10 `HTTP_PROXY` integrations is taken to be in a loop and answered
   with a 503. AWS publishes no such limit. An integration there times out after 30 seconds at most.
 - No forwarding headers, such as `Forwarded` or `Via`, are added to a request an `HTTP_PROXY`

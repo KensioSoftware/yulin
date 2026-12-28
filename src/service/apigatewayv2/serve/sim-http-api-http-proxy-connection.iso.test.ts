@@ -36,6 +36,7 @@ describe("Connection headers through a sim HTTP API's HTTP proxy integration", (
         headers: {
           connection: "keep-alive, X-Hop",
           "keep-alive": "timeout=5",
+          "proxy-authorization": "Basic cHJveHk6cHJveHk=",
           "x-hop": "client",
           "x-trace": "abc",
         },
@@ -47,6 +48,7 @@ describe("Connection headers through a sim HTTP API's HTTP proxy integration", (
     const { headers } = (await response.json()) as SimPayload2Event;
     assertUndefined(headers["connection"]);
     assertUndefined(headers["keep-alive"]);
+    assertUndefined(headers["proxy-authorization"]);
     assertUndefined(headers["x-hop"]);
     assertIdentical(headers["x-trace"], "abc");
   });
@@ -61,6 +63,7 @@ describe("Connection headers through a sim HTTP API's HTTP proxy integration", (
           headers: {
             connection: "X-Hop",
             "keep-alive": "timeout=5",
+            "proxy-authenticate": "Basic",
             "x-hop": "endpoint",
             "x-pot": "brown",
           },
@@ -81,6 +84,7 @@ describe("Connection headers through a sim HTTP API's HTTP proxy integration", (
     // Then the client is sent only the headers meant for it
     assertFalse(headers.has("connection"));
     assertFalse(headers.has("keep-alive"));
+    assertFalse(headers.has("proxy-authenticate"));
     assertFalse(headers.has("x-hop"));
     assertIdentical(headers.get("x-pot"), "brown");
   });
