@@ -201,6 +201,10 @@ export class SimCognitoTokenIssuer {
     const { originId } = spent;
     const issuedAt = this.clock.now();
     const signed = await this.signTokens(properties, { issuedAt, originId });
+
+    // Checked again, because a revocation can land between the two stores.
+    properties.requireLive();
+
     const refreshToken = mintSimCognitoRefreshToken();
 
     pool.auth.addRefreshToken(spent.replacedBy(refreshToken, issuedAt));
