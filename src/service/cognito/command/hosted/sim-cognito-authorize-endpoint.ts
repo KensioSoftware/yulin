@@ -79,6 +79,7 @@ export class SimCognitoAuthorizeEndpoint {
         scopes: scopes.values,
         state: input.state,
         codeChallenge: input.code_challenge,
+        nonce: input.nonce,
       }),
       username: signedIn.user.username,
       session: signedIn.session,

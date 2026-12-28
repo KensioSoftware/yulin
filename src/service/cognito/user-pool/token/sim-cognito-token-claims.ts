@@ -42,6 +42,12 @@ export interface SimCognitoTokenClaimsProperties {
    * is granted what the authorize request asked its app client for.
    */
   readonly scopes: readonly string[];
+
+  /**
+   * The `nonce` an authorize request carried, which the id token of that
+   * sign-in repeats. A refreshed id token has none.
+   */
+  readonly nonce?: string | undefined;
 }
 
 /**

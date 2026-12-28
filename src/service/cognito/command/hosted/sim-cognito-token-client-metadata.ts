@@ -9,6 +9,15 @@ function parsed(value: string): unknown {
   }
 }
 
+function isStringRecord(
+  value: unknown,
+): value is Readonly<Record<string, string>> {
+  return (
+    isRecord(value) &&
+    Object.values(value).every((entry) => typeof entry === "string")
+  );
+}
+
 /**
  * The `aws_client_metadata` a token request carries, which is a JSON object of
  * strings that reaches a `V3_0` token trigger.
@@ -22,15 +31,13 @@ export function readSimCognitoClientMetadata(
 
   const metadata = parsed(value);
 
-  if (!isRecord(metadata)) {
+  if (!isStringRecord(metadata)) {
     throw new SimCognitoOAuthError({
       code: "invalid_request",
-      description: "aws_client_metadata must be a JSON object",
+      description: "aws_client_metadata must be a JSON object of strings",
       redirectable: false,
     });
   }
 
-  return Object.fromEntries(
-    Object.entries(metadata).map(([name, entry]) => [name, String(entry)]),
-  );
+  return metadata;
 }

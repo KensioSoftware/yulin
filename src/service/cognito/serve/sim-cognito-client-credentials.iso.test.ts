@@ -268,23 +268,25 @@ describe("The client credentials grant at a sim Cognito token endpoint", () => {
     assertArrayEmpty(events);
   });
 
-  it("refuses client metadata that is not a JSON object", async () => {
+  it("refuses client metadata that is not a JSON object of strings", async () => {
     // Given an app client that signs in as itself.
     const setUp = await machineClient();
     assertNonNullable(setUp.clientSecret);
 
     await Promise.all(
-      ["tenant=acme", "[]"].map(async (metadata) => {
-        // When it sends metadata of another shape.
-        const response = await postToken(setUp, {
-          aws_client_metadata: metadata,
-        });
+      ["tenant=acme", "[]", '{"context":{"toString":null}}'].map(
+        async (metadata) => {
+          // When it sends metadata of another shape.
+          const response = await postToken(setUp, {
+            aws_client_metadata: metadata,
+          });
 
-        // Then the request is refused.
-        assertResponseStatus(response, 400, await describeResponse(response));
-        const body = (await response.json()) as Record<string, string>;
-        assertIdentical(body["error"], "invalid_request");
-      }),
+          // Then the request is refused.
+          assertResponseStatus(response, 400, await describeResponse(response));
+          const body = (await response.json()) as Record<string, string>;
+          assertIdentical(body["error"], "invalid_request");
+        },
+      ),
     );
   });
 });

@@ -25,7 +25,7 @@ export class SimCognitoIdToken {
    * The claims this token is signed with.
    */
   claims(): SimCognitoTokenClaims {
-    const { client, user } = this.properties;
+    const { client, user, nonce } = this.properties;
 
     return {
       ...this.shared.build(),
@@ -35,6 +35,7 @@ export class SimCognitoIdToken {
       aud: client.id,
       token_use: "id",
       "cognito:username": user.username,
+      ...(nonce !== undefined && { nonce }),
     };
   }
 

@@ -52,7 +52,10 @@ describe("The implicit grant at a sim Cognito authorize endpoint", () => {
     const setUp = await simCognitoHosted({ oauthFlows: ["implicit"] });
 
     // When a user signs in with it.
-    const callback = await implicitCallback(setUp, { state: "csrf-token" });
+    const callback = await implicitCallback(setUp, {
+      state: "csrf-token",
+      nonce: "replay-guard",
+    });
 
     // Then the tokens are after the `#`, and the query carries nothing.
     assertIdentical(callback.search, "");
@@ -65,6 +68,7 @@ describe("The implicit grant at a sim Cognito authorize endpoint", () => {
     // And they are the signed-in user's.
     const idToken = triggerTokenClaims(fragment.get("id_token") ?? "");
     assertIdentical(idToken["email"], "someone@example.com");
+    assertIdentical(idToken["nonce"], "replay-guard");
     const accessToken = triggerTokenClaims(fragment.get("access_token") ?? "");
     assertIdentical(accessToken["scope"], "openid email");
     assertIdentical(accessToken["sub"], idToken["sub"]);

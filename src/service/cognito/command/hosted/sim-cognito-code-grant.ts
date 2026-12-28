@@ -20,6 +20,7 @@ export interface SimCognitoAuthorizeGrantRequest {
   readonly scopes: readonly string[];
   readonly state?: string | undefined;
   readonly codeChallenge?: string | undefined;
+  readonly nonce?: string | undefined;
 }
 
 /**
@@ -45,6 +46,7 @@ export class SimCognitoCodeGrant {
       scopes: request.scopes,
       issuedAt: this.clock.now(),
       codeChallenge: request.codeChallenge,
+      nonce: request.nonce,
       federated: signedIn.federated,
     });
 

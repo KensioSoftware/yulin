@@ -78,6 +78,7 @@ export class SimCognitoTokenGrants {
               ? SimCognitoTriggerOccasion.hostedTokenGeneration
               : SimCognitoTriggerOccasion.tokenGeneration,
             scopes: code.scopes,
+            nonce: code.nonce,
           }),
           code.scopes,
         ),

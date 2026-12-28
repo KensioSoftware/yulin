@@ -65,6 +65,7 @@ const carriedNames = new Set([
   "scope",
   "code_challenge",
   "code_challenge_method",
+  "nonce",
 ]);
 
 /**

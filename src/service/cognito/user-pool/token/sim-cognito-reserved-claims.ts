@@ -78,6 +78,13 @@ function requireUnreservedClaim(
   field: string,
   token: SimCognitoCustomisedToken,
 ): void {
+  if (claim === "scope" && token === "access") {
+    throw new SimCognitoInvalidLambdaResponseException(
+      `The PreTokenGeneration trigger returned ${field} naming scope, which ` +
+        `real Cognito changes only through scopesToAdd and scopesToSuppress.`,
+    );
+  }
+
   if (!isSimCognitoReservedClaim(claim, token)) {
     return;
   }

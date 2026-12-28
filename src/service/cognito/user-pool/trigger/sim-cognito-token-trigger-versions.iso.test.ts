@@ -1,6 +1,7 @@
 import {
   AdminAddUserToGroupCommand,
   CreateGroupCommand,
+  UpdateUserPoolCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { faker } from "@faker-js/faker";
 import {
@@ -242,5 +243,61 @@ describe("sim Cognito PreTokenGenerationConfig", () => {
         assertStringIncludes(error.message, says);
       }),
     );
+  });
+
+  it("refuses a change to the scope claim, naming what changes it", async () => {
+    // Given handlers writing and suppressing the scope claim directly.
+    const changes = [
+      { claimsToAddOrOverride: { scope: adminScope } },
+      { claimsToSuppress: ["scope"] },
+    ];
+
+    await Promise.all(
+      changes.map(async (accessTokenGeneration) => {
+        const pool = await poolWithTokenTrigger(
+          claimsAndScopeOverrideHandler({ accessTokenGeneration }),
+        );
+
+        // When the user signs in.
+        const error = await assertThrowsErrorAsync(
+          async () => await signInToTriggerPool(pool),
+        );
+
+        // Then it is refused, and told which fields change the scopes.
+        assertIdentical(error.name, "InvalidLambdaResponseException");
+        assertStringIncludes(error.message, "scopesToAdd");
+      }),
+    );
+  });
+
+  it("reads an answer in the version of the event it was sent", async () => {
+    // Given a V2_0 handler that finds the pool moved to V1_0 while it runs.
+    const pool: SimCognitoTriggerPool = await poolWithTokenTrigger(
+      async (event: unknown) => {
+        await pool.cognito.updateUserPool(
+          new UpdateUserPoolCommand({
+            UserPoolId: pool.userPoolId,
+            LambdaConfig: { PreTokenGeneration: triggerFunctionArn },
+          }),
+          {
+            // The function's own role may not update a pool.
+            caller: {
+              kind: "arn",
+              arn: `arn:aws:iam::${pool.simAws.defaultAccountId}:root`,
+            },
+          },
+        );
+
+        return claimsAndScopeOverrideHandler({
+          idTokenGeneration: { claimsToAddOrOverride: { tenant: "acme" } },
+        })(event);
+      },
+    );
+
+    // When the user signs in.
+    const { idToken } = await signInToTriggerPool(pool);
+
+    // Then the V2_0 answer it gave is what the token carries.
+    assertIdentical(triggerTokenClaims(idToken)["tenant"], "acme");
   });
 });

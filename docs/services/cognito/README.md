@@ -2538,6 +2538,11 @@ applications. CDK turns both flows on for an app client that configures no OAuth
 An authorize request carrying a `code_challenge` and a `code_challenge_method` of `S256` gets a code
 that only the matching `code_verifier` exchanges. `plain` is refused, as it is by real Cognito.
 
+### The nonce
+
+A `nonce` on the authorize request comes back as the `nonce` claim of the id token, with either
+grant. An id token from a later refresh has no `nonce`.
+
 ### Putting a web ACL in front of the domain
 
 `AssociateWebACL` on simulated WAFv2 attaches a `REGIONAL` web ACL to a pool by its ARN, and the

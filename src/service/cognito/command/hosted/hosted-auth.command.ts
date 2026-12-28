@@ -20,6 +20,9 @@ export interface SimCognitoAuthorizeInput {
   readonly code_challenge?: string | undefined;
   readonly code_challenge_method?: string | undefined;
 
+  /** A value the application chose, which the id token carries back to it. */
+  readonly nonce?: string | undefined;
+
   /**
    * The username a pool's own user signs in with.
    *

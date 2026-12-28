@@ -46,6 +46,7 @@ export class SimCognitoImplicitGrant {
             ? SimCognitoTriggerOccasion.hostedTokenGeneration
             : SimCognitoTriggerOccasion.tokenGeneration,
           scopes,
+          nonce: request.nonce,
         }),
     );
 

@@ -63,6 +63,12 @@ interface SimCognitoIssueTokensProperties {
    * `scope` claim. A sign-in through the API grants none of its own.
    */
   readonly scopes?: readonly string[] | undefined;
+
+  /**
+   * The `nonce` an authorize request carried, which the id token of that
+   * sign-in repeats. A refreshed id token has none.
+   */
+  readonly nonce?: string | undefined;
 }
 
 /**

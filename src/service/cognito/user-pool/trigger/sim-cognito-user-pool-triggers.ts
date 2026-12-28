@@ -131,9 +131,13 @@ export class SimCognitoUserPoolTriggers {
       readonly client: SimCognitoUserPoolClient;
     },
   ): Promise<SimCognitoClaimsOverride> {
+    // Read before the function runs. The pool can be updated while it does,
+    // and the answer is in the shape of the event that was sent.
+    const version = context.pool.settings.lambdaConfig.tokenTriggerVersion;
+
     return this.claimsOverrides.read({
       returned: await this.invocation.run(occasion, context),
-      version: context.pool.settings.lambdaConfig.tokenTriggerVersion,
+      version,
       clientId: context.client.id,
     });
   }
