@@ -5,7 +5,8 @@ import { SimKmsCfnResourceFactory } from "./cfn/sim-cfn-kms-resource-factory.js"
 import type { SimKmsAlias } from "./key/sim-kms-alias.js";
 import type { SimKmsKey } from "./key/sim-kms-key.js";
 import { SimKmsSdkCommandRouter } from "./sdk/sim-kms-sdk-command-router.js";
-import { SimKmsCommands, type SimKmsProperties } from "./sim-kms-commands.js";
+import type { SimKmsProperties } from "./sim-kms-commands.js";
+import { SimKmsKeyManagement } from "./sim-kms-key-management.js";
 
 /**
  * Simulated KMS. Handles SDK commands. Emulates AWS behaviour and state.
@@ -15,13 +16,12 @@ import { SimKmsCommands, type SimKmsProperties } from "./sim-kms-commands.js";
  * ciphertext genuinely cannot be read without its key, and a decryption with
  * the wrong encryption context genuinely fails.
  */
-export class SimKms {
-  private readonly commands: SimKmsCommands;
+export class SimKms extends SimKmsKeyManagement {
   private readonly sdkRouter = new SimKmsSdkCommandRouter(this);
   private readonly cfnFactory = new SimKmsCfnResourceFactory({ kms: this });
 
   constructor(properties: SimKmsProperties = {}) {
-    this.commands = new SimKmsCommands(properties);
+    super(properties);
   }
 
   /**
@@ -173,7 +173,7 @@ export class SimKms {
     options?: SimKmsRequestOptions,
   ): Promise<simKmsCommands.SimListAliasesCommandOutput> {
     await this.commands.background.sequence();
-    return this.commands.aliases.list(command, options);
+    return this.commands.listAliases.handle(command, options);
   }
 
   /**

@@ -60,7 +60,7 @@ export class SimKmsKeyLifecycle {
    * Enable the key, if it is not pending deletion.
    */
   enable(): void {
-    this.refuseWhilePendingDeletion("enable");
+    this.requireNotPendingDeletion("enabled");
     this.currentState = SimKmsKeyState.Enabled;
   }
 
@@ -68,7 +68,7 @@ export class SimKmsKeyLifecycle {
    * Disable the key, if it is not pending deletion.
    */
   disable(): void {
-    this.refuseWhilePendingDeletion("disable");
+    this.requireNotPendingDeletion("disabled");
     this.currentState = SimKmsKeyState.Disabled;
   }
 
@@ -80,7 +80,7 @@ export class SimKmsKeyLifecycle {
    * destroys every ciphertext ever produced under it.
    */
   scheduleDeletion(deletionDate: Date): void {
-    this.refuseWhilePendingDeletion("schedule");
+    this.requireNotPendingDeletion("scheduled");
     this.currentState = SimKmsKeyState.PendingDeletion;
     this.scheduledDeletionDate = deletionDate;
   }
@@ -121,10 +121,13 @@ export class SimKmsKeyLifecycle {
     }
   }
 
-  private refuseWhilePendingDeletion(action: string): void {
+  /**
+   * Refuse a change to a key that is already pending deletion.
+   */
+  requireNotPendingDeletion(change = "changed"): void {
     if (this.currentState === SimKmsKeyState.PendingDeletion) {
       throw new SimKmsInvalidStateException(
-        `Key ${this.keyArn} is already pending deletion and cannot be ${action}d`,
+        `Key ${this.keyArn} is already pending deletion and cannot be ${change}`,
       );
     }
   }

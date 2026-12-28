@@ -68,6 +68,7 @@ export class SimKmsCfnResourceFactory implements SimCfnServiceResourceFactory {
     await this.deleter.delete(
       resourceTypeName,
       resource,
+      context.resolvedProperties ?? resource.properties,
       simCfnResourceCallerOptions(context.caller),
     );
   }

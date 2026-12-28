@@ -71,6 +71,17 @@ export class SimKmsKeySpec {
   }
 
   /**
+   * Whether a key of another spec does the same job, which is what lets an
+   * alias move between the two.
+   */
+  isSameKindAs(other: SimKmsKeySpec): boolean {
+    return (
+      this.keyUsage === other.keyUsage &&
+      this.isAsymmetric === other.isAsymmetric
+    );
+  }
+
+  /**
    * The Node key pair parameters for this spec.
    */
   keyPairParameters(): SimKmsKeyPairParameters {

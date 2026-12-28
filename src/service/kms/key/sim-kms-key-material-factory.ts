@@ -1,4 +1,5 @@
 import type { SimKmsCiphertextBlob } from "./sim-kms-ciphertext-blob.js";
+import { SimKmsRotatingKeyMaterial } from "./rotation/sim-kms-rotating-key-material.js";
 import type { SimKmsKeyMaterial } from "./sim-kms-key-material.js";
 import { SimKmsSigningKeyMaterial } from "./sim-kms-signing-key-material.js";
 import { SimKmsSymmetricKeyMaterial } from "./sim-kms-symmetric-key-material.js";
@@ -26,9 +27,14 @@ export function makeSimKmsKeyMaterial(
     return new SimKmsSigningKeyMaterial({ keyArn, keySpec });
   }
 
-  return new SimKmsSymmetricKeyMaterial({
+  return new SimKmsRotatingKeyMaterial({
     keyArn,
     keySpec,
-    blob: properties.blob,
+    make: () =>
+      new SimKmsSymmetricKeyMaterial({
+        keyArn,
+        keySpec,
+        blob: properties.blob,
+      }),
   });
 }

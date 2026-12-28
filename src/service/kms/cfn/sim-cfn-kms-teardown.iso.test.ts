@@ -38,8 +38,8 @@ describe("KMS CloudFormation Resource teardown", () => {
     // When the Stack's Resources are torn down.
     await stack.teardown();
 
-    // Then the alias is gone, and the key is still there in PendingDeletion,
-    // which is as far as KMS ever takes a key.
+    // Then the alias is gone, and the key is still there in PendingDeletion
+    // until its window runs out.
     assertUndefined(simAws.kms().findAlias("alias/app-key"));
     assertIdentical(simAws.kms().findKey(key.keyId), key);
     assertIdentical(key.keyState, "PendingDeletion");

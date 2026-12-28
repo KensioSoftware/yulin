@@ -11,6 +11,8 @@ export type {
   SimDeleteAliasCommandOutput,
   SimListAliasesCommand,
   SimListAliasesCommandOutput,
+  SimUpdateAliasCommand,
+  SimUpdateAliasCommandOutput,
 } from "./alias/alias.command.js";
 
 export type {
@@ -41,6 +43,8 @@ export type {
   SimPutKeyPolicyCommandOutput,
   SimScheduleKeyDeletionCommand,
   SimScheduleKeyDeletionCommandOutput,
+  SimUpdateKeyDescriptionCommand,
+  SimUpdateKeyDescriptionCommandOutput,
 } from "./key/key.command.js";
 
 export type {
@@ -62,3 +66,16 @@ export type {
   SimListResourceTagsCommandInput,
   SimListResourceTagsCommandOutput,
 } from "./tag/tag.command.js";
+
+export type {
+  SimEnableKeyRotationCommand,
+  SimEnableKeyRotationCommandOutput,
+  SimDisableKeyRotationCommand,
+  SimDisableKeyRotationCommandOutput,
+  SimRotateKeyOnDemandCommand,
+  SimRotateKeyOnDemandCommandOutput,
+  SimGetKeyRotationStatusCommand,
+  SimGetKeyRotationStatusCommandOutput,
+  SimListKeyRotationsCommand,
+  SimListKeyRotationsCommandOutput,
+} from "./rotation/rotation.command.js";

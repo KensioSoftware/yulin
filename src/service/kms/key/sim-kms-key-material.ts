@@ -2,6 +2,10 @@ import {
   SimKmsInvalidKeyUsageException,
   SimKmsUnsupportedOperationException,
 } from "../error/sim-kms.error.js";
+import type {
+  SimKmsKeyMaterialVersion,
+  SimKmsRotationRecord,
+} from "./rotation/sim-kms-key-material-version.js";
 import type { SimKmsSigningAlgorithm } from "./spec/sim-kms-signing-algorithm.js";
 import type { SimKmsKeySpec } from "./spec/sim-kms-key-spec.js";
 import type { SimKmsCiphertextBlobParts } from "./sim-kms-ciphertext-blob.js";
@@ -83,6 +87,27 @@ export abstract class SimKmsKeyMaterial {
   publicKeyDer(): Uint8Array {
     throw new SimKmsUnsupportedOperationException(
       `GetPublicKey cannot be used with key ${this.keyArn}: its KeySpec is ${this.keySpec.name}, which holds no public key`,
+    );
+  }
+
+  /**
+   * Every version of this material, oldest first. Only symmetric material
+   * rotates, and any other has no versions to speak of.
+   */
+  versions(): readonly SimKmsKeyMaterialVersion[] {
+    throw this.doesNotRotate();
+  }
+
+  /**
+   * Put new material into use, keeping what came before it for decryption.
+   */
+  rotate(_rotation: SimKmsRotationRecord): void {
+    throw this.doesNotRotate();
+  }
+
+  private doesNotRotate(): SimKmsUnsupportedOperationException {
+    return new SimKmsUnsupportedOperationException(
+      `Key ${this.keyArn} does not rotate: its KeySpec is ${this.keySpec.name}, and only symmetric encryption keys do`,
     );
   }
 

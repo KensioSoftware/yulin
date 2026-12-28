@@ -4409,7 +4409,7 @@ was on, such as `GlobalSecondaryIndexes.1.WarmThroughput`. The same list is on e
 **An ignored property means the simulated Resource behaves differently to the one the template
 describes.** That is the trade this makes. A template deploys as far as it can, and the record is
 where to check whether what it could not do matters to the test you are writing. A test asserting on
-object versions, on a dead-letter queue, or on a rotated key needs to look here before trusting the
+object versions, on a dead-letter queue, or on a Multi-Region key needs to look here before trusting the
 result.
 
 A property name AWS has never had is recorded the same way, and never fails the stack. A typo and a

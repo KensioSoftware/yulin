@@ -467,6 +467,11 @@ const managed = await kms.describeKey(
 console.log(managed.KeyMetadata?.KeyManager); // "AWS"
 ```
 
+`UpdateAlias` points an existing alias at another key. The two keys must have the same key usage, and
+both must be symmetric or both asymmetric. Yulin refuses any other pair with
+`KMSInvalidStateException`. The caller needs `kms:UpdateAlias` on both keys. A key pending deletion
+cannot take an alias.
+
 ## Tagging a key
 
 `CreateKey` takes `Tags`, and `TagResource`, `UntagResource` and `ListResourceTags` change and read
@@ -477,8 +482,7 @@ grants nobody tagging, so tagging one is refused as access denied.
 
 A tag key runs from 1 to 128 characters and a value to 256. A key under the reserved `aws:` prefix
 is `TagException`. A key holds at most 50 tags, and a request that would leave it holding more is
-`LimitExceededException`. A refused request leaves the tags as they were. `ListResourceTags` answers
-with every tag on one page.
+`LimitExceededException`. A refused request leaves the tags as they were.
 
 A request on a key carries its tags to IAM as `aws:ResourceTag/<key>`. `CreateKey` and
 `TagResource` carry the tags they set as `aws:RequestTag/<key>` and their keys as `aws:TagKeys`, and
@@ -579,6 +583,109 @@ the key cannot be used but can be recovered with
 A disabled key fails cryptographic operations with `DisabledException`. A key pending deletion fails
 with `KMSInvalidStateException`. The two are distinct. One means the key can be enabled again, the
 other that it is on its way out.
+
+When simulated time reaches the end of the window, the key and its aliases are deleted. A ciphertext
+made under the key can never be decrypted after that.
+
+```typescript sim-kms-key-deletion
+/**
+ * Watching a scheduled key deletion complete.
+ */
+
+import {
+  CreateKeyCommand,
+  DescribeKeyCommand,
+  ScheduleKeyDeletionCommand,
+} from "@aws-sdk/client-kms";
+
+import { SimAws } from "@kensio/yulin";
+import { SimKmsNotFoundException } from "@kensio/yulin/kms";
+
+const simAws = new SimAws();
+const kms = simAws.kms();
+
+const created = await kms.createKey(new CreateKeyCommand({}));
+const KeyId = created.KeyMetadata?.KeyId;
+
+await kms.scheduleKeyDeletion(
+  new ScheduleKeyDeletionCommand({ KeyId, PendingWindowInDays: 7 }),
+);
+
+const pending = await kms.describeKey(new DescribeKeyCommand({ KeyId }));
+console.log(pending.KeyMetadata?.KeyState); // "PendingDeletion"
+
+await simAws.clock().advanceBy({ days: 7 });
+
+try {
+  await kms.describeKey(new DescribeKeyCommand({ KeyId }));
+} catch (error) {
+  console.log(error instanceof SimKmsNotFoundException); // true
+}
+```
+
+## Rotating a key
+
+`EnableKeyRotation` rotates a symmetric key every 365 days, or on a `RotationPeriodInDays` from 90 to
+2,560. The period counts from the call. Rotation happens when simulated time reaches the date
+`GetKeyRotationStatus` reports as `NextRotationDate`.
+
+A rotated key encrypts with new material and keeps the old. Its key ID, ARN, policy and aliases stay
+the same, and ciphertexts made before the rotation still decrypt.
+
+```typescript sim-kms-key-rotation
+/**
+ * Rotating a key, then decrypting a value encrypted before the rotation.
+ */
+
+import {
+  CreateKeyCommand,
+  DecryptCommand,
+  EnableKeyRotationCommand,
+  EncryptCommand,
+  ListKeyRotationsCommand,
+} from "@aws-sdk/client-kms";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const kms = simAws.kms();
+
+const created = await kms.createKey(new CreateKeyCommand({}));
+const KeyId = created.KeyMetadata?.KeyId;
+
+await kms.enableKeyRotation(
+  new EnableKeyRotationCommand({ KeyId, RotationPeriodInDays: 90 }),
+);
+
+const encrypted = await kms.encrypt(
+  new EncryptCommand({ KeyId, Plaintext: Buffer.from("hunter2", "utf8") }),
+);
+
+await simAws.clock().advanceBy({ days: 90 });
+
+const listed = await kms.listKeyRotations(
+  new ListKeyRotationsCommand({ KeyId }),
+);
+console.log(listed.Rotations.length); // 1
+console.log(listed.Rotations[0]?.RotationType); // "AUTOMATIC"
+
+const decrypted = await kms.decrypt(
+  new DecryptCommand({ CiphertextBlob: encrypted.CiphertextBlob }),
+);
+console.log(Buffer.from(decrypted.Plaintext ?? []).toString("utf8")); // "hunter2"
+```
+
+`RotateKeyOnDemand` rotates a key at once and leaves the automatic schedule alone. A key takes 25 of
+these, and the next is `LimitExceededException`. One asked for within 20 minutes of an automatic
+rotation is `ConflictException`.
+
+A disabled key keeps its schedule and does not rotate. If a rotation came due in the meantime,
+`EnableKey` rotates the key straight away. A key pending deletion does not rotate, and reports
+`KeyRotationEnabled` as `false` until the deletion is cancelled.
+
+An AWS managed key rotates every 365 days, and its rotation cannot be changed. The rotation commands
+refuse an asymmetric key with `UnsupportedOperationException`. They take a key ID or key ARN, and
+refuse an alias as `NotFoundException`.
 
 ## Scoping
 
@@ -683,10 +790,12 @@ console.log(stack.output("KeyArn")); // "arn:aws:kms:...:key/..."
 A property asking for behaviour Yulin leaves out still deploys. The key is created without it, and
 the property is recorded in
 [`stack.ignoredProperties`](https://yulinsim.dev/services/cloudformation/#properties-a-resource-was-created-without).
-The template deploys, and the record says what the key leaves out. `EnableKeyRotation`,
-`RotationPeriodInDays` and `MultiRegion` are all recorded that way. The key encrypts and decrypts,
-its material stays as it was, and it exists in one region. A key declaring `Tags` is created with
-them.
+The template deploys, and the record says what the key leaves out. `MultiRegion` is recorded that
+way, and the key exists in one region. A key declaring `Tags` is created with them.
+
+`EnableKeyRotation` and `RotationPeriodInDays` go through the `EnableKeyRotation` command, and the key
+rotates as one enabled through the SDK does. Deleting the stack schedules the key for deletion after
+the `PendingWindowInDays` in the template, or 30 days without one.
 
 A `KeySpec` or `KeyUsage` pair simulated KMS has no model for, or an `Origin` other than `AWS_KMS`,
 is refused by `CreateKey` in the same terms it refuses an SDK caller, since there is no key to
@@ -703,12 +812,16 @@ allowed to, by both the key policy and the role's identity policy, the same as o
 ## Supported operations
 
 - `CreateKeyCommand`, for symmetric encryption keys and asymmetric signing keys
-- `DescribeKeyCommand` and `ListKeysCommand`
+- `DescribeKeyCommand`, `UpdateKeyDescriptionCommand` and `ListKeysCommand`
 - `GetKeyPolicyCommand` and `PutKeyPolicyCommand`
 - `EncryptCommand` and `DecryptCommand`, including encryption context
 - `GenerateDataKeyCommand`, by `KeySpec` or `NumberOfBytes`
 - `SignCommand`, `VerifyCommand` and `GetPublicKeyCommand`, for asymmetric signing keys
-- `CreateAliasCommand` and `ListAliasesCommand`, including AWS managed key aliases
+- `EnableKeyRotationCommand`, `DisableKeyRotationCommand`, `GetKeyRotationStatusCommand`,
+  `RotateKeyOnDemandCommand` and `ListKeyRotationsCommand`
+- `CreateAliasCommand`, `UpdateAliasCommand`, `DeleteAliasCommand` and `ListAliasesCommand`, including
+  AWS managed key aliases
+- `Limit`, `Marker` and `NextMarker` on every list command, and the SDK paginators that use them
 - `EnableKeyCommand`, `DisableKeyCommand`, `ScheduleKeyDeletionCommand`, `CancelKeyDeletionCommand`
 - `TagResourceCommand`, `UntagResourceCommand` and `ListResourceTagsCommand`, with tags reaching IAM
   as `aws:ResourceTag/<key>`
@@ -733,20 +846,21 @@ allowed to, by both the key policy and the role's identity policy, the same as o
 - Imported key material and custom key stores are left out. `Origin` other than `AWS_KMS` is
   refused.
 - Grants (`CreateGrant` and friends) are left out.
-- Key material stays as it was created. An `AWS::KMS::Key` declaring `EnableKeyRotation` or
-  `RotationPeriodInDays` is created without it, and the property is recorded in
-  `stack.ignoredProperties`.
+- A rotation has finished by the time `RotateKeyOnDemand` answers. Real KMS rotates the key in the
+  background shortly afterwards.
+- `Encrypt`, `Decrypt` and `GenerateDataKey` leave `KeyMaterialId` out of their responses.
+  `DescribeKey` reports `CurrentKeyMaterialId`, and `ListKeyRotations` reports the ID behind each
+  rotation.
 - A Multi-Region key comes out as an ordinary key in one region. An `AWS::KMS::Key` declaring
   `MultiRegion: true` deploys that way, and the property is recorded.
-- `AWS::KMS::Key` accepts but ignores `PendingWindowInDays` and `BypassPolicyLockoutSafetyCheck`.
-  Both are inert here. A stack teardown schedules the key for deletion with the default window, and
-  simulated KMS applies no policy lockout safety check to bypass.
+- `AWS::KMS::Key` accepts but ignores `BypassPolicyLockoutSafetyCheck`. Simulated KMS applies no
+  policy lockout safety check to bypass.
 - An `AWS::KMS::Alias` retargeted by a stack update is deleted and created again pointing at the new
-  key, because a stack update replaces a changed resource and simulated KMS has no `UpdateAlias`.
+  key, because a stack update replaces a changed resource. Real CloudFormation updates the alias in
+  place.
+- An alias command is authorized against the keys it involves. Real KMS also checks the action against
+  the alias ARN.
 - A template declaring `AWS::KMS::Grant` or `AWS::KMS::ReplicaKey` is refused.
-- A key pending deletion stays in that state indefinitely. Advancing the simulated clock past the
-  recovery window leaves it there, and the key ID stays taken.
-- `UpdateAlias` is absent. An alias is retargeted by deleting it and creating it again.
 - A key's tags reach a key policy as well as an IAM policy. Real KMS supports `aws:ResourceTag` in
   IAM policies only, so a key policy statement conditioned on one matches here and fails to match
   on AWS. A tag change also takes effect at once, where AWS documents up to five minutes before it

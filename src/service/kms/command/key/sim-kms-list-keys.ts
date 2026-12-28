@@ -5,6 +5,9 @@ import type {
   SimListKeysCommand,
   SimListKeysCommandOutput,
 } from "./key.command.js";
+import { SimKmsPage } from "../sim-kms-page.js";
+
+const pageSize = { byDefault: 100, most: 1000 };
 
 interface SimKmsListKeysProperties {
   readonly keys: SimKmsKeyStore;
@@ -28,7 +31,7 @@ export class SimKmsListKeys {
   }
 
   /**
-   * List the keys in this scope, up to any requested limit.
+   * List the keys in this scope, a page at a time.
    */
   handle(
     command: SimListKeysCommand,
@@ -36,16 +39,15 @@ export class SimKmsListKeys {
   ): SimListKeysCommandOutput {
     this.authorizer.authorizeAccount("kms:ListKeys", options);
 
-    const limit = command.input?.Limit;
-    const entries = this.keys.keys
-      .values()
-      .map((key) => ({ KeyId: key.keyId, KeyArn: key.arn }))
-      .toArray();
+    const page = new SimKmsPage(
+      this.keys.keys
+        .values()
+        .map((key) => ({ KeyId: key.keyId, KeyArn: key.arn }))
+        .toArray(),
+      command.input,
+      pageSize,
+    );
 
-    if (limit === undefined || entries.length <= limit) {
-      return { $metadata: {}, Keys: entries, Truncated: false };
-    }
-
-    return { $metadata: {}, Keys: entries.slice(0, limit), Truncated: true };
+    return { $metadata: {}, Keys: page.items, ...page.continuation };
   }
 }
