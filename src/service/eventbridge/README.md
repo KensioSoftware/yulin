@@ -108,6 +108,11 @@ The walk in `SimEventPatternCombination` follows `aws/event-ruler`, which flatte
 sides the same way. The sorting is visible to a user. `{"exists": false}` is asked of the list
 members that earlier paths matched in, and changing the order changes the answer.
 
+The walk goes through the paths once, keeping every choice of list members that satisfies the paths so
+far. A list that no later path reads from is dropped from those choices, and equal choices are merged.
+Without the merging, an event with several separate lists would be tried in every pairing of their
+members.
+
 Matchers take `unknown` for the event value they compare, and narrow it themselves. Event values are
 parsed JSON of no known shape, so the alternative was casting the envelope into a JSON type at the
 boundary, which would have been a lie about what the matcher can be handed.

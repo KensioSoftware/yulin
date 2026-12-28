@@ -65,6 +65,26 @@ describe("EventBridge event patterns over lists of objects", () => {
     );
   });
 
+  it("tries every object that satisfies an earlier condition", async () => {
+    // Given two severe findings, where only the second is resolved.
+    const detail = {
+      findings: [
+        { Severity: { Label: "HIGH" }, Workflow: { Status: "NEW" } },
+        { Severity: { Label: "HIGH" }, Workflow: { Status: "RESOLVED" } },
+      ],
+    };
+
+    // Then the pattern matches in the second one.
+    assertTrue(
+      await matches(detail, {
+        findings: {
+          Severity: { Label: ["HIGH"] },
+          Workflow: { Status: ["RESOLVED"] },
+        },
+      }),
+    );
+  });
+
   it("wants one object to satisfy an $or and the key beside it", async () => {
     // Given an $or reaching into the same list as the key next to it.
     const severe = {
@@ -148,6 +168,22 @@ describe("EventBridge event patterns over lists of objects", () => {
     assertTrue(
       await matches(detail, { left: { id: [2] }, right: { id: [3] } }),
     );
+  });
+
+  it("rejects an event with many separate lists without trying every pairing", async () => {
+    // Given ten lists of ten objects that all match, so that there are ten
+    // billion ways to pick one object from each.
+    const names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+    const items = Array.from({ length: 10 }, () => ({ id: 1 }));
+    const detail = {
+      ...Object.fromEntries(names.map((name) => [name, items])),
+      z: 0,
+    };
+    const lists = Object.fromEntries(names.map((name) => [name, { id: [1] }]));
+
+    // Then the last field alone decides the answer.
+    assertFalse(await matches(detail, { ...lists, z: [1] }));
+    assertTrue(await matches(detail, { ...lists, z: [0] }));
   });
 
   it("reads lists nested directly inside lists", async () => {

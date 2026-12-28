@@ -25,6 +25,36 @@ function comparePaths(
 }
 
 /**
+ * The list members a path can match in, given the ones earlier paths did.
+ */
+function membershipsAt(
+  { path, field }: SimEventPatternPath,
+  fields: SimEventFields,
+  membership: SimEventListMembership,
+): readonly SimEventListMembership[] {
+  const carried = fields.at(path, membership);
+
+  if (carried.length === 0) {
+    return field.matchesAbsent() ? [membership] : [];
+  }
+
+  return carried
+    .filter(({ value }) => field.matches(value))
+    .map((matched) => membership.and(matched.membership));
+}
+
+/**
+ * Keep one of each group of memberships naming the same list members.
+ */
+function distinctMemberships(
+  memberships: readonly SimEventListMembership[],
+): SimEventListMembership[] {
+  return new Map(memberships.map((membership) => [membership.key, membership]))
+    .values()
+    .toArray();
+}
+
+/**
  * One way to satisfy a pattern, with an alternative picked from every `$or`.
  *
  * Every path has to match, and values read from the same list have to come
@@ -44,47 +74,39 @@ export class SimEventPatternCombination {
 
   /**
    * Whether an event's fields satisfy every path.
+   *
+   * The walk keeps every choice of list members that satisfies the paths so
+   * far. A list no later path reads from is dropped from the choices, and the
+   * ones left equal are merged. Lists that are separate from each other then
+   * add to the work of a match without multiplying it.
    */
   matches(fields: SimEventFields): boolean {
-    return this.matchesFrom(0, fields, SimEventListMembership.none);
+    let memberships = [SimEventListMembership.none];
+
+    for (const [position, path] of this.paths.entries()) {
+      const laterLists = this.listsAfter(position, fields);
+
+      memberships = distinctMemberships(
+        memberships
+          .flatMap((membership) => membershipsAt(path, fields, membership))
+          .map((membership) => membership.within(laterLists)),
+      );
+    }
+
+    return memberships.length > 0;
   }
 
   /**
-   * Whether the paths from one position on hold, given the list members the
-   * paths before it matched in.
+   * The lists that the paths after a position read from.
    */
-  private matchesFrom(
+  private listsAfter(
     position: number,
     fields: SimEventFields,
-    membership: SimEventListMembership,
-  ): boolean {
-    const next = this.paths.at(position);
-
-    if (next === undefined) {
-      return true;
-    }
-
-    const carried = fields.at(next.path, membership);
-
-    if (carried.length === 0) {
-      return (
-        next.field.matchesAbsent() &&
-        this.matchesFrom(position + 1, fields, membership)
-      );
-    }
-
-    // Values from the same members lead to the same answer for later paths,
-    // so each membership is followed once.
-    const memberships = new Set(
-      carried
-        .filter(({ value }) => next.field.matches(value))
-        .map((matched) => matched.membership),
+  ): ReadonlySet<number> {
+    return new Set(
+      this.paths
+        .slice(position + 1)
+        .flatMap(({ path }) => [...fields.listsAt(path)]),
     );
-
-    return memberships
-      .values()
-      .some((matched) =>
-        this.matchesFrom(position + 1, fields, membership.and(matched)),
-      );
   }
 }

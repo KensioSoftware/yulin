@@ -29,6 +29,7 @@ interface SimEventFieldValue {
  */
 export class SimEventFields {
   private readonly values = new Map<string, SimEventFieldValue[]>();
+  private listCount = 0;
 
   constructor(event: object) {
     this.readObject(event, "", SimEventListMembership.none);
@@ -44,6 +45,15 @@ export class SimEventFields {
     const values = this.values.get(path) ?? [];
 
     return values.filter((field) => field.membership.agreesWith(membership));
+  }
+
+  /**
+   * The lists that the values at a path were read from.
+   */
+  listsAt(path: string): ReadonlySet<number> {
+    const values = this.values.get(path) ?? [];
+
+    return new Set(values.flatMap(({ membership }) => [...membership.lists]));
   }
 
   /**
@@ -89,9 +99,12 @@ export class SimEventFields {
     path: string,
     membership: SimEventListMembership,
   ): void {
+    const listId = this.listCount;
+    this.listCount += 1;
+
     for (const [index, member] of list.entries()) {
       if (isRecord(member) || Array.isArray(member)) {
-        this.readValue(member, path, membership.inside(list, index));
+        this.readValue(member, path, membership.inside(listId, index));
       } else {
         this.readValue(member, path, membership);
       }
