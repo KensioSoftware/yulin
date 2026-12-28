@@ -1,4 +1,5 @@
 import {
+  assertArrayLength,
   assertIdentical,
   assertResponseStatus,
   assertStringIncludes,
@@ -12,6 +13,10 @@ import {
   distributionServing,
   countingOrigin,
 } from "../../../../../test/cloudfront/cache-fixture.js";
+import {
+  originPageFactory,
+  pageOrigin,
+} from "../../../../../test/cloudfront/page-origin-fixture.js";
 import {
   simCfSiteBucket,
   simCfSiteDistributionConfig,
@@ -129,6 +134,40 @@ describe("Requests a simulated CloudFront Distribution refuses", () => {
     assertIdentical(await response.text(), page);
   });
 
+  it("names itself and the request to the Origin of the error page", async () => {
+    // Given a Distribution whose 403 page comes from a custom Origin.
+    const simAws = new SimAws();
+    const page = originPageFactory.make();
+    const distributionId = await distributionServing(
+      simAws,
+      await pageOrigin(simAws, page),
+      {},
+      {
+        CustomErrorResponses: {
+          Quantity: 1,
+          Items: [
+            {
+              ErrorCode: 403,
+              ResponsePagePath: "/refused",
+              ResponseCode: "403",
+            },
+          ],
+        },
+      },
+    );
+
+    // When a viewer sends a method the Behavior refuses.
+    const response = await simCfSiteRequest(simAws, distributionId, "/orders", {
+      method: "POST",
+    });
+
+    // Then the page was asked for with the headers CloudFront writes.
+    assertArrayLength(page.requests, 1);
+    const [sent] = page.requests;
+    assertIdentical(sent["via"], response.headers.get("via"));
+    assertIdentical(sent["x-amz-cf-id"], response.headers.get("x-amz-cf-id"));
+  });
+
   it("answers every request to a disabled Distribution with a 403", async () => {
     // Given a Distribution created disabled.
     const simAws = new SimAws();
@@ -149,5 +188,26 @@ describe("Requests a simulated CloudFront Distribution refuses", () => {
     // Then CloudFront refuses the request.
     assertResponseStatus(response, 403, await describeResponse(response));
     assertStringIncludes(await response.text(), "distribution is disabled");
+  });
+
+  it("answers a HEAD to a disabled Distribution without a body", async () => {
+    // Given a Distribution created disabled.
+    const simAws = new SimAws();
+    const distributionId = await distributionServing(
+      simAws,
+      await countingOrigin(simAws, { count: 0 }),
+      {},
+      { Enabled: false },
+    );
+
+    // When a viewer sends it a HEAD.
+    const response = await simCfSiteRequest(simAws, distributionId, "/page", {
+      method: "HEAD",
+    });
+
+    // Then the 403 has its headers alone.
+    assertResponseStatus(response, 403, await describeResponse(response));
+    assertIdentical(response.headers.get("content-type"), "text/html");
+    assertIdentical(await response.text(), "");
   });
 });

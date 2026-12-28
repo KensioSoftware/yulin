@@ -51,12 +51,16 @@ export class SimCfForwardedToOrigin {
 
   /**
    * Whether either policy lists a header by its own name. CloudFront writes one
-   * of its own `CloudFront-` headers only where one does.
+   * of its own `CloudFront-` headers only where one does. A list counts under
+   * the behaviors that read it, and a policy can carry one its behavior ignores.
    */
   namesHeader(name: string): boolean {
     return (
-      namesHeader(this.cacheKey.headers, name) ||
-      (this.forwarding.headerBehavior !== "allExcept" &&
+      (this.cacheKey.headerBehavior === "whitelist" &&
+        namesHeader(this.cacheKey.headers, name)) ||
+      (["whitelist", "allViewerAndWhitelistCloudFront"].includes(
+        this.forwarding.headerBehavior,
+      ) &&
         namesHeader(this.forwarding.headers, name))
     );
   }

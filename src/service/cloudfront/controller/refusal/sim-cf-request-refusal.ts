@@ -1,10 +1,19 @@
 import type { SimCloudFrontBehavior } from "../../behaviour/sim-cloud-front-behavior.js";
 
 /**
+ * The 404 for a request whose host is no Distribution's.
+ */
+export function simCfNoDistributionResponse(): Response {
+  return new Response("Suitable sim CloudFront Distribution not found", {
+    status: 404,
+  });
+}
+
+/**
  * The 403 for a request to a Distribution that is disabled.
  */
-export function simCfDisabledResponse(): Response {
-  return refusal("The distribution is disabled.");
+export function simCfDisabledResponse(request: Request): Response {
+  return refusal(request, "The distribution is disabled.");
 }
 
 /**
@@ -23,6 +32,7 @@ export function simCfMethodRefusal(
   return behaviour.allowedMethods.has(request.method)
     ? undefined
     : refusal(
+        request,
         "This distribution is not configured to allow the HTTP request " +
           "method that was used for this request. The distribution supports " +
           "only cachable requests.",
@@ -30,20 +40,21 @@ export function simCfMethodRefusal(
 }
 
 /**
- * The page CloudFront answers with where it refuses a request itself.
+ * The page CloudFront answers with where it refuses a request itself. A HEAD
+ * request gets the status and headers alone.
  */
-function refusal(reason: string): Response {
-  return new Response(
+function refusal(request: Request, reason: string): Response {
+  const page =
     "<HTML><HEAD><TITLE>ERROR: The request could not be satisfied</TITLE>" +
-      "</HEAD><BODY><H1>403 ERROR</H1>" +
-      `<H2>The request could not be satisfied.</H2>${reason}</BODY></HTML>`,
-    {
-      status: 403,
-      headers: {
-        "content-type": "text/html",
-        server: "CloudFront",
-        "x-cache": "Error from cloudfront",
-      },
+    "</HEAD><BODY><H1>403 ERROR</H1>" +
+    `<H2>The request could not be satisfied.</H2>${reason}</BODY></HTML>`;
+
+  return new Response(request.method === "HEAD" ? null : page, {
+    status: 403,
+    headers: {
+      "content-type": "text/html",
+      server: "CloudFront",
+      "x-cache": "Error from cloudfront",
     },
-  );
+  });
 }

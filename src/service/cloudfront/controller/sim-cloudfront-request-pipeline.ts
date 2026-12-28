@@ -6,7 +6,7 @@ import { simCfDescribedRequest } from "./edge-headers/sim-cf-described-request.j
 import { simCfForwardedRequest } from "./edge-headers/sim-cf-forwarded-request.js";
 import { makeSimCfRequestId } from "./edge-headers/sim-cf-request-id.js";
 import { simCfServedResponse } from "./edge-headers/sim-cf-served-response.js";
-import { simCfDisabledResponse } from "./refusal/sim-cf-request-refusal.js";
+import { simCfNoDistributionResponse } from "./refusal/sim-cf-request-refusal.js";
 
 /**
  * Runs a single simulated CloudFront request through its lifecycle:
@@ -42,15 +42,11 @@ export class SimCloudFrontRequestPipeline {
     const route = this.stages.distroRouter.routeForRequest(edge.request);
 
     if (route === undefined) {
-      return new Response("Suitable sim CloudFront Distribution not found", {
-        status: 404,
-      });
+      return simCfNoDistributionResponse();
     }
 
     const viewer = { ip: viewerIp, requestId: makeSimCfRequestId() };
-    const response = route.distribution.enabled
-      ? await this.serve({ ...route, ...edge, viewer })
-      : simCfDisabledResponse();
+    const response = await this.serve({ ...route, ...edge, viewer });
 
     return simCfServedResponse(response, route.distribution, viewer);
   }
@@ -59,11 +55,11 @@ export class SimCloudFrontRequestPipeline {
    * Take a request through the stages of the Distribution it was routed to.
    */
   private async serve(received: SimCfReceivedRequest): Promise<Response> {
-    const { cloudFront, distribution: distro, edgeId, viewer } = received;
+    const { cloudFront, distribution: distro, viewer } = received;
 
-    // Put the request through the web ACL and the Behavior's allowed methods.
-    // A request either one refuses is answered at the edge, before an edge
-    // function or the Origin sees it.
+    // Refuse a request to a disabled Distribution, one its web ACL blocks and
+    // one whose method the Behavior does not allow. Each is answered at the
+    // edge, before an edge function or the Origin sees it.
     const admitted = await this.stages.admissionStage.admit(received);
     if (admitted instanceof Response) {
       return admitted;
@@ -116,11 +112,9 @@ export class SimCloudFrontRequestPipeline {
     // the fetch, has an Origin error replaced with the Distribution's custom
     // error page, and is stored.
     const content = await this.stages.contentStage.serve({
+      ...received,
       request: simCfForwardedRequest(requestReference, distro, viewer),
-      cloudFront,
-      distribution: distro,
       behaviour,
-      edgeId,
     });
 
     // Say what answered, as CloudFront says it. A

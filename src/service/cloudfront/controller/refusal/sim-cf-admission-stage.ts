@@ -1,10 +1,14 @@
 import type { SimCloudFrontBehavior } from "../../behaviour/sim-cloud-front-behavior.js";
 import type { SimCloudFrontBehaviorResolver } from "../../resolver/sim-cloud-front-behavior-resolver.js";
+import { simCfForwardedRequest } from "../edge-headers/sim-cf-forwarded-request.js";
 import type { SimCfCustomErrorResponder } from "../error/sim-cf-custom-error-responder.js";
 import { simCfDefaultRootObjectRequest } from "../root-object/sim-cf-default-root-object-request.js";
 import type { SimCfReceivedRequest } from "../sim-cf-received-request.js";
 import type { SimCfWebAclGuard } from "../web-acl/sim-cf-web-acl-guard.js";
-import { simCfMethodRefusal } from "./sim-cf-request-refusal.js";
+import {
+  simCfDisabledResponse,
+  simCfMethodRefusal,
+} from "./sim-cf-request-refusal.js";
 
 /**
  * A request CloudFront took on, and the Behavior that serves it.
@@ -16,6 +20,8 @@ interface SimCfAdmittedRequest {
 
 /**
  * Decides whether a Distribution takes a request on.
+ *
+ * A disabled Distribution takes none on.
  *
  * CloudFront asks WAF before any content handling. A blocked request is
  * answered without a Behavior, an edge function or the Origin seeing it. The
@@ -37,11 +43,16 @@ export class SimCfAdmissionStage {
   async admit(
     received: SimCfReceivedRequest,
   ): Promise<SimCfAdmittedRequest | Response> {
-    const { distribution } = received;
+    const { distribution, viewer } = received;
+
+    if (!distribution.enabled) {
+      return simCfDisabledResponse(received.request);
+    }
+
     const inspected = await this.webAclGuard.apply(
       received.request,
       distribution,
-      received.viewer.ip,
+      viewer,
     );
 
     if (inspected instanceof Response) {
@@ -54,6 +65,10 @@ export class SimCfAdmissionStage {
 
     return refused === undefined
       ? { request, behaviour }
-      : await this.customErrorResponder.apply(request, distribution, refused);
+      : await this.customErrorResponder.apply(
+          simCfForwardedRequest(request, distribution, viewer),
+          distribution,
+          refused,
+        );
   }
 }

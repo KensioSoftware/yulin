@@ -7,6 +7,8 @@ import type { SimWafDecision } from "../../../wafv2/evaluate/sim-waf-decision.js
 import type { SimCloudFrontDistribution } from "../../distribution/sim-cloudfront-distribution.js";
 import { SimCloudFrontInvalidWebAclId } from "../../error/sim-cloudfront.error.js";
 import type { SimCfWebAclResolver } from "../../web-acl/sim-cf-web-acl.js";
+import { simCfForwardedRequest } from "../edge-headers/sim-cf-forwarded-request.js";
+import type { SimCfViewer } from "../edge-headers/sim-cf-viewer.js";
 import type { SimCfCustomErrorResponder } from "../error/sim-cf-custom-error-responder.js";
 
 /**
@@ -42,7 +44,7 @@ export class SimCfWebAclGuard {
   async apply(
     request: Request,
     distribution: SimCloudFrontDistribution,
-    viewerIp?: string,
+    viewer: SimCfViewer,
   ): Promise<Request | Response> {
     const webAclArn = distribution.webAclArn;
 
@@ -66,13 +68,13 @@ export class SimCfWebAclGuard {
       webAclArn,
       request,
       body: await requestBody(request),
-      sourceIp: viewerIp,
+      sourceIp: viewer.ip,
       resourceType: "CLOUDFRONT",
     });
 
     if (decision.action === "BLOCK") {
       return await this.blockedResponse(
-        request,
+        simCfForwardedRequest(request, distribution, viewer),
         distribution,
         decision.blocked ?? simWafDefaultBlockedResponse(),
       );

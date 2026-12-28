@@ -1,4 +1,3 @@
-import { simAwsProxiedSourceIp } from "../../../../serve/http/sim-aws-proxied-connection.js";
 import type { SimCloudFrontDistribution } from "../../distribution/sim-cloudfront-distribution.js";
 import { simCfRequestIdHeaderName } from "./sim-cf-request-id.js";
 import { addSimCfVia } from "./sim-cf-via.js";
@@ -24,13 +23,4 @@ export function simCfForwardedRequest(
   addSimCfVia(headers, distribution);
 
   return new Request(request, { headers });
-}
-
-/**
- * The viewer's address, read back off a request CloudFront has passed on.
- */
-export function simCfForwardedViewerIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",");
-
-  return forwarded?.at(-1)?.trim() ?? simAwsProxiedSourceIp;
 }

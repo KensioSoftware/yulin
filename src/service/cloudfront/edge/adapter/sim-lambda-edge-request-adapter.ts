@@ -1,5 +1,4 @@
 import { simAwsRequestHostname } from "../../../../serve/http/url/sim-aws-request-hostname.js";
-import { simCfForwardedViewerIp } from "../../controller/edge-headers/sim-cf-forwarded-request.js";
 import type { LambdaAtEdge } from "../../typings/lambda-at-edge.namespace.js";
 import { edgeRequestBody } from "./sim-lambda-edge-body.js";
 import { continuedRequest } from "./sim-lambda-edge-continued-request.js";
@@ -48,11 +47,12 @@ export class SimLambdaEdgeRequestAdapter {
     request: Request,
     includeBody: boolean,
     origin: LambdaAtEdge.Origin,
+    clientIp: string,
   ): Promise<LambdaAtEdge.OriginRequest> {
     const edgeRequest = await this.toEdgeRequest(
       request,
       includeBody,
-      simCfForwardedViewerIp(request),
+      clientIp,
     );
 
     return {

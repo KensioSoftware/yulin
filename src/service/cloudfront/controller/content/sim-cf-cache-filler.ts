@@ -34,7 +34,7 @@ export class SimCfCacheFiller {
     cacheable: SimCfCacheableRequest | undefined,
     stale?: SimCfCacheEntry,
   ): Promise<SimCfContentStageResult> {
-    const { request, distribution, behaviour } = content;
+    const { request, distribution, behaviour, viewer } = content;
     const revalidation =
       stale === undefined || cacheable?.isRevalidated !== true
         ? undefined
@@ -44,6 +44,7 @@ export class SimCfCacheFiller {
       revalidation ?? request,
       distribution,
       behaviour,
+      viewer.ip,
     );
 
     if (cacheable === undefined) {

@@ -100,15 +100,26 @@ describe("Caching on the legacy sim CloudFront cache settings", () => {
         Headers: { Quantity: 1, Items: ["CloudFront-Is-Mobile-Viewer"] },
       },
     );
-    await simCfSiteRequest(simAws, distributionId, "/page");
+    const visit = async (userAgent: string): Promise<string | null> => {
+      const response = await simCfSiteRequest(simAws, distributionId, "/page", {
+        headers: { "user-agent": userAgent },
+      });
 
-    // When a phone asks for a page a desktop had cached.
-    const phone = await simCfSiteRequest(simAws, distributionId, "/page", {
-      headers: { "user-agent": "Mozilla/5.0 (Linux; Android 15) Mobile" },
-    });
+      return response.headers.get("x-cache");
+    };
+    const desktop = "Mozilla/5.0 (X11; Linux x86_64)";
+    const phone = "Mozilla/5.0 (Linux; Android 15) Mobile";
 
-    // Then the phone has an entry of its own.
-    assertIdentical(phone.headers.get("x-cache"), "Miss from cloudfront");
+    // When a desktop and then a phone ask for the same page.
+    const first = [await visit(desktop), await visit(phone)];
+
+    // Then the phone misses the entry the desktop had cached.
+    const miss = "Miss from cloudfront";
+    assertArrayEquals(first, [miss, miss]);
+
+    // And each is answered from an entry of its own after that.
+    const hit = "Hit from cloudfront";
+    assertArrayEquals([await visit(desktop), await visit(phone)], [hit, hit]);
   });
 
   it("keys on the query strings, cookies and headers named", async () => {
