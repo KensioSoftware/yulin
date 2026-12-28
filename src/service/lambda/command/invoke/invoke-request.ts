@@ -17,10 +17,10 @@ const tailBytes = 4096;
  */
 export function simLambdaInvokeRequestOf(
   input: SimInvokeCommandInput,
-  logGroupName: string,
+  functionName: string,
 ): SimLambdaInvokeRequest {
   return {
-    logGroupName,
+    functionName,
     clientContext: decodedClientContext(input.ClientContext),
     tail: input.LogType === "Tail" ? [] : undefined,
   };
