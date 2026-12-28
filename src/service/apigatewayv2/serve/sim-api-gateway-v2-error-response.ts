@@ -82,6 +82,16 @@ export class SimApiGatewayV2ErrorResponse {
   }
 
   /**
+   * The endpoint behind an HTTP proxy integration could not be reached.
+   *
+   * AWS does not publish what it answers here. Both the status and the body
+   * are inferred.
+   */
+  serviceUnavailable(): Response {
+    return this.jsonResponse(503, "Service Unavailable");
+  }
+
+  /**
    * The `www-authenticate` value a refused token gets back.
    *
    * Only the description AWS publishes is ever sent, and every other refusal

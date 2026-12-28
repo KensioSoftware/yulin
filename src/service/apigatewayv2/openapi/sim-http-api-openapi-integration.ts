@@ -6,9 +6,9 @@ import type { SimHttpApiOpenApiValue } from "./sim-http-api-openapi-value.js";
  * The integration members that configure something this simulation does not do
  * with a request, all deferred rather than dropped.
  *
- * `integrationMethod` and `connectionType` are here for the same reason as the
- * rest: a Lambda proxy integration is invoked the one way, and a private
- * integration through a VPC link is not simulated at all.
+ * `integrationMethod` is not a member AWS documents. A document names the method
+ * `httpMethod`. The connection members configure a private integration through
+ * a VPC link.
  */
 const deferredMembers = [
   "integrationMethod",
@@ -47,14 +47,16 @@ export class SimHttpApiOpenApiIntegration {
   createIntegrationInput(apiId: string): SimCreateIntegrationCommandInput {
     const object = this.value.object();
     object.refuseMembers(deferredMembers, deferred);
-    // The type is read first, so an integration of a kind this simulation does
-    // not create is refused as that rather than for how it was declared.
-    const integrationType = this.integrationType(object);
-    this.requireProxyHttpMethod(object);
+    // The type is read first, because each type reads `httpMethod` its own way.
+    const integrationType = object
+      .member("type")
+      .requiredString()
+      .toUpperCase();
 
     return {
       ApiId: apiId,
       IntegrationType: integrationType,
+      ...this.integrationMethod(object, integrationType),
       IntegrationUri: object.member("uri").requiredString(),
       PayloadFormatVersion: object
         .member("payloadFormatVersion")
@@ -63,36 +65,24 @@ export class SimHttpApiOpenApiIntegration {
   }
 
   /**
-   * The integration type, named as the command names it.
+   * The method an HTTP proxy integration calls its endpoint with, which a
+   * document names `httpMethod`.
    *
-   * `http_proxy` is refused here rather than passed on, so the refusal says
-   * that forwarding a request to another endpoint is deferred rather than only
-   * that a Lambda proxy is the one type simulated.
+   * A Lambda proxy integration takes no method. An absent `httpMethod` is
+   * accepted on one, because API Gateway invokes a function the one way
+   * whether or not the document says so. POST is the method it calls Lambda's
+   * invoke API with, and any other says the document meant something else.
    */
-  private integrationType(object: SimHttpApiOpenApiObject): string {
-    const declared = object.member("type");
-
-    if (declared.requiredString() === "http_proxy") {
-      throw declared.unsimulated(
-        "is an HTTP proxy integration, which forwards the request to another " +
-          "endpoint. Only aws_proxy, a Lambda proxy integration, is simulated.",
-      );
-    }
-
-    return declared.requiredString().toUpperCase();
-  }
-
-  /**
-   * Refuse an integration declared with any method but POST.
-   *
-   * An absent `httpMethod` is accepted, because API Gateway invokes a Lambda
-   * proxy integration the one way whether or not the document says so. POST is
-   * the method it calls Lambda's invoke API with rather than the method the
-   * route matches, so anything else says the document meant something else.
-   */
-  private requireProxyHttpMethod(object: SimHttpApiOpenApiObject): void {
+  private integrationMethod(
+    object: SimHttpApiOpenApiObject,
+    integrationType: string,
+  ): Pick<SimCreateIntegrationCommandInput, "IntegrationMethod"> {
     const declared = object.member("httpMethod");
     const httpMethod = declared.optionalString();
+
+    if (integrationType === "HTTP_PROXY") {
+      return { IntegrationMethod: httpMethod };
+    }
 
     if (httpMethod !== undefined && httpMethod !== "POST") {
       throw declared.refusal(
@@ -100,5 +90,7 @@ export class SimHttpApiOpenApiIntegration {
           `POST, which is the method API Gateway calls Lambda with`,
       );
     }
+
+    return {};
   }
 }

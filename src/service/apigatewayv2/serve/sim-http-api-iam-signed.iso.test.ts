@@ -18,6 +18,7 @@ import { SimAwsLocalUrl } from "../../../serve/http/url/sim-aws-local-url.js";
 import type { SimPayload2RequestContext } from "../../../serve/payload-2/sim-payload-2-event.type.js";
 import { SimAws } from "../../aws/sim-aws.js";
 import { simIamPolicyDocumentFactory } from "../../iam/policy/sim-iam-policy-document.factory.js";
+import { simHttpApiHttpProxyFactory } from "../api/sim-http-api-http-proxy.factory.js";
 import { simHttpApiLambdaProxyFactory } from "../api/sim-http-api-lambda-proxy.factory.js";
 import type { SimHttpApi } from "../api/sim-http-api.js";
 
@@ -178,5 +179,29 @@ describe("Calling an AWS_IAM sim HTTP API route with a signed request", () => {
     // with the capital-M body the boundary answers rather than the API's own
     assertResponseStatus(response, 403, await describeResponse(response));
     assertIdentical(await response.text(), '{"Message":"Forbidden"}');
+  });
+
+  it("does not admit the signature at an endpoint it is forwarded to", async () => {
+    // Given an API forwarding to an AWS_IAM route the User may invoke
+    const simAws = new SimAws();
+    const backend = await iamApi(simAws);
+    const credentials = await signingUser(
+      simAws,
+      `arn:aws:execute-api:us-east-1:${accountId}:*`,
+    );
+    const api = await simHttpApiHttpProxyFactory.make(
+      { integrationUri: backend.apiEndpoint },
+      simAws,
+    );
+
+    // When they sign a request to the API in front
+    const response = await signedGet(simAws, api, "/orders/42", credentials);
+
+    // Then the endpoint refuses a signature made for another host
+    assertResponseStatus(response, 403, await describeResponse(response));
+    assertIdentical(
+      response.headers.get("x-sim-aws-error"),
+      "SignatureDoesNotMatch",
+    );
   });
 });

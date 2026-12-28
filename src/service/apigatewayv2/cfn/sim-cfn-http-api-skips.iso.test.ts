@@ -297,7 +297,7 @@ describe("Deploying a template with an HTTP API Resource that is not simulated",
   });
 
   it("skips an imported API with an operation it cannot import", async () => {
-    // Given a document proxying one path to a server elsewhere
+    // Given a document proxying one path through a VPC link
     const simAws = simAwsInEuWest2();
 
     // When the template is deployed
@@ -312,6 +312,8 @@ describe("Deploying a template with an HTTP API Resource that is not simulated",
                 httpMethod: "GET",
                 uri: "https://backend.example/orders",
                 payloadFormatVersion: "1.0",
+                connectionType: "VPC_LINK",
+                connectionId: "abc123",
               },
             },
           },
@@ -323,7 +325,7 @@ describe("Deploying a template with an HTTP API Resource that is not simulated",
     assertTrue(stack.getResource("Handler")?.deployed);
     assertStringIncludes(
       skippedReason(stack, "Api"),
-      "/x-amazon-apigateway-integration/type: is an HTTP proxy integration",
+      "/x-amazon-apigateway-integration/connectionId",
     );
   });
 

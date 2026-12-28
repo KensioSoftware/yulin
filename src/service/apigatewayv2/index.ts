@@ -22,10 +22,12 @@ export { type SimHttpApiId, makeSimHttpApiId } from "./api/sim-http-api-id.js";
 export {
   SimHttpApiIntegration,
   type SimHttpApiIntegrationId,
+  type SimHttpApiIntegrationTarget,
   type SimHttpApiIntegrationType,
   type SimHttpApiIntegrationView,
   type SimHttpApiPayloadFormatVersion,
 } from "./api/integration/sim-http-api-integration.js";
+export { SimHttpApiHttpTarget } from "./api/integration/sim-http-api-http-target.js";
 export { SimHttpApiLambdaUri } from "./api/integration/sim-http-api-lambda-uri.js";
 export {
   SimHttpApiAuthorizer,
