@@ -1,5 +1,4 @@
 import { SimHttpApiIntegration } from "../../api/integration/sim-http-api-integration.js";
-import { SimHttpApiLambdaUri } from "../../api/integration/sim-http-api-lambda-uri.js";
 import type { SimApiGatewayV2RequestOptions } from "../sim-api-gateway-v2-request-options.js";
 import { SimApiGatewayV2UnsimulatedInput } from "../sim-api-gateway-v2-unsimulated-input.js";
 import { simHttpApiPayloadFormatVersion } from "../sim-http-api-payload-format-version.js";
@@ -13,16 +12,10 @@ import type {
   SimGetIntegrationsCommand,
   SimGetIntegrationsCommandOutput,
 } from "./integration.command.js";
+import { checkSimHttpApiIntegrationOptions } from "./sim-http-api-integration-options.js";
+import { simHttpApiIntegrationTarget } from "./sim-http-api-integration-target-input.js";
 
 const integrationsPath = "/integrations";
-
-const acceptedCreateIntegrationOptions = [
-  "ApiId",
-  "IntegrationType",
-  "IntegrationUri",
-  "PayloadFormatVersion",
-  "Description",
-];
 
 interface SimHttpApiIntegrationCommandsProperties {
   readonly access: SimHttpApiAccess;
@@ -49,24 +42,13 @@ export class SimHttpApiIntegrationCommands {
     const unsimulated = new SimApiGatewayV2UnsimulatedInput(
       "CreateIntegration",
     );
-    unsimulated.refuseUnaccepted(input, acceptedCreateIntegrationOptions);
     const apiId = unsimulated.require("ApiId", input.ApiId);
-    unsimulated.require("IntegrationType", input.IntegrationType);
-    unsimulated.refuseUnless(
-      "IntegrationType",
-      input.IntegrationType,
-      "AWS_PROXY",
-      "only a Lambda proxy integration is simulated",
-    );
-    // Real API Gateway requires the payload format on an HTTP API rather than
-    // defaulting it, so an integration that does not say is refused here too.
+    checkSimHttpApiIntegrationOptions(unsimulated, input);
+    // Real API Gateway requires the payload format on an HTTP API and has no
+    // default for it.
     const payloadFormatVersion = simHttpApiPayloadFormatVersion(
       "CreateIntegration PayloadFormatVersion",
       unsimulated.require("PayloadFormatVersion", input.PayloadFormatVersion),
-    );
-    const integrationUri = unsimulated.require(
-      "IntegrationUri",
-      input.IntegrationUri,
     );
 
     const api = this.access.api({
@@ -78,8 +60,7 @@ export class SimHttpApiIntegrationCommands {
 
     const integration = new SimHttpApiIntegration({
       integrationId: api.integrations.allocateId(),
-      integrationType: "AWS_PROXY",
-      lambdaUri: SimHttpApiLambdaUri.parse(integrationUri),
+      target: simHttpApiIntegrationTarget(unsimulated, input),
       payloadFormatVersion,
       description: input.Description,
     });

@@ -2,7 +2,6 @@ import type { SimAwsServiceTarget } from "../../../serve/controller/sim-service-
 import type { AwsRegionName } from "../../aws/sim-aws-region.js";
 import { SimAws } from "../../aws/sim-aws.js";
 import type { SimAwsAccountId } from "../../aws/sim-aws-account.js";
-import type { SimHttpApiIntegration } from "../api/integration/sim-http-api-integration.js";
 import type { SimHttpApiLambdaUri } from "../api/integration/sim-http-api-lambda-uri.js";
 import type { SimHttpApi } from "../api/sim-http-api.js";
 import type { SimHttpApiRegistry } from "../registry/sim-http-api-registry.js";
@@ -70,16 +69,6 @@ export class SimApiGatewayV2Router {
     return simScopeIamAuthZ(
       this.simAws.accountRegionScope(accountId, regionName),
     );
-  }
-
-  /**
-   * Find the function an integration invokes, and the IAM deciding whether it
-   * may be invoked.
-   */
-  targetFor(
-    integration: SimHttpApiIntegration,
-  ): SimHttpApiFunctionTarget | undefined {
-    return this.functionFor(integration.lambdaUri);
   }
 
   /**

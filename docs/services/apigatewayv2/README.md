@@ -1,6 +1,6 @@
 # Simulated API Gateway HTTP APIs
 
-Yulin simulates API Gateway HTTP APIs with Lambda proxy integrations. Use
+Yulin simulates API Gateway HTTP APIs with Lambda proxy and HTTP proxy integrations. Use
 `simAws.apiGatewayV2()` directly or intercept an `ApiGatewayV2Client`.
 
 REST APIs use the separate `simAws.apiGateway()` service. WebSocket APIs are unsupported.
@@ -327,6 +327,132 @@ served by version 2
 
 A qualifier belonging to no version and no alias surfaces at the request, the way a function that
 was never created does. The endpoint answers 500 and the handler never runs.
+
+## Forwarding requests to an HTTP endpoint
+
+An `HTTP_PROXY` integration forwards a request to an HTTP endpoint and returns the endpoint's response
+as it is. It takes an `IntegrationUri`, an `IntegrationMethod` and a `PayloadFormatVersion` of `1.0`.
+The endpoint has to be a host the same `SimAws` serves, such as another API, a Function URL, a
+CloudFront distribution or a custom domain name. It needs no invoke permission.
+
+```typescript sim-apigatewayv2-http-proxy
+/**
+ * Forwarding a simulated HTTP API's requests to an HTTP endpoint.
+ */
+
+import {
+  CreateApiCommand,
+  CreateIntegrationCommand,
+  CreateRouteCommand,
+  CreateStageCommand,
+} from "@aws-sdk/client-apigatewayv2";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+  CreateFunctionUrlConfigCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import type { SimPayload2Event } from "@kensio/yulin/apigatewayv2";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+import { serveSimAws } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+const lambda = simAws.lambda();
+
+// The endpoint is a function with a public URL.
+await lambda.createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "catalogue",
+    Role: "arn:aws:iam::111111111111:role/CatalogueRole",
+    Code: {
+      ZipFile: makeLambdaZipFileInput((event: SimPayload2Event) => ({
+        statusCode: 200,
+        body: `catalogue served ${event.rawPath}?${event.rawQueryString}`,
+      })),
+    },
+  }),
+);
+
+const { FunctionUrl } = await lambda.createFunctionUrlConfig(
+  new CreateFunctionUrlConfigCommand({
+    FunctionName: "catalogue",
+    AuthType: "NONE",
+  }),
+);
+
+await lambda.addPermission(
+  new AddPermissionCommand({
+    FunctionName: "catalogue",
+    StatementId: "public-url",
+    Action: "lambda:InvokeFunctionUrl",
+    Principal: "*",
+    FunctionUrlAuthType: "NONE",
+  }),
+);
+await lambda.addPermission(
+  new AddPermissionCommand({
+    FunctionName: "catalogue",
+    StatementId: "public-url-invoke",
+    Action: "lambda:InvokeFunction",
+    Principal: "*",
+    InvokedViaFunctionUrl: true,
+  }),
+);
+
+const apiGateway = simAws.apiGatewayV2();
+
+const { ApiId, ApiEndpoint } = await apiGateway.createApi(
+  new CreateApiCommand({ Name: "storefront", ProtocolType: "HTTP" }),
+);
+
+const { IntegrationId } = await apiGateway.createIntegration(
+  new CreateIntegrationCommand({
+    ApiId,
+    IntegrationType: "HTTP_PROXY",
+    IntegrationMethod: "ANY",
+    IntegrationUri: FunctionUrl,
+    PayloadFormatVersion: "1.0",
+  }),
+);
+
+await apiGateway.createRoute(
+  new CreateRouteCommand({
+    ApiId,
+    RouteKey: "$default",
+    Target: `integrations/${IntegrationId}`,
+  }),
+);
+
+await apiGateway.createStage(
+  new CreateStageCommand({ ApiId, StageName: "$default", AutoDeploy: true }),
+);
+
+const srv = await serveSimAws({ simAws });
+
+const response = await fetch(srv.localUrl(`${ApiEndpoint}/teapots?page=2`));
+
+console.log(await response.text());
+// "catalogue served /teapots?page=2"
+
+await srv.close();
+```
+
+The integration URI may name the route's path parameters. A route `GET /pets/{petID}` with the URI
+`https://backend.example.com/pets/extendedpath/{petID}` sends a request for `/pets/6` to
+`/pets/extendedpath/6`. A route `ANY /parent/{proxy+}` puts everything after `/parent/` in place of
+`{proxy}`. A `$default` route adds the full request path to the end of the URI.
+
+`IntegrationMethod` is the method the endpoint is called with. `ANY` keeps the client's method.
+
+The client's query string, headers and body are forwarded. The `host` header is replaced with the
+endpoint's own. An API with a `CorsConfiguration` replaces the CORS headers of the response, as it
+does for a function.
+
+Requests are served in process and never reach the internet. An endpoint on a host the simulation
+does not serve is answered with a 503 and `{"message":"Service Unavailable"}`. The reason is in the
+access log's `$context.integrationErrorMessage`. AWS does not publish what it answers for an endpoint
+it cannot reach, and this response is inferred.
 
 ## Route keys
 
@@ -2281,6 +2407,9 @@ The API is named by `info.title`. `uri` is read as either the long
 `arn:aws:apigateway:<region>:lambda:path/2015-03-31/functions/<function-arn>/invocations` form above
 or as the bare function ARN.
 
+An integration of type `http_proxy` forwards to the URL in its `uri`. Its `httpMethod` is the method
+the endpoint is called with, and is required.
+
 ### Members that are ignored
 
 AWS sorts what an import finds into three categories, and the third is valid OpenAPI that HTTP APIs
@@ -2534,7 +2663,8 @@ parts behaves differently to the template. The simulated properties are:
 - `Authorizer`: `ApiId`, `Name`, `AuthorizerType`, `IdentitySource`, `JwtConfiguration`,
   `AuthorizerUri`, `AuthorizerPayloadFormatVersion`, `EnableSimpleResponses`,
   `AuthorizerResultTtlInSeconds`
-- `Integration`: `ApiId`, `IntegrationType`, `IntegrationUri`, `PayloadFormatVersion`, `Description`
+- `Integration`: `ApiId`, `IntegrationType`, `IntegrationUri`, `PayloadFormatVersion`, `Description`,
+  and `IntegrationMethod` and `ConnectionType` on an `HTTP_PROXY` integration
 - `Route`: `ApiId`, `RouteKey`, `Target`, `AuthorizationType`, `AuthorizerId`, `AuthorizationScopes`
 - `Stage`: `ApiId`, `StageName`, `AutoDeploy`, `StageVariables`, `Description`,
   `DefaultRouteSettings`, `RouteSettings`, `AccessLogSettings`
@@ -2623,8 +2753,10 @@ A Resource asking for something this simulation lacks is skipped, and the rest o
   `IntegrationResponse`.
 - An `Api` with a `ProtocolType` of `WEBSOCKET`, or with a `Body` holding a member `ImportApi` does not
   simulate.
-- An `Integration` of any type but `AWS_PROXY`, one with an `IntegrationSubtype`, and one whose
-  `IntegrationUri` names no Lambda function.
+- An `Integration` of any type but `AWS_PROXY` and `HTTP_PROXY`, and one with an
+  `IntegrationSubtype`.
+- An `AWS_PROXY` integration whose `IntegrationUri` names no Lambda function.
+- An `HTTP_PROXY` integration through a VPC link, or with a stage variable in its `IntegrationUri`.
 - An `Authorizer` with an identity source that is not simulated.
 - A `Stage` with neither `AutoDeploy: true` nor a `DeploymentId`. AWS deploys nothing to such a stage.
 - Any Resource naming a skipped one as its API, integration, authorizer, stage or domain name.
@@ -2684,6 +2816,8 @@ the simulation without being given one. See the
   and the CORS headers of an integration's response replaced
 - `CreateIntegration`, `GetIntegrations` and `DeleteIntegration` for an `AWS_PROXY` integration
   naming a Lambda function, with an integration a route still targets refused, never deleted
+- `HTTP_PROXY` integrations forwarding a request to a host the simulation serves, with the route's path
+  parameters in the integration URI
 - `CreateRoute`, `GetRoutes` and `DeleteRoute`, with route keys parsed and validated at creation,
   requests matched to a route by method, literal segment, `{name}` parameter, `{proxy+}` parameter
   and `$default`, and a deleted route no longer matching anything
@@ -2768,13 +2902,29 @@ Current documented limitations:
 - The access log stream is named for the hour it was written in, dated from the simulation's clock.
   Real API Gateway appends an identifier this simulation has no counterpart for, so a test should
   filter the log group rather than name the stream.
-- `AWS_PROXY` is the only integration type, and its URI must name a Lambda function ARN, written
+- `AWS_PROXY` and `HTTP_PROXY` are the only integration types. AWS service integrations are outside
+  the simulation.
+- The URI of an `AWS_PROXY` integration must name a Lambda function ARN, written
   either as that ARN or as the
   `arn:aws:apigateway:<region>:lambda:path/2015-03-31/functions/<function-arn>/invocations` form.
   Both reach the same function, and `GetIntegrations` answers with the URI as it was written, as AWS
   does. A version or alias qualifier on the end is kept and resolved at each request (see
-  [Routing to a published version or an alias](#routing-to-a-published-version-or-an-alias)). HTTP
-  proxy integrations and AWS service integrations are outside the simulation.
+  [Routing to a published version or an alias](#routing-to-a-published-version-or-an-alias)).
+- An `HTTP_PROXY` integration reaches only hosts the simulation serves. A request to any other host is
+  a 503, and so is one whose URI names a path parameter the route does not have. Both are inferred.
+- An `HTTP_PROXY` integration is reached over the internet on AWS. A private integration through a VPC
+  link is refused, as is an `IntegrationUri` naming a stage variable. `RequestParameters`,
+  `ResponseParameters`, `TlsConfig` and `TimeoutInMillis` are refused by name.
+- AWS documents a `$default` route as sending the full request path to an `HTTP_PROXY` integration.
+  Leaving a named stage's segment off that path is inferred, as is joining it onto a path the
+  integration URI already has.
+- No forwarding headers, such as `Forwarded` or `Via`, are added to a request an `HTTP_PROXY`
+  integration sends. AWS does not publish which ones it adds.
+- An `HTTP_PROXY` endpoint called with `GET` or `HEAD` is sent no body, even where the client sent one.
+- A signed request forwarded by an `HTTP_PROXY` integration carries its `authorization` header. The
+  signature covers the API's own host, and a simulated endpoint refuses it with a 403.
+- `$context.integrationStatus` is a dash for an `HTTP_PROXY` integration. AWS documents it for Lambda
+  proxy integrations. The status the endpoint answered with is `$context.integration.status`.
 - AWS publishes one example of each payload format 1.0 event an HTTP API sends. Three parts are
   inferred. A `$default` route's `resource` is `$default`. A Lambda authorizer's `principalId` and
   context are in `requestContext.authorizer` directly, as a REST API has them. A handler result with
@@ -2925,8 +3075,8 @@ Current documented limitations:
   includes `openIdConnect`, where AWS reads the issuer out of the discovery document at
   `openIdConnectUrl`. Nothing here is fetched over HTTP, and taking the URL as the issuer would
   mismatch every token's `iss` and answer a silent 401.
-- `http_proxy` integrations, `integrationMethod`, `integrationSubtype`, `requestParameters`,
-  `credentials`, `tlsConfig`, `responseTransferMode`, `connectionId` and `connectionType` in an
+- `integrationMethod`, `integrationSubtype`, `requestParameters`, `credentials`, `tlsConfig`,
+  `responseTransferMode`, `connectionId` and `connectionType` in an
   imported integration are all refused by name, as their `AWS::ApiGatewayV2::Integration`
   counterparts are.
 - A referenced `x-amazon-apigateway-integrations` definition becomes one shared integration, so two
