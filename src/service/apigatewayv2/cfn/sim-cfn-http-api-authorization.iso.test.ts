@@ -128,40 +128,6 @@ describe("API Gateway v2 CloudFormation authorization validation", () => {
     );
   });
 
-  it("refuses a REQUEST authorizer Resource asking for payload format 1.0", async () => {
-    // Given a template carrying a Lambda authorizer with CDK's default payload
-    // format, which is the one this simulation builds no event in
-    const simAws = simAwsInEuWest2();
-
-    // When the template is deployed
-    const error = await deployHttpApiFailure(
-      simAws,
-      simCfnHttpApiTemplateFactory.make({
-        resources: {
-          Authorizer: {
-            Type: "AWS::ApiGatewayV2::Authorizer",
-            Properties: {
-              ApiId: { Ref: "Api" },
-              AuthorizerType: "REQUEST",
-              Name: "lambda",
-              IdentitySource: ["$request.header.cookie"],
-              AuthorizerUri: { "Fn::GetAtt": ["Handler", "Arn"] },
-              AuthorizerPayloadFormatVersion: "1.0",
-            },
-          },
-        },
-      }),
-    );
-
-    // Then the stack fails, naming the Resource and the format it declared
-    assertStringIncludes(
-      error.message,
-      "Sim CloudFormation Resource Authorizer creation failed: " +
-        "CreateAuthorizer AuthorizerPayloadFormatVersion '1.0' is not " +
-        "simulated",
-    );
-  });
-
   it("creates an authorizer Resource without the Role it names to assume", async () => {
     // Given a template whose authorizer names credentials for API Gateway to
     // assume rather than relying on the invoked function's own policy

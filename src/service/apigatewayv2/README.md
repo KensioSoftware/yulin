@@ -331,7 +331,9 @@ fails the stack rather than deploying a template written two ways at once.
    stage's own segment.
 5. `src/serve/payload-2/` builds the payload format 2.0 event and turns the handler's result back
    into an HTTP response. That machinery is shared with Lambda Function URLs, which speak the same
-   format.
+   format. An integration taking payload format
+   1.0 goes through `payload-1/` instead, which adds what an HTTP API says about itself to the event
+   `src/serve/payload-1/` builds for a REST API.
 6. `sim-api-gateway-v2-error-response.ts` answers the cases where there is nothing to proxy to, and
    `sim-http-api-refusal-response.ts` maps a route authorization refusal onto one of them. The field
    is lower-case `message`, which is what an HTTP API uses; a Function URL uses `Message` for the
@@ -394,7 +396,6 @@ simulation exists to avoid:
 
 - a `WEBSOCKET` protocol type, and the `RouteKey`/`Target` quick-create shorthand
 - `CorsConfiguration` and `Tags`
-- payload format `1.0`, which builds a different event
 - an integration type other than `AWS_PROXY`, and an integration URI that is not a Lambda function
   ARN, with or without a version or alias qualifier
 - a malformed route key, refused at `CreateRoute`, which is where real API Gateway refuses it
@@ -404,8 +405,8 @@ simulation exists to avoid:
   an HTTP API has no resource policy
 - an option belonging to the other kind of authorizer, such as an `AuthorizerUri` on a `JWT`
   authorizer or a `JwtConfiguration` on a `REQUEST` one
-- an `AuthorizerPayloadFormatVersion` that is not `2.0`, including an unstated one, which AWS reads
-  as `1.0`
+- an unstated `PayloadFormatVersion` or `AuthorizerPayloadFormatVersion`, and `EnableSimpleResponses`
+  on an authorizer taking payload format `1.0`
 - an `AuthorizerResultTtlInSeconds` outside the range AWS accepts, and one set on an authorizer
   with no `IdentitySource`, since there would be nothing to key the held decision on
 - an `AuthorizerCredentialsArn`, since the function's own resource policy is the whole decision

@@ -3130,7 +3130,7 @@ nothing in front of it.
 An `HttpApi` event becomes an `AWS::ApiGatewayV2::Integration`, an `AWS::ApiGatewayV2::Route` and the
 `AWS::Lambda::Permission` the API invokes the function under. `Path` and `Method` become the route
 key (`GET /rates/{currency}`). An event stating no method gets `ANY`, and a `Path` of `$default`
-becomes the catch-all route.
+becomes the catch-all route. `PayloadFormatVersion` is `2.0` unless the event states `1.0`.
 
 Events naming no `ApiId` share one API under the logical ID SAM gives it, `ServerlessHttpApi`, with a
 `$default` stage. Two functions with events of their own answer on the same endpoint. An event naming

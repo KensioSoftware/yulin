@@ -1,11 +1,9 @@
-import { SimPayload2EventBuilder } from "../../../serve/payload-2/sim-payload-2-event-builder.js";
-import { SimPayload2ResponseBuilder } from "../../../serve/payload-2/sim-payload-2-response-builder.js";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import { SimApiGatewayV2ErrorResponse } from "./sim-api-gateway-v2-error-response.js";
 import type { SimApiGatewayV2Router } from "./sim-api-gateway-v2-router.js";
 import { simHttpApiMayNotInvoke } from "./sim-http-api-may-invoke.js";
-import { simHttpApiEndpoint } from "./sim-http-api-endpoint.js";
 import type { SimHttpApiIntegrationInvocationInput } from "./sim-http-api-integration-input.js";
+import { SimHttpApiIntegrationPayload } from "./sim-http-api-integration-payload.js";
 import {
   type SimHttpApiIntegrationOutcome,
   simHttpApiIntegrationFailure,
@@ -28,13 +26,12 @@ interface SimHttpApiIntegrationInvocationProperties {
  */
 export class SimHttpApiIntegrationInvocation {
   private readonly router: SimApiGatewayV2Router;
-  private readonly eventBuilder: SimPayload2EventBuilder;
-  private readonly responseBuilder = new SimPayload2ResponseBuilder();
+  private readonly payload: SimHttpApiIntegrationPayload;
   private readonly errorResponse = new SimApiGatewayV2ErrorResponse();
 
   constructor(properties: SimHttpApiIntegrationInvocationProperties) {
     this.router = properties.router;
-    this.eventBuilder = new SimPayload2EventBuilder({
+    this.payload = new SimHttpApiIntegrationPayload({
       clock: properties.clock,
     });
   }
@@ -45,7 +42,7 @@ export class SimHttpApiIntegrationInvocation {
   async invoke(
     input: SimHttpApiIntegrationInvocationInput,
   ): Promise<SimHttpApiIntegrationOutcome> {
-    const { match, request, authorization } = input;
+    const { match } = input;
     const target = this.router.targetFor(match.integration);
 
     if (target === undefined || simHttpApiMayNotInvoke(input, target)) {
@@ -56,18 +53,12 @@ export class SimHttpApiIntegrationInvocation {
     }
 
     try {
-      const event = await this.eventBuilder.build(
-        request,
-        simHttpApiEndpoint(input),
-        {
-          jwt: authorization.jwt,
-          caller: authorization.caller,
-          lambda: authorization.lambda,
-        },
-      );
-
-      const response = this.responseBuilder.build(
-        await target.simFunction.invoke(event, target.resource.arn),
+      const response = this.payload.response(
+        input,
+        await target.simFunction.invoke(
+          await this.payload.event(input),
+          target.resource.arn,
+        ),
       );
 
       // Lambda answered the invocation, whatever the handler then returned.

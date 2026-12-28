@@ -47,6 +47,10 @@ export class SimHttpApiMethodRouteKey implements SimHttpApiRouteKey {
     return `${this.method.token} ${this.path.signature}`;
   }
 
+  get resourcePath(): string {
+    return this.path.text;
+  }
+
   /**
    * Match a request of the right method against this route's path.
    *
