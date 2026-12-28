@@ -5361,7 +5361,9 @@ Current documented limitations:
   with no `AutoVerifiedAttributes` records none, and only for a user that has to confirm. One a
   `PreSignUp` handler auto-confirmed is sent nothing, as on real Cognito. An invitation is recorded
   whatever the pool verifies, and both are recorded only where the user has an `email` or a
-  `phone_number` to be reached at.
+  `phone_number` to be reached at. A signed-in user asking for a code with
+  `GetUserAttributeVerificationCode` is sent one whatever the pool verifies. The same goes for a
+  change to an attribute named in `AttributesRequireVerificationBeforeUpdate`.
 - `DesiredDeliveryMediums` is refused. The medium comes from the attribute the message is written
   to. A request naming `SMS` for a user with an email address would be recorded as an email. Real
   Cognito defaults `AdminCreateUser` to `SMS`, and this records an email where the user has an

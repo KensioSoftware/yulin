@@ -818,7 +818,9 @@ resource, here or on real AWS.
   `AdminCreateUser` records an invitation, so `MessageAction: SUPPRESS` records none, and `RESEND`
   and `DesiredDeliveryMediums` are refused.
 - A verification message is recorded only for an attribute the pool verifies automatically, and only
-  where the user has an `email` or a `phone_number` to be reached at.
+  where the user has an `email` or a `phone_number` to be reached at. Two requests record one whatever
+  `AutoVerifiedAttributes` says. They are `GetUserAttributeVerificationCode`, and an update to an
+  attribute that `AttributesRequireVerificationBeforeUpdate` holds until it is verified.
 - An invitation for a user created with no `TemporaryPassword` keeps the `{####}` placeholder: real
   Cognito generates a password there, and this leaves the user with none at all.
 - Confirming a sign-up by following a link is refused, so a `CustomMessage` event carries no
