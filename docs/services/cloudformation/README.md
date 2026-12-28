@@ -4437,8 +4437,8 @@ Three things are still refused outright, and fail the Resource:
   accepts, covered under
   [Deploying a queue from CloudFormation](https://yulinsim.dev/services/sqs/#deploying-a-queue-from-cloudformation "Deploying a queue from CloudFormation").
 
-Properties nothing simulated could tell apart are left off the list. There is no simulated KMS and
-Object bytes are stored as they arrive. An `AWS::S3::Bucket` carrying `BucketEncryption` and `Tags`,
+Properties nothing simulated could tell apart are left off the list. Simulated S3
+stores Object bytes as they arrive. An `AWS::S3::Bucket` carrying `BucketEncryption` and `Tags`,
 as almost every Bucket CDK synthesizes does, therefore records nothing. A report of differences that
 make no difference is one nobody can read.
 

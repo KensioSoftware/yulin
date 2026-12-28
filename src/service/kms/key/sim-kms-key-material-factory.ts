@@ -1,8 +1,10 @@
 import type { SimKmsCiphertextBlob } from "./sim-kms-ciphertext-blob.js";
 import type { SimKmsKeyMaterial } from "./sim-kms-key-material.js";
+import { SimKmsHmacKeyMaterial } from "./sim-kms-hmac-key-material.js";
+import { SimKmsRsaEncryptionKeyMaterial } from "./sim-kms-rsa-encryption-key-material.js";
 import { SimKmsSigningKeyMaterial } from "./sim-kms-signing-key-material.js";
 import { SimKmsSymmetricKeyMaterial } from "./sim-kms-symmetric-key-material.js";
-import type { SimKmsKeySpec } from "./spec/sim-kms-key-spec.js";
+import { SimKmsKeyUsage, type SimKmsKeySpec } from "./spec/sim-kms-key-spec.js";
 
 interface SimKmsMakeKeyMaterialProperties {
   readonly keyArn: string;
@@ -11,9 +13,10 @@ interface SimKmsMakeKeyMaterialProperties {
 }
 
 /**
- * Make the key material a key spec calls for: an AES key or a key pair.
+ * Make the key material a key spec calls for: an AES key, an HMAC secret or a
+ * key pair.
  *
- * Which of the two a spec means is the only thing the key factory would have
+ * Which of them a spec means is the only thing the key factory would have
  * to know about key material, so it lives here instead and the factory stays
  * about assembling a key.
  */
@@ -22,8 +25,16 @@ export function makeSimKmsKeyMaterial(
 ): SimKmsKeyMaterial {
   const { keyArn, keySpec } = properties;
 
-  if (keySpec.isAsymmetric) {
+  if (keySpec.keyUsage === SimKmsKeyUsage.SignVerify) {
     return new SimKmsSigningKeyMaterial({ keyArn, keySpec });
+  }
+
+  if (keySpec.keyUsage === SimKmsKeyUsage.GenerateVerifyMac) {
+    return new SimKmsHmacKeyMaterial({ keyArn, keySpec });
+  }
+
+  if (keySpec.isAsymmetric) {
+    return new SimKmsRsaEncryptionKeyMaterial({ keyArn, keySpec });
   }
 
   return new SimKmsSymmetricKeyMaterial({
