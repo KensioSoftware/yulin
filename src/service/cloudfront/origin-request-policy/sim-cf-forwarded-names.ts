@@ -40,18 +40,17 @@ export function policyForwardsHeader(
  */
 export function behaviorNames(
   behavior: SimCfForwardedCookieBehavior,
-  listed: readonly string[],
-  name: string,
+  isListed: boolean,
 ): boolean {
   switch (behavior) {
     case "all": {
       return true;
     }
     case "whitelist": {
-      return listed.includes(name);
+      return isListed;
     }
     case "allExcept": {
-      return !listed.includes(name);
+      return !isListed;
     }
     case "none": {
       return false;

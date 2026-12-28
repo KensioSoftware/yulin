@@ -12,6 +12,7 @@ import {
   normalizeSimCfListItems,
 } from "./sim-cf-normalize-list.js";
 import { normalizeSimCfMethods } from "./sim-cf-normalize-methods.js";
+import { normalizeSimCfForwardedValues } from "./sim-cf-normalize-forwarded-values.js";
 import { normalizeSimCfOrigin } from "./sim-cf-normalize-origin.js";
 
 type SimCloudFrontBehaviorConfig =
@@ -72,6 +73,7 @@ export class SimCloudFrontDistributionConfigNormalizer {
     return {
       ...cacheBehavior,
       ...normalizeSimCfMethods(cacheBehavior),
+      ...normalizeSimCfForwardedValues(cacheBehavior),
       FunctionAssociations:
         normalizeSimCfList<SimCloudFrontFunctionAssociation>(
           "FunctionAssociations",

@@ -22,7 +22,11 @@ export function simCfDescribedRequest(
   policies: SimCfBehaviorPolicyRegistries,
   viewer: SimCfViewer,
 ): Request {
-  const forwarded = simCfBehaviorForwardedToOrigin(behaviour, policies);
+  const forwarded = simCfBehaviorForwardedToOrigin(
+    behaviour,
+    request.method,
+    policies,
+  );
   const named = Object.entries(
     simCfViewerHeaders(request, behaviour, viewer),
   ).filter(([name]) => forwarded.namesHeader(name));

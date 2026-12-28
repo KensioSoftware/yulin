@@ -237,3 +237,23 @@ export type {
   SimCognitoTokenInput,
   SimCognitoTokenOutput,
 } from "./hosted/hosted-auth.command.js";
+export type {
+  SimCognitoNamedResourceServerInput,
+  SimCognitoResourceServerCommandInput,
+  SimCognitoResourceServerCommandOutput,
+  SimCognitoResourceServerType,
+  SimCreateResourceServerCommand,
+  SimDeleteResourceServerCommand,
+  SimDeleteResourceServerCommandOutput,
+  SimDescribeResourceServerCommand,
+  SimListResourceServersCommand,
+  SimListResourceServersCommandInput,
+  SimListResourceServersCommandOutput,
+  SimUpdateResourceServerCommand,
+} from "./resource-server/resource-server.command.js";
+export type {
+  SimCognitoClientAuthenticationResultType,
+  SimGetClientTokenCommand,
+  SimGetClientTokenCommandInput,
+  SimGetClientTokenCommandOutput,
+} from "./client/client-token.command.js";

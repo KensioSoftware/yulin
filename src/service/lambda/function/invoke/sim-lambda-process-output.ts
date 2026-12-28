@@ -1,9 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { StringDecoder } from "node:string_decoder";
-import { format } from "node:util";
+import { recordSimLambdaConsoleCall } from "./sim-lambda-recorded-console-call.js";
 
 import type { SimLambdaOutput } from "../logging/sim-lambda-output.js";
-import type { SimLambdaOutputSink } from "../logging/sim-lambda-output-sink.js";
+import {
+  type SimLambdaConsoleMethod,
+  simLambdaConsoleMethods,
+  type SimLambdaOutputSink,
+} from "../logging/sim-lambda-output-sink.js";
 
 /**
  * What one invocation of host-scope code prints, and where it goes.
@@ -16,20 +20,6 @@ interface SimLambdaRecordedOutput {
   readonly sink: SimLambdaOutputSink;
   readonly output: SimLambdaOutput;
 }
-
-/**
- * The console methods an invocation's output is taken from.
- *
- * These are the ones that format their arguments the way `console.log` does,
- * so what is recorded is what the host console prints. `console.trace` and
- * `console.dir` decorate their output, and recording a plain format of their
- * arguments would put something in the log group that the handler never
- * printed. Both still reach the host console, and both are recorded when the
- * host console goes on to write them to `process.stdout`.
- */
-const CONSOLE_METHODS = ["log", "info", "debug", "warn", "error"] as const;
-
-type ConsoleMethod = (typeof CONSOLE_METHODS)[number];
 
 type StreamChunk = string | Uint8Array;
 
@@ -44,7 +34,7 @@ export interface SimLambdaProcessStream {
  * The process console, as much of it as recording needs.
  */
 export type SimLambdaProcessConsole = Record<
-  ConsoleMethod,
+  SimLambdaConsoleMethod,
   (...arguments_: readonly unknown[]) => void
 >;
 
@@ -153,7 +143,7 @@ export class SimLambdaProcessOutput {
    * always did.
    */
   private patchConsole(hostConsole: SimLambdaProcessConsole): void {
-    for (const method of CONSOLE_METHODS) {
+    for (const method of simLambdaConsoleMethods) {
       // oxlint-disable-next-line security/detect-object-injection -- one of this module's own fixed method names.
       const hostMethod = hostConsole[method].bind(hostConsole);
 
@@ -161,9 +151,16 @@ export class SimLambdaProcessOutput {
       hostConsole[method] = (...arguments_: readonly unknown[]): void => {
         const recorded = this.storage.getStore();
 
-        recorded?.sink.write(`${format(...arguments_)}\n`);
+        if (
+          recorded === undefined ||
+          !recordSimLambdaConsoleCall(recorded.sink, method, arguments_)
+        ) {
+          hostMethod(...arguments_);
 
-        if (recorded !== undefined && !recorded.output.reachesHost()) {
+          return;
+        }
+
+        if (!recorded.output.reachesHost()) {
           return;
         }
 

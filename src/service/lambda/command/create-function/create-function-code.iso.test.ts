@@ -174,4 +174,39 @@ describe("Lambda CreateFunctionCommand zip code input", () => {
 
     await simAws.backgroundTasksComplete();
   });
+
+  it("refuses a package type its code is not packaged as", async () => {
+    // Given a request stating Image for zipped code, and one stating Zip for
+    // an image.
+    const simAws = new SimAws();
+    const refusal = async (
+      PackageType: "Image" | "Zip",
+      Code: { ZipFile: Uint8Array } | { ImageUri: string },
+    ): Promise<Error> =>
+      await assertThrowsErrorAsync(async () =>
+        simAws.lambda().createFunction(
+          new CreateFunctionCommand({
+            FunctionName: "packaged",
+            Role: "arn:aws:iam::111111111111:role/PackagedRole",
+            Handler: "index.handler",
+            PackageType,
+            Code,
+          }),
+        ),
+      );
+
+    // When each is made.
+    const zipped = await refusal("Image", {
+      ZipFile: makeLambdaCodeZip("exports.handler = () => null;"),
+    });
+    const image = await refusal("Zip", {
+      ImageUri: "111111111111.dkr.ecr.eu-west-2.amazonaws.com/orders:1",
+    });
+
+    // Then both are refused.
+    assertIdentical(zipped.name, "InvalidParameterValueException");
+    assertStringIncludes(zipped.message, "Please provide ImageUri");
+    assertIdentical(image.name, "InvalidParameterValueException");
+    assertStringIncludes(image.message, "don't provide ImageUri");
+  });
 });

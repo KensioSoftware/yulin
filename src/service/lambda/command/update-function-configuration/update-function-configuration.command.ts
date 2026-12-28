@@ -6,6 +6,7 @@ import type { SimResponseMetadata } from "../../../aws/metadata/response-metadat
 import type { SimLambdaDeadLetterConfigInput } from "../../function/event-invoke/lambda-dead-letter-target.js";
 import type { SimLambdaFunctionConfiguration } from "../../function/sim-lambda-function-configuration.js";
 import type { SimLambdaFunctionEnvironment } from "../create-function/create-function.command.js";
+import type { SimLambdaFunctionSettingsInput } from "../../function/settings/sim-lambda-function-settings.js";
 
 /**
  * Minimal structural sim Lambda UpdateFunctionConfiguration command.
@@ -21,12 +22,11 @@ export interface SimUpdateFunctionConfigurationCommand {
  * value the function has, and `Environment` replaces the whole variable map
  * rather than merging into it, as on real AWS.
  *
- * `RevisionId` changes only a function still at that revision. Real Lambda
- * also takes `Layers`, `VpcConfig`, `TracingConfig`, `KMSKeyArn`,
- * `EphemeralStorage`, `SnapStart` and `LoggingConfig`. None of those are
- * simulated, so all of them are left out rather than accepted and ignored.
+ * `RevisionId` changes only a function still at that revision. The settings
+ * simulated Lambda has no behaviour for, such as `Layers` and `VpcConfig`, are
+ * refused by name.
  */
-export interface SimUpdateFunctionConfigurationCommandInput {
+export interface SimUpdateFunctionConfigurationCommandInput extends SimLambdaFunctionSettingsInput {
   readonly FunctionName?: string | undefined;
   readonly Role?: string | undefined;
   readonly Handler?: string | undefined;

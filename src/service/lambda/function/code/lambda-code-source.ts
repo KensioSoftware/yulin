@@ -1,6 +1,10 @@
 import { assertDefined } from "../../../../util/type-guard/defined.js";
 import { SimLambdaInvalidParameterValueException } from "../../error/sim-lambda.error.js";
 import type { SimLambdaHandlerSource } from "./sim-lambda-handler-module.js";
+import {
+  lambdaS3LocationSource,
+  namesLambdaS3Location,
+} from "./lambda-s3-location-source.js";
 import { LambdaZipFileStowaway } from "./lambda-zip-file-input.js";
 
 /**
@@ -40,6 +44,7 @@ export interface SimLambdaS3LocationSource {
   readonly kind: "s3-location";
   readonly bucketName: string;
   readonly objectKey: string;
+  readonly objectVersion?: string | undefined;
 }
 
 /**
@@ -87,8 +92,7 @@ const createFunctionCodeNaming: SimLambdaCodeInputNaming = {
  * Validate function code input into a sim Lambda code source.
  *
  * Exactly one of ZipFile, an S3 object location or a container image URI must
- * be given, as on real AWS. S3ObjectVersion is accepted but ignored, as sim S3
- * does not simulate object versioning yet.
+ * be given, as on real AWS.
  */
 export function requireLambdaCodeSource(
   code: SimLambdaCodeInput | undefined,
@@ -102,8 +106,8 @@ export function requireLambdaCodeSource(
   if (code.ZipFile !== undefined) {
     return zipFileSource(code.ZipFile, code, naming);
   }
-  if (code.S3Bucket !== undefined || code.S3Key !== undefined) {
-    return s3LocationSource(code, naming);
+  if (namesLambdaS3Location(code)) {
+    return lambdaS3LocationSource(code, naming);
   }
   throw new SimLambdaInvalidParameterValueException(
     `${naming.path} requires either ZipFile bytes, an ` +
@@ -120,11 +124,7 @@ function containerImageSource(
   code: SimLambdaCodeInput,
   naming: SimLambdaCodeInputNaming,
 ): SimLambdaContainerImageSource {
-  if (
-    code.ZipFile !== undefined ||
-    code.S3Bucket !== undefined ||
-    code.S3Key !== undefined
-  ) {
+  if (code.ZipFile !== undefined || namesLambdaS3Location(code)) {
     throw new SimLambdaInvalidParameterValueException(
       "Please do not provide ZipFile bytes or an S3 object location when " +
         `using ${naming.memberPrefix}ImageUri`,
@@ -139,7 +139,7 @@ function zipFileSource(
   code: SimLambdaCodeInput,
   naming: SimLambdaCodeInputNaming,
 ): SimLambdaCodeSource {
-  if (code.S3Bucket !== undefined || code.S3Key !== undefined) {
+  if (namesLambdaS3Location(code)) {
     throw new SimLambdaInvalidParameterValueException(
       "Please do not provide an S3 object location when using " +
         `${naming.memberPrefix}ZipFile`,
@@ -152,17 +152,4 @@ function zipFileSource(
     };
   }
   return { kind: "zip-bytes", zipBytes: zipFile };
-}
-
-function s3LocationSource(
-  code: SimLambdaCodeInput,
-  naming: SimLambdaCodeInputNaming,
-): SimLambdaS3LocationSource {
-  assertDefined(code.S3Bucket, `${naming.path}.S3Bucket required with S3Key`);
-  assertDefined(code.S3Key, `${naming.path}.S3Key required with S3Bucket`);
-  return {
-    kind: "s3-location",
-    bucketName: code.S3Bucket,
-    objectKey: code.S3Key,
-  };
 }

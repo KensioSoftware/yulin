@@ -1,4 +1,6 @@
 import { simHttpApiOpenApiRoot } from "./sim-http-api-openapi-body.js";
+import type { SimHttpApiCorsConfiguration } from "../api/cors/sim-http-api-cors.type.js";
+import { simHttpApiOpenApiCors } from "./sim-http-api-openapi-cors.js";
 import type { SimHttpApiOpenApiObject } from "./sim-http-api-openapi-object.js";
 import { SimHttpApiOpenApiPaths } from "./sim-http-api-openapi-paths.js";
 import { SimHttpApiOpenApiValue } from "./sim-http-api-openapi-value.js";
@@ -30,7 +32,6 @@ const refusedRootMembers: readonly (readonly [string, string])[] = [
     "a security requirement applying to every operation is not simulated. " +
       "Declare the requirement on each operation instead.",
   ],
-  ["x-amazon-apigateway-cors", "CORS request handling is not simulated"],
 ];
 
 /**
@@ -62,6 +63,13 @@ export class SimHttpApiOpenApiDocument {
    */
   title(): string {
     return this.root.member("info").object().member("title").requiredString();
+  }
+
+  /**
+   * The CORS configuration the imported API takes, if the document has one.
+   */
+  cors(): SimHttpApiCorsConfiguration | undefined {
+    return simHttpApiOpenApiCors(this.root.member("x-amazon-apigateway-cors"));
   }
 
   /**
