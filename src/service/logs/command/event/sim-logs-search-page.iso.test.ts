@@ -124,6 +124,30 @@ describe("SimLogsSearchPage", () => {
     assertStringIncludes(error.message, "2024-01-01");
   });
 
+  it("takes newest first without a start time when a token has the order", async () => {
+    // Given the first page of an oldest-first search with no startTime.
+    const logGroupName = `/orders/${faker.string.uuid()}`;
+    const logs = await logsWithThree(logGroupName, Date.now());
+    const started = await logs.filterLogEvents(
+      new FilterLogEventsCommand({ logGroupName, limit: 2 }),
+    );
+
+    // When the next page asks for the newest first.
+    const continued = await logs.filterLogEvents(
+      new FilterLogEventsCommand({
+        logGroupName,
+        startFromHead: false,
+        nextToken: started.nextToken,
+      }),
+    );
+
+    // Then the search carries on oldest first.
+    assertArrayEquals(
+      continued.events?.map((event) => event.message),
+      ["three"],
+    );
+  });
+
   it("refuses more than 100 stream names", async () => {
     // Given a log group.
     const logGroupName = `/orders/${faker.string.uuid()}`;

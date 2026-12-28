@@ -78,14 +78,20 @@ function eventsAfter(
 function isNewestFirst(input: SimFilterLogEventsCommandInput): boolean {
   const { nextToken, startFromHead, startTime = 0 } = input;
 
-  if (startFromHead === false && startTime < earliestNewestFirstStart) {
+  if (nextToken !== undefined) {
+    return nextToken.startsWith(newestFirstPrefix);
+  }
+
+  if (startFromHead !== false) {
+    return false;
+  }
+
+  if (startTime < earliestNewestFirstStart) {
     throw new SimLogsInvalidParameterException(
       "startFromHead can only be false when startTime is on or after " +
         "2024-01-01T00:00:00Z.",
     );
   }
 
-  return nextToken === undefined
-    ? startFromHead === false
-    : nextToken.startsWith(newestFirstPrefix);
+  return true;
 }
