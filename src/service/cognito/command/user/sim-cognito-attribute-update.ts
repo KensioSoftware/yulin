@@ -38,8 +38,6 @@ export class SimCognitoAttributeUpdate {
   ): Promise<readonly SimCognitoMessageDelivery[]> {
     const { pool, user } = scope;
 
-    new SimCognitoSignInValueCheck(pool).requireFreeFor(user, requested);
-
     const changes = simCognitoVerifiableAttributeNames.map(
       (name) => new SimCognitoContactChange({ name, pool, user, requested }),
     );
@@ -47,25 +45,38 @@ export class SimCognitoAttributeUpdate {
       changes.filter((change) => change.isHeld).map((change) => change.name),
     );
 
+    const settled = changes.flatMap((change) => change.settled());
+
+    // A held value settled by this request is one it does not name itself, and
+    // another user can have taken it since.
+    new SimCognitoSignInValueCheck(pool).requireFreeFor(user, [
+      ...requested,
+      ...settled,
+    ]);
     user.requireWritable(requested);
     user.updateAttributes([
       ...requested.filter(
         ({ Name: name }) => name === undefined || !held.has(name),
       ),
-      ...changes.flatMap((change) => change.settled()),
+      ...settled,
     ]);
 
+    // Every superseded code is forgotten before the first message is awaited.
+    // A code for the old phone number would otherwise verify the new one while
+    // the email was being sent.
+    const toVerify = changes.map((change) => ({
+      name: change.name,
+      value: change.toVerify(),
+    }));
     const deliveries: SimCognitoMessageDelivery[] = [];
 
-    for (const change of changes) {
-      const value = change.toVerify();
-
+    for (const { name, value } of toVerify) {
       if (value !== undefined) {
         // One message at a time, in the order the attributes are listed in.
         deliveries.push(
           // oxlint-disable-next-line no-await-in-loop -- keeps message order
           await this.codes.send(scope, {
-            name: change.name,
+            name,
             value,
             occasion: "UpdateUserAttribute",
           }),

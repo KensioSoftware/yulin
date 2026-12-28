@@ -5502,6 +5502,9 @@ Current documented limitations:
   one of its own users. Real Cognito reports the same two. A browser signed in from the managed
   login session it was already holding reports the local source whichever way that session started,
   because the session records nothing about the method that began it.
+- A `CustomMessage` handler that throws during an attribute update fails the request, and the changed
+  address stays written and unverified. `GetUserAttributeVerificationCode` sends another code. What
+  real Cognito leaves behind there was not checked against a live account.
 - A `PostConfirmation` or `PostAuthentication` handler that throws fails the request, and what it
   ran after stands. A confirmed user stays confirmed and the tokens a pool issued stay issued, as
   they do on real Cognito.

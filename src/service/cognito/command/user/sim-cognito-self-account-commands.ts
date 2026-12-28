@@ -4,6 +4,7 @@ import {
 } from "../../error/sim-cognito.error.js";
 import {
   requireSimCognitoEnabled,
+  requireSimCognitoPasswordInDate,
   requireSimCognitoPasswordSet,
 } from "../../user-pool/auth/sim-cognito-sign-in.js";
 import { SimCognitoPasswordCheck } from "../../user-pool/sim-cognito-password-check.js";
@@ -62,6 +63,8 @@ export class SimCognitoSelfAccountCommands {
           "Incorrect username or password.",
         );
       }
+
+      requireSimCognitoPasswordInDate(pool, user);
     }
 
     const password = new SimCognitoPasswordCheck(

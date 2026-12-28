@@ -1,6 +1,7 @@
 import {
   AdminGetUserCommand,
   AdminResetUserPasswordCommand,
+  AdminSetUserPasswordCommand,
   ChangePasswordCommand,
   DeleteUserCommand,
   GetUserCommand,
@@ -27,6 +28,7 @@ import {
   SimCognitoNotAuthorizedException,
   SimCognitoUserNotFoundException,
 } from "../../error/sim-cognito.error.js";
+import type { SimInitiateAuthCommandOutput } from "../auth/auth.command.js";
 
 const chosenPassword = "Ev3nBetter!";
 
@@ -45,17 +47,24 @@ describe("sim Cognito self-service account", () => {
     );
   }
 
-  async function signIn(
+  async function authenticate(
     signedIn: SimCognitoSignedInSetUp,
     password: string,
-  ): Promise<string | undefined> {
-    const answer = await signedIn.cognito.initiateAuth(
+  ): Promise<SimInitiateAuthCommandOutput> {
+    return await signedIn.cognito.initiateAuth(
       new InitiateAuthCommand({
         ClientId: signedIn.clientId,
         AuthFlow: "USER_PASSWORD_AUTH",
         AuthParameters: { USERNAME: simCognitoUsername, PASSWORD: password },
       }),
     );
+  }
+
+  async function signIn(
+    signedIn: SimCognitoSignedInSetUp,
+    password: string,
+  ): Promise<string | undefined> {
+    const answer = await authenticate(signedIn, password);
 
     return answer.AuthenticationResult?.AccessToken;
   }
@@ -139,6 +148,54 @@ describe("sim Cognito self-service account", () => {
 
     // Then it is told to finish the reset.
     assertIdentical(error.name, "PasswordResetRequiredException");
+  });
+
+  it("refuses a change backed by an expired temporary password", async () => {
+    // Given a signed-in user an administrator then gave a temporary password.
+    const signedIn = await simCognitoSignedIn({
+      explicitAuthFlows: [
+        "ALLOW_USER_PASSWORD_AUTH",
+        "ALLOW_REFRESH_TOKEN_AUTH",
+      ],
+    });
+    const { AuthenticationResult: session } = await authenticate(
+      signedIn,
+      simCognitoPassword,
+    );
+    const temporary = "Temp0rary!";
+
+    assertNonNullable(session?.RefreshToken);
+    await signedIn.cognito.adminSetUserPassword(
+      new AdminSetUserPasswordCommand({
+        UserPoolId: signedIn.userPoolId,
+        Username: simCognitoUsername,
+        Password: temporary,
+        Permanent: false,
+      }),
+    );
+
+    // When the password has expired, and the user renews its session and
+    // changes it.
+    await signedIn.simAws.clock().advanceBy({ hours: 24 * 7 });
+
+    const renewed = await signedIn.cognito.initiateAuth(
+      new InitiateAuthCommand({
+        ClientId: signedIn.clientId,
+        AuthFlow: "REFRESH_TOKEN_AUTH",
+        AuthParameters: { REFRESH_TOKEN: session.RefreshToken },
+      }),
+    );
+    const accessToken = renewed.AuthenticationResult?.AccessToken;
+
+    assertNonNullable(accessToken);
+
+    const error = await assertThrowsErrorAsync(async () => {
+      await changePassword({ ...signedIn, accessToken }, temporary);
+    });
+
+    // Then the change is refused as a sign-in would be.
+    assertInstanceOf(error, SimCognitoNotAuthorizedException);
+    assertStringIncludes(error.message, "Temporary password has expired");
   });
 
   it("deletes the signed-in user", async () => {

@@ -7,11 +7,17 @@ import { faker } from "@faker-js/faker";
 import {
   assertArrayLength,
   assertIdentical,
+  assertNonNullable,
   assertStringIncludes,
+  assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import {
+  simCognitoAliasPool,
+  simCognitoAliasUser,
+} from "../../../../../test/cognito/sign-in-alias-fixture.js";
 import {
   simCognitoAttribute,
   simCognitoSignedIn,
@@ -22,6 +28,7 @@ import {
   makeTriggerPool,
   makeTriggerUser,
   triggerFunctionArn,
+  type SimCognitoTriggerPool,
 } from "../../../../../test/cognito/trigger-fixture.js";
 import { recordingTriggerHandler } from "../../../../../test/cognito/trigger-handler-fixture.js";
 
@@ -29,11 +36,12 @@ describe("sim Cognito admin attribute updates", () => {
   async function update(
     pool: Pick<SimCognitoSignedInSetUp, "cognito" | "userPoolId">,
     attributes: AttributeType[],
+    username: string = simCognitoUsername,
   ): Promise<void> {
     await pool.cognito.adminUpdateUserAttributes(
       new AdminUpdateUserAttributesCommand({
         UserPoolId: pool.userPoolId,
-        Username: simCognitoUsername,
+        Username: username,
         UserAttributes: attributes,
         ClientMetadata: { source: "back-office" },
       }),
@@ -89,6 +97,67 @@ describe("sim Cognito admin attribute updates", () => {
     // Then the new email takes over.
     assertIdentical(await simCognitoAttribute(pool, "email"), email);
     assertIdentical(await simCognitoAttribute(pool, "email_verified"), "true");
+  });
+
+  it("refuses settling a held email another user has since taken", async () => {
+    // Given a user holding a new email back, in a pool signed into by email.
+    const pool = await simCognitoAliasPool({
+      pool: {
+        AutoVerifiedAttributes: ["email"],
+        UserAttributeUpdateSettings: {
+          AttributesRequireVerificationBeforeUpdate: ["email"],
+        },
+      },
+    });
+    const username = await simCognitoAliasUser(pool);
+    const contested = faker.internet.email();
+
+    await update(pool, [{ Name: "email", Value: contested }], username);
+
+    // When an administrator declares it verified after another user signs up
+    // with that address.
+    await simCognitoAliasUser(pool, contested);
+
+    const error = await assertThrowsErrorAsync(async () => {
+      await update(pool, [{ Name: "email_verified", Value: "true" }], username);
+    });
+
+    // Then it is refused as an address already in use.
+    assertIdentical(error.name, "AliasExistsException");
+  });
+
+  it("retires every superseded code before sending the first message", async () => {
+    // Given a pool verifying both addresses, whose CustomMessage trigger reads
+    // the phone number's code while a message is going out.
+    const seen: (string | undefined)[] = [];
+    const pool: SimCognitoTriggerPool = await makeTriggerPool({
+      triggers: { CustomMessage: triggerFunctionArn },
+      handler: (event: unknown) => {
+        seen.push(
+          pool.cognito
+            .userPool(pool.userPoolId)
+            .attributeVerificationCode(simCognitoUsername, "phone_number"),
+        );
+
+        return event;
+      },
+      autoVerifiedAttributes: ["email", "phone_number"],
+    });
+
+    await makeTriggerUser(pool);
+    await update(pool, [{ Name: "phone_number", Value: "+15555550100" }]);
+
+    // When an update changes both addresses.
+    await update(pool, [
+      { Name: "email", Value: faker.internet.email() },
+      { Name: "phone_number", Value: "+15555550101" },
+    ]);
+
+    // Then the old phone number's code was gone before the email was sent.
+    const [emailSend, phoneSend] = seen.slice(-2);
+
+    assertUndefined(emailSend);
+    assertNonNullable(phoneSend);
   });
 
   it("passes its metadata to the CustomMessage trigger", async () => {

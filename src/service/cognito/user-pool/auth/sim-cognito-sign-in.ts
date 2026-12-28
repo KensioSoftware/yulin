@@ -119,6 +119,16 @@ export function requireSimCognitoSignIn(
     );
   }
 
+  requireSimCognitoPasswordInDate(pool, user);
+}
+
+/**
+ * Refuse a temporary password the pool's policy has let expire.
+ */
+export function requireSimCognitoPasswordInDate(
+  pool: SimCognitoUserPool,
+  user: SimCognitoUser,
+): void {
   if (
     user.status.mustChangePassword &&
     user.hasPasswordOlderThan(
