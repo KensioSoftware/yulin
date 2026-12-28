@@ -69,7 +69,7 @@ export class SimCfnHttpApiAuthorizerProperties {
    * authorizer requires is refused by CreateAuthorizer with the reason it
    * refuses it. That covers a JWT authorizer carrying a `REQUEST` property, a
    * `REQUEST` authorizer carrying a `JwtConfiguration`, and an
-   * `AuthorizerPayloadFormatVersion` of `1.0`.
+   * `AuthorizerPayloadFormatVersion` AWS does not have.
    */
   createAuthorizerInput(): SimCreateAuthorizerCommandInput {
     return {

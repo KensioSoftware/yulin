@@ -106,8 +106,8 @@ function samHttpApiEventApiLogicalId(
 /**
  * The AWS::ApiGatewayV2::Integration the route sends its requests through.
  *
- * SAM integrates an `HttpApi` event as a payload format 2.0 proxy. That is the
- * shape the function is handed the request in.
+ * SAM integrates an `HttpApi` event as a payload format 2.0 proxy unless the
+ * event states another version.
  */
 function integrationResource(
   event: SamFunctionEvent,
@@ -120,7 +120,7 @@ function integrationResource(
       ApiId: apiId,
       IntegrationType: "AWS_PROXY",
       IntegrationUri: { "Fn::GetAtt": [event.functionLogicalId, "Arn"] },
-      PayloadFormatVersion: "2.0",
+      PayloadFormatVersion: event.properties["PayloadFormatVersion"] ?? "2.0",
     },
   };
 }

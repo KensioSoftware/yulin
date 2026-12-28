@@ -281,6 +281,29 @@ describe("Writing a sim HTTP API stage's access log", () => {
     expect(await accessLogLines(simAws)).toStrictEqual(["200 0"]);
   });
 
+  it("reports Lambda's status for a result the endpoint cannot read", async () => {
+    // Given a payload 1.0 handler that returns no status code
+    const simAws = new SimAws();
+    const api = await simHttpApiLambdaProxyFactory.make(
+      {
+        payloadFormatVersion: "1.0",
+        handler: (): object => ({ ok: true }),
+        accessLogSettings: {
+          DestinationArn: destinationArn(simAws),
+          Format: "$context.status $context.integrationStatus",
+        },
+      },
+      simAws,
+    );
+
+    // When a request is served
+    await new SimAwsHttp({ simAws }).fetch(localUrl(api.apiEndpoint));
+
+    // Then the client had a 500, and Lambda had answered the invocation
+    const [line] = await accessLogLines(simAws);
+    assertIdentical(line, "500 200");
+  });
+
   it("writes nothing for a stage that was given no access log settings", async () => {
     // Given a stage with no access log
     const simAws = new SimAws();

@@ -23,9 +23,8 @@ const restOnly =
  *
  * The values are handed to CreateAuthorizer as the document wrote them, so what
  * a Lambda `REQUEST` authorizer requires is stated where an SDK caller and a
- * template already meet it. That covers the function URI, and an
- * `authorizerPayloadFormatVersion` of `1.0`, which builds a different event and
- * is refused across this simulation.
+ * template already meet it. That covers the function URI and the
+ * `authorizerPayloadFormatVersion`.
  */
 export class SimHttpApiOpenApiRequestAuthorizerScheme {
   private readonly authorizer: SimHttpApiOpenApiObject;

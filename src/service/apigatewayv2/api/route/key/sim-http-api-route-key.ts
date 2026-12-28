@@ -19,6 +19,11 @@ export interface SimHttpApiRouteKey {
    * route and the second is a conflict.
    */
   readonly signature: string;
+  /**
+   * What payload format 1.0 calls this route's resource. It is the path
+   * template of a route that has one, and `$default` for the catch-all.
+   */
+  readonly resourcePath: string;
   /** How specific this route is, for choosing between matching routes. */
   readonly rank: SimHttpApiRouteRank;
   /**

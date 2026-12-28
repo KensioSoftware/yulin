@@ -2,6 +2,7 @@ import { simApiGatewayServicePrincipal } from "../../apigateway/sim-api-gateway-
 import type { SimAws } from "../../aws/sim-aws.js";
 import { makeLambdaZipFileInput } from "../../lambda/function/code/lambda-zip-file-input.js";
 import type { SimCreateRouteCommandInput } from "../command/route/route.command.js";
+import type { SimHttpApiPayloadFormatVersion } from "./integration/sim-http-api-integration.js";
 import type { SimHttpApiAuthorizerEvent } from "../serve/auth/sim-http-api-authorizer-event.js";
 
 /**
@@ -11,6 +12,8 @@ export interface SimHttpApiProxyRequestAuthorizer {
   /** The function code the authorizer invokes. */
   readonly handler: (event: SimHttpApiAuthorizerEvent) => unknown;
   readonly functionName: string;
+  /** The format the function is sent its event in, which is `2.0` unless said. */
+  readonly payloadFormatVersion?: SimHttpApiPayloadFormatVersion | undefined;
   readonly identitySource: readonly string[];
   readonly enableSimpleResponses: boolean;
   /** How long a decision is held for, with zero meaning none. */
@@ -65,7 +68,7 @@ export async function simHttpApiProxyRequestAuthorizer(
       Name: "request-authorizer",
       AuthorizerType: "REQUEST",
       AuthorizerUri: authorizer.uri ?? functionArn,
-      AuthorizerPayloadFormatVersion: "2.0",
+      AuthorizerPayloadFormatVersion: authorizer.payloadFormatVersion ?? "2.0",
       EnableSimpleResponses: authorizer.enableSimpleResponses,
       AuthorizerResultTtlInSeconds: authorizer.resultTtlSeconds,
       IdentitySource: [...authorizer.identitySource],

@@ -113,6 +113,13 @@ export {
   SimApiGatewayV2Error,
   SimApiGatewayV2NotFound,
 } from "./error/sim-api-gateway-v2.error.js";
+export type { SimHttpApiPayload1AuthorizerEvent } from "./serve/auth/sim-http-api-payload-1-authorizer-event.js";
+export type {
+  SimHttpApiPayload1Authorizer,
+  SimHttpApiPayload1Event,
+  SimHttpApiPayload1Identity,
+  SimHttpApiPayload1RequestContext,
+} from "./serve/payload-1/sim-http-api-payload-1-event.type.js";
 export type { SimHttpApiAuthorizerEvent } from "./serve/auth/sim-http-api-authorizer-event.js";
 export { httpApiProxyEventFactory } from "./factory/http-api-proxy-event.factory.js";
 export type {
