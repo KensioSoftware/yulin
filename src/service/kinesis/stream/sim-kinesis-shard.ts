@@ -1,5 +1,6 @@
 import type { SimKinesisHashKeyRange } from "./sim-kinesis-hash-key.js";
-import type { SimKinesisRecord } from "./sim-kinesis-record.js";
+import type { SimKinesisPut } from "./sim-kinesis-put.js";
+import { SimKinesisRecord } from "./sim-kinesis-record.js";
 
 /**
  * How many digits Kinesis pads a shard identifier's ordinal to.
@@ -16,22 +17,39 @@ export function simKinesisShardId(ordinal: number): string {
   return `shardId-${ordinal.toString().padStart(shardOrdinalDigits, "0")}`;
 }
 
+/**
+ * What closing a shard leaves behind.
+ */
+interface SimKinesisShardClosure {
+  readonly endingSequenceNumber: string;
+  readonly at: Date;
+}
+
 interface SimKinesisShardProperties {
   readonly ordinal: number;
   readonly hashKeyRange: SimKinesisHashKeyRange;
   readonly startingSequenceNumber: string;
+  readonly openedAt: Date;
+  readonly parentShardIds: readonly string[];
 }
 
 /**
  * One shard of one stream, and the records put onto it.
  *
  * A shard owns a slice of the hash key space, and it takes the records whose
- * partition keys hash into that slice. Nothing here splits or merges: a shard
- * is opened when the stream is created and stays open for the life of it.
+ * partition keys hash into that slice. Resharding closes it. A closed shard
+ * takes no more records and keeps the ones it has until retention drops them.
  */
 export class SimKinesisShard {
   public readonly shardId: string;
   public readonly hashKeyRange: SimKinesisHashKeyRange;
+  public readonly openedAt: Date;
+
+  /**
+   * The shards this one was split or merged from. A split gives one parent and
+   * a merge gives two, with the shard named by `ShardToMerge` first.
+   */
+  public readonly parentShardIds: readonly string[];
 
   /**
    * The sequence number this shard opened at.
@@ -44,11 +62,14 @@ export class SimKinesisShard {
   public readonly startingSequenceNumber: string;
 
   private readonly written: SimKinesisRecord[] = [];
+  private closure: SimKinesisShardClosure | undefined;
 
   constructor(properties: SimKinesisShardProperties) {
     this.shardId = simKinesisShardId(properties.ordinal);
     this.hashKeyRange = properties.hashKeyRange;
     this.startingSequenceNumber = properties.startingSequenceNumber;
+    this.openedAt = properties.openedAt;
+    this.parentShardIds = properties.parentShardIds;
   }
 
   /**
@@ -66,19 +87,54 @@ export class SimKinesisShard {
   }
 
   /**
-   * Whether a hash key falls in this shard's slice of the space.
+   * Whether this shard still takes records.
    */
-  covers(hashKey: bigint): boolean {
+  get isOpen(): boolean {
+    return this.closure === undefined;
+  }
+
+  /**
+   * The sequence number this shard closed at.
+   */
+  get endingSequenceNumber(): string | undefined {
+    return this.closure?.endingSequenceNumber;
+  }
+
+  /**
+   * Whether this shard is open and a hash key falls in its slice of the space.
+   */
+  takes(hashKey: bigint): boolean {
     const { startingHashKey, endingHashKey } = this.hashKeyRange;
 
-    return hashKey >= startingHashKey && hashKey <= endingHashKey;
+    return (
+      this.isOpen && hashKey >= startingHashKey && hashKey <= endingHashKey
+    );
+  }
+
+  /**
+   * Whether this shard was still open at an instant, or closed after it.
+   */
+  outlived(instant: Date): boolean {
+    return (
+      this.closure === undefined ||
+      this.closure.at.getTime() >= instant.getTime()
+    );
   }
 
   /**
    * Put a record onto this shard.
    */
-  append(record: SimKinesisRecord): void {
-    this.written.push(record);
+  append(record: SimKinesisPut, sequenceNumber: string): void {
+    this.written.push(
+      new SimKinesisRecord({ ...record, sequenceNumber, arrivedAt: record.at }),
+    );
+  }
+
+  /**
+   * Take no more records.
+   */
+  close(endingSequenceNumber: string, at: Date): void {
+    this.closure = { endingSequenceNumber, at };
   }
 
   /**

@@ -32,12 +32,22 @@ function requiredName(name: string | undefined): string {
 
 /**
  * The ARN of the stream a request names, whichever way it named it.
+ *
+ * A StreamARN that is no stream ARN is refused before IAM sees it. A bare
+ * stream name there would otherwise find the stream, and get past a policy
+ * denying the ARN of that stream.
  */
 export function simKinesisRefArn(
   ref: SimKinesisStreamRef,
   scope: SimAwsAccountRegionScope,
 ): string {
   if (ref.StreamARN !== undefined && ref.StreamARN !== "") {
+    if (parseSimKinesisStreamArn(ref.StreamARN) === undefined) {
+      throw new SimKinesisInvalidArgumentException(
+        `'${ref.StreamARN}' is not the ARN of a stream`,
+      );
+    }
+
     return ref.StreamARN;
   }
 

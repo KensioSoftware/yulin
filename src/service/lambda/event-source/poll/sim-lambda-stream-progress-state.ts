@@ -13,7 +13,14 @@ import type {
 } from "../../../../util/background/background.js";
 import type { SimLambdaEventSourceMapping } from "../sim-lambda-event-source-mapping.js";
 import type { SimLambdaEventSourceStreamProgressBatch } from "../stream/sim-lambda-event-source-streams.js";
+import type { SimLambdaEventSourceStart } from "../sim-lambda-event-source-starting-position.js";
+
 export interface SimLambdaStreamProgressProperties {
+  /**
+   * Where to start reading, when that is somewhere other than the mapping's
+   * own starting position.
+   */
+  readonly start?: SimLambdaEventSourceStart | undefined;
   readonly mapping: SimLambdaEventSourceMapping;
   readonly background: BackgroundScheduler;
   readonly poll: BackgroundTask;
@@ -37,7 +44,8 @@ export class SimLambdaStreamProgressState {
     // A stream mapping is refused at creation unless it names a starting
     // position, so one that has got this far without one is the simulator
     // having gone wrong rather than a request having been wrong.
-    const { start, streamRetryLimits } = mapping;
+    const { start = mapping.start } = properties;
+    const { streamRetryLimits } = mapping;
     assertDefined(start, "stream mapping start position");
     assertDefined(streamRetryLimits, "stream mapping retry limits");
 

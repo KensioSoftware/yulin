@@ -1,6 +1,13 @@
+import {
+  type SimKinesisDescribedShard,
+  simKinesisStartingShards,
+} from "../../../../kinesis/consumer/sim-kinesis-starting-shards.js";
 import { SimLambdaError } from "../../../error/sim-lambda.error.js";
-import type { SimLambdaEventSourceStreamRequest } from "../sim-lambda-event-source-streams.js";
-import type { SimLambdaKinesisStreamCommands } from "./sim-lambda-kinesis-stream-service.js";
+import type {
+  SimLambdaKinesisShardDescription,
+  SimLambdaKinesisStreamCommands,
+} from "./sim-lambda-kinesis-stream-service.js";
+import type { SimLambdaKinesisShardsRequest } from "./sim-lambda-kinesis-streams.js";
 
 /**
  * How many shards one DescribeStream page asks for.
@@ -25,13 +32,13 @@ export class SimKinesisEventSourceShards {
   }
 
   /**
-   * Every shard of a stream, in the order the stream reports them.
+   * The shards a mapping starts on, in the order the stream reports them.
    */
   async shardIds(
-    request: SimLambdaEventSourceStreamRequest,
+    request: SimLambdaKinesisShardsRequest,
   ): Promise<readonly string[]> {
     const { streamArn, caller } = request;
-    const shardIds: string[] = [];
+    const shards: SimKinesisDescribedShard[] = [];
     let after: string | undefined;
 
     do {
@@ -48,31 +55,31 @@ export class SimKinesisEventSourceShards {
       );
       const page = described.StreamDescription;
 
-      shardIds.push(...namedShardsOf(page.Shards, streamArn));
-      after = page.HasMoreShards === true ? shardIds.at(-1) : undefined;
+      shards.push(...namedShardsOf(page.Shards, streamArn));
+      after = page.HasMoreShards === true ? shards.at(-1)?.ShardId : undefined;
     } while (after !== undefined);
 
-    if (shardIds.length === 0) {
+    if (shards.length === 0) {
       throw new SimLambdaError(
         `Stream ${streamArn} reports no shards to poll records from`,
       );
     }
 
-    return shardIds;
+    return simKinesisStartingShards(shards, request.startingPosition);
   }
 }
 
 /**
- * The identifiers a page of shards carries.
+ * The shards a page carries, each with the identifier it is read by.
  *
  * A shard with no identifier is one nothing can ask for a place on, so it is
  * refused here rather than skipped: a mapping quietly reading fewer shards than
  * the stream has would drop records with nothing to point at.
  */
 function namedShardsOf(
-  shards: readonly { readonly ShardId?: string | undefined }[] | undefined,
+  shards: readonly SimLambdaKinesisShardDescription[] | undefined,
   streamArn: string,
-): readonly string[] {
+): readonly SimKinesisDescribedShard[] {
   return (shards ?? []).map((shard) => {
     const { ShardId } = shard;
 
@@ -83,6 +90,6 @@ function namedShardsOf(
       );
     }
 
-    return ShardId;
+    return { ...shard, ShardId };
   });
 }

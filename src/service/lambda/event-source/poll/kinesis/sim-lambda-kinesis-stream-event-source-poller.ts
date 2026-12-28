@@ -18,8 +18,8 @@ interface SimLambdaKinesisStreamEventSourcePollerProperties {
 /**
  * Polls one event source mapping's Kinesis stream and invokes its function.
  *
- * A Kinesis stream has as many shards as it was created with, and real Lambda
- * reads every one of them with a processor of its own. This owns one shard
+ * A Kinesis stream has any number of shards, and real Lambda reads every one of
+ * them with a processor of its own. This owns one shard
  * poller per shard and does nothing itself but pass the wake-ups on. Everything
  * that makes a stream mapping what it is, the checkpoint, the backoff and the
  * one-poll-at-a-time turn, belongs to a shard rather than to the stream.

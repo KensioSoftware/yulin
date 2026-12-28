@@ -1,3 +1,9 @@
+import {
+  type BackgroundScheduler,
+  BackgroundTasks,
+} from "../../../util/background/background.js";
+import { renewedSimKinesisShardIterator } from "./sim-kinesis-shard-iterator.js";
+
 /**
  * Something outside Kinesis waiting for records on a stream.
  *
@@ -7,7 +13,8 @@
  */
 export interface SimKinesisStreamWatcher {
   /**
-   * A record has been put, and can be read now.
+   * A record has been put, or the stream resharded, and there is something to
+   * read now.
    *
    * There is no instant here, unlike the queue watcher this mirrors. A stream
    * record is readable the moment it is put: nothing delays one, and nothing
@@ -18,7 +25,8 @@ export interface SimKinesisStreamWatcher {
 
 /**
  * What a consumer that cannot poll continuously needs from the streams of one
- * simulated Kinesis: to be told when a record has been put.
+ * simulated Kinesis. It is told when a record has been put, and it can hold a
+ * shard iterator for longer than one lives.
  *
  * Watchers are held by stream ARN rather than on the stream itself, so a
  * watcher survives whatever the stream does, and so the stream model stays a
@@ -26,6 +34,13 @@ export interface SimKinesisStreamWatcher {
  */
 export class SimKinesisStreamActivity {
   private readonly watchers = new Map<string, SimKinesisStreamWatcher[]>();
+  private readonly background: Pick<BackgroundScheduler, "now">;
+
+  constructor(
+    background: Pick<BackgroundScheduler, "now"> = new BackgroundTasks(),
+  ) {
+    this.background = background;
+  }
 
   /**
    * Watch a stream for the records put onto it.
@@ -61,6 +76,18 @@ export class SimKinesisStreamActivity {
     for (const watcher of this.watchersOf(streamArn)) {
       watcher.recordsAvailable();
     }
+  }
+
+  /**
+   * The iterator a consumer polling without a pause would be holding by now.
+   *
+   * Real Lambda and Firehose read a shard every second or so, and each read
+   * hands them a fresh iterator. Theirs never reach the five minute expiry. A
+   * consumer here reads only when it is woken, which can be hours of simulated
+   * time apart.
+   */
+  renewed(shardIterator: string): string {
+    return renewedSimKinesisShardIterator(shardIterator, this.background.now());
   }
 
   private watchersOf(streamArn: string): readonly SimKinesisStreamWatcher[] {

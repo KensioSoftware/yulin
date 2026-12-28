@@ -1,4 +1,5 @@
 import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
+import type { SimKinesisSucceedingShard } from "../../kinesis/consumer/sim-kinesis-shard-succession.js";
 import { SimFirehoseError } from "../error/sim-firehose.error.js";
 
 /**
@@ -16,6 +17,10 @@ export interface SimFirehoseSourceCallerOptions {
  */
 export interface SimFirehoseSourceShardDescription {
   readonly ShardId?: string | undefined;
+  readonly ParentShardId?: string | undefined;
+  readonly SequenceNumberRange?:
+    | { readonly EndingSequenceNumber?: string | undefined }
+    | undefined;
 }
 
 /**
@@ -50,11 +55,13 @@ export interface SimFirehoseSourceWatcher {
 }
 
 /**
- * The part of simulated Kinesis that says when a record has been put.
+ * The part of simulated Kinesis that says when a record has been put, and that
+ * keeps an iterator alive between reads.
  */
 export interface SimFirehoseSourceActivity {
   watch(streamArn: string, watcher: SimFirehoseSourceWatcher): void;
   unwatch(streamArn: string, watcher: SimFirehoseSourceWatcher): void;
+  renewed(shardIterator: string): string;
 }
 
 /**
@@ -91,7 +98,8 @@ export interface SimFirehoseRecordSource {
     options?: SimFirehoseSourceCallerOptions,
   ): Promise<{
     Records: readonly SimFirehoseSourceRecord[];
-    NextShardIterator: string;
+    NextShardIterator?: string | undefined;
+    ChildShards?: readonly SimKinesisSucceedingShard[] | undefined;
   }>;
 
   streamActivity(): SimFirehoseSourceActivity;
@@ -130,7 +138,6 @@ export class SimFirehoseNoRecordSource
    */
   getRecords(): Promise<{
     Records: readonly SimFirehoseSourceRecord[];
-    NextShardIterator: string;
   }> {
     return Promise.reject(this.noStreams("a stream"));
   }
@@ -155,6 +162,13 @@ export class SimFirehoseNoRecordSource
    */
   unwatch(): void {
     //
+  }
+
+  /**
+   * Answer with the iterator given. Nothing here hands one out.
+   */
+  renewed(shardIterator: string): string {
+    return shardIterator;
   }
 
   private noStreams(streamArn: string): SimFirehoseError {

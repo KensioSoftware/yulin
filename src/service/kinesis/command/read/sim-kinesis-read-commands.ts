@@ -1,5 +1,6 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import {
+  assertSimKinesisIteratorLive,
   readSimKinesisShardIteratorToken,
   simKinesisShardIteratorToken,
 } from "../../stream/sim-kinesis-shard-iterator.js";
@@ -15,6 +16,7 @@ import {
 } from "./sim-kinesis-read-inputs.js";
 import {
   simKinesisMillisBehindLatest,
+  simKinesisReadOnward,
   simKinesisRecordOutput,
 } from "./sim-kinesis-read-output.js";
 import type {
@@ -69,6 +71,7 @@ export class SimKinesisReadCommands {
         streamArn: stream.arn,
         shardId: shard.shardId,
         position: simKinesisIteratorPosition(input, shard),
+        issuedAt: this.background.now(),
       }),
     };
   }
@@ -101,6 +104,7 @@ export class SimKinesisReadCommands {
     );
     const now = this.background.now();
 
+    assertSimKinesisIteratorLive(iterator, now);
     this.streams.applyRetention(now);
 
     const shard = stream.requireShard(iterator.shardId);
@@ -113,11 +117,7 @@ export class SimKinesisReadCommands {
     return {
       $metadata: {},
       Records: read.records.map((record) => simKinesisRecordOutput(record)),
-      NextShardIterator: simKinesisShardIteratorToken({
-        streamArn: stream.arn,
-        shardId: shard.shardId,
-        position: read.next,
-      }),
+      ...simKinesisReadOnward(stream, shard, read.next, now),
       MillisBehindLatest: simKinesisMillisBehindLatest(
         shard.records,
         read.records,

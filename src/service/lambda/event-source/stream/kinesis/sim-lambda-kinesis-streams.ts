@@ -1,4 +1,6 @@
 import type { SimAwsCaller } from "../../../../aws/caller/sim-aws-caller.js";
+import type { SimKinesisSucceedingShard } from "../../../../kinesis/consumer/sim-kinesis-shard-succession.js";
+import type { SimLambdaEventSourceStartingPosition } from "../../sim-lambda-event-source-starting-position.js";
 import type {
   SimLambdaEventSourceStreamPosition,
   SimLambdaEventSourceStreamProgressBatch,
@@ -22,10 +24,17 @@ export interface SimLambdaKinesisStreamRecord {
 }
 
 /**
+ * A mapping's request for the shards it starts on.
+ */
+export interface SimLambdaKinesisShardsRequest extends SimLambdaEventSourceStreamRequest {
+  readonly startingPosition: SimLambdaEventSourceStartingPosition;
+}
+
+/**
  * A poller's read of one shard, made as the function's execution role.
  *
- * A Kinesis stream has as many shards as it was created with, so which shard is
- * being read is part of the request. That is the difference from the DynamoDB
+ * A Kinesis stream has any number of shards, so which shard is being read is
+ * part of the request. That is the difference from the DynamoDB
  * stream reader, where the stream has one shard and the poller never names it.
  */
 export interface SimLambdaKinesisShardReadRequest extends SimLambdaEventSourceStreamRequest {
@@ -36,8 +45,11 @@ export interface SimLambdaKinesisShardReadRequest extends SimLambdaEventSourceSt
 
 /**
  * What one read of a shard came back with.
+ *
+ * The child shards are there once a read has drained a closed shard.
  */
 export interface SimLambdaKinesisStreamBatch extends SimLambdaEventSourceStreamProgressBatch {
+  readonly childShards?: readonly SimKinesisSucceedingShard[] | undefined;
   readonly records: readonly SimLambdaKinesisStreamRecord[];
 }
 
@@ -52,14 +64,12 @@ export interface SimLambdaKinesisStreamBatch extends SimLambdaEventSourceStreamP
  */
 export interface SimLambdaKinesisStreams {
   /**
-   * The shards of a stream, and by asking, whether the stream is there to be
-   * polled at all.
+   * The shards of a stream a mapping starts on, and by asking, whether the
+   * stream is there to be polled at all.
    *
-   * A mapping reads every shard, so it needs all of them rather than one.
+   * A mapping reaches the rest of the shards by draining these.
    */
-  shardIds(
-    request: SimLambdaEventSourceStreamRequest,
-  ): Promise<readonly string[]>;
+  shardIds(request: SimLambdaKinesisShardsRequest): Promise<readonly string[]>;
 
   /**
    * Read up to a batch of records from where a position left off on one shard.

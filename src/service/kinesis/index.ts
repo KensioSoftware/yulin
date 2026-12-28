@@ -21,7 +21,10 @@ export { simKinesisDefaultRetentionHours } from "./stream/sim-kinesis-retention.
 export {
   SimKinesisError,
   SimKinesisExpiredIteratorException,
+  SimKinesisExpiredNextTokenException,
   SimKinesisInvalidArgumentException,
+  SimKinesisLimitExceededException,
   SimKinesisResourceInUseException,
   SimKinesisResourceNotFoundException,
+  SimKinesisValidationException,
 } from "./error/sim-kinesis.error.js";

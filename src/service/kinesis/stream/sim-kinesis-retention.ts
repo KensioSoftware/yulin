@@ -1,4 +1,10 @@
 import { SimKinesisInvalidArgumentException } from "../error/sim-kinesis.error.js";
+import type { SimKinesisStream } from "./sim-kinesis-stream.js";
+
+/**
+ * Which way a request moves how long a stream keeps a record.
+ */
+export type SimKinesisRetentionDirection = "increase" | "decrease";
 
 /**
  * How long a stream keeps a record when nothing says otherwise.
@@ -47,4 +53,28 @@ const millisecondsPerHour = 60 * 60 * 1000;
  */
 export function simKinesisTrimPoint(now: Date, retentionHours: number): Date {
   return new Date(now.getTime() - retentionHours * millisecondsPerHour);
+}
+
+/**
+ * Refuse a change that does not go the way the command asking for it goes.
+ *
+ * Real Kinesis wants the new period to be strictly more for an increase and
+ * strictly less for a decrease, so asking for what the stream already keeps is
+ * refused as well. A caller doing that has the wrong idea of what the stream is
+ * set to, which is the mistake both commands exist to catch.
+ */
+export function assertSimKinesisRetentionDirection(
+  stream: SimKinesisStream,
+  hours: number,
+  direction: SimKinesisRetentionDirection,
+): void {
+  const held = stream.retentionHours;
+  const wrongWay = direction === "increase" ? hours <= held : hours >= held;
+
+  if (wrongWay) {
+    throw new SimKinesisInvalidArgumentException(
+      `Cannot ${direction} the retention of stream ${stream.name} from ` +
+        `${held} hours to ${hours}`,
+    );
+  }
 }

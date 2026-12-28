@@ -1,4 +1,5 @@
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
+import type { SimKinesisHashKeyRangeOutput } from "../stream/stream.command.js";
 
 /**
  * Minimal structural sim Kinesis GetShardIterator command.
@@ -48,9 +49,23 @@ export interface SimGetRecordsCommandInput {
   readonly StreamARN?: string | undefined;
 }
 
+/**
+ * One shard split or merged from the shard a read came to the end of.
+ */
+export interface SimKinesisChildShardOutput {
+  readonly ShardId: string;
+  readonly ParentShards: readonly string[];
+  readonly HashKeyRange: SimKinesisHashKeyRangeOutput;
+}
+
+/**
+ * A read that came to the end of a closed shard carries its child shards and no
+ * next iterator.
+ */
 export interface SimGetRecordsCommandOutput {
   readonly Records: readonly SimKinesisRecordOutput[];
-  readonly NextShardIterator: string;
+  readonly NextShardIterator?: string | undefined;
+  readonly ChildShards?: readonly SimKinesisChildShardOutput[] | undefined;
   readonly MillisBehindLatest: number;
   readonly $metadata: SimResponseMetadata;
 }

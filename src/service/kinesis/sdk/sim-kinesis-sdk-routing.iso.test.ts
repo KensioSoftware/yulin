@@ -143,7 +143,7 @@ describe("Kinesis SDK interception", () => {
 
     // Then every command this service simulates is named, and one it does not
     // is absent.
-    assertArrayLength(supported.supportedCommandNames(), 11);
+    assertArrayLength(supported.supportedCommandNames(), 21);
     assertUndefined(supported.route("RegisterStreamConsumerCommand"));
   });
 
