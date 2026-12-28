@@ -1,3 +1,4 @@
+import { SimLambdaResourceConflictException } from "../../error/sim-lambda.error.js";
 import {
   type SimLambdaFunctionArn,
   simLambdaFunctionArn,
@@ -85,7 +86,8 @@ export class SimLambdaFunctionVersions {
    *
    * An alias is the resource a grant is made on and a request is authorized
    * against, so it answers as the resource while the version it points at is
-   * what runs.
+   * what runs. An alias splitting its traffic settles which version that is
+   * here, for each target resolved.
    */
   target(qualifier: string): SimLambdaFunctionTarget | undefined {
     if (isVersionNumber(qualifier)) {
@@ -98,7 +100,7 @@ export class SimLambdaFunctionVersions {
 
     const alias = this.aliases.get(qualifier);
     const version =
-      alias === undefined ? undefined : this.version(alias.functionVersion);
+      alias === undefined ? undefined : this.version(alias.invokedVersion());
 
     return alias === undefined || version === undefined
       ? undefined
@@ -122,16 +124,30 @@ export class SimLambdaFunctionVersions {
   }
 
   /**
-   * Every alias, in the order they were created.
+   * Every alias, in the order they were created, narrowed to those reaching
+   * one version when asked for.
    */
-  allAliases(): readonly SimLambdaFunctionAlias[] {
-    return this.aliases.values().toArray();
+  allAliases(functionVersion?: string): readonly SimLambdaFunctionAlias[] {
+    return this.aliases
+      .values()
+      .filter(
+        (alias) =>
+          functionVersion === undefined || alias.reaches(functionVersion),
+      )
+      .toArray();
   }
 
   /**
-   * Hold an alias under its own name.
+   * Hold an alias under its own name, or fail as AWS does when the function
+   * has one by that name already.
    */
   addAlias(alias: SimLambdaFunctionAlias): void {
+    if (this.aliases.has(alias.name)) {
+      throw new SimLambdaResourceConflictException(
+        `Alias already exists: ${alias.arn}`,
+      );
+    }
+
     this.aliases.set(alias.name, alias);
   }
 

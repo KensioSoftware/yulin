@@ -4,6 +4,7 @@
 
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 import type { SimLambdaFunctionAliasConfiguration } from "../../function/version/sim-lambda-function-alias.js";
+import type { SimLambdaAliasRoutingConfig } from "../../function/version/sim-lambda-alias-routing.js";
 
 /**
  * Minimal structural sim Lambda CreateAlias command.
@@ -15,15 +16,14 @@ export interface SimCreateAliasCommand {
 /**
  * Minimal structural sim Lambda CreateAlias input.
  *
- * The `RoutingConfig` real Lambda takes here splits an alias's traffic across
- * two versions. That is not simulated, so it is left out rather than accepted
- * and ignored.
+ * `RoutingConfig` sends part of the alias's traffic to a second version.
  */
 export interface SimCreateAliasCommandInput {
   readonly FunctionName?: string | undefined;
   readonly Name?: string | undefined;
   readonly FunctionVersion?: string | undefined;
   readonly Description?: string | undefined;
+  readonly RoutingConfig?: SimLambdaAliasRoutingConfig | undefined;
 }
 
 /**

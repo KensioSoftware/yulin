@@ -85,7 +85,7 @@ export class InvokeCommandHandler implements CommandHandler<
    *
    * The qualifier comes from the request's own `Qualifier` or from the
    * function name it was addressed to, and an alias resolves to the version it
-   * points at.
+   * points at, or to one of two by weight.
    */
   async handle(
     command: SimInvokeCommand,
@@ -130,7 +130,7 @@ export class InvokeCommandHandler implements CommandHandler<
     }
 
     return await this.dispatcher.dispatch(
-      this.versions.require(simFunction, qualifier),
+      this.versions.requireTarget(simFunction, qualifier).simFunction,
       command,
       qualifier,
       simLambdaInvokedFunctionArn(functionArn, qualifier),

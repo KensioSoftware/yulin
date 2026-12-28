@@ -906,8 +906,8 @@ and are skipped by the CloudFormation engine with an "Unsupported" diagnostic.
 - `MasterRegion` on `ListFunctions`
 - the previous code and settings answering invocations while a change is `InProgress`, a change
   ending `Failed`, and the refusal of a change to a function still `Pending`
-- alias `RoutingConfig` weights, and provisioned concurrency, including `RoutingConfig`,
-  `ProvisionedConcurrencyConfig`, `CodeSha256` and `RuntimePolicy` on the two template resources
+- `ProvisionedConcurrencyConfig`, `CodeSha256` and `RuntimePolicy` on the version and alias template
+  resources, which are recorded as ignored
 - environment variables reaching a real in-process handler's module scope (see "Environment
   variables" above), and the same limitation for a time read there or a request made there
 - outbound HTTP from any client other than `fetch`, `node:http` and `node:https`, and following a

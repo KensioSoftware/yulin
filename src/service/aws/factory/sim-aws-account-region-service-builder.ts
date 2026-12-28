@@ -199,6 +199,7 @@ export class SimAwsAccountRegionServiceBuilder {
   createLambda(scope: SimAwsAccountRegionContainer): SimLambda {
     return new SimLambda({
       ...this.scoped(scope),
+      random: this.simAws.random,
       ...simAwsLambdaCollaborators({
         simAws: this.simAws,
         scope,

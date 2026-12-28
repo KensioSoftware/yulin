@@ -1642,6 +1642,99 @@ An alias keeps the grants made on it when `UpdateAliasCommand` moves it to anoth
 what makes an alias a stable thing for another Account or another service to be granted (the grant
 belongs to the name that was integrated against).
 
+### Weighted aliases
+
+A `RoutingConfig` on `CreateAliasCommand` or `UpdateAliasCommand` sends part of an alias's traffic
+to a second published version. The weight runs from `0` to `1`, and each invocation is decided on
+its own at that probability. `ExecutedVersion` and `context.functionVersion` report the version that
+ran. A weight of `1` or `0` makes the outcome certain in a test. The draws come from the `random`
+source the `SimAws` was built with. Pass a `SimSeededRandom` to draw the same versions on every run.
+
+```typescript sim-lambda-weighted-alias
+/**
+ * Sending all of a simulated Lambda alias's traffic to a canary version, and
+ * then promoting the canary.
+ */
+
+import {
+  CreateAliasCommand,
+  CreateFunctionCommand,
+  InvokeCommand,
+  PublishVersionCommand,
+  UpdateAliasCommand,
+  UpdateFunctionConfigurationCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+const lambda = simAws.lambda();
+
+await lambda.createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "orders",
+    Role: "arn:aws:iam::111111111111:role/OrdersRole",
+    Code: {
+      ZipFile: makeLambdaZipFileInput(
+        (_event, context) => context.functionVersion,
+      ),
+    },
+  }),
+);
+await simAws.backgroundTasksComplete();
+await lambda.publishVersion(
+  new PublishVersionCommand({ FunctionName: "orders" }),
+);
+
+// A changed function publishes as a version of its own.
+await lambda.updateFunctionConfiguration(
+  new UpdateFunctionConfigurationCommand({
+    FunctionName: "orders",
+    MemorySize: 512,
+  }),
+);
+await simAws.backgroundTasksComplete();
+await lambda.publishVersion(
+  new PublishVersionCommand({ FunctionName: "orders" }),
+);
+
+await lambda.createAlias(
+  new CreateAliasCommand({
+    FunctionName: "orders",
+    Name: "live",
+    FunctionVersion: "1",
+    RoutingConfig: { AdditionalVersionWeights: { "2": 1 } },
+  }),
+);
+
+const canary = await lambda.invoke(
+  new InvokeCommand({ FunctionName: "orders", Qualifier: "live" }),
+);
+
+// 2
+console.log(canary.ExecutedVersion);
+
+await lambda.updateAlias(
+  new UpdateAliasCommand({
+    FunctionName: "orders",
+    Name: "live",
+    FunctionVersion: "2",
+    RoutingConfig: { AdditionalVersionWeights: {} },
+  }),
+);
+
+await simAws.backgroundTasksComplete();
+```
+
+The two versions must share an execution role and a dead-letter target. An `UpdateAliasCommand` that
+leaves `RoutingConfig` out keeps the weights, and an empty `AdditionalVersionWeights` removes them.
+The weights apply wherever the alias is the target, including Function URLs, event source mappings
+and other simulated services. Reading the function through the alias, as `GetFunctionCommand` does,
+answers with the version in `FunctionVersion`.
+
+### Naming the function
+
 The version and alias commands act on the function itself, so they take its name or its unqualified
 ARN. A `FunctionName` carrying a qualifier (`orders:live`) is refused with an
 `InvalidParameterValueException` rather than acted on as though the qualifier were absent.
@@ -4533,6 +4626,10 @@ Supported `AWS::Lambda::Alias` properties:
 - `Name`
 - `FunctionVersion`
 - `Description`
+- `RoutingConfig`, with one `AdditionalVersionWeights` entry. A malformed one (a second entry, the
+  alias's own version, or a weight outside `0` to `1`) is recorded among the Stack's ignored properties, and the alias sends
+  everything to its `FunctionVersion`. An entry naming a version that is absent, or one with a
+  different role or dead-letter target, fails the alias as it does on AWS
 
 An `AWS::Lambda::Permission` naming a version or an alias grants on it. See
 [permissions in templates](#permissions-in-templates).
@@ -4960,6 +5057,7 @@ Sim Lambda currently supports:
   `UpdateFunctionConfigurationCommand`, with `iam:PassedToService` supplied
 - `AuthType: "AWS_IAM"` Function URLs, authorizing `lambda:InvokeFunctionUrl` and
   `lambda:InvokeFunction` against the caller resolved from the request
+- Weighted aliases, through `RoutingConfig` on `CreateAlias`, `UpdateAlias` and `AWS::Lambda::Alias`
 - Function URLs on an alias, through a `Qualifier` on the URL commands or on `AWS::Lambda::Url`
 - `node:timers` and `node:timers/promises` timers a handler imports, waiting on the simulation's
   clock
@@ -5100,9 +5198,9 @@ Current documented limitations:
   asynchronous context tracking, and through a queue message's `AWSTraceHeader`. Work that leaves
   that context, such as a timer a handler sets outside the simulation's own, starts a new chain.
 - A published version keeps what it was published with, so `UpdateFunctionCode` moves `$LATEST`
-  alone. Alias `RoutingConfig` weights and provisioned concurrency are left out. `CodeSha256`,
-  `RuntimePolicy` and `ProvisionedConcurrencyConfig` on `AWS::Lambda::Version`, and `RoutingConfig`
-  and `ProvisionedConcurrencyConfig` on `AWS::Lambda::Alias`, are accepted and ignored. SAM's
+  alone. Provisioned concurrency is left out. `CodeSha256`, `RuntimePolicy` and
+  `ProvisionedConcurrencyConfig` on `AWS::Lambda::Version`, and `ProvisionedConcurrencyConfig` on
+  `AWS::Lambda::Alias`, are recorded among the Stack's ignored properties. SAM's
   `AutoPublishAlias` is left out.
 - `CodeSha256` matches AWS for a zip package alone. A function backed by an in-process handler or a
   container image reports a digest of the handler's source text or the image URI, where AWS reports
