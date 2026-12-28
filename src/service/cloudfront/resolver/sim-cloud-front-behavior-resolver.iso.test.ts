@@ -28,24 +28,6 @@ describe("sim CloudFront Behavior resolver", () => {
     assertIdentical(behavior, defaultBehavior);
   });
 
-  it("resolves to the default Behavior when its path pattern is *", () => {
-    const defaultBehavior = simCloudFrontBehaviorFactory.make({
-      pathPattern: "*",
-    });
-    const distribution = new SimCloudFrontDistribution({
-      distributionId: makeDistributionId(),
-    });
-    distribution.addBehavior(defaultBehavior);
-
-    const behaviorResolver = new SimCloudFrontBehaviorResolver();
-    const behavior = behaviorResolver.resolve(
-      new Request("https://example.test/assets/app.css"),
-      distribution,
-    );
-
-    assertIdentical(behavior, defaultBehavior);
-  });
-
   it("prefers an explicit matching Behavior over the default Behavior", () => {
     const defaultBehavior = simCloudFrontBehaviorFactory.make();
     const explicitBehavior = simCloudFrontBehaviorFactory.make({
@@ -66,12 +48,10 @@ describe("sim CloudFront Behavior resolver", () => {
     assertIdentical(behavior, explicitBehavior);
   });
 
-  it("prefers an explicit matching Behavior over the * default Behavior", () => {
-    const defaultBehavior = simCloudFrontBehaviorFactory.make({
-      pathPattern: "*",
-    });
+  it("prefers an explicit * Behavior over the default Behavior", () => {
+    const defaultBehavior = simCloudFrontBehaviorFactory.make();
     const explicitBehavior = simCloudFrontBehaviorFactory.make({
-      pathPattern: "/assets/*",
+      pathPattern: "*",
     });
     const distribution = new SimCloudFrontDistribution({
       distributionId: makeDistributionId(),
@@ -108,7 +88,7 @@ describe("sim CloudFront Behavior resolver", () => {
     assertIdentical(behavior, explicitBehavior);
   });
 
-  it("resolves the most specific matching Behavior", () => {
+  it("resolves the first Behavior listed whose path pattern matches", () => {
     const broadBehavior = simCloudFrontBehaviorFactory.make({
       pathPattern: "/assets/*",
     });
@@ -127,7 +107,7 @@ describe("sim CloudFront Behavior resolver", () => {
       distribution,
     );
 
-    assertIdentical(behavior, specificBehavior);
+    assertIdentical(behavior, broadBehavior);
   });
 
   it("throws when no explicit or default Behavior can be resolved", () => {

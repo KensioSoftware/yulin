@@ -1,10 +1,11 @@
 import { simCfNormalizedAcceptEncoding } from "../cache/sim-cf-accept-encoding.js";
 import { SimCloudFrontCacheKey } from "../cache-policy/sim-cf-cache-key.js";
 import {
-  SimCfOriginRequestForwarding,
-  type SimCfForwardedCookieBehavior,
-  type SimCfForwardedHeaderBehavior,
-} from "./sim-cf-origin-request-forwarding.js";
+  behaviorNames,
+  namesHeader,
+  policyForwardsHeader,
+} from "./sim-cf-forwarded-names.js";
+import { SimCfOriginRequestForwarding } from "./sim-cf-origin-request-forwarding.js";
 
 interface SimCfForwardedToOriginProperties {
   readonly cacheKey?: SimCloudFrontCacheKey | undefined;
@@ -45,6 +46,22 @@ export class SimCfForwardedToOrigin {
         this.forwarding.headers,
         name,
       )
+    );
+  }
+
+  /**
+   * Whether either policy lists a header by its own name. CloudFront writes one
+   * of its own `CloudFront-` headers only where one does. A list counts under
+   * the behaviors that read it, and a policy can carry one its behavior ignores.
+   */
+  namesHeader(name: string): boolean {
+    return (
+      (this.cacheKey.headerBehavior === "whitelist" &&
+        namesHeader(this.cacheKey.headers, name)) ||
+      (["whitelist", "allViewerAndWhitelistCloudFront"].includes(
+        this.forwarding.headerBehavior,
+      ) &&
+        namesHeader(this.forwarding.headers, name))
     );
   }
 
@@ -115,68 +132,4 @@ export class SimCfForwardedToOrigin {
       )
     );
   }
-}
-
-/**
- * Whether a header behaviour carries one header name.
- *
- * `allViewerAndWhitelistCloudFront` carries every viewer header, and its list
- * names CloudFront's own headers rather than the viewer's. Nothing here
- * generates those, so the list adds nothing to what `allViewer` already
- * carries.
- */
-function policyForwardsHeader(
-  behavior: SimCfForwardedHeaderBehavior,
-  headers: readonly string[],
-  name: string,
-): boolean {
-  switch (behavior) {
-    case "allViewer":
-    case "allViewerAndWhitelistCloudFront": {
-      return true;
-    }
-    case "whitelist": {
-      return namesHeader(headers, name);
-    }
-    case "allExcept": {
-      return !namesHeader(headers, name);
-    }
-    case "none": {
-      return false;
-    }
-  }
-}
-
-/**
- * Whether a cookie or query string behaviour carries one name.
- *
- * The cookie behaviours and the query string behaviours are the same four
- * values in both kinds of policy, so one function reads all of them.
- */
-function behaviorNames(
-  behavior: SimCfForwardedCookieBehavior,
-  isListed: boolean,
-): boolean {
-  switch (behavior) {
-    case "all": {
-      return true;
-    }
-    case "whitelist": {
-      return isListed;
-    }
-    case "allExcept": {
-      return !isListed;
-    }
-    case "none": {
-      return false;
-    }
-  }
-}
-
-/**
- * Whether a list of header names holds one, whatever case either was written
- * in.
- */
-function namesHeader(headers: readonly string[], name: string): boolean {
-  return headers.some((header) => header.toLowerCase() === name.toLowerCase());
 }

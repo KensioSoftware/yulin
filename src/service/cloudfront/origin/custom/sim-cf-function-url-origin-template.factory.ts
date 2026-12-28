@@ -122,6 +122,15 @@ export const simCfFunctionUrlOriginTemplateFactory = new MappedFactory<
             DefaultCacheBehavior: {
               TargetOriginId: "FunctionUrlOrigin",
               ViewerProtocolPolicy: "redirect-to-https",
+              AllowedMethods: [
+                "GET",
+                "HEAD",
+                "OPTIONS",
+                "PUT",
+                "PATCH",
+                "POST",
+                "DELETE",
+              ],
             },
           },
         },

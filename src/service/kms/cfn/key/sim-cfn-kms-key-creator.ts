@@ -5,6 +5,7 @@ import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template
 import type { SimKmsKey } from "../../key/sim-kms-key.js";
 import type { SimKms } from "../../sim-kms.js";
 import { SimCfnKmsKeyProperties } from "./sim-cfn-kms-key-properties.js";
+import { SimCfnKmsKeySettings } from "./sim-cfn-kms-key-settings.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 interface SimCfnKmsKeyCreatorProperties {
@@ -21,9 +22,11 @@ interface SimCfnKmsKeyCreatorProperties {
  */
 export class SimCfnKmsKeyCreator {
   private readonly kms: SimKms;
+  private readonly settings: SimCfnKmsKeySettings;
 
   constructor(properties: SimCfnKmsKeyCreatorProperties) {
     this.kms = properties.kms;
+    this.settings = new SimCfnKmsKeySettings(properties.kms);
   }
 
   /**
@@ -59,29 +62,8 @@ export class SimCfnKmsKeyCreator {
     const key = this.kms.findKey(keyId);
     assertDefined(key, `sim KMS key ${keyId} after CloudFormation creation`);
 
-    await this.applyEnabled(keyId, keyProperties.enabled(), options);
+    await this.settings.apply(keyId, keyProperties, options);
 
     return key;
-  }
-
-  /**
-   * Apply `Enabled: false`, which asks for a key that is disabled the moment
-   * it exists.
-   *
-   * CreateKey has no input for that, as the real API has none either. Real
-   * CloudFormation makes the key and then disables it, and this goes through
-   * DisableKey for the same reason, so a deployment allowed to make keys and
-   * not to disable them is refused here rather than quietly disabling one.
-   */
-  private async applyEnabled(
-    keyId: string,
-    enabled: boolean,
-    options: SimCfnResourceCallerOptions,
-  ): Promise<void> {
-    if (enabled) {
-      return;
-    }
-
-    await this.kms.disableKey({ input: { KeyId: keyId } }, options);
   }
 }

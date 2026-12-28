@@ -39,6 +39,7 @@ const simulatedProperties = [
   "RefreshTokenValidity",
   "AuthSessionValidity",
   "RefreshTokenRotation",
+  "EnableTokenRevocation",
   "TokenValidityUnits",
   "AllowedOAuthFlows",
   "AllowedOAuthFlowsUserPoolClient",
@@ -127,6 +128,11 @@ export class SimCfnCognitoClientProperties {
         resource: this.resource,
         propertyParser: this.propertyParser,
       }).parse(this.properties["RefreshTokenRotation"]),
+      EnableTokenRevocation: this.propertyParser.optionalBoolean(
+        this.resource,
+        this.properties["EnableTokenRevocation"],
+        "EnableTokenRevocation",
+      ),
       TokenValidityUnits: new SimCfnCognitoTokenValidityUnits({
         resource: this.resource,
         propertyParser: this.propertyParser,

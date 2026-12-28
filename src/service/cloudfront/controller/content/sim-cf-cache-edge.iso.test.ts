@@ -84,6 +84,12 @@ describe("A sim CloudFront edge cache", () => {
     const distributionId = await distributionServing(
       simAws,
       await countingOrigin(simAws, reads),
+      {
+        AllowedMethods: {
+          Quantity: 7,
+          Items: ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "POST", "DELETE"],
+        },
+      },
     );
 
     // When a POST carrying a body names an edge.

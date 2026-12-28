@@ -88,6 +88,40 @@ describe("Caching on the legacy sim CloudFront cache settings", () => {
     assertArrayLength(page.requests, 2);
   });
 
+  it("keys on a device header CloudFront writes where it is named", async () => {
+    // Given a Behavior keying on whether the viewer is a phone.
+    const simAws = new SimAws();
+    const distributionId = await legacyDistribution(
+      simAws,
+      originPageFactory.make(),
+      {
+        QueryString: false,
+        Cookies: { Forward: "none" },
+        Headers: { Quantity: 1, Items: ["CloudFront-Is-Mobile-Viewer"] },
+      },
+    );
+    const visit = async (userAgent: string): Promise<string | null> => {
+      const response = await simCfSiteRequest(simAws, distributionId, "/page", {
+        headers: { "user-agent": userAgent },
+      });
+
+      return response.headers.get("x-cache");
+    };
+    const desktop = "Mozilla/5.0 (X11; Linux x86_64)";
+    const phone = "Mozilla/5.0 (Linux; Android 15) Mobile";
+
+    // When a desktop and then a phone ask for the same page.
+    const first = [await visit(desktop), await visit(phone)];
+
+    // Then the phone misses the entry the desktop had cached.
+    const miss = "Miss from cloudfront";
+    assertArrayEquals(first, [miss, miss]);
+
+    // And each is answered from an entry of its own after that.
+    const hit = "Hit from cloudfront";
+    assertArrayEquals([await visit(desktop), await visit(phone)], [hit, hit]);
+  });
+
   it("keys on the query strings, cookies and headers named", async () => {
     // Given a Behavior keying on one of each.
     const simAws = new SimAws();

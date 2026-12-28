@@ -140,6 +140,17 @@ export const simKmsKeySpecs: ReadonlyMap<string, SimKmsKeySpec> = new Map(
   ].map((keySpec) => [keySpec.name, keySpec]),
 );
 
+const everyKeySpec = [...simKmsKeySpecs.values(), ...rsaEncryptionKeySpecs];
+
+/**
+ * Every key usage a spec of that name can be created with.
+ */
+export function simKmsKeyUsagesFor(name: string): readonly SimKmsKeyUsage[] {
+  return everyKeySpec
+    .filter((keySpec) => keySpec.name === name)
+    .map(({ keyUsage }) => keyUsage);
+}
+
 /**
  * Find the key spec with a name and a key usage, or `undefined` where a key of
  * that name cannot be used that way.
@@ -148,7 +159,7 @@ export function simKmsKeySpecFor(
   name: string,
   keyUsage: string,
 ): SimKmsKeySpec | undefined {
-  return [...simKmsKeySpecs.values(), ...rsaEncryptionKeySpecs].find(
+  return everyKeySpec.find(
     (keySpec) => keySpec.name === name && keySpec.keyUsage === keyUsage,
   );
 }

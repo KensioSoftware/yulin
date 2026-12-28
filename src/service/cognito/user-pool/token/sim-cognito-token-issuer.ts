@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { SimCognitoIssuedToken } from "../auth/sim-cognito-issued-token.js";
 import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
@@ -12,15 +12,11 @@ import {
 } from "./sim-cognito-access-token.js";
 import { SimCognitoGroupConfiguration } from "./sim-cognito-group-configuration.js";
 import { SimCognitoIdToken } from "./sim-cognito-id-token.js";
-
-/**
- * How many bytes a refresh token carries.
- *
- * A real refresh token is an opaque string rather than a JWT, so this is one
- * too. What it means is held on the pool that issued it, which is where
- * `REFRESH_TOKEN_AUTH` looks it up.
- */
-const refreshTokenBytes = 48;
+import {
+  mintSimCognitoRefreshToken,
+  newSimCognitoTokenOrigin,
+  type SimCognitoTokenOrigin,
+} from "./sim-cognito-token-origin.js";
 
 /**
  * The tokens one authentication produced.
@@ -65,6 +61,14 @@ interface SimCognitoIssueTokensProperties {
   readonly scopes?: readonly string[] | undefined;
 
   /**
+   * Refuses a refresh whose token has been revoked since it was presented.
+   *
+   * It runs once the token trigger has answered, because a revocation can
+   * arrive while the pool is waiting for that.
+   */
+  readonly requireLive?: (() => void) | undefined;
+
+  /**
    * The `nonce` an authorize request carried, which the id token of that
    * sign-in repeats. A refreshed id token has none.
    */
@@ -80,6 +84,7 @@ interface SimCognitoRefreshTokensProperties extends SimCognitoIssueTokensPropert
    * spends and replaces.
    */
   readonly spent: SimCognitoIssuedToken;
+  readonly requireLive: () => void;
 }
 
 /**
@@ -112,13 +117,6 @@ export class SimCognitoTokenIssuer {
   }
 
   /**
-   * Mint an opaque refresh token, as real Cognito's is opaque.
-   */
-  private static mintRefreshToken(): string {
-    return randomBytes(refreshTokenBytes).toString("base64url");
-  }
-
-  /**
    * Sign an id token and an access token for a user, and mint a refresh
    * token to go with them.
    *
@@ -135,15 +133,16 @@ export class SimCognitoTokenIssuer {
   ): Promise<SimCognitoIssuedTokens> {
     const { pool, client, user } = properties;
     const issuedAt = this.clock.now();
-    const signed = await this.signTokens(properties, issuedAt);
-    const refreshToken = SimCognitoTokenIssuer.mintRefreshToken();
+    const origin = newSimCognitoTokenOrigin(client, issuedAt);
+    const signed = await this.signTokens(properties, origin);
+    const refreshToken = mintSimCognitoRefreshToken();
 
     pool.auth.addRefreshToken(
       new SimCognitoIssuedToken({
         value: refreshToken,
         username: user.username,
         clientId: client.id,
-        issuedAt,
+        ...origin,
         expiresAt: SimCognitoTokenIssuer.expiryOf(
           issuedAt,
           client.tokenValidity.refreshToken.seconds,
@@ -158,18 +157,18 @@ export class SimCognitoTokenIssuer {
   }
 
   /**
-   * Sign an id token and an access token with no refresh token beside them,
-   * for a user that presented a refresh token.
+   * Sign an id token and an access token with no refresh token beside them.
    *
-   * No new refresh token comes with them, as none does on real Cognito with
-   * refresh token rotation off, so the caller keeps using the one it has until
-   * that expires. An implicit grant is issued this way too, because real
-   * Cognito hands a browser no refresh token.
+   * An implicit grant is issued this way, because real Cognito hands a browser
+   * no refresh token. The two tokens share a new session.
    */
-  async reissue(
+  async issueUnrefreshable(
     properties: SimCognitoIssueTokensProperties,
   ): Promise<SimCognitoIssuedTokens> {
-    return await this.signTokens(properties, this.clock.now());
+    return await this.signTokens(
+      properties,
+      newSimCognitoTokenOrigin(properties.client, this.clock.now()),
+    );
   }
 
   /**
@@ -186,7 +185,10 @@ export class SimCognitoTokenIssuer {
     const rotation = properties.client.refreshTokenRotation;
 
     if (!rotation.enabled) {
-      return await this.reissue(properties);
+      return await this.signTokens(properties, {
+        issuedAt: this.clock.now(),
+        originId: properties.spent.originId,
+      });
     }
 
     return await this.rotate(properties, rotation.retryGracePeriodSeconds);
@@ -206,9 +208,14 @@ export class SimCognitoTokenIssuer {
     gracePeriodSeconds: number,
   ): Promise<SimCognitoIssuedTokens> {
     const { pool, spent } = properties;
+    const { originId } = spent;
     const issuedAt = this.clock.now();
-    const signed = await this.signTokens(properties, issuedAt);
-    const refreshToken = SimCognitoTokenIssuer.mintRefreshToken();
+    const signed = await this.signTokens(properties, { issuedAt, originId });
+
+    // Checked again, because a revocation can land between the two stores.
+    properties.requireLive();
+
+    const refreshToken = mintSimCognitoRefreshToken();
 
     pool.auth.addRefreshToken(spent.replacedBy(refreshToken, issuedAt));
     pool.auth.revokeRefreshTokenAt(
@@ -221,14 +228,18 @@ export class SimCognitoTokenIssuer {
 
   private async signTokens(
     properties: SimCognitoIssueTokensProperties,
-    issuedAt: Date,
+    origin: SimCognitoTokenOrigin,
   ): Promise<SimCognitoIssuedTokens> {
     const { pool, client, user } = properties;
+    const { issuedAt } = origin;
     const granted = properties.scopes ?? [simCognitoUserPoolAdminScope];
     const override = await this.triggers.preTokenGeneration(
       properties.occasion,
       { ...properties, scopes: granted },
     );
+
+    properties.requireLive?.();
+
     const scopes = override.scopes.applyTo(granted);
     const groups =
       override.groups ??
@@ -241,9 +252,9 @@ export class SimCognitoTokenIssuer {
 
     const idToken = new SimCognitoIdToken({
       ...properties,
+      ...origin,
       groups,
       scopes,
-      issuedAt,
       expiresAt: SimCognitoTokenIssuer.expiryOf(
         issuedAt,
         client.tokenValidity.idToken.seconds,
@@ -253,9 +264,9 @@ export class SimCognitoTokenIssuer {
 
     const accessToken = new SimCognitoAccessToken({
       ...properties,
+      ...origin,
       groups,
       scopes,
-      issuedAt,
       expiresAt: accessTokenExpiresAt,
       tokenId: randomUUID(),
     });
@@ -269,7 +280,7 @@ export class SimCognitoTokenIssuer {
         value: signedAccessToken,
         username: user.username,
         clientId: client.id,
-        issuedAt,
+        ...origin,
         expiresAt: accessTokenExpiresAt,
         // The pool records what the token carries, because an operation a user
         // performs on itself is refused unless the scope allows it, and the

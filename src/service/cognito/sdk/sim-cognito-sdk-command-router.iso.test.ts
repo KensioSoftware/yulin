@@ -60,7 +60,7 @@ describe("SimCognitoSdkCommandRouter", () => {
     const route = simAws
       .cognitoIdentityProvider()
       .sdkCommandRouter()
-      .route("RevokeTokenCommand");
+      .route("CreateUserImportJobCommand");
 
     // Then there is no route for it.
     assertUndefined(route);

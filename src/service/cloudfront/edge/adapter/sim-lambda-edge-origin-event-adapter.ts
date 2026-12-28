@@ -39,6 +39,7 @@ export class SimLambdaEdgeOriginEventAdapter {
     includeBody: boolean,
     distribution: SimLambdaEdgeDistributionConfig,
     origin: LambdaAtEdge.Origin,
+    viewerIp: string,
   ): Promise<LambdaAtEdge.OriginRequestEvent> {
     return {
       Records: [
@@ -49,6 +50,7 @@ export class SimLambdaEdgeOriginEventAdapter {
               request,
               includeBody,
               origin,
+              viewerIp,
             ),
           },
         },
@@ -68,6 +70,7 @@ export class SimLambdaEdgeOriginEventAdapter {
     response: Response,
     distribution: SimLambdaEdgeDistributionConfig,
     origin: LambdaAtEdge.Origin,
+    viewerIp: string,
   ): Promise<LambdaAtEdge.OriginResponseEvent> {
     return {
       Records: [
@@ -78,6 +81,7 @@ export class SimLambdaEdgeOriginEventAdapter {
               request,
               false,
               origin,
+              viewerIp,
             ),
             response: this.responseAdapter.toEdgeResponse(response),
           },

@@ -73,7 +73,7 @@ export type SimCfnParametersContext = Pick<
  * simulator.
  *
  * Most fields are recorded for structural typing/documentation. Runtime
- * behavior applies string Default values when a command does not provide an
+ * behavior applies scalar Default values when a command does not provide an
  * explicit Parameter value, splits the value of a `CommaDelimitedList` or
  * `List<...>` Type, and reads an `AWS::SSM::Parameter::Value<...>` Type from
  * simulated Parameter Store.

@@ -12,17 +12,18 @@ export type SimSdkEventStream<TEvent> = AsyncIterable<TEvent>;
 /**
  * Build a simulated SDK event stream over the events it yields.
  *
- * Every event is available as soon as the stream is made. Real AWS sends them
- * as the model generates them, and a simulation with no model has nothing to
- * wait for. What the stream keeps is the order and the one-shot reading, which
- * is what code accumulating a response depends on.
+ * An array of events is available as soon as the stream is made. Real AWS sends
+ * them as the model generates them, and a simulation with no model has nothing
+ * to wait for. What the stream keeps is the order and the one-shot reading,
+ * which is what code accumulating a response depends on. An operation that does
+ * have something to wait for gives an async iterable, read as it is asked for.
  *
  * The stream is consumable once, matching `simSdkStreamBody`. Iterating a
  * second time raises rather than replaying, because a real event stream is a
  * socket that has already been read to the end.
  */
 export function simSdkEventStream<TEvent>(
-  events: readonly TEvent[],
+  events: readonly TEvent[] | AsyncIterable<TEvent>,
 ): SimSdkEventStream<TEvent> {
   let consumed = false;
 
@@ -42,12 +43,8 @@ export function simSdkEventStream<TEvent>(
   };
 }
 
-function iterate<TEvent>(events: readonly TEvent[]): AsyncIterator<TEvent> {
-  const pending = events.values();
-
-  return {
-    next(): Promise<IteratorResult<TEvent>> {
-      return Promise.resolve(pending.next());
-    },
-  };
+async function* iterate<TEvent>(
+  events: Iterable<TEvent> | AsyncIterable<TEvent>,
+): AsyncGenerator<TEvent> {
+  yield* events;
 }

@@ -11,4 +11,10 @@ import type { SimCloudFrontOrigin } from "../../origin/sim-cloudfront-origin.js"
 export interface SimCfOriginBoundRequest {
   readonly request: Request;
   readonly origin: SimCloudFrontOrigin;
+
+  /**
+   * The viewer's address. A handler can rewrite `X-Forwarded-For`, and the
+   * `clientIp` an origin event reports stays the viewer's own.
+   */
+  readonly viewerIp: string;
 }

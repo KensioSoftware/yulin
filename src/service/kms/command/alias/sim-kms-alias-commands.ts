@@ -1,134 +1,104 @@
 import type { SimKmsRequestOptions } from "../sim-kms-request-options.js";
-import {
-  SimKmsNotFoundException,
-  SimKmsValidationException,
-} from "../../error/sim-kms.error.js";
-import {
-  SimKmsAliasName,
-  simKmsAwsAliasPrefix,
-} from "../../key/sim-kms-alias.js";
+import { SimKmsInvalidStateException } from "../../error/sim-kms.error.js";
 import type { SimKmsKeyStore } from "../../key/sim-kms-key-store.js";
 import type { SimKmsAuthorizer } from "../authorize/sim-kms-authorizer.js";
+import {
+  simKmsKeyById,
+  type SimKmsKeyScope,
+} from "../key/sim-kms-key-by-id.js";
 import type {
   SimCreateAliasCommand,
   SimCreateAliasCommandOutput,
   SimDeleteAliasCommand,
   SimDeleteAliasCommandOutput,
-  SimListAliasesCommand,
-  SimListAliasesCommandOutput,
+  SimUpdateAliasCommand,
+  SimUpdateAliasCommandOutput,
 } from "./alias.command.js";
-
-interface SimKmsAliasCommandsProperties {
-  readonly keys: SimKmsKeyStore;
-  readonly authorizer: SimKmsAuthorizer;
-}
+import { SimKmsAliasRequest } from "./sim-kms-alias-request.js";
 
 /**
- * The alias commands of one simulated KMS scope.
+ * The commands that make, retarget and remove aliases in one simulated KMS
+ * scope.
+ *
+ * Real KMS checks each of these against the alias and against every key it
+ * involves. Only the keys are checked here, because a key is what the alias
+ * gives access to and it is the half that carries a policy.
  */
 export class SimKmsAliasCommands {
   private readonly keys: SimKmsKeyStore;
   private readonly authorizer: SimKmsAuthorizer;
-  private readonly aliasName = new SimKmsAliasName();
+  private readonly aliases: SimKmsAliasRequest;
 
-  constructor(properties: SimKmsAliasCommandsProperties) {
-    this.keys = properties.keys;
-    this.authorizer = properties.authorizer;
+  constructor(private readonly scope: SimKmsKeyScope) {
+    this.keys = scope.keys;
+    this.authorizer = scope.authorizer;
+    this.aliases = new SimKmsAliasRequest(scope.keys);
   }
 
   /**
    * Point a new alias at a key.
-   *
-   * Real KMS checks kms:CreateAlias against both the alias and the target key.
-   * Only the key is checked here, because the key is what the alias gives
-   * access to and it is the half that carries a policy.
    */
   create(
-    command: SimCreateAliasCommand,
+    { input }: SimCreateAliasCommand,
     options?: SimKmsRequestOptions,
   ): SimCreateAliasCommandOutput {
-    const aliasName = command.input.AliasName;
-
-    if (aliasName === undefined) {
-      throw new SimKmsValidationException("AliasName is required");
-    }
-
-    this.aliasName.validateCustomerAlias(aliasName);
-
-    const key = this.keys.require(command.input.TargetKeyId);
-    this.authorizer.authorizeKey("kms:CreateAlias", key, options);
+    const aliasName = this.aliases.requireNew(input.AliasName);
+    const key = simKmsKeyById(
+      this.scope,
+      "kms:CreateAlias",
+      input.TargetKeyId,
+      options,
+    );
+    key.requireNotPendingDeletion();
     this.keys.addAlias(aliasName, key);
 
     return { $metadata: {} };
   }
 
   /**
-   * Remove an alias, leaving the key it pointed at alone.
+   * Point an alias at another key.
    *
-   * Real KMS authorizes this against the alias and the target key, and the
-   * key is the half checked here for the same reason CreateAlias checks it.
-   * An alias reserved for an AWS managed key is refused rather than removed,
-   * as real KMS does not let a customer delete one.
+   * The two keys have to do the same job. Real KMS refuses to move an alias
+   * between key usages, or between a symmetric key and an asymmetric one.
    */
-  delete(
-    command: SimDeleteAliasCommand,
+  update(
+    { input }: SimUpdateAliasCommand,
     options?: SimKmsRequestOptions,
-  ): SimDeleteAliasCommandOutput {
-    const aliasName = command.input.AliasName;
+  ): SimUpdateAliasCommandOutput {
+    const alias = this.aliases.requireExisting(input.AliasName);
+    const current = this.keys.require(alias.targetKeyId);
+    this.authorizer.authorizeKey("kms:UpdateAlias", current, options);
+    const target = simKmsKeyById(
+      this.scope,
+      "kms:UpdateAlias",
+      input.TargetKeyId,
+      options,
+    );
+    target.requireNotPendingDeletion();
 
-    if (aliasName === undefined) {
-      throw new SimKmsValidationException("AliasName is required");
-    }
-
-    if (aliasName.startsWith(simKmsAwsAliasPrefix)) {
-      throw new SimKmsValidationException(
-        `Alias '${aliasName}' is reserved for AWS managed keys`,
+    if (!current.keySpec.isSameKindAs(target.keySpec)) {
+      throw new SimKmsInvalidStateException(
+        `Alias '${alias.aliasName}' cannot move from a ${current.keySpec.name} key to a ${target.keySpec.name} key`,
       );
     }
 
-    const alias = this.keys.findAlias(aliasName);
-
-    if (alias === undefined) {
-      throw new SimKmsNotFoundException(`Alias '${aliasName}' does not exist`);
-    }
-
-    const key = this.keys.require(alias.targetKeyId);
-    this.authorizer.authorizeKey("kms:DeleteAlias", key, options);
-    this.keys.removeAlias(aliasName);
+    alias.targetKeyId = target.keyId;
 
     return { $metadata: {} };
   }
 
   /**
-   * List aliases, optionally narrowed to one key's.
+   * Remove an alias, leaving the key it pointed at alone.
    */
-  list(
-    command: SimListAliasesCommand,
+  delete(
+    { input }: SimDeleteAliasCommand,
     options?: SimKmsRequestOptions,
-  ): SimListAliasesCommandOutput {
-    this.authorizer.authorizeAccount("kms:ListAliases", options);
+  ): SimDeleteAliasCommandOutput {
+    const alias = this.aliases.requireExisting(input.AliasName);
+    const key = this.keys.require(alias.targetKeyId);
+    this.authorizer.authorizeKey("kms:DeleteAlias", key, options);
+    this.keys.removeAlias(alias.aliasName);
 
-    const keyId = command.input?.KeyId;
-    const aliases = this.keys
-      .aliasesFor(
-        keyId === undefined ? undefined : this.keys.require(keyId).keyId,
-      )
-      .map((alias) => ({
-        AliasName: alias.aliasName,
-        AliasArn: alias.arn,
-        TargetKeyId: alias.targetKeyId,
-      }));
-
-    const limit = command.input?.Limit;
-
-    if (limit === undefined || aliases.length <= limit) {
-      return { $metadata: {}, Aliases: aliases, Truncated: false };
-    }
-
-    return {
-      $metadata: {},
-      Aliases: aliases.slice(0, limit),
-      Truncated: true,
-    };
+    return { $metadata: {} };
   }
 }

@@ -10,6 +10,7 @@ import {
   GlobalSignOutCommand,
   InitiateAuthCommand,
   RespondToAuthChallengeCommand,
+  RevokeTokenCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import {
   assertIdentical,
@@ -20,6 +21,7 @@ import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { describe, it } from "vitest";
 import { SimSdk } from "../../../sdk/index.js";
 import { SimAws } from "../../aws/sim-aws.js";
+import { simCognitoRefreshableSessionFactory } from "../user-pool/auth/sim-cognito-refreshable-session.factory.js";
 
 describe("Cognito authentication SDK interception", () => {
   it("signs a user in through an intercepted client and verifies the token", async () => {
@@ -258,5 +260,35 @@ describe("Cognito authentication SDK interception", () => {
     });
 
     assertIdentical(error.name, "NotAuthorizedException");
+  });
+
+  it("revokes one session through an intercepted client", async () => {
+    // Given an intercepted client, and an app client with a session.
+    const simAws = new SimAws({ defaultRegionName: "eu-west-2" });
+    const { clientId, refreshToken } =
+      await simCognitoRefreshableSessionFactory.make({}, simAws);
+
+    using simSdk = new SimSdk({ simAws });
+    simSdk.intercept(CognitoIdentityProviderClient);
+
+    const client = new CognitoIdentityProviderClient({ region: "eu-west-2" });
+
+    // When ordinary SDK code revokes it.
+    await client.send(
+      new RevokeTokenCommand({ ClientId: clientId, Token: refreshToken }),
+    );
+
+    // Then the refresh token renews nothing.
+    const error = await assertThrowsErrorAsync(async () => {
+      await client.send(
+        new InitiateAuthCommand({
+          ClientId: clientId,
+          AuthFlow: "REFRESH_TOKEN_AUTH",
+          AuthParameters: { REFRESH_TOKEN: refreshToken },
+        }),
+      );
+    });
+
+    assertIdentical(error.message, "Refresh Token has been revoked.");
   });
 });

@@ -21,10 +21,7 @@ import type { TerraformMappedResource } from "../sim-tf-mapping.type.js";
  * the KMS API used before AWS renamed it, and CloudFormation carries the new
  * one. `is_enabled` is CloudFormation's `Enabled`.
  *
- * Rotation and tags go across as they were written. Simulated KMS records both
- * as properties a key is created without, rather than refusing them, so a key
- * asking for rotation deploys and says on the Resource that its material never
- * changes.
+ * Rotation, tags and the deletion window go across as they were written.
  */
 export function kmsKey(
   context: TerraformMappingContext,
@@ -40,6 +37,8 @@ export function kmsKey(
         KeySpec: "customer_master_key_spec",
         KeyUsage: "key_usage",
         EnableKeyRotation: "enable_key_rotation",
+        RotationPeriodInDays: "rotation_period_in_days",
+        PendingWindowInDays: "deletion_window_in_days",
       }),
       ...properties({ KeyPolicy: policy, Tags: tags(context) }),
     },

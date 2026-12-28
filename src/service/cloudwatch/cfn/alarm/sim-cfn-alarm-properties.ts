@@ -16,8 +16,8 @@ interface SimCfnAlarmPropertiesProperties {
  * PutMetricAlarm takes.
  *
  * Nothing is decided here beyond the shapes the template wrote. An alarm a
- * stack deployed is created through the ordinary command, so it evaluates,
- * fires and refuses exactly as one an SDK caller asked for.
+ * stack deployed is created through the ordinary command, so it evaluates and
+ * fires exactly as one an SDK caller asked for.
  */
 export class SimCfnAlarmProperties {
   readonly #resource: SimCfnResource;
@@ -58,12 +58,6 @@ export class SimCfnAlarmProperties {
       Threshold: this.#values.number("Threshold"),
       ComparisonOperator: this.#values.string("ComparisonOperator"),
       TreatMissingData: this.#values.string("TreatMissingData"),
-      Metrics: this.#values.list("Metrics"),
-      ThresholdMetricId: this.#values.string("ThresholdMetricId"),
-      ExtendedStatistic: this.#values.string("ExtendedStatistic"),
-      EvaluateLowSampleCountPercentile: this.#values.string(
-        "EvaluateLowSampleCountPercentile",
-      ),
     };
   }
 

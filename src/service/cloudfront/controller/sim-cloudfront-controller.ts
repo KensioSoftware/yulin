@@ -34,11 +34,14 @@ export class SimCloudFrontServiceController implements SimAwsServiceController {
    *
    * The service request carries the resolved target and caller, but CloudFront
    * routing is host-based and a Distribution has no IAM authorization of its
-   * own, so only the request itself is needed to find and serve it.
+   * own. The request and the viewer's address are all it takes to serve one.
    */
   async handleRequest(serviceRequest: SimAwsServiceRequest): Promise<Response> {
     try {
-      return await this.pipeline.handle(serviceRequest.request);
+      return await this.pipeline.handle(
+        serviceRequest.request,
+        serviceRequest.sourceIp,
+      );
     } catch (error) {
       return this.errors.build(error);
     }

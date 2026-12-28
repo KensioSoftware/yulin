@@ -29,11 +29,6 @@ interface RefusedInput {
 
 const refusedInputs: readonly RefusedInput[] = [
   {
-    label: "EnableTokenRevocation",
-    input: { EnableTokenRevocation: false },
-    says: "token revocation",
-  },
-  {
     label: "ClientSecret",
     input: { ClientSecret: "a".repeat(32) },
     says: "a secret of your own",
@@ -124,7 +119,6 @@ describe("sim Cognito app client unsimulated options", () => {
         ClientName: "web",
         SupportedIdentityProviders: ["COGNITO"],
         AllowedOAuthFlowsUserPoolClient: true,
-        EnableTokenRevocation: true,
       }),
     );
 

@@ -17,7 +17,7 @@ import { assertDefined } from "../../../util/type-guard/defined.js";
  *
  * This class keeps the template Parameter definitions and the runtime Parameter
  * values together. Values supplied by command input take precedence, then any
- * missing values are filled from string defaults in the template definitions.
+ * missing values are filled from scalar defaults in the template definitions.
  *
  * A Parameter declared as an `AWS::SSM::Parameter::Value<...>` type is given a
  * parameter name either way, and the value it resolves to is the one simulated
@@ -108,7 +108,7 @@ export class SimCfnParameters {
   /**
    * Resolve the runtime value for a declared or referenced Parameter.
    *
-   * The returned value may have come from command input, from a string Default
+   * The returned value may have come from command input, from a scalar Default
    * in the template definition, or from simulated Parameter Store. Missing
    * values are treated as template/runtime errors because a Ref to a Parameter
    * must resolve to a concrete value.

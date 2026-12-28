@@ -1920,6 +1920,102 @@ try {
 }
 ```
 
+`AdminDisableUser` ends a user's sessions too. Enabling the user again leaves its old tokens
+revoked.
+
+### Ending one session
+
+`RevokeToken` ends the session a refresh token belongs to and leaves the user's other sessions
+alone. The access tokens issued with that refresh token, or renewed from it, stop working as well.
+The request names the app client the token was issued to, with its `ClientSecret` where it has one.
+
+```typescript sim-cognito-revoke-token
+/**
+ * Signing a user out of one session and leaving another alone.
+ */
+
+import {
+  AdminCreateUserCommand,
+  AdminSetUserPasswordCommand,
+  type AuthenticationResultType,
+  CreateUserPoolClientCommand,
+  CreateUserPoolCommand,
+  GetUserCommand,
+  InitiateAuthCommand,
+  RevokeTokenCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const cognito = simAws.cognitoIdentityProvider();
+
+const pool = await cognito.createUserPool(
+  new CreateUserPoolCommand({ PoolName: "myapp-users" }),
+);
+const userPoolId = pool.UserPool!.Id!;
+
+const appClient = await cognito.createUserPoolClient(
+  new CreateUserPoolClientCommand({
+    UserPoolId: userPoolId,
+    ClientName: "web",
+    ExplicitAuthFlows: ["ALLOW_USER_PASSWORD_AUTH"],
+  }),
+);
+const clientId = appClient.UserPoolClient!.ClientId!;
+
+await cognito.adminCreateUser(
+  new AdminCreateUserCommand({ UserPoolId: userPoolId, Username: "alice" }),
+);
+await cognito.adminSetUserPassword(
+  new AdminSetUserPasswordCommand({
+    UserPoolId: userPoolId,
+    Username: "alice",
+    Password: "Sup3rSecret!",
+    Permanent: true,
+  }),
+);
+
+async function signIn(): Promise<AuthenticationResultType> {
+  const signedIn = await cognito.initiateAuth(
+    new InitiateAuthCommand({
+      ClientId: clientId,
+      AuthFlow: "USER_PASSWORD_AUTH",
+      AuthParameters: { USERNAME: "alice", PASSWORD: "Sup3rSecret!" },
+    }),
+  );
+
+  return signedIn.AuthenticationResult!;
+}
+
+const phone = await signIn();
+const laptop = await signIn();
+
+await cognito.revokeToken(
+  new RevokeTokenCommand({ ClientId: clientId, Token: phone.RefreshToken! }),
+);
+
+try {
+  await cognito.getUser(
+    new GetUserCommand({ AccessToken: phone.AccessToken! }),
+  );
+} catch (error) {
+  console.log((error as Error).message); // "Access Token has been revoked."
+}
+
+const user = await cognito.getUser(
+  new GetUserCommand({ AccessToken: laptop.AccessToken! }),
+);
+
+console.log(user.Username); // "alice"
+```
+
+Every token of a session carries the same `origin_jti` claim, and each has a `jti` of its own. An
+app client created with `EnableTokenRevocation: false` issues tokens with neither, and `RevokeToken`
+refuses it with `UnsupportedOperationException`.
+
+A pool with a domain serves the same thing at `POST /oauth2/revoke`.
+
 ## Signing in through a hosted domain
 
 A pool with a domain serves the OAuth endpoints an authorization code grant runs through, on the
@@ -2642,6 +2738,16 @@ Three parts of the real behaviour are modelled with it.
 A user disabled since the session started is refused the way every other sign-in refuses one, and a
 user deleted since then leaves the session with nobody to sign in, so the form answers instead.
 Attribute and password changes go by without disturbing it.
+
+### Reading the signed-in user
+
+`GET /oauth2/userInfo` returns the attributes of the user an access token was issued to. The token
+goes in an `Authorization: Bearer` header and has to carry the `openid` scope. A token from an API
+sign-in has no such scope and gets a 401.
+
+`openid` alone returns every attribute. Adding `email`, `phone` or `profile` narrows the answer to
+the attributes of the scopes that were granted. `profile` includes the pool's custom attributes. The
+user's `sub` and `username` are always there.
 
 ### Signing out
 
@@ -5568,7 +5674,9 @@ Sim Cognito currently supports:
 - `InitiateAuthCommand` and `RespondToAuthChallengeCommand`, for the client-side
   `USER_PASSWORD_AUTH` and `REFRESH_TOKEN_AUTH` flows, authorized by no IAM policy as they are on
   real Cognito
-- `GlobalSignOutCommand` and `AdminUserGlobalSignOutCommand`, which revoke the tokens a user holds
+- `GlobalSignOutCommand` and `AdminUserGlobalSignOutCommand`, which revoke the tokens a user holds,
+  and `RevokeTokenCommand`, which revokes one session
+- An app client's `EnableTokenRevocation`, with the `origin_jti` and `jti` claims it adds
 - The `PreAuthentication` and `PostAuthentication` Lambda triggers, invoked with the real event
   around a sign-in, with the sign-in's own `ClientMetadata` reaching them
 - The `PreTokenGeneration` Lambda trigger at `V1_0`, `V2_0` and `V3_0`, changing the claims of the ID
@@ -5599,9 +5707,9 @@ Sim Cognito currently supports:
 - `AdminLinkProviderForUserCommand`, with a linked subject signing in as the user it was linked to,
   whether the link was made beforehand or by a `PreSignUp` handler during the sign-in
 - `ListUsersCommand` with a `Filter` of `=` or `^=` on the attributes AWS lets it search
-- The `/oauth2/authorize`, `/oauth2/token` and `/logout` endpoints of a pool's domain, served on the
-  domain's own hostname, for an authorization code grant through an external identity provider,
-  with PKCE and with a `refresh_token` grant
+- The `/oauth2/authorize`, `/oauth2/token`, `/oauth2/revoke`, `/oauth2/userInfo` and `/logout`
+  endpoints of a pool's domain, served on the domain's own hostname, for an authorization code grant
+  through an external identity provider, with PKCE and with a `refresh_token` grant
 - An authorize request naming no identity provider, signing one of the pool's own users in from a
   `username` and a `password` it carries
 - The managed login session a sign-in starts for the browser, held in the `cognito` cookie for an
@@ -5693,8 +5801,13 @@ Current documented limitations:
   it. `SimCognitoUserPool.webAuthnCredential` is what reads a credential out of it, and it is a
   deliberate divergence rather than an operation to write application code against. The signatures
   are real, and a credential built from another key is refused.
-- `RevokeToken` is unimplemented. A refresh token is revoked by signing the user out, or by the
-  rotation that replaces it.
+- `RevokeToken` answers an unknown app client or a wrong `ClientSecret` with
+  `UnauthorizedException`. AWS lists that error for the operation without saying which cases raise
+  it. A token issued to another app client changes nothing and gets a success, as AWS documents for
+  an invalid token at `/oauth2/revoke`. `RevokeAssociatedSessions` is accepted and changes nothing,
+  because a pool here has no session tracking.
+- Revoking a rotated session revokes the refresh tokens it has replaced as well, including one still
+  in its grace period. AWS does not say what happens to those.
 - `GetTokensFromRefreshToken` refuses a `DeviceKey`, because device remembering is unsimulated, and
   passes a `ClientMetadata` to the pool's `PreTokenGeneration` trigger. `REFRESH_TOKEN_AUTH` passes
   none, as real `InitiateAuth` passes none.
@@ -5955,9 +6068,8 @@ Current documented limitations:
 - A `UsernameAttributes` pool resolves the address for its admin operations and its sign-ins, and
   refuses a second user holding an address another user already signs in by.
 - Unsimulated `CreateUserPoolClient` inputs are refused the same way. They are a `ClientSecret` of
-  your own, `AnalyticsConfiguration`, `EnablePropagateAdditionalUserContextData`, `ReadAttributes`,
-  `WriteAttributes`, and an `EnableTokenRevocation` of `false`. `UpdateUserPoolClient` refuses the
-  same inputs, in the same words.
+  your own, `AnalyticsConfiguration`, `EnablePropagateAdditionalUserContextData`, `ReadAttributes`
+  and `WriteAttributes`. `UpdateUserPoolClient` refuses the same inputs, in the same words.
 - The OAuth settings need `AllowedOAuthFlowsUserPoolClient` to be true before they can be set, as
   they do on real Cognito. `AllowedOAuthScopes` takes the system scopes and the custom scopes
   that the pool's resource servers define. A client allowing `client_credentials` alone can still be
@@ -5976,8 +6088,8 @@ Current documented limitations:
   There is no script on them, and `AWS::Cognito::ManagedLoginBranding` is an unsupported resource
   type. They are also at paths of this simulation's own. Real managed login serves its sign-in form
   at `/login` and confirms a sign-up within `/signup`, where here the authorize endpoint answers
-  with the form itself and `/confirm` is a page. `/oauth2/userInfo`, `/oauth2/revoke`,
-  `/oauth2/idpresponse` and the SAML endpoints go unserved.
+  with the form itself and `/confirm` is a page. `/oauth2/idpresponse` and the SAML
+  endpoints go unserved.
 - The pages carry the authorize parameters in hidden inputs, where real managed login carries them
   in a `page-data` cookie. The `cognito` session cookie is set and read, and the `XSRF-TOKEN`,
   `csrf-state`, `lang` and `page-data` cookies real managed login also sets go unset.
@@ -5994,9 +6106,15 @@ Current documented limitations:
 - The public user pool API operations reached over the SDK, `SignUp` and `InitiateAuth` among them,
   are evaluated against no web ACL. Real WAF inspects them, including their bodies. They arrive here
   as SDK Commands and carry no HTTP request for a rule to read.
-- The served OpenID configuration names its `authorization_endpoint`, `token_endpoint` and
-  `end_session_endpoint` once the pool has a domain, at that domain's local hostname. It carries no
-  `userinfo_endpoint`, where real Cognito names one.
+- The served OpenID configuration names its `authorization_endpoint`, `token_endpoint`,
+  `userinfo_endpoint`, `revocation_endpoint` and `end_session_endpoint` once the pool has a domain,
+  at that domain's local hostname.
+- `/oauth2/token`, `/oauth2/revoke` and `/oauth2/userInfo` answer with
+  `Access-Control-Allow-Origin: *`, and refuse a preflight `OPTIONS` request. A browser sends a
+  preflight before any request with an `Authorization` header, including every `/oauth2/userInfo`
+  request. AWS documents the header and says nothing about a preflight.
+- `/oauth2/userInfo` answers a token with no `openid` scope as an `invalid_token`. AWS says such a
+  token is not accepted and names no error for it.
 - Nothing calls an external identity provider. A provider's `ProviderDetails` are recorded and
   validated for presence, and never used. The user a simulated provider signs in is the one
   `signInAs` put there, or the one the served stand-in page for that provider posted back. Both are

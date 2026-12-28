@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import type { SimIamPolicyDocument } from "../../iam/policy/sim-iam-policy.js";
+import type { SimKmsKeyRotationTimer } from "./rotation/sim-kms-key-rotation-timer.js";
 import { SimKmsCiphertextBlob } from "./sim-kms-ciphertext-blob.js";
 import { SimKmsKey, SimKmsKeyManager } from "./sim-kms-key.js";
 import { makeSimKmsKeyMaterial } from "./sim-kms-key-material-factory.js";
@@ -13,6 +14,7 @@ import { simKmsSymmetricKeySpec } from "./spec/sim-kms-key-specs.js";
 interface SimKmsKeyFactoryProperties {
   readonly accountRegionScope: SimAwsAccountRegionScope;
   readonly clock: SimClock;
+  readonly rotationTimer: SimKmsKeyRotationTimer;
 }
 
 interface SimKmsMakeKeyProperties {
@@ -45,11 +47,13 @@ interface SimKmsMakeKeyProperties {
 export class SimKmsKeyFactory {
   private readonly accountRegionScope: SimAwsAccountRegionScope;
   private readonly clock: SimClock;
+  private readonly rotationTimer: SimKmsKeyRotationTimer;
   private readonly blob = new SimKmsCiphertextBlob();
 
   constructor(properties: SimKmsKeyFactoryProperties) {
     this.accountRegionScope = properties.accountRegionScope;
     this.clock = properties.clock;
+    this.rotationTimer = properties.rotationTimer;
   }
 
   /**
@@ -62,7 +66,7 @@ export class SimKmsKeyFactory {
     const keyId = randomUUID();
     const arn = `arn:aws:kms:${this.accountRegionScope.regionName}:${this.accountRegionScope.accountId}:key/${keyId}`;
 
-    return new SimKmsKey({
+    const key = new SimKmsKey({
       keyId,
       accountRegionScope: this.accountRegionScope,
       material: makeSimKmsKeyMaterial({
@@ -75,6 +79,13 @@ export class SimKmsKeyFactory {
       description: properties.description,
       keyManager: this.keyManager(properties),
     });
+
+    // AWS rotates its own keys every year, whether or not anyone asks.
+    if (key.keyManager === SimKmsKeyManager.Aws) {
+      this.rotationTimer.start(key);
+    }
+
+    return key;
   }
 
   /**

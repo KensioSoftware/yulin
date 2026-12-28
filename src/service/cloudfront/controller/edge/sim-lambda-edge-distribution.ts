@@ -13,6 +13,6 @@ export function simCfEdgeDistributionConfig(
 ): SimLambdaEdgeDistributionConfig {
   return {
     distributionId: distribution.distributionId,
-    distributionDomainName: `${distribution.distributionId.toLowerCase()}.cloudfront.net`,
+    distributionDomainName: distribution.domainName,
   };
 }

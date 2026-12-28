@@ -1,6 +1,7 @@
 import type { CustomErrorResponses } from "@aws-sdk/client-cloudfront";
 import { faker } from "@faker-js/faker";
 import {
+  assertArrayLength,
   assertIdentical,
   assertResponseStatus,
   assertStringIncludes,
@@ -16,6 +17,11 @@ import type { SimWafActionInput } from "../../../wafv2/web-acl/sim-waf-action.ty
 import type { SimWafCustomResponseBodies } from "../../../wafv2/web-acl/sim-waf-custom-response.type.js";
 import { simWafRuleFactory } from "../../../wafv2/web-acl/sim-waf-rule.factory.js";
 import { simCfManagedCachePolicyIds } from "../../cache-policy/sim-cf-managed-cache-policies.js";
+import { distributionServing } from "../../../../../test/cloudfront/cache-fixture.js";
+import {
+  originPageFactory,
+  pageOrigin,
+} from "../../../../../test/cloudfront/page-origin-fixture.js";
 import {
   simCfSiteBucket,
   simCfSiteDistributionConfig,
@@ -111,6 +117,32 @@ describe("A sim CloudFront Distribution answering a request its web ACL blocks",
     // 403 from the Origin, because CloudFront cannot tell the two apart.
     assertResponseStatus(response, 404, await describeResponse(response));
     assertIdentical(await response.text(), "<h1>Not found here</h1>");
+  });
+
+  it("names itself and the request to the Origin of the error page", async () => {
+    // Given a Distribution whose 403 page comes from a custom Origin.
+    const simAws = new SimAws();
+    const page = originPageFactory.make();
+    const distributionId = await distributionServing(
+      simAws,
+      await pageOrigin(simAws, page),
+      {},
+      {
+        WebACLId: await probeWebAclArn(simAws, { Block: {} }),
+        CustomErrorResponses: notFoundPageResponses,
+      },
+    );
+
+    // When a probe is blocked.
+    const response = await simCfSiteRequest(simAws, distributionId, "/page", {
+      headers: probeHeaders,
+    });
+
+    // Then the page was asked for with the headers CloudFront writes.
+    assertArrayLength(page.requests, 1);
+    const [sent] = page.requests;
+    assertIdentical(sent["via"], response.headers.get("via"));
+    assertIdentical(sent["x-amz-cf-id"], response.headers.get("x-amz-cf-id"));
   });
 
   it("answers with WAF's own 403 where no custom error response covers 403", async () => {

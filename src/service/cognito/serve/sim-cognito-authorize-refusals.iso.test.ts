@@ -298,7 +298,7 @@ describe("Refusals from a sim Cognito authorize endpoint", () => {
 
     // When a path the domain does not serve is requested, and the authorize
     // endpoint is asked for with a method it does not take.
-    const missing = await http.fetch(hostedUrl("/oauth2/userInfo", {}));
+    const missing = await http.fetch(hostedUrl("/oauth2/introspect", {}));
     const deleted = await http.fetch(
       hostedUrl("/oauth2/authorize", authorizeParameters(setUp)),
       { method: "DELETE" },

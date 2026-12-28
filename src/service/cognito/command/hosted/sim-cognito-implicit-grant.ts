@@ -38,7 +38,7 @@ export class SimCognitoImplicitGrant {
       { pool, client },
       signedIn.federated,
       async () =>
-        await this.tokenIssuer.reissue({
+        await this.tokenIssuer.issueUnrefreshable({
           pool,
           client,
           user: signedIn.user,

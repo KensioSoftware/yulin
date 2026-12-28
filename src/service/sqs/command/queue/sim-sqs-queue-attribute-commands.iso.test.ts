@@ -47,8 +47,10 @@ describe("SQS queue attribute commands", () => {
   });
 
   it("reports the queue ARN and its timestamps", async () => {
-    // Given a queue.
-    const { simAws, queueUrl } = await simAwsWithQueue();
+    // Given a queue made while the clock stands still.
+    const simAws = new SimAws();
+    simAws.clock().freeze();
+    const { queueUrl } = await simAwsWithQueue(undefined, simAws);
 
     // When the read-only attributes are asked for.
     const read = await simAws.sqs().getQueueAttributes(

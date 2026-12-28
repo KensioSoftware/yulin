@@ -42,6 +42,11 @@ import type {
   SimInvokeCommand,
   SimInvokeCommandOutput,
 } from "../invoke/invoke.command.js";
+import { InvokeWithResponseStreamCommandHandler } from "../invoke/stream/invoke-with-response-stream.handler.js";
+import type {
+  SimInvokeWithResponseStreamCommand,
+  SimInvokeWithResponseStreamCommandOutput,
+} from "../invoke/stream/invoke-with-response-stream.command.js";
 import { ListFunctionsCommandHandler } from "../list-functions/list-functions.handler.js";
 import type {
   SimListFunctionsCommand,
@@ -226,5 +231,17 @@ export class SimLambdaFunctionCommands {
       command,
       options,
     );
+  }
+
+  /**
+   * Invoke a function, streaming its response back.
+   */
+  async invokeStreamed(
+    command: SimInvokeWithResponseStreamCommand,
+    options?: SimLambdaFunctionCommandOptions,
+  ): Promise<SimInvokeWithResponseStreamCommandOutput> {
+    return await new InvokeWithResponseStreamCommandHandler(
+      this.properties,
+    ).handle(command, options);
   }
 }

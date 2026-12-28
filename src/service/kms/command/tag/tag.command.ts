@@ -55,5 +55,6 @@ export interface SimListResourceTagsCommandInput {
 export interface SimListResourceTagsCommandOutput {
   readonly Tags: { TagKey: string; TagValue: string }[];
   readonly Truncated: boolean;
+  readonly NextMarker?: string | undefined;
   readonly $metadata: SimResponseMetadata;
 }

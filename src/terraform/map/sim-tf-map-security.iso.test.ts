@@ -39,6 +39,31 @@ describe("mapping a KMS key", () => {
     });
   });
 
+  it("carries rotation and the deletion window", () => {
+    // Given a key that rotates on its own period and waits its own window
+    const context = contextFor({
+      resources: [
+        terraformPlanResourceFactory.make({
+          type: "aws_kms_key",
+          name: "app",
+          values: {
+            enable_key_rotation: true,
+            rotation_period_in_days: 180,
+            deletion_window_in_days: 7,
+          },
+        }),
+      ],
+    });
+
+    // When it is mapped
+    // Then each one arrives under the CloudFormation name for it
+    assertObjectEquals(kmsKey(context).Properties, {
+      EnableKeyRotation: true,
+      RotationPeriodInDays: 180,
+      PendingWindowInDays: 7,
+    });
+  });
+
   it("records a key policy the plan could not build", () => {
     // Given a key whose policy was written with jsonencode around an ARN of
     // the same plan, so the whole string stayed unknown

@@ -751,7 +751,7 @@ resource, here or on real AWS.
   hidden inputs, where real managed login carries them in a `page-data` cookie. A sign-in managed
   login would answer
   with a second page, which is a user owing a second factor and a user holding a temporary
-  password, is refused. `/oauth2/userInfo`, `/oauth2/revoke` and the SAML endpoints are not served.
+  password, is refused. The SAML endpoints are not served.
 - A simulated identity provider signs in the user `signInAs` put there, and calls nothing. A
   provider nobody is signed in at refuses the authorize request rather than inventing one.
 - A custom domain answers on its own hostname with no Route53 record, where real AWS needs an alias
@@ -773,8 +773,8 @@ resource, here or on real AWS.
   because a client that discovers a document has to be able to fetch the keys it points at. A token's
   `iss` claim still names the real AWS URL, which is what a verifier built from a pool id checks
   against, so the two disagree here and agree on real Cognito. Its `authorization_endpoint`,
-  `token_endpoint` and `end_session_endpoint` name the pool's domain, once it has one, at that
-  domain's local hostname. It names no `userinfo_endpoint`, which is not served.
+  `token_endpoint`, `userinfo_endpoint`, `revocation_endpoint` and `end_session_endpoint` name the
+  pool's domain, once it has one, at that domain's local hostname.
 - The password, refresh, choice-based and custom flows run on both sides of the API, and
   `NEW_PASSWORD_REQUIRED`, `SMS_MFA`, `SOFTWARE_TOKEN_MFA`, `SELECT_CHALLENGE`, `PASSWORD`,
   `WEB_AUTHN` and `CUSTOM_CHALLENGE` are the challenges issued. SRP and device tracking are refused
@@ -810,7 +810,11 @@ resource, here or on real AWS.
 - A refresh answers with no new refresh token, as real Cognito does with refresh token rotation off.
   A client created with a `RefreshTokenRotation` renews through `GetTokensFromRefreshToken` and gets
   a replacement, and `REFRESH_TOKEN_AUTH` against one is refused as an `InvalidParameterException`.
-  Real Cognito was not checked for the exception it raises there. `RevokeToken` is not implemented.
+  Real Cognito was not checked for the exception it raises there.
+- Every token of a session carries the `originId` of the sign-in it goes back to, and
+  `SimCognitoIssuedTokenStore.revokeSession` ends a session by it. `RevokeToken` and
+  `/oauth2/revoke` share `revokeSimCognitoSession`. An app client with token revocation off gives its
+  tokens no `originId`, and they carry no `jti` or `origin_jti` claim.
 - Signing out revokes the user's tokens here, and a token already handed to a verifier goes on
   verifying against the pool's JWKS until it expires. Verification asks this simulation nothing, so
   nothing here can tell a verifier the token was revoked.

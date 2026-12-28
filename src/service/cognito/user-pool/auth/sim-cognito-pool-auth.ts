@@ -154,6 +154,13 @@ export class SimCognitoPoolAuth {
   }
 
   /**
+   * Stop honouring every token that goes back to one sign-in.
+   */
+  revokeSession(originId: string, now: Date): void {
+    this.tokens.revokeSession(originId, now);
+  }
+
+  /**
    * Remember an access token this pool has issued.
    */
   addAccessToken(token: SimCognitoIssuedToken): void {
