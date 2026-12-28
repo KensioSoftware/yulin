@@ -2,8 +2,11 @@ import type { BackgroundScheduler } from "../../../util/background/background.js
 import { SimLogsUnsupportedOperationException } from "../error/sim-logs.error.js";
 import type { SimLogsStoredEvent } from "../event/sim-logs-event.js";
 import type { SimLogsLogGroup } from "../group/sim-logs-log-group.js";
-import { simLogsEmbeddedMetricReading } from "./emf/sim-logs-embedded-metric-datapoints.js";
-import type { SimLogsMetricDatapoint } from "./sim-logs-metric-datapoint.js";
+import { simLogsEmbeddedMetricReadings } from "./emf/sim-logs-embedded-metric-readings.js";
+import type {
+  SimLogsMetricFilterReading,
+  SimLogsMetricFilterSkip,
+} from "./sim-logs-metric-filter-reading.js";
 import {
   metricFilterSource,
   simLogsEmbeddedMetricSource,
@@ -87,81 +90,56 @@ export class SimLogsMetricFanOut {
     }
 
     for (const filter of group.metricFilters.all) {
-      const datapoints = filter.datapoints(events);
+      const source = metricFilterSource(filter.filterName);
 
-      if (datapoints.length > 0) {
-        this.schedule(
-          group.logGroupName,
-          metricFilterSource(filter.filterName),
-          datapoints,
-        );
-      }
+      this.publish(group.logGroupName, source, filter.datapoints(events));
     }
 
-    this.writtenEmbedded(group.logGroupName, events);
+    const embedded = simLogsEmbeddedMetricReadings(events);
+
+    this.publish(group.logGroupName, simLogsEmbeddedMetricSource, embedded);
   }
 
   /**
-   * Schedule the datapoints the events carried as EMF documents.
+   * Keep the datapoints that were not published, with the reason for each.
    */
-  private writtenEmbedded(
-    logGroupName: string,
-    events: readonly SimLogsStoredEvent[],
-  ): void {
-    const datapoints: SimLogsMetricDatapoint[] = [];
-
-    for (const event of events) {
-      const reading = simLogsEmbeddedMetricReading(
-        event.message,
-        event.ingestionTime,
-      );
-
-      datapoints.push(...reading.datapoints);
-
-      for (const skip of reading.skipped) {
-        this.#failures.push({
-          logGroupName,
-          source: simLogsEmbeddedMetricSource,
-          ...skip,
-        });
-      }
-    }
-
-    if (datapoints.length > 0) {
-      this.schedule(logGroupName, simLogsEmbeddedMetricSource, datapoints);
-    }
-  }
-
-  private schedule(
+  private recordUnpublished(
     logGroupName: string,
     source: SimLogsMetricPublicationSource,
-    datapoints: readonly SimLogsMetricDatapoint[],
+    skipped: readonly SimLogsMetricFilterSkip[],
   ): void {
+    this.#failures.push(
+      ...skipped.map((skip) => ({ logGroupName, source, ...skip })),
+    );
+  }
+
+  private publish(
+    logGroupName: string,
+    source: SimLogsMetricPublicationSource,
+    { datapoints, skipped }: SimLogsMetricFilterReading,
+  ): void {
+    this.recordUnpublished(logGroupName, source, skipped);
+
+    if (datapoints.length === 0) {
+      return;
+    }
+
     this.#background.schedule(async () => {
       try {
         await this.#publications?.publish(datapoints);
       } catch (error) {
-        this.recordFailure(logGroupName, source, datapoints, error);
+        const reason = error instanceof Error ? error.message : String(error);
+
+        this.recordUnpublished(
+          logGroupName,
+          source,
+          datapoints.map(({ namespace, metricName }) => ({
+            metricNamespace: namespace,
+            metricName,
+            reason,
+          })),
+        );
       }
     });
-  }
-
-  private recordFailure(
-    logGroupName: string,
-    source: SimLogsMetricPublicationSource,
-    datapoints: readonly SimLogsMetricDatapoint[],
-    error: unknown,
-  ): void {
-    const reason = error instanceof Error ? error.message : String(error);
-
-    for (const datapoint of datapoints) {
-      this.#failures.push({
-        logGroupName,
-        source,
-        metricNamespace: datapoint.namespace,
-        metricName: datapoint.metricName,
-        reason,
-      });
-    }
   }
 }

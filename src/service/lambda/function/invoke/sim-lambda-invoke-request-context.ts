@@ -7,8 +7,8 @@ import type { SimLambdaResponseStream } from "../stream/sim-lambda-response-stre
  * the event.
  */
 export interface SimLambdaInvokeRequest {
-  /** The log group of the function the request invokes. */
-  readonly logGroupName: string;
+  /** The name of the function the request invokes. */
+  readonly functionName: string;
 
   /** The `ClientContext` the request carried, decoded. */
   readonly clientContext?: unknown;
@@ -36,9 +36,9 @@ const storage = new AsyncLocalStorage<SimLambdaInvokeRequest>();
  *
  * The request reaches the handler's context and the function's log writer
  * this way, without passing through every layer between the Invoke command and
- * the invocation. Both read it by log group. A handler that invokes another
- * function inherits the outer request's context, and the other function's log
- * group keeps the outer request from reaching it.
+ * the invocation. Both read it by function name. A handler that invokes
+ * another function inherits the outer request's context, and the other
+ * function's name keeps the outer request from reaching it.
  */
 export const simLambdaInvokeRequestContext = {
   /**
@@ -63,9 +63,14 @@ export const simLambdaInvokeRequestContext = {
    * The request the current invocation of a function is running for, if one
    * asked for anything.
    */
-  of(logGroupName: string): SimLambdaInvokeRequest | undefined {
+  of(functionName: string): SimLambdaInvokeRequest | undefined {
     const request = storage.getStore();
 
-    return request?.logGroupName === logGroupName ? request : undefined;
+    return request?.functionName === functionName ? request : undefined;
+  },
+
+  /** Add to the log tail the current request asked for, if it asked. */
+  tee(functionName: string, text: string): void {
+    simLambdaInvokeRequestContext.of(functionName)?.tail?.push(text);
   },
 };

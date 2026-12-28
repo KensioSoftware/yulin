@@ -1,16 +1,13 @@
 import {
   assertFalse,
+  assertIdentical,
   assertInstanceOf,
-  assertStringIncludes,
   assertThrowsError,
   assertTrue,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
-import {
-  SimLogsInvalidParameterException,
-  SimLogsUnsupportedOperationException,
-} from "../error/sim-logs.error.js";
+import { SimLogsInvalidParameterException } from "../error/sim-logs.error.js";
 import { SimLogsFilterPattern } from "./sim-logs-filter-pattern.js";
 
 describe("SimLogsFilterPattern", () => {
@@ -92,26 +89,60 @@ describe("SimLogsFilterPattern", () => {
     assertInstanceOf(error, SimLogsInvalidParameterException);
   });
 
-  it("refuses the pattern syntaxes it cannot read, rather than matching everything", () => {
-    // When a JSON property pattern, a space delimited field pattern and a
-    // regular expression term are given.
-    const json = assertThrowsError(
-      () => new SimLogsFilterPattern('{ $.level = "ERROR" }'),
-    );
-    const fields = assertThrowsError(
-      () => new SimLogsFilterPattern("[level=ERROR, message]"),
-    );
-    const regex = assertThrowsError(
-      () => new SimLogsFilterPattern("%ERROR|WARN%"),
-    );
+  it("ignores the alternatives in a pattern holding any other term", () => {
+    // Given two alternatives beside a required term, which is a mix
+    // CloudWatch Logs documents itself as ignoring the alternatives in.
+    const pattern = new SimLogsFilterPattern("?ERROR ?ARGUMENTS REQUEST");
 
-    // Then each says what is not supported, so a filter never silently turns
-    // into one that matches any log line at all.
-    assertInstanceOf(json, SimLogsUnsupportedOperationException);
-    assertInstanceOf(fields, SimLogsUnsupportedOperationException);
-    assertInstanceOf(regex, SimLogsUnsupportedOperationException);
-    assertStringIncludes(json.message, "JSON property");
-    assertStringIncludes(fields.message, "space delimited field");
-    assertStringIncludes(regex.message, "regular expression");
+    // Then only the required term decides.
+    assertTrue(pattern.matches("[INFO] REQUEST FAILED"));
+    assertFalse(pattern.matches("[ERROR 420] INVALID ARGUMENTS"));
+  });
+
+  it("matches everything with the documented quoted space", () => {
+    // Then a pattern of one quoted space matches any line with a space in it.
+    assertTrue(new SimLogsFilterPattern('" "').matches("order handled"));
+  });
+
+  it.for([
+    ["%AUTHORIZED%", "[ERROR 401] UNAUTHORIZED REQUEST", true],
+    ["%^[hc]at%", "hat stand", true],
+    ["%^[hc]at%", "a hat", false],
+    ["%colou?r%", "colour", true],
+    ["%a{,3}b%", "aaab", true],
+    ["%^starting|^shutting down%", "shutting down now", true],
+    [String.raw`%10\.10\.0\.1%`, "from 10.10.0.1", true],
+    [String.raw`%10\.10\.0\.1%`, "from 10010.0.1", false],
+    [String.raw`%\x28\d+\x29%`, "retry (3)", true],
+    ["ERROR -%tim.*out%", "ERROR timed out", false],
+    ["?%ERR% ?WARN", "ERROR", true],
+    ["100%", "100% done", true],
+    ["%used", "disk %used 90", true],
+  ] as const)("reads %s against %s", ([text, message, expected]) => {
+    // Given a pattern holding a regular expression, or a lone percent sign.
+    // Then it matches as the expression does.
+    assertIdentical(new SimLogsFilterPattern(text).matches(message), expected);
+  });
+
+  it.for(["%time(d)?out%", "%wow!%", "%é%", String.raw`%\bword%`, "%[a%"])(
+    "refuses the regular expression %s",
+    (text) => {
+      // When an expression outside the documented subset is given.
+      const error = assertThrowsError(() => new SimLogsFilterPattern(text));
+
+      // Then it is refused.
+      assertInstanceOf(error, SimLogsInvalidParameterException);
+    },
+  );
+
+  it("refuses a pattern over 1024 characters long", () => {
+    // Then the longest pattern is taken and one a character longer is not.
+    assertTrue(
+      new SimLogsFilterPattern("a".repeat(1024)).matches("a".repeat(1024)),
+    );
+    assertInstanceOf(
+      assertThrowsError(() => new SimLogsFilterPattern("a".repeat(1025))),
+      SimLogsInvalidParameterException,
+    );
   });
 });

@@ -1,5 +1,13 @@
-import { SimLogsResourceNotFoundException } from "../error/sim-logs.error.js";
+import {
+  SimLogsLimitExceededException,
+  SimLogsResourceNotFoundException,
+} from "../error/sim-logs.error.js";
 import type { SimLogsMetricFilter } from "./sim-logs-metric-filter.js";
+
+/**
+ * How many metric filters real CloudWatch Logs allows on one log group.
+ */
+export const simLogsMaximumMetricFilters = 100;
 
 /**
  * The metric filters on one log group.
@@ -38,8 +46,19 @@ export class SimLogsMetricFilterStore {
    *
    * Putting a filter already there by name is an update rather than a second
    * filter, which is what makes `PutMetricFilter` the way to change a pattern.
+   * Only a new name counts against the limit.
    */
   put(filter: SimLogsMetricFilter): void {
+    if (
+      !this.#filters.has(filter.filterName) &&
+      this.#filters.size >= simLogsMaximumMetricFilters
+    ) {
+      throw new SimLogsLimitExceededException(
+        `Resource limit exceeded: a log group may have at most ` +
+          `${simLogsMaximumMetricFilters} metric filters`,
+      );
+    }
+
     this.#filters.set(filter.filterName, filter);
   }
 

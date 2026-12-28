@@ -1,6 +1,12 @@
 import type { SimLogsStoredEvent } from "../event/sim-logs-event.js";
 import { SimLogsFilterPattern } from "../event/sim-logs-filter-pattern.js";
 import type { SimLogsMetricDatapoint } from "./sim-logs-metric-datapoint.js";
+import {
+  readSimLogsMatchedEvents,
+  type SimLogsMatchedEvent,
+  type SimLogsMetricFilterReading,
+  type SimLogsMetricFilterSkip,
+} from "./sim-logs-metric-filter-reading.js";
 import type { SimLogsMetricTransformation } from "./sim-logs-metric-transformation.js";
 
 /**
@@ -52,20 +58,25 @@ export class SimLogsMetricFilter {
     this.transformations = properties.transformations;
     this.creationTime = properties.creationTime;
     this.#pattern = new SimLogsFilterPattern(properties.filterPattern);
+
+    for (const transformation of this.transformations) {
+      transformation.checkPattern(this.#pattern);
+    }
   }
 
   /**
-   * Whether this filter matches an event's message.
+   * Whether this filter's pattern carries a regular expression.
    */
-  matches(message: string): boolean {
-    return this.#pattern.matches(message);
+  get hasRegex(): boolean {
+    return this.#pattern.hasRegex;
   }
 
   /**
    * The datapoints a batch of log events publishes through this filter.
    *
    * A matching event publishes one datapoint per transformation, stamped with
-   * the instant CloudWatch Logs took it.
+   * the instant CloudWatch Logs took it. One whose value is read from a field
+   * the event has no number in publishes nothing, and is reported as skipped.
    *
    * A default value is published once for a period that took events and
    * matched none of them, rather than once per event that missed. That is what
@@ -76,35 +87,52 @@ export class SimLogsMetricFilter {
    */
   datapoints(
     events: readonly SimLogsStoredEvent[],
-  ): readonly SimLogsMetricDatapoint[] {
-    const published: SimLogsMetricDatapoint[] = [];
+  ): SimLogsMetricFilterReading {
+    const datapoints: SimLogsMetricDatapoint[] = [];
+    const skipped: SimLogsMetricFilterSkip[] = [];
 
     for (const [period, inPeriod] of byPeriod(events)) {
-      published.push(...this.periodDatapoints(period, inPeriod));
+      const matched = this.matched(inPeriod);
+
+      if (matched.length === 0) {
+        datapoints.push(...this.defaults(period));
+        continue;
+      }
+
+      this.#matchedPeriod = period;
+
+      for (const transformation of this.transformations) {
+        const reading = readSimLogsMatchedEvents(transformation, matched);
+
+        datapoints.push(...reading.datapoints);
+        skipped.push(...reading.skipped);
+      }
     }
 
-    return published;
+    return { datapoints, skipped };
   }
 
   /**
-   * What one period of events publishes.
+   * The events this filter matches, with what its pattern read from each.
    */
-  private periodDatapoints(
-    period: number,
+  private matched(
     events: readonly SimLogsStoredEvent[],
-  ): readonly SimLogsMetricDatapoint[] {
-    const matched = events.filter((event) => this.matches(event.message));
+  ): readonly SimLogsMatchedEvent[] {
+    return events.flatMap((event) => {
+      const match = this.#pattern.match(event.message);
 
-    if (matched.length > 0) {
-      this.#matchedPeriod = period;
+      if (match === undefined) {
+        return [];
+      }
 
-      return matched.flatMap((event) =>
-        this.transformations.map((transformation) =>
-          transformation.matched(event.ingestionTime),
-        ),
-      );
-    }
+      return { match, ingestionTime: event.ingestionTime };
+    });
+  }
 
+  /**
+   * What a period of events that matched nothing publishes.
+   */
+  private defaults(period: number): readonly SimLogsMetricDatapoint[] {
     if (this.#matchedPeriod === period) {
       return [];
     }

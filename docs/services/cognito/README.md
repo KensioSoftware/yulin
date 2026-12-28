@@ -2656,10 +2656,23 @@ straight back in with no password. Sending the browser to `/logout` is what ends
 Nobody is signed out at the identity provider, which real Cognito also leaves undone. A user signed
 out here is still signed in at Google.
 
+### The implicit grant
+
+An app client that allows the `implicit` flow can be sent to `/oauth2/authorize` with a
+`response_type` of `token`. The browser comes back with `access_token`, `token_type`, `expires_in`
+and `state` after the `#` of the callback URL. An `id_token` is there too when the grant includes
+`openid`. There is no refresh token. AWS recommends the authorization code grant for new
+applications. CDK turns both flows on for an app client that configures no OAuth settings.
+
 ### PKCE
 
 An authorize request carrying a `code_challenge` and a `code_challenge_method` of `S256` gets a code
 that only the matching `code_verifier` exchanges. `plain` is refused, as it is by real Cognito.
+
+### The nonce
+
+A `nonce` on the authorize request comes back as the `nonce` claim of the id token, with either
+grant. An id token from a later refresh has no `nonce`.
 
 ### Putting a web ACL in front of the domain
 
@@ -2669,6 +2682,117 @@ it never runs. A blocked sign-up creates no user. The two `.well-known` document
 with the hosted domain pages, and the `/<pool-id>/messages` listing is left outside. See
 [protecting a Cognito user pool](https://yulinsim.dev/services/wafv2/#protecting-a-cognito-user-pool) for the whole
 example, including the request body that Cognito withholds from AWS WAF at a hosted domain.
+
+## Signing in an application
+
+An application that runs without a user, such as a scheduled job or another service, gets an access
+token for itself. It uses the client credentials grant, and the token carries custom scopes that a
+resource server defines.
+
+A resource server is an API that accepts the pool's access tokens. `CreateResourceServer` gives it
+an identifier and up to 100 scopes, and an app client is allowed a scope as
+`<identifier>/<scope name>`. The scope has to exist before an app client can be given it.
+
+```typescript sim-cognito-client-credentials
+/**
+ * An application getting an access token for itself, with a custom scope.
+ */
+
+import {
+  CreateResourceServerCommand,
+  CreateUserPoolClientCommand,
+  CreateUserPoolCommand,
+  CreateUserPoolDomainCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+import { CognitoJwtVerifier } from "aws-jwt-verify";
+
+import { SimAws } from "@kensio/yulin";
+import { SimAwsHttp } from "@kensio/yulin/serve";
+
+const simAws = new SimAws({ defaultRegionName: "eu-west-2" });
+const cognito = simAws.cognitoIdentityProvider();
+
+const pool = await cognito.createUserPool(
+  new CreateUserPoolCommand({ PoolName: "myapp-services" }),
+);
+const userPoolId = pool.UserPool!.Id!;
+
+await cognito.createUserPoolDomain(
+  new CreateUserPoolDomainCommand({
+    UserPoolId: userPoolId,
+    Domain: "myapp-services",
+  }),
+);
+
+await cognito.createResourceServer(
+  new CreateResourceServerCommand({
+    UserPoolId: userPoolId,
+    Identifier: "https://orders.example.com",
+    Name: "Orders API",
+    Scopes: [
+      { ScopeName: "read", ScopeDescription: "Read orders" },
+      { ScopeName: "write", ScopeDescription: "Place orders" },
+    ],
+  }),
+);
+
+const appClient = await cognito.createUserPoolClient(
+  new CreateUserPoolClientCommand({
+    UserPoolId: userPoolId,
+    ClientName: "nightly-report",
+    GenerateSecret: true,
+    AllowedOAuthFlowsUserPoolClient: true,
+    AllowedOAuthFlows: ["client_credentials"],
+    AllowedOAuthScopes: ["https://orders.example.com/read"],
+  }),
+);
+const clientId = appClient.UserPoolClient!.ClientId!;
+const clientSecret = appClient.UserPoolClient!.ClientSecret!;
+
+const response = await new SimAwsHttp({ simAws }).fetch(
+  "https://myapp-services.auth.eu-west-2.amazoncognito.com/oauth2/token",
+  {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+    },
+    body: new URLSearchParams({
+      grant_type: "client_credentials",
+      scope: "https://orders.example.com/read",
+    }).toString(),
+  },
+);
+const { access_token: accessToken } = (await response.json()) as {
+  access_token: string;
+};
+
+// The Orders API verifies the token and the scope it needs.
+const verifier = CognitoJwtVerifier.create({
+  userPoolId,
+  tokenUse: "access",
+  clientId,
+  scope: "https://orders.example.com/read",
+});
+verifier.cacheJwks(cognito.userPool(userPoolId).jwks());
+
+const payload = await verifier.verify(accessToken);
+
+console.log(payload.sub === clientId); // true
+```
+
+The answer holds an access token and no ID or refresh token. The token's `sub` is the app client id,
+and it has no `username`. A request that names no `scope` gets every custom scope the app client
+allows.
+
+`client_credentials` has to be the only flow the app client allows, and the client needs a secret.
+Creating one any other way is refused with `InvalidOAuthFlowException`. At the token endpoint, a
+scope no resource server defines is `invalid_scope`, and a scope the app client is not allowed is
+`invalid_grant`.
+
+`GetClientToken` gives the same token over the SDK, from a `ClientId` and a `Secret`, and the pool
+needs no domain for it. The app client has to allow `ALLOW_CLIENT_TOKEN_AUTH`, and that flow cannot
+share a client with any other.
 
 ## Lambda triggers
 
@@ -3337,8 +3461,9 @@ created or updated, naming the trigger. A pool never quietly drops one.
 `PreTokenGeneration` decides what the pool puts on a token. The handler writes
 `response.claimsOverrideDetails`, and the id token is signed with what it asked for.
 `claimsToAddOrOverride` adds or replaces a claim, `claimsToSuppress` removes one, and
-`groupOverrideDetails.groupsToOverride` replaces the `cognito:groups` claim. The group override
-reaches the access token too, the one change a `V1_0` trigger makes to one.
+`groupOverrideDetails` replaces the groups and roles, through `groupsToOverride`,
+`iamRolesToOverride` and `preferredRole`. The groups reach the access token too, the one change a
+`V1_0` trigger makes to one.
 
 ```typescript sim-cognito-pre-token-generation
 /**
@@ -3477,8 +3602,8 @@ sign-in that finishes by answering the new password challenge, and `TokenGenerat
 for `REFRESH_TOKEN_AUTH`. A refresh runs the handler again. A claim that changed since the
 sign-in is on the reissued token, never stale for the life of the session.
 
-The request the handler is given carries `userAttributes`, a `groupConfiguration.groupsToOverride`
-holding the groups the user is in, and, from a challenge response, `clientMetadata`. Real Cognito
+The request the handler is given carries `userAttributes`, a `groupConfiguration` holding the groups
+the user is in with their roles, and, from a challenge response, `clientMetadata`. Real Cognito
 passes `ClientMetadata` to this trigger from `RespondToAuthChallenge` and
 `AdminRespondToAuthChallenge` only, and not from `InitiateAuth` or `AdminInitiateAuth`.
 
@@ -3490,10 +3615,83 @@ A response naming something this simulation would have to drop is refused with
   appeared to work here would have no effect deployed.
 - Any `cognito:` claim in `claimsToAddOrOverride`. `cognito:groups` is changed through
   `groupOverrideDetails` instead, and the refusal says so.
-- `groupOverrideDetails.iamRolesToOverride` or `preferredRole`, because the `cognito:roles` and
-  `cognito:preferred_role` claims they feed go unissued here.
-- A claim value of any other type than a string. Complex claim values arrived with the `V2_0`
-  event, which is outside the simulation.
+- A claim value of any other type than a string. The `V2_0` and `V3_0` events take other types.
+
+### Customising the access token
+
+`PreTokenGenerationConfig` names the function together with the version of the event it is sent. A
+`V2_0` function can change the access token as well as the ID token, and its scopes too.
+
+```typescript sim-cognito-access-token-claims
+/**
+ * A V2_0 token trigger that puts a tenant and a scope on the access token.
+ */
+
+import { CreateUserPoolCommand } from "@aws-sdk/client-cognito-identity-provider";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+const lambda = simAws.lambda();
+
+await lambda.createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "pre-token",
+    Role: "arn:aws:iam::888888888888:role/PreTokenRole",
+    Code: {
+      ZipFile: makeLambdaZipFileInput((event: object) => ({
+        ...event,
+        response: {
+          claimsAndScopeOverrideDetails: {
+            accessTokenGeneration: {
+              claimsToAddOrOverride: { tenant: { id: "acme", seats: 12 } },
+              scopesToAdd: ["orders:read"],
+            },
+          },
+        },
+      })),
+    },
+  }),
+);
+
+const pool = await simAws.cognitoIdentityProvider().createUserPool(
+  new CreateUserPoolCommand({
+    PoolName: "myapp-users",
+    LambdaConfig: {
+      PreTokenGenerationConfig: {
+        LambdaArn: "arn:aws:lambda:us-east-1:888888888888:function:pre-token",
+        LambdaVersion: "V2_0",
+      },
+    },
+  }),
+);
+
+await lambda.addPermission(
+  new AddPermissionCommand({
+    FunctionName: "pre-token",
+    StatementId: "AllowCognito",
+    Action: "lambda:InvokeFunction",
+    Principal: "cognito-idp.amazonaws.com",
+    SourceArn: pool.UserPool!.Arn!,
+  }),
+);
+```
+
+The handler writes `response.claimsAndScopeOverrideDetails`. Inside it, `idTokenGeneration` and
+`accessTokenGeneration` each take `claimsToAddOrOverride` and `claimsToSuppress`, and
+`accessTokenGeneration` also takes `scopesToAdd` and `scopesToSuppress`. `groupOverrideDetails`
+applies to both tokens. Claim values can be strings, numbers, booleans, lists and objects. The
+request carries `scopes`, the ones the access token is about to have.
+
+A `V3_0` function gets the same event, and also runs for [an application signing in as
+itself](#signing-in-an-application). That event has a `triggerSource` of
+`TokenGeneration_ClientCredentials`, no user attributes, and the `aws_client_metadata` or
+`ClientMetadata` the application sent.
 
 ## Token timestamps and expiry
 
@@ -3947,11 +4145,12 @@ console.log(AuthenticationResult?.AccessToken !== undefined); // true
 
 `Ref` and `Fn::GetAtt` answer what real CloudFormation answers:
 
-| Resource type                  | `Ref`      | `Fn::GetAtt`                                       |
-| ------------------------------ | ---------- | -------------------------------------------------- |
-| `AWS::Cognito::UserPool`       | pool id    | `Arn`, `ProviderName`, `ProviderURL`, `UserPoolId` |
-| `AWS::Cognito::UserPoolClient` | client id  | `ClientId`                                         |
-| `AWS::Cognito::UserPoolGroup`  | group name | none                                               |
+| Resource type                          | `Ref`      | `Fn::GetAtt`                                       |
+| -------------------------------------- | ---------- | -------------------------------------------------- |
+| `AWS::Cognito::UserPool`               | pool id    | `Arn`, `ProviderName`, `ProviderURL`, `UserPoolId` |
+| `AWS::Cognito::UserPoolClient`         | client id  | `ClientId`                                         |
+| `AWS::Cognito::UserPoolGroup`          | group name | none                                               |
+| `AWS::Cognito::UserPoolResourceServer` | identifier | none                                               |
 
 `ProviderName` is `cognito-idp.<region>.amazonaws.com/<userPoolId>` and `ProviderURL` is the same
 with an `https://` prefix, also the `iss` claim of the tokens the pool issues.
@@ -3965,8 +4164,8 @@ The properties each type reads are the ones this simulation models:
   `AdminCreateUserConfig`, `AutoVerifiedAttributes`, `UsernameAttributes`, `Schema`,
   `MfaConfiguration`, `EnabledMfas`, `UserPoolTier`, `AccountRecoverySetting`,
   `EmailConfiguration`, `EmailVerificationMessage`, `EmailVerificationSubject`,
-  `SmsVerificationMessage` and `VerificationMessageTemplate`. `LambdaConfig` is read a trigger at a time. A template naming a
-  trigger this simulation runs deploys, and one naming a trigger it lacks fails the stack.
+  `SmsVerificationMessage` and `VerificationMessageTemplate`. `LambdaConfig` is read a trigger at a time. A trigger
+  this simulation lacks is left off the pool and recorded as an ignored property.
   `UsernameAttributes` is what a CDK `UserPool` emits for its `signInAliases`, and a stack building
   an email sign-in pool deploys one that [identifies its
   users](#signing-in-by-email-or-phone-number) the way a deployed one would. `Schema` is what a CDK
@@ -3993,6 +4192,7 @@ The properties each type reads are the ones this simulation models:
   the distribution name, which only a custom domain has.
 - `AWS::Cognito::UserPoolIdentityProvider`: `UserPoolId`, `ProviderName`, `ProviderType`,
   `ProviderDetails`, `AttributeMapping` and `IdpIdentifiers`. `Ref` returns the provider name.
+- `AWS::Cognito::UserPoolResourceServer`: `UserPoolId`, `Identifier`, `Name` and `Scopes`.
 
 Any other property is left out of what is created and recorded in
 [`stack.ignoredProperties`](https://yulinsim.dev/services/cloudformation/#properties-a-resource-was-created-without),
@@ -5194,9 +5394,16 @@ Sim Cognito currently supports:
 - `GlobalSignOutCommand` and `AdminUserGlobalSignOutCommand`, which revoke the tokens a user holds
 - The `PreAuthentication` and `PostAuthentication` Lambda triggers, invoked with the real event
   around a sign-in, with the sign-in's own `ClientMetadata` reaching them
-- The `PreTokenGeneration` Lambda trigger at `V1_0`, whose `claimsOverrideDetails` adds, overrides
-  and suppresses the claims of an id token, and whose `groupOverrideDetails` replaces
-  `cognito:groups`, on a sign-in and on a refresh alike
+- The `PreTokenGeneration` Lambda trigger at `V1_0`, `V2_0` and `V3_0`, changing the claims of the ID
+  token, the claims and scopes of the access token, and the groups and roles, on a sign-in and on a
+  refresh alike
+- `CreateResourceServerCommand`, `DescribeResourceServerCommand`, `UpdateResourceServerCommand`,
+  `DeleteResourceServerCommand` and `ListResourceServersCommand`, with custom scopes that app
+  clients are allowed
+- The client credentials grant at `/oauth2/token`, and `GetClientTokenCommand`
+- The implicit grant at `/oauth2/authorize`
+- The `cognito:roles` and `cognito:preferred_role` claims of an ID token, from the roles of a user's
+  groups
 - A record on each pool of the messages it would have sent, read with `sentMessages`, carrying the
   recipient, the medium, the subject, the body and the occasion, with the pool's own verification
   wording and the `{####}` placeholder filled in
@@ -5242,8 +5449,8 @@ Sim Cognito currently supports:
   `AllowedOAuthScopes`, `CallbackURLs`, `LogoutURLs`, `DefaultRedirectURI` and
   `SupportedIdentityProviders`, each of which an authorize or token request is checked against
 - `AWS::Cognito::UserPool`, `AWS::Cognito::UserPoolClient`, `AWS::Cognito::UserPoolGroup`,
-  `AWS::Cognito::UserPoolDomain` and `AWS::Cognito::UserPoolIdentityProvider` deployed from a
-  CloudFormation template, with the `Ref` and `Fn::GetAtt` values real CloudFormation returns
+  `AWS::Cognito::UserPoolDomain`, `AWS::Cognito::UserPoolIdentityProvider` and
+  `AWS::Cognito::UserPoolResourceServer` deployed from a CloudFormation template, with the `Ref` and `Fn::GetAtt` values real CloudFormation returns
 - Pool ids in the real `<region>_<nine characters>` form, and pool ARNs built from them
 - `registerUserPool` and `registerUserPoolClient`, which stand a pool and an app client up under
   chosen ids, for a template that names ids another stack allocated
@@ -5314,9 +5521,10 @@ Current documented limitations:
   verifier goes on verifying against the pool's JWKS until it expires. Verification happens in the
   caller's own verifier, which asks this simulation nothing and cannot be told the token was
   revoked. Real Cognito is the same for a verifier reading only the JWKS.
-- The `cognito:preferred_role` and `cognito:roles` claims are absent from the tokens. A group's
-  `RoleArn` is stored and reported, and nothing assumes that role. A `PreTokenGeneration` handler
-  naming either claim is refused, never half-applied.
+- The exact payload of a client credentials access token is undocumented. A `sub` holding the app
+  client id and the missing `username` were not checked against a live account.
+- `AWS::Cognito::UserPoolResourceServer` has no Terraform equivalent here. An
+  `aws_cognito_resource_server` in a Terraform plan is skipped.
 - A pool publishes one signing key where real Cognito publishes two and rotates between them, so
   code assuming a single JWKS entry passes here and is still wrong against real AWS. The key is
   generated with `node:crypto` the first time the pool signs or publishes one, and kept in memory
@@ -5409,9 +5617,8 @@ Current documented limitations:
   reading the first group is usually after.
 - `UpdateGroup` replaces all three group properties rather than merging, and an omitted one is
   cleared. Real Cognito says which it does nowhere.
-- A group's `RoleArn` is stored and reported, and no code assumes that role. It reaches the
-  `cognito:roles` and `cognito:preferred_role` claims, which are outside the simulation yet, and
-  identity pools, which are outside the simulation at all.
+- A group's `RoleArn` reaches the `cognito:roles` and `cognito:preferred_role` claims of the ID
+  token, and no code assumes that role. Assuming it is what an identity pool does.
 - Group to IAM role mapping is an identity pool feature and is outside the simulation.
 - A pool holds the standard user attributes and the ones its `Schema` declared, and an attribute no
   schema declares is refused, as is a request setting `sub`. A `DeveloperOnlyAttribute` is refused,
@@ -5512,13 +5719,10 @@ Current documented limitations:
   they do on real Cognito.
 - Neither sign-in trigger fires for `REFRESH_TOKEN_AUTH`, as neither does on real Cognito.
   `PreTokenGeneration` does fire there, because the pool is issuing tokens.
-- `PreTokenGenerationConfig` is refused, and the trigger runs at `V1_0` alone. The `V2_0` and `V3_0`
-  events customise access token claims and carry `scopesToAdd` and `scopesToSuppress`, none of which
-  is simulated. The one change a `V1_0` event makes to an access token, replacing its
-  `cognito:groups`, is applied.
-- A `V1_0` claim value is a string, and a handler returning anything else is refused. The complex
-  claim values arrived with the `V2_0` event.
-- `claimsToAddOrOverride` and `claimsToSuppress` reach the id token alone, because a `V1_0` event
+- A `V1_0` claim value is a string, and a handler returning anything else is refused. The `V2_0` and
+  `V3_0` events take complex values, except for `address`, `email_verified`,
+  `phone_number_verified` and `updated_at`.
+- In a `V1_0` response, `claimsToAddOrOverride` and `claimsToSuppress` reach the id token alone, because a `V1_0` event
   customises that token. `cognito:groups` on an access token is changed through
   `groupOverrideDetails`, what real Cognito calls the only change a `V1_0` event makes to an access
   token. `claimsToSuppress` naming a `cognito:` claim other than `cognito:groups` is refused, since
@@ -5526,10 +5730,9 @@ Current documented limitations:
 - A `PreTokenGeneration` response naming a claim real Cognito reserves is refused, where real
   Cognito ignores one. That is a deliberate divergence. A claim that silently goes missing in
   production is the failure a test with a trigger in it is there to catch.
-- `groupOverrideDetails.iamRolesToOverride` and `preferredRole` are refused, and the request's
-  `groupConfiguration` carries neither, because the `cognito:roles` and `cognito:preferred_role`
-  claims they feed go unissued here. A handler copying the request's `groupConfiguration` back into
-  its response, the way real Cognito says to leave the groups alone, works unchanged.
+- A `groupOverrideDetails` replaces the groups and roles as a whole. A field the handler leaves out is
+  empty on the token. AWS says to copy the request's `groupConfiguration` into the response to keep
+  the groups, and does not say what a partial one does.
 - `ClientMetadata` reaches `PreTokenGeneration` from `RespondToAuthChallenge` and
   `AdminRespondToAuthChallenge` alone, as it does on real Cognito. A refresh accepts one and it
   reaches nothing.
@@ -5572,10 +5775,10 @@ Current documented limitations:
   `WriteAttributes`, and an `EnableTokenRevocation` of `false`. `UpdateUserPoolClient` refuses the
   same inputs, in the same words.
 - The OAuth settings need `AllowedOAuthFlowsUserPoolClient` to be true before they can be set, as
-  they do on real Cognito. `AllowedOAuthFlows` takes `code` alone: `implicit` hands tokens to the
-  browser, and `client_credentials` needs the resource servers that define its scopes, so both are
-  refused. `AllowedOAuthScopes` takes the system scopes, and a custom scope is refused for the same
-  reason.
+  they do on real Cognito. `AllowedOAuthScopes` takes the system scopes and the custom scopes
+  that the pool's resource servers define. A client allowing `client_credentials` alone can still be
+  given a system scope here, and no token carries it. Whether real Cognito refuses that client was
+  not checked.
 - Unsimulated authentication inputs are refused the same way. They are `AnalyticsMetadata` on all
   four operations, `ContextData` on the admin ones, `UserContextData` on the client ones, and a
   `Session` on `InitiateAuth` or `AdminInitiateAuth`. A challenge this simulation issued is answered
@@ -5600,8 +5803,6 @@ Current documented limitations:
   them. A user in `RESET_REQUIRED` is refused there as well, where real managed login prompts for a
   new password at sign-in. The served reset pages are the ones a person reaches from the sign-in
   form, and they start a reset rather than finishing one an administrator forced.
-- The implicit grant is refused, and so is the client credentials grant, which needs resource
-  servers.
 - A web ACL in front of a pool sees the endpoints this simulation serves and no others. The
   user-interactive endpoints real Cognito also has at `/login`, `/resendcode`, `/confirmUser` and
   `/passkeys/add` are unserved here, so a rule written for one of them is never reached. The
@@ -5656,14 +5857,14 @@ Current documented limitations:
   client fetch the keys they point at. A token's `iss` claim still names the real
   `https://cognito-idp.<region>.amazonaws.com/<userPoolId>`. The two disagree here and agree on real
   Cognito.
-- Resource servers and risk configuration are outside the simulation.
+- Risk configuration is outside the simulation.
 - Tags are outside the simulation. `UserPoolTags` is refused, and `TagResource`, `UntagResource` and
   `ListTagsForResource` are unimplemented.
 - Listings carry no filtering, and are in creation order rather than any order real Cognito chooses.
 - Of the CloudFormation resource types, `AWS::Cognito::UserPool`, `AWS::Cognito::UserPoolClient`,
-  `AWS::Cognito::UserPoolGroup`, `AWS::Cognito::UserPoolDomain` and
-  `AWS::Cognito::UserPoolIdentityProvider` deploy. The others, including
-  `AWS::Cognito::UserPoolResourceServer`, `AWS::Cognito::UserPoolUser` and everything under
+  `AWS::Cognito::UserPoolGroup`, `AWS::Cognito::UserPoolDomain`,
+  `AWS::Cognito::UserPoolIdentityProvider` and `AWS::Cognito::UserPoolResourceServer` deploy. The
+  others, including `AWS::Cognito::UserPoolUser` and everything under
   `AWS::Cognito::IdentityPool`, are reported as unsupported and skipped, never deployed.
 - The Cognito API itself is not served as HTTP by `serveSimAws`, only the two public pool endpoints.
   A `CognitoIdentityProviderClient` reaches the simulator through `SimSdk` rather than through an

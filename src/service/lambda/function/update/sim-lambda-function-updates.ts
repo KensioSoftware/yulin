@@ -1,6 +1,8 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import { randomUUID } from "node:crypto";
 
+import type { SimClock } from "../../../../util/clock/sim-clock.js";
+
 import {
   SimLambdaPreconditionFailedException,
   SimLambdaResourceConflictException,
@@ -31,6 +33,23 @@ export type SimLambdaLastUpdateStatus = "InProgress" | "Successful";
 export class SimLambdaFunctionUpdates {
   #status: SimLambdaLastUpdateStatus = "Successful";
   #revisionId = randomUUID();
+  readonly #clock: SimClock;
+  #lastModified: Date;
+
+  constructor(clock: SimClock) {
+    this.#clock = clock;
+    this.#lastModified = clock.now();
+  }
+
+  /** When the function was created, or last changed since. */
+  get lastModified(): Date {
+    return this.#lastModified;
+  }
+
+  /** Record that the function's code or settings have just changed. */
+  changed(): void {
+    this.#lastModified = this.#clock.now();
+  }
 
   /**
    * The status the function reports.

@@ -56,7 +56,7 @@ export class SimKmsSymmetricKeyMaterial extends SimKmsKeyMaterial {
    */
   override encrypt(
     plaintext: Uint8Array,
-    encryptionContext?: SimKmsEncryptionContext,
+    encryptionContext: SimKmsEncryptionContext | undefined,
   ): Uint8Array {
     const iv = randomBytes(ivLength);
     const cipher = createCipheriv(algorithm, this.bytes, iv);
@@ -87,9 +87,10 @@ export class SimKmsSymmetricKeyMaterial extends SimKmsKeyMaterial {
    * reason it does on real KMS.
    */
   override decrypt(
-    parts: SimKmsCiphertextBlobParts,
-    encryptionContext?: SimKmsEncryptionContext,
+    ciphertext: Uint8Array,
+    encryptionContext: SimKmsEncryptionContext | undefined,
   ): Uint8Array {
+    const parts = this.blob.decode(ciphertext);
     const decipher = createDecipheriv(algorithm, this.bytes, parts.iv);
     decipher.setAAD(this.aad.serialise(encryptionContext));
     decipher.setAuthTag(parts.authTag);

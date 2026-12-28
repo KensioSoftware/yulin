@@ -36,10 +36,29 @@ export async function simCfnLambdaReserveConcurrency(
 }
 
 /**
+ * Set the recursive loop detection an AWS::Lambda::Function states, which
+ * CreateFunction has no member for.
+ */
+async function simCfnLambdaSetRecursiveLoop(
+  lambda: SimLambda,
+  functionProperties: SimCfnLambdaFunctionProperties,
+  options?: SimCfnResourceCallerOptions,
+): Promise<void> {
+  const { functionName, recursiveLoop } = functionProperties;
+
+  if (recursiveLoop !== undefined) {
+    await lambda.putFunctionRecursionConfig(
+      { input: { FunctionName: functionName, RecursiveLoop: recursiveLoop } },
+      options,
+    );
+  }
+}
+
+/**
  * Finish creating a template function once CreateFunction has made it, by
- * reserving the concurrency it states, and answer with the function.
+ * making the requests its other settings take, and answer with the function.
  *
- * A reservation that is refused fails the Resource, and CloudFormation rolls
+ * A request that is refused fails the Resource, and CloudFormation rolls
  * the function it made back. Leaving it in place would leave a function no
  * Resource owns, which a retried deployment would collide with by name.
  */
@@ -50,6 +69,7 @@ export async function simCfnLambdaCreatedFunction(
 ): Promise<SimLambdaFunction> {
   try {
     await simCfnLambdaReserveConcurrency(lambda, functionProperties, options);
+    await simCfnLambdaSetRecursiveLoop(lambda, functionProperties, options);
   } catch (error) {
     // Settled rather than awaited outright, so a rollback that fails too
     // leaves the refusal as the error the deployment reports.

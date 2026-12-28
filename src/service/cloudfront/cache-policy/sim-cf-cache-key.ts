@@ -1,3 +1,5 @@
+import { SimCloudFrontPathPattern } from "../resolver/sim-cloudfront-path-pattern.js";
+
 /**
  * The cookie behaviours a cache policy may name.
  *
@@ -46,6 +48,14 @@ export type SimCfCacheKeyQueryStringBehavior =
 interface SimCloudFrontCacheKeyProperties {
   readonly cookieBehavior?: SimCfCacheKeyCookieBehavior;
   readonly cookies?: readonly string[];
+
+  /**
+   * Whether `*` and `?` in the listed cookie names are wildcards, as they are
+   * under the legacy cache settings. A path pattern gives them the same meaning.
+   *
+   * https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesCacheBehavior.html
+   */
+  readonly hasCookieWildcards?: boolean;
   readonly headerBehavior?: SimCfCacheKeyHeaderBehavior;
   readonly headers?: readonly string[];
   readonly queryStringBehavior?: SimCfCacheKeyQueryStringBehavior;
@@ -78,10 +88,12 @@ export class SimCloudFrontCacheKey {
   public readonly queryStrings: readonly string[];
   public readonly enableAcceptEncodingGzip: boolean;
   public readonly enableAcceptEncodingBrotli: boolean;
+  private readonly hasCookieWildcards: boolean;
 
   constructor(properties: SimCloudFrontCacheKeyProperties = {}) {
     this.cookieBehavior = properties.cookieBehavior ?? "none";
     this.cookies = properties.cookies ?? [];
+    this.hasCookieWildcards = properties.hasCookieWildcards ?? false;
     this.headerBehavior = properties.headerBehavior ?? "none";
     this.headers = properties.headers ?? [];
     this.queryStringBehavior = properties.queryStringBehavior ?? "none";
@@ -90,5 +102,17 @@ export class SimCloudFrontCacheKey {
       properties.enableAcceptEncodingGzip ?? false;
     this.enableAcceptEncodingBrotli =
       properties.enableAcceptEncodingBrotli ?? false;
+  }
+
+  /**
+   * Whether the list of cookies names this one. A cookie name is case
+   * sensitive.
+   */
+  listsCookie(name: string): boolean {
+    return this.cookies.some((listed) =>
+      this.hasCookieWildcards
+        ? new SimCloudFrontPathPattern({ pathPattern: listed }).matches(name)
+        : listed === name,
+    );
   }
 }

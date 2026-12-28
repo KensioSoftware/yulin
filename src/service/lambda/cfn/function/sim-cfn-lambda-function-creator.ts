@@ -6,6 +6,7 @@ import type { SimLambda } from "../../sim-lambda.js";
 import { simCfnLambdaCodeInput } from "./sim-cfn-lambda-code-input.js";
 import { SimCfnLambdaCreationSkips } from "./sim-cfn-lambda-creation-skips.js";
 import { simCfnLambdaCreatedFunction } from "./sim-cfn-lambda-reserved-concurrency.js";
+import { recordIgnoredLambdaFunctionProperties } from "./sim-cfn-lambda-function-ignored-properties.js";
 import {
   simCfnLambdaCreateFunctionInput,
   SimCfnLambdaFunctionPropertiesParser,
@@ -83,6 +84,8 @@ export class SimCfnLambdaFunctionCreator {
 
       throw error;
     }
+
+    recordIgnoredLambdaFunctionProperties(resource, properties);
 
     return await simCfnLambdaCreatedFunction(
       this.lambda,

@@ -25,6 +25,9 @@ interface SimCognitoAuthorizationCodeProperties {
    */
   readonly codeChallenge?: string | undefined;
 
+  /** The `nonce` of the authorize request, for the id token to carry. */
+  readonly nonce?: string | undefined;
+
   /**
    * Whether the sign-in this code came from happened at an identity provider.
    *
@@ -51,6 +54,7 @@ export class SimCognitoAuthorizationCode {
   public readonly scopes: readonly string[];
   public readonly issuedAt: Date;
   public readonly federated: boolean;
+  public readonly nonce: string | undefined;
 
   private readonly codeChallenge: string | undefined;
 
@@ -62,6 +66,7 @@ export class SimCognitoAuthorizationCode {
     this.scopes = properties.scopes;
     this.issuedAt = properties.issuedAt;
     this.federated = properties.federated ?? false;
+    this.nonce = properties.nonce;
     this.codeChallenge = properties.codeChallenge;
   }
 

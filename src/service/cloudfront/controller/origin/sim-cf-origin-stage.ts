@@ -22,6 +22,12 @@ export interface SimCfOriginStageResult {
    * no Origin status behind it, and its own status stands in.
    */
   readonly originStatus: number;
+
+  /**
+   * Whether an origin-request function generated the response, and the Origin
+   * was never read.
+   */
+  readonly isGenerated: boolean;
 }
 
 /**
@@ -67,7 +73,7 @@ export class SimCfOriginStage {
     // without the Origin being read, and the origin-response function has no
     // Origin response to run on.
     if (bound instanceof Response) {
-      return this.fetched(bound);
+      return { ...this.fetched(bound), isGenerated: true };
     }
 
     const response = await this.originFetcher.fetch(
@@ -85,6 +91,7 @@ export class SimCfOriginStage {
         behaviour,
       ),
       originStatus: response.status,
+      isGenerated: false,
     };
   }
 
@@ -92,6 +99,6 @@ export class SimCfOriginStage {
    * A response nothing ran after, whose own status is the Origin's.
    */
   private fetched(response: Response): SimCfOriginStageResult {
-    return { response, originStatus: response.status };
+    return { response, originStatus: response.status, isGenerated: false };
   }
 }

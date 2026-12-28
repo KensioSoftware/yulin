@@ -64,7 +64,10 @@ function keyedQueryStrings(
 ): string[] {
   return [...searchParameters]
     .filter(([name]) =>
-      isKeyedOn(cacheKey.queryStringBehavior, cacheKey.queryStrings, name),
+      isKeyedOn(
+        cacheKey.queryStringBehavior,
+        cacheKey.queryStrings.includes(name),
+      ),
     )
     .map(([name, value]) => `${name}=${value}`)
     .toSorted(byCodePoint);
@@ -103,7 +106,10 @@ function keyedCookies(
     .map((cookie) => cookie.trim())
     .filter((cookie) => cookie.length > 0)
     .filter((cookie) =>
-      isKeyedOn(cacheKey.cookieBehavior, cacheKey.cookies, cookieName(cookie)),
+      isKeyedOn(
+        cacheKey.cookieBehavior,
+        cacheKey.listsCookie(cookieName(cookie)),
+      ),
     )
     .toSorted(byCodePoint);
 }
@@ -140,18 +146,17 @@ function cookieName(cookie: string): string {
  */
 function isKeyedOn(
   behavior: SimCfCacheKeyCookieBehavior,
-  names: readonly string[],
-  name: string,
+  isListed: boolean,
 ): boolean {
   switch (behavior) {
     case "all": {
       return true;
     }
     case "whitelist": {
-      return names.includes(name);
+      return isListed;
     }
     case "allExcept": {
-      return !names.includes(name);
+      return !isListed;
     }
     case "none": {
       return false;

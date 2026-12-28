@@ -1,4 +1,5 @@
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
+import { SimS3NotModified } from "../../../s3/error/sim-s3-not-modified.error.js";
 import type { LambdaAtEdge } from "../../typings/lambda-at-edge.namespace.js";
 import {
   s3OriginDomainName,
@@ -92,11 +93,16 @@ export class SimCloudFrontS3Origin implements SimCloudFrontOrigin {
     const objectKey = this.objectKey.forRequest(request);
     const object = await this.loader.load(
       objectKey,
+      request.req.headers,
       this.signer.forRequest(request),
     );
 
     if (object instanceof SimIamAccessDenied) {
       return this.responses.accessDenied(objectKey);
+    }
+
+    if (object instanceof SimS3NotModified) {
+      return this.responses.notModified(object);
     }
 
     if (object === undefined) {

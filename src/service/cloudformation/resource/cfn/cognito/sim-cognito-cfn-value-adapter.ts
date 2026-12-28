@@ -3,6 +3,7 @@ import { SimCognitoUserPoolClient } from "../../../../cognito/user-pool/client/s
 import { SimCognitoUserPool } from "../../../../cognito/user-pool/sim-cognito-user-pool.js";
 import { SimCognitoUserPoolDomain } from "../../../../cognito/user-pool/domain/sim-cognito-user-pool-domain.js";
 import { SimCognitoUserPoolIdentityProvider } from "../../../../cognito/user-pool/idp/sim-cognito-user-pool-identity-provider.js";
+import { SimCognitoResourceServer } from "../../../../cognito/user-pool/resource-server/sim-cognito-resource-server.js";
 import type {
   SimCfnResourceValueAdapterProperties,
   SimCfnServiceValueAdapter,
@@ -11,6 +12,7 @@ import { SimCognitoUserPoolCfn } from "./sim-cognito-user-pool-cfn.js";
 import { SimCognitoUserPoolClientCfn } from "./sim-cognito-user-pool-client-cfn.js";
 import { SimCognitoUserPoolGroupCfn } from "./sim-cognito-user-pool-group-cfn.js";
 import { SimCognitoIdentityProviderCfn } from "./sim-cognito-idp-cfn.js";
+import { SimCognitoResourceServerCfn } from "./sim-cognito-resource-server-cfn.js";
 import { SimCognitoUserPoolDomainCfn } from "./sim-cognito-user-pool-domain-cfn.js";
 
 /**
@@ -54,6 +56,13 @@ export function cognitoValueAdapter(
     return new SimCognitoIdentityProviderCfn({
       provider: properties.simResource,
     });
+  }
+
+  if (
+    properties.type === "AWS::Cognito::UserPoolResourceServer" &&
+    properties.simResource instanceof SimCognitoResourceServer
+  ) {
+    return new SimCognitoResourceServerCfn({ server: properties.simResource });
   }
 
   return undefined;

@@ -5,6 +5,11 @@ import {
   simCognitoUnsimulatedTriggers,
   type SimCognitoTriggerName,
 } from "./sim-cognito-trigger-name.js";
+import {
+  readSimCognitoTokenTriggerConfig,
+  type SimCognitoTokenTriggerConfigType,
+  type SimCognitoTokenTriggerVersion,
+} from "./sim-cognito-token-trigger-config.js";
 
 /**
  * The `LambdaConfig` a pool was created with, as a described pool reports it.
@@ -17,6 +22,9 @@ export interface SimCognitoLambdaConfigType {
   readonly PreAuthentication?: string | undefined;
   readonly PostAuthentication?: string | undefined;
   readonly PreTokenGeneration?: string | undefined;
+  readonly PreTokenGenerationConfig?:
+    | SimCognitoTokenTriggerConfigType
+    | undefined;
   readonly CustomMessage?: string | undefined;
 }
 
@@ -33,12 +41,16 @@ export interface SimCognitoLambdaConfigType {
  * reason this reads the config rather than storing it: a pool that accepted a
  * `PreTokenGeneration` trigger and never called it would issue different tokens
  * here and on real AWS.
+ *
+ * `PreTokenGenerationConfig` names the same function `PreTokenGeneration` does,
+ * along with the version of the event it is sent.
  */
 export class SimCognitoLambdaConfig {
   private readonly operation: string;
   private readonly unsimulated: SimCognitoUnsimulatedInput;
   private readonly triggers = new Map<SimCognitoTriggerName, string>();
   private readonly configured: boolean;
+  private tokenTrigger: SimCognitoTokenTriggerConfigType | undefined;
 
   constructor(config: object | undefined, operation: string) {
     const entries = Object.entries(config ?? {});
@@ -50,6 +62,15 @@ export class SimCognitoLambdaConfig {
     for (const [key, value] of entries) {
       this.read(key, value);
     }
+
+    this.requireOneTokenFunction();
+  }
+
+  /**
+   * The event version the token trigger is sent.
+   */
+  get tokenTriggerVersion(): SimCognitoTokenTriggerVersion {
+    return this.tokenTrigger?.LambdaVersion ?? "V1_0";
   }
 
   /**
@@ -57,6 +78,10 @@ export class SimCognitoLambdaConfig {
    * trigger.
    */
   find(trigger: SimCognitoTriggerName): string | undefined {
+    if (trigger === "PreTokenGeneration" && this.tokenTrigger !== undefined) {
+      return this.tokenTrigger.LambdaArn;
+    }
+
     return this.triggers.get(trigger);
   }
 
@@ -71,7 +96,12 @@ export class SimCognitoLambdaConfig {
       return undefined;
     }
 
-    return Object.fromEntries(this.triggers);
+    return {
+      ...Object.fromEntries(this.triggers),
+      ...(this.tokenTrigger !== undefined && {
+        PreTokenGenerationConfig: this.tokenTrigger,
+      }),
+    };
   }
 
   /**
@@ -84,6 +114,15 @@ export class SimCognitoLambdaConfig {
    */
   private read(key: string, value: unknown): void {
     if (value === undefined) {
+      return;
+    }
+
+    if (key === "PreTokenGenerationConfig") {
+      this.tokenTrigger = readSimCognitoTokenTriggerConfig(
+        value,
+        this.operation,
+      );
+
       return;
     }
 
@@ -100,6 +139,25 @@ export class SimCognitoLambdaConfig {
       key as SimCognitoTriggerName,
       this.requireFunctionArn(key, value),
     );
+  }
+
+  /**
+   * Refuse a config naming one function in `PreTokenGeneration` and another in
+   * `PreTokenGenerationConfig`.
+   */
+  private requireOneTokenFunction(): void {
+    const functionArn = this.triggers.get("PreTokenGeneration");
+
+    if (
+      functionArn !== undefined &&
+      this.tokenTrigger !== undefined &&
+      functionArn !== this.tokenTrigger.LambdaArn
+    ) {
+      throw new SimCognitoInvalidParameterException(
+        `${this.operation} LambdaConfig PreTokenGeneration must be the ` +
+          `function PreTokenGenerationConfig names`,
+      );
+    }
   }
 
   private requireFunctionArn(key: string, value: unknown): string {

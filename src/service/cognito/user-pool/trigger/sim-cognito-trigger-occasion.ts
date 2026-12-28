@@ -134,6 +134,17 @@ export class SimCognitoTriggerOccasion {
   );
 
   /**
+   * The access token an application gets for itself, with no user involved.
+   *
+   * Real Cognito runs the trigger here for a `V3_0` function alone.
+   */
+  public static readonly clientCredentialsTokenGeneration =
+    new SimCognitoTriggerOccasion(
+      "PreTokenGeneration",
+      "TokenGeneration_ClientCredentials",
+    );
+
+  /**
    * The verification message a user signing itself up is sent.
    */
   public static readonly customMessageSignUp = new SimCognitoTriggerOccasion(

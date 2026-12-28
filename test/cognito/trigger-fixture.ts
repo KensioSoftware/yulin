@@ -15,6 +15,7 @@ import {
   CreateUserPoolClientCommand,
   CreateUserPoolCommand,
   SignUpCommand,
+  type LambdaConfigType,
   type SignUpCommandInput,
   type UserPoolMfaType,
   type VerifiedAttributeType,
@@ -50,7 +51,7 @@ export const triggerPassword = "Sup3rSecret!";
  */
 export interface SimCognitoTriggerPoolInput extends SimCognitoTriggerFunctionInput {
   /** The `LambdaConfig` the pool is created with. */
-  readonly triggers: Readonly<Record<string, string>>;
+  readonly triggers: LambdaConfigType;
 
   /**
    * The simulation to build the pool in.

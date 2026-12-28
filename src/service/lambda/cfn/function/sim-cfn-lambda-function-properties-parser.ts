@@ -11,6 +11,8 @@ import type {
 import { SimCfnLambdaDeadLetterParser } from "./sim-cfn-lambda-dead-letter-parser.js";
 import { SimCfnLambdaEnvironmentParser } from "./sim-cfn-lambda-environment-parser.js";
 import { SimCfnLambdaFunctionCodeParser } from "./sim-cfn-lambda-function-code-parser.js";
+import type { SimLambdaFunctionSettingsInput } from "../../function/settings/sim-lambda-function-settings.js";
+import { SimCfnLambdaFunctionSettingsParser } from "./sim-cfn-lambda-function-settings-parser.js";
 import { SimCfnLambdaPropertyParser } from "./sim-cfn-lambda-property-parser.js";
 import { simCfnTagRecord } from "../../../cloudformation/template/value/sim-cfn-tag-record.js";
 import { simCfnLambdaGeneratedFunctionName } from "./sim-cfn-lambda-generated-function-name.js";
@@ -30,6 +32,9 @@ export interface SimCfnLambdaFunctionProperties {
   readonly deadLetterConfig: SimLambdaDeadLetterConfigInput | undefined;
   readonly tags: Record<string, string> | undefined;
   readonly reservedConcurrentExecutions: number | undefined;
+  readonly recursiveLoop: string | undefined;
+  readonly architectures: readonly string[] | undefined;
+  readonly settings: SimLambdaFunctionSettingsInput;
 }
 
 /**
@@ -53,6 +58,9 @@ export function simCfnLambdaCreateFunctionInput(
     Environment: functionProperties.environment,
     DeadLetterConfig: functionProperties.deadLetterConfig,
     Tags: functionProperties.tags,
+    PackageType: functionProperties.packageType,
+    Architectures: functionProperties.architectures,
+    ...functionProperties.settings,
   };
 }
 
@@ -67,6 +75,7 @@ export class SimCfnLambdaFunctionPropertiesParser {
   private readonly propertyParser = new SimCfnLambdaPropertyParser();
   private readonly codeParser = new SimCfnLambdaFunctionCodeParser();
   private readonly environmentParser = new SimCfnLambdaEnvironmentParser();
+  private readonly settingsParser = new SimCfnLambdaFunctionSettingsParser();
   private readonly deadLetterParser = new SimCfnLambdaDeadLetterParser();
 
   /**
@@ -127,6 +136,17 @@ export class SimCfnLambdaFunctionPropertiesParser {
         properties["ReservedConcurrentExecutions"],
         "ReservedConcurrentExecutions",
       ),
+      recursiveLoop: this.propertyParser.optionalString(
+        resource,
+        properties["RecursiveLoop"],
+        "RecursiveLoop",
+      ),
+      architectures: this.propertyParser.optionalStringList(
+        resource,
+        properties["Architectures"],
+        "Architectures",
+      ),
+      settings: this.settingsParser.parse(resource, properties),
     };
   }
 

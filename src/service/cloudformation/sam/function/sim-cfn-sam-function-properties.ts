@@ -15,14 +15,26 @@ const attributeNames = new Set(["Condition", "DependsOn"]);
  * so expanding them is carrying them across.
  */
 const propertyNames = new Set([
+  "Architectures",
+  "CodeSigningConfigArn",
   "Description",
   "Environment",
+  "EphemeralStorage",
+  "FileSystemConfigs",
   "FunctionName",
   "Handler",
+  "ImageConfig",
+  "KmsKeyArn",
+  "Layers",
+  "LoggingConfig",
   "MemorySize",
+  "RecursiveLoop",
   "ReservedConcurrentExecutions",
   "Runtime",
+  "RuntimeManagementConfig",
+  "SnapStart",
   "Timeout",
+  "VpcConfig",
 ]);
 
 /**
@@ -69,6 +81,7 @@ export function samCarriedProperties(
   return {
     ...picked(functionProperties, propertyNames),
     ...inlineCode(functionProperties),
+    ...tracing(functionProperties),
   };
 }
 
@@ -81,6 +94,19 @@ function inlineCode(
   const source = functionProperties["InlineCode"];
 
   return typeof source === "string" ? { Code: { ZipFile: source } } : {};
+}
+
+/**
+ * The `TracingConfig` SAM makes of `Tracing`. `Disabled` states none.
+ */
+function tracing(
+  functionProperties: SimCfnTemplateValueRecord,
+): SimCfnTemplateValueRecord {
+  const mode = functionProperties["Tracing"];
+
+  return mode === undefined || mode === "Disabled"
+    ? {}
+    : { TracingConfig: { Mode: mode } };
 }
 
 /**
