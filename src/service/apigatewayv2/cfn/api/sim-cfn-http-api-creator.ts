@@ -78,7 +78,8 @@ export class SimCfnHttpApiCreator {
 
   /**
    * Import the document this Resource declares, then apply the properties
-   * ImportApi does not take.
+   * ImportApi does not take. An API whose properties are refused is deleted
+   * again, since the failed Resource holds nothing a teardown could delete.
    */
   private async importedApi(
     apiProperties: SimCfnHttpApiProperties,
@@ -90,8 +91,15 @@ export class SimCfnHttpApiCreator {
     );
     const update = apiProperties.updateImportedApiInput(imported.ApiId);
 
-    return update === undefined
-      ? imported
-      : await this.apiGatewayV2.updateApi({ input: update }, options);
+    if (update === undefined) {
+      return imported;
+    }
+
+    try {
+      return await this.apiGatewayV2.updateApi({ input: update }, options);
+    } catch (error) {
+      await this.apiGatewayV2.deleteApi({ input: { ApiId: imported.ApiId } });
+      throw error;
+    }
   }
 }

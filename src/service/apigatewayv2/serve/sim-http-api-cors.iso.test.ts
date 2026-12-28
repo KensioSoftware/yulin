@@ -110,6 +110,28 @@ describe("A sim HTTP API answering cross-origin requests", () => {
     expect(corsHeaders(posted)).toStrictEqual({});
   });
 
+  it("gives an OPTIONS request that is no preflight no CORS headers", async () => {
+    // Given an API routing OPTIONS, with a CORS configuration
+    const simAws = new SimAws();
+    const api = await simHttpApiLambdaProxyFactory.make(
+      {
+        routeKeys: ["OPTIONS /orders"],
+        corsConfiguration: { AllowOrigins: [origin], ExposeHeaders: ["x-id"] },
+      },
+      simAws,
+    );
+
+    // When the request names its origin and no method it means to use
+    const response = await send(simAws, `${api.apiEndpoint}/orders`, {
+      method: "OPTIONS",
+      headers: { origin },
+    });
+
+    // Then the route answers, and the endpoint adds nothing
+    assertResponseStatus(response, 200, await describeResponse(response));
+    expect(corsHeaders(response)).toStrictEqual({});
+  });
+
   it("replaces the CORS headers an integration returns", async () => {
     // Given a handler sending CORS headers of its own behind an API that has
     // a CORS configuration

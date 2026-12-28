@@ -110,21 +110,38 @@ describe("Changing a sim HTTP API", () => {
     ).rejects.toThrow(SimApiGatewayV2NotFound);
   });
 
-  it("refuses a MaxAge that is not a whole number of seconds", async () => {
+  it.each([-2, 1.5, 86_401])("refuses a MaxAge of %d", async (maxAge) => {
     // Given a simulated AWS
     const simAws = new SimAws();
 
-    // When an API is created with a fraction of a second
+    // When an API is created with a MaxAge that is out of range or not whole
     // Then it is refused
     await expect(
       simAws.apiGatewayV2().createApi(
         new CreateApiCommand({
           Name: "orders",
           ProtocolType: "HTTP",
-          CorsConfiguration: { MaxAge: 1.5 },
+          CorsConfiguration: { MaxAge: maxAge },
         }),
       ),
-    ).rejects.toThrow(/MaxAge is 1.5/);
+    ).rejects.toThrow(`MaxAge is ${String(maxAge)}`);
+  });
+
+  it.each([-1, 0, 86_400])("takes a MaxAge of %d", async (maxAge) => {
+    // Given a simulated AWS
+    const simAws = new SimAws();
+
+    // When an API is created with a MaxAge at an edge of the range
+    const { CorsConfiguration: cors } = await simAws.apiGatewayV2().createApi(
+      new CreateApiCommand({
+        Name: "orders",
+        ProtocolType: "HTTP",
+        CorsConfiguration: { MaxAge: maxAge },
+      }),
+    );
+
+    // Then the API reports it
+    assertIdentical(cors?.MaxAge, maxAge);
   });
 
   it("imports a CORS configuration from an OpenAPI document", async () => {

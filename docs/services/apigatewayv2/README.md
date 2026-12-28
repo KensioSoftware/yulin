@@ -2847,7 +2847,8 @@ Current documented limitations:
   it reaches AWS, and what API Gateway does with it is unestablished. A browser rejects the response.
 - A preflight the endpoint answers writes no access log line.
 - A `CorsConfiguration` member AWS does not have is refused by the commands and by an import. On
-  `AWS::ApiGatewayV2::Api` it is recorded, and the API is created without it.
+  `AWS::ApiGatewayV2::Api` it is recorded, and the API is created without it. A `MaxAge` outside -1 to
+  86400 seconds goes the same way. The range is in the API's service model.
 - Only OpenAPI 3.0.x is imported. A `swagger: "2.0"` document and an `openapi: "3.1.0"` one are both
   refused by version, and only JSON is parsed, not YAML.
 - `FailOnWarnings` is honoured only in its strict sense. Everything an import cannot apply is refused

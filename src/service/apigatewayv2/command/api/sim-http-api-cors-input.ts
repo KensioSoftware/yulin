@@ -16,6 +16,13 @@ export const simHttpApiCorsMembers = [
 ];
 
 /**
+ * Whether a `MaxAge` is in the range the API's service model gives it.
+ */
+export function isSimHttpApiCorsMaxAge(maxAge: number): boolean {
+  return maxAge >= -1 && maxAge <= 86_400;
+}
+
+/**
  * Read the `CorsConfiguration` an API is created or updated with, if it has
  * one.
  */
@@ -35,10 +42,13 @@ export function simHttpApiCorsInput(
 
   const { MaxAge: maxAge } = configuration;
 
-  if (maxAge !== undefined && !Number.isSafeInteger(maxAge)) {
+  if (
+    maxAge !== undefined &&
+    !(Number.isSafeInteger(maxAge) && isSimHttpApiCorsMaxAge(maxAge))
+  ) {
     throw new SimApiGatewayV2BadRequest(
       `CorsConfiguration MaxAge is ${String(maxAge)}, and it has to be a ` +
-        `whole number of seconds`,
+        `whole number of seconds from -1 to 86400`,
     );
   }
 

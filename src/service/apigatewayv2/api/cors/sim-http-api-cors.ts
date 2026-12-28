@@ -31,13 +31,19 @@ export class SimHttpApiCors {
   }
 
   /**
-   * The CORS headers one request's response carries, which is none at all for
-   * a request naming no origin or one the API does not allow.
+   * The CORS headers one request's response carries. A request naming no
+   * origin, or one the API does not allow, gets none. An `OPTIONS` request has
+   * to be a complete preflight to get any.
    */
   headersFor(request: Request): ReadonlyMap<string, string> {
     const allowedOrigin = this.#allowedOrigin(request.headers.get("origin"));
 
-    if (allowedOrigin === undefined) {
+    const isPreflight = isSimHttpApiPreflight(request);
+
+    if (
+      allowedOrigin === undefined ||
+      (!isPreflight && request.method === "OPTIONS")
+    ) {
       return new Map();
     }
 
@@ -47,7 +53,7 @@ export class SimHttpApiCors {
       headers.set("access-control-allow-credentials", "true");
     }
 
-    const lists = isSimHttpApiPreflight(request)
+    const lists = isPreflight
       ? this.#preflightHeaders()
       : this.#responseHeaders();
 

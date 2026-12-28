@@ -1,7 +1,10 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimHttpApiCorsConfiguration } from "../../api/cors/sim-http-api-cors.type.js";
-import { simHttpApiCorsMembers } from "../../command/api/sim-http-api-cors-input.js";
+import {
+  isSimHttpApiCorsMaxAge,
+  simHttpApiCorsMembers,
+} from "../../command/api/sim-http-api-cors-input.js";
 import type { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-property-parser.js";
 
 interface SimCfnHttpApiCorsPropertiesInput {
@@ -55,10 +58,35 @@ export function simCfnHttpApiCorsConfiguration(
       cors["AllowCredentials"],
       "CorsConfiguration.AllowCredentials",
     ),
-    MaxAge: propertyParser.optionalNumber(
+    MaxAge: maxAgeInRange(
       resource,
-      cors["MaxAge"],
-      "CorsConfiguration.MaxAge",
+      propertyParser.optionalNumber(
+        resource,
+        cors["MaxAge"],
+        "CorsConfiguration.MaxAge",
+      ),
     ),
   };
+}
+
+/**
+ * The `MaxAge` a template declares, recorded and left out when it is one
+ * CreateApi refuses for its size. CDK's own example asks for ten days.
+ */
+function maxAgeInRange(
+  resource: SimCfnResource,
+  maxAge: number | undefined,
+): number | undefined {
+  if (maxAge === undefined || isSimHttpApiCorsMaxAge(maxAge)) {
+    return maxAge;
+  }
+
+  resource.ignoreProperty(
+    "CorsConfiguration.MaxAge",
+    `AWS::ApiGatewayV2::Api property CorsConfiguration.MaxAge is ` +
+      `${String(maxAge)}, and API Gateway takes -1 to 86400 seconds, so the ` +
+      `API is created without it`,
+  );
+
+  return undefined;
 }
