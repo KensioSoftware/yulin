@@ -1051,8 +1051,9 @@ allowed to, by both the key policy and the role's identity policy, the same as o
   on AWS. A tag change also takes effect at once, where AWS documents up to five minutes before it
   affects authorization.
 - `kms:ReEncryptOnSameKey`, `kms:ResourceAliases` and the grant condition keys are left out, as is any
-  other KMS condition key missing from [Condition keys](#condition-keys). A policy relying on one fails
-  to match.
+  other KMS condition key missing from [Condition keys](#condition-keys). A request carries no value for
+  one. `StringEquals` on it never matches, while `StringNotEquals`, `ForAllValues` and the `IfExists`
+  operators always do.
 - The service an AWS managed key belongs to is taken from its alias. `alias/aws/ebs` is scoped to
   `ebs.<region>.amazonaws.com`. Real AWS scopes that one to EC2. The two agree for every service
   Yulin simulates.
