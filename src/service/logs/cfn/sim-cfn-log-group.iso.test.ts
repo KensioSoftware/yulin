@@ -155,7 +155,7 @@ describe("AWS::Logs::LogGroup", () => {
   });
 
   it("reports a CloudWatch Logs Resource type it does not simulate", async () => {
-    // Given a template declaring a log group and a subscription filter, which
+    // Given a template declaring a log group and a saved query, which
     // this simulation has no machinery for yet.
     const simAws = new SimAws();
     const stack = await simAws.cloudFormation().deployTemplate({
@@ -166,20 +166,20 @@ describe("AWS::Logs::LogGroup", () => {
             Type: "AWS::Logs::LogGroup",
             Properties: { LogGroupName: logGroupName },
           },
-          OrdersFilter: {
-            Type: "AWS::Logs::SubscriptionFilter",
-            Properties: { LogGroupName: logGroupName, FilterPattern: "ERROR" },
+          OrdersQuery: {
+            Type: "AWS::Logs::QueryDefinition",
+            Properties: { Name: "orders", QueryString: "fields @message" },
           },
         },
       },
     });
 
-    // Then the group deploys and the filter is recorded as a gap, rather than
+    // Then the group deploys and the query is recorded as a gap, rather than
     // the whole stack failing over the one Resource type that is missing.
     assertNonNullable(simAws.logs().findLogGroup(logGroupName));
     assertArrayEquals(
       stack.skippedResources.map((resource) => resource.logicalId),
-      ["OrdersFilter"],
+      ["OrdersQuery"],
     );
   });
 
@@ -189,10 +189,10 @@ describe("AWS::Logs::LogGroup", () => {
 
     // When a Resource type this simulation has none for is created or deleted.
     const created = await assertThrowsErrorAsync(async () =>
-      factory.create("SubscriptionFilter", {} as never, {} as never),
+      factory.create("QueryDefinition", {} as never, {} as never),
     );
     const deleted = await assertThrowsErrorAsync(async () =>
-      factory.delete("SubscriptionFilter", {} as never, {} as never),
+      factory.delete("QueryDefinition", {} as never, {} as never),
     );
 
     // Then both are reported as unsupported, which the Stack records as a
@@ -200,12 +200,12 @@ describe("AWS::Logs::LogGroup", () => {
     assertIdentical(
       created.message,
       "Unsupported sim CloudWatch Logs CloudFormation Resource " +
-        "SubscriptionFilter",
+        "QueryDefinition",
     );
     assertIdentical(
       deleted.message,
       "Unsupported sim CloudWatch Logs CloudFormation Resource " +
-        "SubscriptionFilter deletion",
+        "QueryDefinition deletion",
     );
   });
 

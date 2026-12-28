@@ -268,7 +268,7 @@ describe("AWS::Logs delivery Resource refusals", () => {
   });
 
   it("still records a CloudWatch Logs Resource type it has none for", async () => {
-    // Given a template declaring a delivery source and a subscription filter.
+    // Given a template declaring a delivery source and a saved query.
     const simAws = new SimAws();
     const stack = await simAws.cloudFormation().deployTemplate({
       stackName: "site-logging",
@@ -279,27 +279,25 @@ describe("AWS::Logs delivery Resource refusals", () => {
             Type: "AWS::Logs::DeliverySource",
             Properties: sourceProperties,
           },
-          SiteErrors: {
-            Type: "AWS::Logs::SubscriptionFilter",
+          SiteQuery: {
+            Type: "AWS::Logs::QueryDefinition",
             Properties: {
-              LogGroupName: "/site",
-              FilterPattern: "ERROR",
-              DestinationArn:
-                "arn:aws:lambda:eu-west-2:123456789012:function:t",
+              Name: "site-errors",
+              QueryString: "fields @message",
             },
           },
         },
       },
     });
 
-    // Then the delivery source deploys and the subscription filter is
+    // Then the delivery source deploys and the saved query is
     // recorded as a gap, which is what adding delivery to this factory must
     // not change.
     assertArrayLength(stack.skippedResources, 1);
     assertStringIncludes(
       stack.skippedResources.at(0)?.skippedReason ?? "",
       "Unsupported sim CloudWatch Logs CloudFormation Resource " +
-        "SubscriptionFilter",
+        "QueryDefinition",
     );
   });
 });

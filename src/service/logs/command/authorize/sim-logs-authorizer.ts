@@ -1,6 +1,7 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimAwsResolvedCaller } from "../../../aws/caller/sim-aws-caller-resolver.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import { SimIamPassRoleAuthorizer } from "../../../iam/authorize/pass-role/sim-iam-pass-role-authorizer.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import type { SimIamConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
@@ -9,6 +10,8 @@ import {
   simLogsLogGroupArn,
   simLogsLogGroupWildcardArn,
 } from "../../group/sim-logs-arn.js";
+
+import { simLogsRoleServicePrincipal } from "../../subscription/stream/sim-logs-subscription-role.js";
 
 interface SimLogsAuthorizerProperties {
   readonly iam: SimIamInterServiceAuthZ;
@@ -32,6 +35,16 @@ export class SimLogsAuthorizer {
   constructor(properties: SimLogsAuthorizerProperties) {
     this.#iam = properties.iam;
     this.#accountRegionScope = properties.accountRegionScope;
+  }
+
+  /**
+   * Ensure the caller may hand CloudWatch Logs the role a request names.
+   */
+  authorizePassRole(roleArn: string | undefined, caller?: SimAwsCaller): void {
+    new SimIamPassRoleAuthorizer({
+      iam: this.#iam,
+      passedToService: simLogsRoleServicePrincipal,
+    }).authorize(roleArn, caller);
   }
 
   /**

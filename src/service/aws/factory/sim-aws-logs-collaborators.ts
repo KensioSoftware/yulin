@@ -2,7 +2,7 @@ import { SimAwsLogsDeliveryDistributions } from "../../logs/delivery/cloudfront/
 import type { SimLogsDeliverySourceResources } from "../../logs/delivery/sim-logs-delivery-source-resources.js";
 import { SimAwsLogsMetricFilterMetrics } from "../../logs/metric/cloudwatch/sim-aws-logs-metric-filter-metrics.js";
 import type { SimLogsMetricPublications } from "../../logs/metric/sim-logs-metric-publications.js";
-import { SimAwsLogsSubscriptionFunctions } from "../../logs/subscription/lambda/sim-aws-logs-subscription-functions.js";
+import { SimAwsLogsSubscriptionDestinations } from "../../logs/subscription/sim-aws-logs-subscription-destinations.js";
 import type { SimLogsSubscriptionDestinations } from "../../logs/subscription/sim-logs-subscription-destinations.js";
 import type { SimAwsAccountRegionScope } from "../sim-aws-account-region-scope.js";
 import type { SimAws } from "../sim-aws.js";
@@ -20,9 +20,9 @@ interface SimAwsLogsCollaborators {
  * Build the collaborators simulated CloudWatch Logs takes beyond the scoped
  * ones every service gets.
  *
- * A subscription filter delivers to a simulated Lambda function, which real
+ * A subscription filter delivers to a simulated function or stream, which real
  * CloudWatch Logs requires to be in the same Account as the filter, so the
- * scope is passed in for the destination to be checked against. The function
+ * scope is passed in for the destination to be checked against. The destination
  * is looked up when an event is delivered rather than now: every Lambda
  * function records its output in simulated CloudWatch Logs, so reaching one
  * while this is being built would be a cycle with no bottom.
@@ -41,7 +41,7 @@ export function simAwsLogsCollaborators(
   accountRegionScope: SimAwsAccountRegionScope,
 ): SimAwsLogsCollaborators {
   return {
-    subscriptionDestinations: new SimAwsLogsSubscriptionFunctions({
+    subscriptionDestinations: new SimAwsLogsSubscriptionDestinations({
       simAws,
       accountRegionScope,
     }),

@@ -134,20 +134,23 @@ describe("CloudWatch Logs subscription filters", () => {
   });
 
   it("refuses more filters than a log group may have", async () => {
-    // Given a log group with the two filters AWS allows.
+    // Given a log group with the five filters AWS allows.
     const simAws = await simAwsWithTrackers();
 
     await putFilter(simAws, "errors");
     await putFilter(simAws, "warnings");
+    await putFilter(simAws, "info");
+    await putFilter(simAws, "debug");
+    await putFilter(simAws, "trace");
 
-    // When a third is put.
+    // When a sixth is put.
     const error = await assertThrowsErrorAsync(async () => {
       await putFilter(simAws, "everything");
     });
 
     // Then it is refused, as an account refuses it.
     assertInstanceOf(error, SimLogsLimitExceededException);
-    assertStringIncludes(error.message, "at most 2 subscription filters");
+    assertStringIncludes(error.message, "at most 5 subscription filters");
   });
 
   it("removes a filter, and refuses to remove one that is not there", async () => {

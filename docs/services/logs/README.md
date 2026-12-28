@@ -595,9 +595,8 @@ deploys.
 
 ## Subscription filters
 
-A subscription filter delivers the events matching its pattern to a Lambda function. Code written to
-forward log lines to an error tracker or a metrics sink can be tested against the handler it
-forwards from.
+A subscription filter delivers the events matching its pattern to a Lambda function, a Kinesis stream
+or a Firehose stream. This one forwards errors to a function.
 
 ```typescript sim-logs-subscription-filter
 /**
@@ -715,11 +714,210 @@ The behaviour in detail:
   is consulted again on every delivery, and a permission removed later stops delivery too.
 - **What a Lambda function logged is delivered as well.** A subscription on `/aws/lambda/orders`
   picks up what that function wrote. A forwarder can be tested against a real handler's output.
-- **Lambda is the only destination.** Kinesis, Firehose and cross-account destinations are refused
-  outright.
+- **Other destinations are refused.** A logical destination, which is how CloudWatch Logs reaches
+  another account, raises `UnsupportedOperationException`.
 - **A destination can name a version or an alias.** See
   [Subscribing a Lambda alias](#subscribing-a-lambda-alias).
-- **Two filters per log group**, the current AWS account default.
+- **Five filters per log group**, which is the AWS quota.
+
+### Subscribing a Kinesis or Firehose stream
+
+A stream takes a `roleArn` as well as a `destinationArn`. CloudWatch Logs assumes the role to call
+`kinesis:PutRecord` or `firehose:PutRecord`. The role has to trust `logs.amazonaws.com`, and the
+caller putting the filter needs `iam:PassRole` on it.
+
+```typescript sim-logs-subscription-stream
+/**
+ * Delivering log events to a simulated Kinesis stream.
+ */
+
+import { gunzipSync } from "node:zlib";
+
+import {
+  CreateLogGroupCommand,
+  CreateLogStreamCommand,
+  PutLogEventsCommand,
+  PutSubscriptionFilterCommand,
+} from "@aws-sdk/client-cloudwatch-logs";
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import {
+  CreateStreamCommand,
+  GetRecordsCommand,
+  GetShardIteratorCommand,
+} from "@aws-sdk/client-kinesis";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const logGroupName = "/orders/api";
+const logStreamName = "web-1";
+const streamArn = `arn:aws:kinesis:${simAws.defaultRegionName}:${simAws.defaultAccountId}:stream/order-logs`;
+
+await simAws
+  .kinesis()
+  .createStream(
+    new CreateStreamCommand({ StreamName: "order-logs", ShardCount: 1 }),
+  );
+
+const { Role } = await simAws.iam().createRole(
+  new CreateRoleCommand({
+    RoleName: "LogsToKinesis",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { Service: "logs.amazonaws.com" },
+        Action: "sts:AssumeRole",
+      },
+    }),
+  }),
+);
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "LogsToKinesis",
+    PolicyName: "PutRecords",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Action: "kinesis:PutRecord",
+        Resource: streamArn,
+      },
+    }),
+  }),
+);
+
+await simAws.logs().createLogGroup(new CreateLogGroupCommand({ logGroupName }));
+await simAws
+  .logs()
+  .createLogStream(new CreateLogStreamCommand({ logGroupName, logStreamName }));
+await simAws.logs().putSubscriptionFilter(
+  new PutSubscriptionFilterCommand({
+    logGroupName,
+    filterName: "to-kinesis",
+    filterPattern: "",
+    destinationArn: streamArn,
+    roleArn: Role.Arn,
+  }),
+);
+
+await simAws.logs().putLogEvents(
+  new PutLogEventsCommand({
+    logGroupName,
+    logStreamName,
+    logEvents: [{ timestamp: simAws.now().getTime(), message: "order placed" }],
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+const { ShardIterator } = await simAws.kinesis().getShardIterator(
+  new GetShardIteratorCommand({
+    StreamName: "order-logs",
+    ShardId: "shardId-000000000000",
+    ShardIteratorType: "TRIM_HORIZON",
+  }),
+);
+const { Records } = await simAws
+  .kinesis()
+  .getRecords(new GetRecordsCommand({ ShardIterator }));
+
+// The record holds gzipped JSON, with no base64 around it.
+for (const record of Records) {
+  console.log(gunzipSync(record.Data).toString());
+}
+```
+
+`distribution` decides the partition key. `ByLogStream` is the default and uses the log stream's
+name, up to the 256 characters Kinesis takes. `Random` gives each record a key of its own. Firehose has no shards and takes no notice of
+it.
+
+`PutSubscriptionFilter` refuses a stream that is missing, a role CloudWatch Logs cannot assume and a
+role that may not write to the stream. Every delivery asks again.
+
+### Deploying a subscription filter
+
+`AWS::Logs::SubscriptionFilter` deploys through the same operation, and `Ref` returns the filter's
+name. A filter without a `FilterName` is named after the stack and the logical ID.
+
+```typescript sim-cfn-logs-subscription-filter
+/**
+ * Deploying a subscription filter from a template.
+ */
+
+import { DescribeSubscriptionFiltersCommand } from "@aws-sdk/client-cloudwatch-logs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const logGroupName = "/orders/api";
+
+await simAws.cloudFormation().deployTemplate({
+  stackName: "orders",
+  template: {
+    Resources: {
+      OrderLogStream: {
+        Type: "AWS::Kinesis::Stream",
+        Properties: { ShardCount: 1 },
+      },
+      LogsToKinesis: {
+        Type: "AWS::IAM::Role",
+        Properties: {
+          AssumeRolePolicyDocument: {
+            Version: "2012-10-17",
+            Statement: [
+              {
+                Effect: "Allow",
+                Principal: { Service: "logs.amazonaws.com" },
+                Action: "sts:AssumeRole",
+              },
+            ],
+          },
+          Policies: [
+            {
+              PolicyName: "PutRecords",
+              PolicyDocument: {
+                Version: "2012-10-17",
+                Statement: [
+                  {
+                    Effect: "Allow",
+                    Action: "kinesis:PutRecord",
+                    Resource: { "Fn::GetAtt": ["OrderLogStream", "Arn"] },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      OrderLogs: {
+        Type: "AWS::Logs::LogGroup",
+        Properties: { LogGroupName: logGroupName },
+      },
+      OrderErrors: {
+        Type: "AWS::Logs::SubscriptionFilter",
+        Properties: {
+          LogGroupName: { Ref: "OrderLogs" },
+          FilterPattern: "ERROR",
+          DestinationArn: { "Fn::GetAtt": ["OrderLogStream", "Arn"] },
+          RoleArn: { "Fn::GetAtt": ["LogsToKinesis", "Arn"] },
+        },
+      },
+    },
+  },
+});
+
+const { subscriptionFilters } = await simAws
+  .logs()
+  .describeSubscriptionFilters(
+    new DescribeSubscriptionFiltersCommand({ logGroupName }),
+  );
+
+console.log(subscriptionFilters?.[0]?.filterPattern); // ERROR
+```
+
+A filter whose destination or pattern Yulin has no implementation for is skipped, and the rest of
+the stack deploys. `stack.skippedResources` says which it was. `ApplyOnTransformedLogs`,
+`FieldSelectionCriteria` and `EmitSystemFields` are recorded as ignored properties.
 
 ### Subscribing a Lambda alias
 
@@ -1424,12 +1622,16 @@ console.log(described.logGroups?.[0]?.logGroupArn);
   something in. A later write into that same minute publishes no default over the top, and a write
   landing in an earlier minute a match was already seen in does publish one. Events
   arrive in time order in a simulation, so this shows up only where a test writes into the past.
-- **Subscription filter destinations other than Lambda**, and `Distribution`. `Distribution` is
-  accepted and reported, and with no shards to spread across it has no effect.
+- **Logical destinations and OpenTelemetry endpoints on a subscription filter.** Refused by
+  `PutSubscriptionFilter`, and skipped in a template.
+- **The control message CloudWatch Logs sends a stream.** An account puts a record with a
+  `messageType` of `CONTROL_MESSAGE` on a stream to check it can be reached. Yulin checks the role's
+  permissions and writes nothing. A consumer that has to skip control messages needs one put there
+  by its test.
+- **How a stream destination is refused.** The error names are the documented ones. The wording of
+  the messages is Yulin's own.
 - **EMF arriving by any route other than a log event.** The document has to reach a log group to be
   read, which is how it reaches CloudWatch in an account.
-- **`AWS::Logs::SubscriptionFilter`.** Recorded as a gap. The log group, the metric filter and the
-  three delivery resource types are what simulated CloudFormation deploys here.
 - **`ApplyOnTransformedLogs` and `EmitSystemFieldDimensions` on a metric filter.** Recorded as
   ignored properties. Log transformers are absent.
 - **Delivery resources store configuration only.** A delivery records that a source was joined to a destination

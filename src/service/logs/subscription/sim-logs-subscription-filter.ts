@@ -5,13 +5,14 @@ import {
   type SimLogsSubscribedEvent,
 } from "./sim-logs-subscribed-event.js";
 
-interface SimLogsSubscriptionFilterProperties {
+import type {
+  SimLogsSubscriptionDestination,
+  SimLogsSubscriptionDistribution,
+} from "./sim-logs-subscription-destination.js";
+
+interface SimLogsSubscriptionFilterProperties extends SimLogsSubscriptionDestination {
   readonly filterName: string;
-  readonly logGroupName: string;
   readonly filterPattern: string | undefined;
-  readonly destinationArn: string;
-  readonly roleArn: string | undefined;
-  readonly distribution: string | undefined;
   readonly creationTime: number;
 }
 
@@ -23,13 +24,13 @@ interface SimLogsSubscriptionFilterProperties {
  * happens to arrive. Real CloudWatch Logs validates it at `PutSubscriptionFilter`
  * too.
  */
-export class SimLogsSubscriptionFilter {
+export class SimLogsSubscriptionFilter implements SimLogsSubscriptionDestination {
   readonly filterName: string;
   readonly logGroupName: string;
   readonly filterPatternText: string;
   readonly destinationArn: string;
   readonly roleArn: string | undefined;
-  readonly distribution: string | undefined;
+  readonly distribution: SimLogsSubscriptionDistribution;
   readonly creationTime: number;
 
   readonly #pattern: SimLogsFilterPattern;
