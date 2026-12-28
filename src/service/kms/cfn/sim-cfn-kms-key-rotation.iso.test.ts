@@ -4,12 +4,15 @@ import {
   assertIdentical,
   assertInstanceOf,
   assertNonNullable,
+  assertStringIncludes,
+  assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { SimAws } from "../../aws/sim-aws.js";
 import type { SimCfnDeployedStack } from "../../cloudformation/stack/sim-cfn-deployed-stack.type.js";
 import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
+import { simIamRoleWithPolicyFactory } from "../../iam/role/sim-iam-role-with-policy.factory.js";
 import { SimKmsKey } from "../key/sim-kms-key.js";
 
 describe("KMS CloudFormation key rotation and deletion window", () => {
@@ -82,4 +85,35 @@ describe("KMS CloudFormation key rotation and deletion window", () => {
     await simAws.clock().advanceBy({ days: 1 });
     assertUndefined(simAws.kms().findKey(key.keyId));
   });
+
+  it.each([
+    [["kms:ScheduleKeyDeletion"], "PendingDeletion"],
+    [[], "Enabled"],
+  ])(
+    "leaves a key whose rotation is refused, with %j also allowed, %s",
+    async (allowed, keyState) => {
+      // Given a deployer allowed to create keys and not to rotate them.
+      const simAws = new SimAws();
+      const role = await simIamRoleWithPolicyFactory.make(
+        { actions: ["kms:CreateKey", "cloudformation:*", ...allowed] },
+        simAws,
+      );
+
+      // When it deploys a key that rotates.
+      const error = await assertThrowsErrorAsync(
+        async () =>
+          await simAws.runAs({ kind: "arn", arn: role.Arn }, async () =>
+            deployedKey(simAws, { EnableKeyRotation: true }),
+          ),
+      );
+
+      // Then the rotation is what fails the Stack, and the key is discarded
+      // where the deployer may do that.
+      assertStringIncludes(error.message, "kms:EnableKeyRotation");
+      const { Keys } = await simAws.kms().listKeys({ input: {} });
+      const KeyId = Keys?.[0]?.KeyId;
+      assertNonNullable(KeyId);
+      assertIdentical(simAws.kms().findKey(KeyId)?.keyState, keyState);
+    },
+  );
 });

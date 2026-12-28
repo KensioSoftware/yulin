@@ -48,21 +48,27 @@ describe("KMS paginators through the SDK", () => {
     const client = new KMSClient({ region: "eu-west-2" });
     const { KeyMetadata } = await client.send(new CreateKeyCommand({}));
     const TargetKeyId = KeyMetadata?.KeyId;
+    const names = Array.from(
+      { length: 51 },
+      () => `alias/${faker.string.uuid()}`,
+    );
     await Promise.all(
-      Array.from({ length: 51 }, async () => {
-        const AliasName = `alias/${faker.string.uuid()}`;
-        await client.send(new CreateAliasCommand({ AliasName, TargetKeyId }));
-      }),
+      names.map(async (AliasName) =>
+        client.send(new CreateAliasCommand({ AliasName, TargetKeyId })),
+      ),
     );
 
     // When the SDK pages through them.
     const pages = await Array.fromAsync(
       paginateListAliases({ client }, {}),
-      ({ Aliases = [] }) => Aliases,
+      ({ Aliases = [] }) => Aliases.map(({ AliasName }) => AliasName),
     );
 
-    // Then a second page holds the one the first left out.
+    // Then two pages hold every alias, each of them once.
     assertArrayLength(pages, 2);
-    assertArrayLength(pages.flat(), 51);
+    assertArrayEquals(
+      pages.flat().toSorted((a = "", b = "") => a.localeCompare(b)),
+      names.toSorted((a, b) => a.localeCompare(b)),
+    );
   });
 });

@@ -122,6 +122,17 @@ export class SimCfnKmsKeyProperties {
     );
   }
 
+  /**
+   * The recovery window the key waits out once it is scheduled for deletion.
+   */
+  pendingWindowInDays(): number | undefined {
+    return this.propertyParser.optionalNumber(
+      this.resource,
+      this.properties["PendingWindowInDays"],
+      "PendingWindowInDays",
+    );
+  }
+
   private string(
     value: SimCfnTemplateValue | undefined,
     name: string,

@@ -2,7 +2,10 @@ import type { SimKmsRequestOptions } from "../sim-kms-request-options.js";
 import { SimKmsInvalidStateException } from "../../error/sim-kms.error.js";
 import type { SimKmsKeyStore } from "../../key/sim-kms-key-store.js";
 import type { SimKmsAuthorizer } from "../authorize/sim-kms-authorizer.js";
-import type { SimKmsKeyScope } from "../key/sim-kms-key-by-id.js";
+import {
+  simKmsKeyById,
+  type SimKmsKeyScope,
+} from "../key/sim-kms-key-by-id.js";
 import type {
   SimCreateAliasCommand,
   SimCreateAliasCommandOutput,
@@ -26,7 +29,7 @@ export class SimKmsAliasCommands {
   private readonly authorizer: SimKmsAuthorizer;
   private readonly aliases: SimKmsAliasRequest;
 
-  constructor(scope: SimKmsKeyScope) {
+  constructor(private readonly scope: SimKmsKeyScope) {
     this.keys = scope.keys;
     this.authorizer = scope.authorizer;
     this.aliases = new SimKmsAliasRequest(scope.keys);
@@ -40,8 +43,12 @@ export class SimKmsAliasCommands {
     options?: SimKmsRequestOptions,
   ): SimCreateAliasCommandOutput {
     const aliasName = this.aliases.requireNew(input.AliasName);
-    const key = this.keys.require(input.TargetKeyId);
-    this.authorizer.authorizeKey("kms:CreateAlias", key, options);
+    const key = simKmsKeyById(
+      this.scope,
+      "kms:CreateAlias",
+      input.TargetKeyId,
+      options,
+    );
     key.requireNotPendingDeletion();
     this.keys.addAlias(aliasName, key);
 
@@ -60,9 +67,13 @@ export class SimKmsAliasCommands {
   ): SimUpdateAliasCommandOutput {
     const alias = this.aliases.requireExisting(input.AliasName);
     const current = this.keys.require(alias.targetKeyId);
-    const target = this.keys.require(input.TargetKeyId);
     this.authorizer.authorizeKey("kms:UpdateAlias", current, options);
-    this.authorizer.authorizeKey("kms:UpdateAlias", target, options);
+    const target = simKmsKeyById(
+      this.scope,
+      "kms:UpdateAlias",
+      input.TargetKeyId,
+      options,
+    );
     target.requireNotPendingDeletion();
 
     if (!current.keySpec.isSameKindAs(target.keySpec)) {

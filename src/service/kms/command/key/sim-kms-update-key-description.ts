@@ -26,7 +26,7 @@ export class SimKmsUpdateKeyDescription {
   ): SimUpdateKeyDescriptionCommandOutput {
     const { Description: description } = input;
 
-    if (description === undefined || description.length > maxLength) {
+    if (typeof description !== "string" || description.length > maxLength) {
       throw new SimKmsValidationException(
         `Description is required, and holds at most ${String(maxLength)} characters`,
       );

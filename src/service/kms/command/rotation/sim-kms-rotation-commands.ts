@@ -29,6 +29,9 @@ export class SimKmsRotationCommands {
 
   /**
    * Rotate a key by itself from now on, or change how often it does.
+   *
+   * The period reaches IAM as a condition value. A request without one
+   * supplies the default, as KMS does for a parameter left out.
    */
   enable(
     { input }: SimEnableKeyRotationCommand,
@@ -39,7 +42,13 @@ export class SimKmsRotationCommands {
       this.properties,
       "kms:EnableKeyRotation",
       input.KeyId,
-      options,
+      {
+        ...options,
+        requestConditions: {
+          ...options?.requestConditions,
+          "kms:RotationPeriodInDays": period.days,
+        },
+      },
     );
     this.properties.timer.start(key, period);
 

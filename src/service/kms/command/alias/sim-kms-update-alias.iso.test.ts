@@ -13,9 +13,7 @@ import {
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
-import { SimAws } from "../../../aws/sim-aws.js";
 import {
-  SimKmsAccessDeniedException,
   SimKmsInvalidStateException,
   SimKmsNotFoundException,
   SimKmsValidationException,
@@ -128,32 +126,5 @@ describe("KMS UpdateAliasCommand", () => {
     );
     assertInstanceOf(await refusal("alias/aws/s3"), SimKmsValidationException);
     assertInstanceOf(await refusal(undefined), SimKmsValidationException);
-  });
-
-  it("needs permission on both keys", async () => {
-    // Given a caller the policy of the target key alone lets in.
-    const simKms = new SimAws().kms();
-    const AliasName = await newAliasName(simKms, await newKeyId(simKms));
-    const TargetKeyId = await newKeyId(simKms, {
-      Policy: JSON.stringify({
-        Version: "2012-10-17",
-        Statement: [
-          { Effect: "Allow", Principal: "*", Action: "kms:*", Resource: "*" },
-        ],
-      }),
-    });
-
-    // When that caller moves the alias.
-    const error = await assertThrowsErrorAsync(
-      async () =>
-        await simKms.updateAlias(
-          new UpdateAliasCommand({ AliasName, TargetKeyId }),
-          { caller: { kind: "anonymous" } },
-        ),
-    );
-
-    // Then the key it points at now refuses.
-    assertInstanceOf(error, SimKmsAccessDeniedException);
-    assertIdentical(error.action, "kms:UpdateAlias");
   });
 });

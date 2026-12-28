@@ -15,9 +15,26 @@ export class SimCfnKmsKeySettings {
   /**
    * Apply the settings to a key just created.
    *
-   * Rotation comes first, because a disabled key refuses it.
+   * A failure schedules the key for deletion, because the Resource that failed
+   * no longer holds the key and deleting the Stack would leave it enabled.
    */
   async apply(
+    KeyId: string,
+    properties: SimCfnKmsKeyProperties,
+    options: SimCfnResourceCallerOptions,
+  ): Promise<void> {
+    try {
+      await this.rotateAndDisable(KeyId, properties, options);
+    } catch (error) {
+      await this.discard(KeyId, properties, options);
+      throw error;
+    }
+  }
+
+  /**
+   * Rotation comes first, because a disabled key refuses it.
+   */
+  private async rotateAndDisable(
     KeyId: string,
     properties: SimCfnKmsKeyProperties,
     options: SimCfnResourceCallerOptions,
@@ -32,6 +49,28 @@ export class SimCfnKmsKeySettings {
 
     if (!properties.enabled()) {
       await this.kms.disableKey({ input: { KeyId } }, options);
+    }
+  }
+
+  /**
+   * Schedule a key for deletion as the deployment's own caller.
+   *
+   * A caller refused this too leaves the key behind, as a CloudFormation
+   * rollback does. The error that failed the Resource is the one to report.
+   */
+  private async discard(
+    KeyId: string,
+    properties: SimCfnKmsKeyProperties,
+    options: SimCfnResourceCallerOptions,
+  ): Promise<void> {
+    try {
+      const PendingWindowInDays = properties.pendingWindowInDays();
+      await this.kms.scheduleKeyDeletion(
+        { input: { KeyId, PendingWindowInDays } },
+        options,
+      );
+    } catch {
+      return;
     }
   }
 }

@@ -47,6 +47,7 @@ describe("KMS UpdateKeyDescriptionCommand", () => {
   it.each([
     ["missing", undefined],
     ["too long", "a".repeat(8193)],
+    ["a number", 42 as unknown as string],
   ])("refuses a description that is %s", async (_problem, Description) => {
     // Given a key.
     const simKms = new SimKms();

@@ -9,6 +9,7 @@ import {
 } from "@aws-sdk/client-kms";
 import { faker } from "@faker-js/faker";
 import {
+  assertIdentical,
   assertInstanceOf,
   assertNonNullable,
   assertThrowsErrorAsync,
@@ -182,4 +183,46 @@ describe("KMS key rotation refusals", () => {
     // Then the request is not valid.
     assertInstanceOf(error, SimKmsValidationException);
   });
+
+  it.each([
+    [90, "rejected"],
+    [181, "fulfilled"],
+    [undefined, "fulfilled"],
+  ])(
+    "supplies a period of %s days to a policy denying 180 or fewer",
+    async (RotationPeriodInDays, status) => {
+      // Given a key whose policy refuses to rotate it that often.
+      const simKms = new SimAws().kms();
+      const statement = { Principal: "*", Resource: "*" };
+      const created = await simKms.createKey(
+        new CreateKeyCommand({
+          Policy: JSON.stringify({
+            Version: "2012-10-17",
+            Statement: [
+              { ...statement, Effect: "Allow", Action: "kms:*" },
+              {
+                ...statement,
+                Effect: "Deny",
+                Action: "kms:EnableKeyRotation",
+                Condition: {
+                  NumericLessThanEquals: { "kms:RotationPeriodInDays": "180" },
+                },
+              },
+            ],
+          }),
+        }),
+      );
+      const KeyId = created.KeyMetadata?.KeyId;
+
+      // When rotation is enabled with that period.
+      const [result] = await Promise.allSettled([
+        simKms.enableKeyRotation(
+          new EnableKeyRotationCommand({ KeyId, RotationPeriodInDays }),
+        ),
+      ]);
+
+      // Then the period decides, and leaving it out counts as 365.
+      assertIdentical(result.status, status);
+    },
+  );
 });

@@ -573,6 +573,7 @@ Key policies and IAM policies can both use these KMS condition keys:
   an alias
 - `kms:KeySpec`, `kms:KeyUsage`, `kms:KeyOrigin` and `kms:MultiRegion`, for `CreateKey` and any request
   on a key
+- `kms:RotationPeriodInDays`, for `EnableKeyRotation`. A request without a period supplies 365.
 - `kms:CallerAccount` and `kms:ViaService`, for any request on a key
 
 ```typescript sim-kms-encryption-context-condition
@@ -765,7 +766,8 @@ console.log(managed.KeyMetadata?.KeyManager); // "AWS"
 `UpdateAlias` points an existing alias at another key. The two keys must have the same key usage, and
 both must be symmetric or both asymmetric. Yulin refuses any other pair with
 `KMSInvalidStateException`. The caller needs `kms:UpdateAlias` on both keys. A key pending deletion
-cannot take an alias.
+cannot take an alias. `TargetKeyId` is a key ID or ARN, and another alias is refused as
+`NotFoundException`.
 
 ## Tagging a key
 
@@ -1090,7 +1092,8 @@ way, and the key exists in one region. A key declaring `Tags` is created with th
 
 `EnableKeyRotation` and `RotationPeriodInDays` go through the `EnableKeyRotation` command, and the key
 rotates as one enabled through the SDK does. Deleting the stack schedules the key for deletion after
-the `PendingWindowInDays` in the template, or 30 days without one.
+the `PendingWindowInDays` in the template, or 30 days without one. A key whose rotation or disabling
+is refused fails the stack, and is scheduled for deletion where the deployer is allowed to.
 
 A `KeySpec` or `KeyUsage` pair simulated KMS has no model for, or an `Origin` other than `AWS_KMS`,
 is refused by `CreateKey` in the same terms it refuses an SDK caller, since there is no key to
