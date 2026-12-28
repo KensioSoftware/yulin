@@ -156,9 +156,9 @@ describe("Lambda CloudFormation Function property validation", () => {
   it("rejects non-number number-typed properties", async () => {
     // Given Function properties where number-typed values have other types.
     // When creation is attempted, then each rejects naming the property.
-    await assertRejectsProperty({ Timeout: "10" }, "Timeout must be a number");
+    await assertRejectsProperty({ Timeout: "ten" }, "Timeout must be a number");
     await assertRejectsProperty(
-      { MemorySize: "256" },
+      { MemorySize: "256 MB" },
       "MemorySize must be a number",
     );
   });

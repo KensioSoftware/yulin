@@ -1,5 +1,6 @@
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { requiredSimLogsLogGroupName } from "../../group/sim-logs-log-group-name.js";
+import { refuseTooManySimLogsRegexFilters } from "../../group/sim-logs-regex-filter-limit.js";
 import type { SimLogsLogGroupStore } from "../../group/sim-logs-log-group-store.js";
 import type { SimLogsSubscriptionDestinations } from "../../subscription/sim-logs-subscription-destinations.js";
 import { SimLogsSubscriptionFilter } from "../../subscription/sim-logs-subscription-filter.js";
@@ -78,14 +79,19 @@ export class SimLogsSubscriptionCommands {
 
     await this.#destinations.check(destination);
 
-    group.subscriptionFilters.put(
-      new SimLogsSubscriptionFilter({
-        ...destination,
-        filterName,
-        filterPattern: input.filterPattern,
-        creationTime: this.#clock.now().getTime(),
-      }),
+    const filter = new SimLogsSubscriptionFilter({
+      ...destination,
+      filterName,
+      filterPattern: input.filterPattern,
+      creationTime: this.#clock.now().getTime(),
+    });
+
+    refuseTooManySimLogsRegexFilters(
+      group,
+      group.subscriptionFilters.all,
+      filter,
     );
+    group.subscriptionFilters.put(filter);
 
     return { $metadata: {} };
   }

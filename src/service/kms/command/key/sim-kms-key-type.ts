@@ -7,6 +7,7 @@ import {
   type SimKmsKeySpec,
 } from "../../key/spec/sim-kms-key-spec.js";
 import {
+  simKmsKeySpecFor,
   simKmsKeySpecNames,
   simKmsKeySpecs,
   simKmsSymmetricKeySpecName,
@@ -17,19 +18,18 @@ const kmsOrigin = "AWS_KMS";
 /**
  * The key usages this simulation has key specs for.
  */
-const simKmsKeyUsages: ReadonlySet<string> = new Set([
-  SimKmsKeyUsage.EncryptDecrypt,
-  SimKmsKeyUsage.SignVerify,
-]);
+const simKmsKeyUsages: ReadonlySet<string> = new Set(
+  Object.values(SimKmsKeyUsage),
+);
 
 /**
  * Resolves the key spec a CreateKey request asks for.
  *
  * A key spec and key usage pair says what the key is, so a pair this
- * simulation does not model is refused rather than substituted: asymmetric
- * encryption, HMAC and key agreement keys all behave differently enough that a
- * signing key or a symmetric one standing in for them would make a passing
- * test meaningless. Imported key material is refused for the same reason.
+ * simulation does not model is refused rather than substituted: a key
+ * agreement or post-quantum key behaves differently enough that another key
+ * standing in for it would make a passing test meaningless. Imported key
+ * material is refused for the same reason.
  */
 export class SimKmsKeyType {
   /**
@@ -48,17 +48,21 @@ export class SimKmsKeyType {
       keySpec ?? simKmsSymmetricKeySpecName,
     );
 
-    this.requireSpecAllowsUsage(spec, keyUsage, keySpec);
+    if (keyUsage === undefined) {
+      this.requireDefaultableSpec(spec);
 
-    return spec;
+      return spec;
+    }
+
+    return this.requireSpecForUsage(spec, keyUsage, keySpec);
   }
 
   /**
    * Refuse a key usage no simulated key spec has.
    *
-   * HMAC and key agreement keys are the two this rules out. Neither has a spec
-   * here at all, so saying the usage is unsimulated is more use than sending
-   * the caller looking for a spec that would allow it.
+   * KEY_AGREEMENT is one this rules out. It has no spec here at all, so saying
+   * the usage is unsimulated is more use than sending the caller looking for a
+   * spec that would allow it.
    */
   private requireSimulatedKeyUsage(keyUsage: string | undefined): void {
     if (keyUsage === undefined || simKmsKeyUsages.has(keyUsage)) {
@@ -66,7 +70,7 @@ export class SimKmsKeyType {
     }
 
     throw new SimKmsInvalidKeyUsageException(
-      `KeyUsage '${keyUsage}' is not simulated: simulated KMS creates ${[...simKmsKeyUsages].join(" and ")} keys`,
+      `KeyUsage '${keyUsage}' is not simulated: simulated KMS creates ${[...simKmsKeyUsages].join(", ")} keys`,
     );
   }
 
@@ -97,26 +101,21 @@ export class SimKmsKeyType {
   }
 
   /**
-   * Refuse a key usage the resolved spec does not have here.
+   * Resolve the spec of that name with the usage asked for, which for RSA can
+   * be either signing or encryption.
    *
-   * Real KMS offers the RSA specs for encryption as well as signing, and
-   * offers no spec at all for a `SIGN_VERIFY` key that names none. Both of
-   * those come out here, and the two need different explanations, so the
-   * refusal says which case it is rather than repeating the pair back.
+   * A usage with no KeySpec is refused in its own words. The default spec is a
+   * symmetric encryption key, and nothing else can go without naming one.
    */
-  private requireSpecAllowsUsage(
+  private requireSpecForUsage(
     spec: SimKmsKeySpec,
-    keyUsage: string | undefined,
+    keyUsage: string,
     requestedKeySpec: string | undefined,
-  ): void {
-    if (keyUsage === undefined) {
-      this.requireDefaultableSpec(spec);
+  ): SimKmsKeySpec {
+    const resolved = simKmsKeySpecFor(spec.name, keyUsage);
 
-      return;
-    }
-
-    if (keyUsage === spec.keyUsage) {
-      return;
+    if (resolved !== undefined) {
+      return resolved;
     }
 
     if (requestedKeySpec === undefined) {
@@ -139,7 +138,7 @@ export class SimKmsKeyType {
    * not have made.
    */
   private requireDefaultableSpec(spec: SimKmsKeySpec): void {
-    if (!spec.isAsymmetric) {
+    if (spec.name === simKmsSymmetricKeySpecName) {
       return;
     }
 

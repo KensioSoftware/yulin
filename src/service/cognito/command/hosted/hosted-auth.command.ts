@@ -20,6 +20,9 @@ export interface SimCognitoAuthorizeInput {
   readonly code_challenge?: string | undefined;
   readonly code_challenge_method?: string | undefined;
 
+  /** A value the application chose, which the id token carries back to it. */
+  readonly nonce?: string | undefined;
+
   /**
    * The username a pool's own user signs in with.
    *
@@ -115,6 +118,14 @@ export interface SimCognitoTokenInput {
   readonly redirect_uri?: string | undefined;
   readonly code_verifier?: string | undefined;
   readonly refresh_token?: string | undefined;
+
+  /** The custom scopes a client credentials grant asks for. */
+  readonly scope?: string | undefined;
+
+  /**
+   * A JSON object a client credentials grant passes to a `V3_0` token trigger.
+   */
+  readonly aws_client_metadata?: string | undefined;
 }
 
 /**

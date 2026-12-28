@@ -2519,21 +2519,30 @@ Lambda@Edge function and the Origin all see the request the viewer sent without 
 
 A Behavior stores what it serves where its cache policy is one this simulation holds and that
 policy's `MaxTTL` is above zero. That leaves out a Behavior naming a `CachePolicyId` from a real
-account, a Behavior naming none at all, and a Behavior on `CachingDisabled`. The alternative in each
-case would be a guessed TTL.
+account and a Behavior on `CachingDisabled`. A Behavior naming no policy stores what its
+[legacy settings](#caching-on-the-legacy-settings) allow, and nothing where it has none.
 
-An error is held for a TTL of its own. It comes from the `ErrorCachingMinTTL` of the custom error
-response matching the status, and from CloudFront's ten seconds where the Distribution configures no
-rule for that status. The Origin's cache headers and the Behavior's cache policy have no say in it.
-A rule with `ErrorCachingMinTTL: 0` holds the error for no time at all, and every failing request
-reaches the Origin. A rule is matched on the status the Origin answered with. A 404 the Distribution
-serves as a 200 error page is held for the seconds the 404's own rule allows.
+An error is held for a TTL of its own, and its status decides whether it is held at all.
+
+- 404, 414, 500, 501, 502, 503 and 504 are always held.
+- 400, 403, 405, 412 and 415 are held where the Origin sent `max-age` or `s-maxage` with them.
+- Any other error status (a 401 or a 429, say) goes to the Origin every time.
+
+The TTL is the longer of the Origin's `max-age` or `s-maxage` and the `ErrorCachingMinTTL` of the
+custom error response matching the status. The Origin's figure counts up to the Behavior's `MaxTTL`.
+`ErrorCachingMinTTL` is ten seconds where the Distribution configures no rule for that status. A rule
+with `ErrorCachingMinTTL: 0` holds an error the Origin gave no lifetime for no time at all, and every
+failing request reaches the Origin. A rule is matched on the status the Origin answered with. A 404
+the Distribution serves as a 200 error page is held for the seconds the 404's own rule allows.
+
+An Origin keeps a 404, 414 or 501 out of the cache with `Cache-Control: no-store`, `no-cache` or
+`private`. CloudFront ignores those directives on the other errors.
 
 ### How long an entry is held
 
 An entry records the instant it expires, taken from the simulation's clock. A request arriving after
-that instant reaches the Origin, and what the Origin answers takes the expired entry's place. So a
-test reaches the moment its content goes stale by advancing simulated time, without waiting for it.
+that instant reaches the Origin, and what the Origin answers takes the expired entry's place. A test
+reaches that instant by advancing simulated time.
 
 ```typescript sim-cloudfront-cache-expiry
 /**
@@ -2661,12 +2670,177 @@ seconds. That last one is CloudFront's own behaviour, and the
 [AWS documentation](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html)
 carries a warning about it.
 
+### Revalidating an expired entry
+
+An expired entry with an `ETag` or a `Last-Modified` header is revalidated. The Distribution sends
+the Origin `If-None-Match` and `If-Modified-Since` with the entry's own values. An Origin that
+answers `304 Not Modified` puts the entry back in service for a new TTL, and the viewer is served the
+body the Distribution already held. Any other answer replaces the entry.
+
+An S3 Origin answers these conditions itself. A custom Origin's application has to, and a test can
+check that it does by advancing the clock past the TTL and reading `X-Cache`. It says
+`RefreshHit from cloudfront` after a 304.
+
+A Behavior that forwards cookies asks the Origin for the whole object, as CloudFront does.
+
+A viewer's own `If-None-Match` or `If-Modified-Since` is compared with what the cache holds. A viewer
+holding the current object gets a 304. Where the cache holds nothing for the request, the viewer's
+headers go on to the Origin.
+
+### Serving stale content
+
+An Origin sending `Cache-Control: stale-while-revalidate=N` lets the Distribution serve an entry for
+`N` seconds past its expiry. The viewer gets the stale object at once and the Distribution fetches a
+fresh one in the background. `simAws.backgroundTasksComplete()` waits for that fetch.
+
+An expired entry is also served in place of a 5xx from the Origin. `stale-if-error=N` allows that for
+`N` seconds past the expiry, and `stale-if-error=0` turns it off. Without the directive, the entry
+stands in until the cache policy's `MaxTTL` has passed since it was stored. The Distribution leaves
+the Origin alone for the error's `ErrorCachingMinTTL` before asking it again. `MaxTTL` bounds the two
+directives as well.
+
+```typescript sim-cloudfront-stale-content
+/**
+ * Serving a cached page while its Origin is down.
+ */
+
+import { CreateDistributionCommand } from "@aws-sdk/client-cloudfront";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+  CreateFunctionUrlConfigCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+import { SimAwsHttp } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+const simLambda = simAws.lambda();
+
+// The page, which its Origin asks to have held for a minute.
+let isDown = false;
+
+await simLambda.createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "page",
+    Role: "arn:aws:iam::111111111111:role/PageRole",
+    Code: {
+      ZipFile: makeLambdaZipFileInput(() =>
+        isDown
+          ? { statusCode: 503, body: "Unavailable" }
+          : {
+              statusCode: 200,
+              headers: { "cache-control": "max-age=60, stale-if-error=300" },
+              body: "<h1>Welcome</h1>",
+            },
+      ),
+    },
+  }),
+);
+
+const { FunctionUrl } = await simLambda.createFunctionUrlConfig(
+  new CreateFunctionUrlConfigCommand({
+    FunctionName: "page",
+    AuthType: "NONE",
+  }),
+);
+
+for (const [StatementId, Action] of [
+  ["public-url", "lambda:InvokeFunctionUrl"],
+  ["public-invoke", "lambda:InvokeFunction"],
+]) {
+  await simLambda.addPermission(
+    new AddPermissionCommand({
+      FunctionName: "page",
+      StatementId,
+      Action,
+      Principal: "*",
+    }),
+  );
+}
+
+const { Distribution } = await simAws.cloudFront().createDistribution(
+  new CreateDistributionCommand({
+    DistributionConfig: {
+      CallerReference: "welcome-page",
+      Comment: "Welcome page",
+      Enabled: true,
+      Origins: {
+        Quantity: 1,
+        Items: [
+          {
+            Id: "page-origin",
+            DomainName: new URL(FunctionUrl).hostname,
+            CustomOriginConfig: {
+              HTTPPort: 80,
+              HTTPSPort: 443,
+              OriginProtocolPolicy: "https-only",
+            },
+          },
+        ],
+      },
+      DefaultCacheBehavior: {
+        TargetOriginId: "page-origin",
+        ViewerProtocolPolicy: "allow-all",
+        // CachingOptimized, one of CloudFront's managed policies.
+        CachePolicyId: "658327ea-f89d-4fab-a63d-7e88639e58f6",
+      },
+    },
+  }),
+);
+
+const http = new SimAwsHttp({ simAws });
+const page = `https://${Distribution!.DomainName}/`;
+
+const first = await http.fetch(page);
+console.log(first.status); // 200
+
+// The entry expires, and the Origin goes down.
+isDown = true;
+await simAws.clock().advanceBy({ seconds: 61 });
+
+const stale = await http.fetch(page);
+console.log(stale.status); // 200
+console.log(await stale.text()); // <h1>Welcome</h1>
+
+// Past stale-if-error, the failure reaches the viewer.
+await simAws.clock().advanceBy({ seconds: 300 });
+
+const failed = await http.fetch(page);
+console.log(failed.status); // 503
+```
+
+### Caching on the legacy settings
+
+A Behavior with no `CachePolicyId` can carry `ForwardedValues`, with `MinTTL`, `DefaultTTL` and
+`MaxTTL` beside it. CDK's older `CloudFrontWebDistribution` writes these. The TTLs default to zero, a
+day and a year.
+
+The key takes the query strings, cookies and headers `ForwardedValues` names. `QueryStringCacheKeys`
+narrows the query strings in the key, and every query string still reaches the Origin. A name in
+`WhitelistedNames` can use `*` for any run of characters and `?` for one. `Headers` holding `*`
+forwards every header and caches nothing, and `Cookies` still decides which cookies travel.
+
+A custom Origin is sent more under these settings than under a cache policy. The viewer's headers
+travel unless CloudFront removes them (`Accept`, `Accept-Language`, `Cookie` and `Referer` are some
+it removes), and one `ForwardedValues` names is kept. `Authorization` is removed from a request whose
+method the Behavior caches.
+
 ### Telling a hit from a miss
 
-An answer the cache or the Origin produced carries `X-Cache`. It reads `Hit from cloudfront` where
-the Distribution held the object and `Miss from cloudfront` where the Origin answered. A response
-returned earlier in the pipeline (one a web ACL blocked, or one a viewer-request function answered
-with) carries none. A hit carries `Age` as well, the whole seconds the entry has been held, counted
+A response carries `X-Cache` saying what answered it.
+
+| `X-Cache`                                   | What answered                                               |
+| ------------------------------------------- | ----------------------------------------------------------- |
+| `Hit from cloudfront`                       | The cache, with an entry that is current or allowed stale   |
+| `RefreshHit from cloudfront`                | The cache, after the Origin said the entry has not changed  |
+| `Miss from cloudfront`                      | The Origin                                                  |
+| `Error from cloudfront`                     | The Origin's error, held in the cache or fresh              |
+| `LambdaGeneratedResponse from cloudfront`   | A `viewer-request` or `origin-request` Lambda@Edge function |
+| `FunctionGeneratedResponse from cloudfront` | A `viewer-request` CloudFront Function                      |
+
+A response a web ACL blocked carries none. A hit carries `Age` as well, the whole seconds the entry has been held, counted
 on the simulation's clock from the moment the Origin answered. Advancing simulated time by a minute
 adds 60 to the age the next hit reports.
 
@@ -2850,7 +3024,8 @@ Distribution holds. A path arriving without its leading slash is read as though 
 bare `*` a console user types is the same batch as `/*`.
 
 An invalidation reaches every edge. A page cached at three points of presence is cleared at all
-three, whichever edge the requests that filled them arrived at.
+three, whichever edge the requests that filled them arrived at. An answer the Origin was part way
+through giving is passed to its viewer and kept out of the cache.
 
 The entries go as the invalidation is created. Real CloudFront clears each point of presence over
 the following seconds, and a test waiting for that before asking again would be waiting on the
@@ -2989,7 +3164,8 @@ whatever the policies name (a viewer's own `Host` never reaches an Origin here, 
 `AllViewerExceptHostHeader` and `AllViewer` reach a Function URL Origin alike).
 `User-Agent` is `Amazon CloudFront` unless the policies carry the viewer's own. `Accept-Encoding` is
 the normalized `gzip`, `br` or `gzip, br` the cache policy's `EnableAcceptEncoding` flags asked for.
-`Content-Length`, `Content-Type` and `Transfer-Encoding` describe the body and travel with it. The
+`Content-Length`, `Content-Type` and `Transfer-Encoding` describe the body and travel with it.
+`If-None-Match` and `If-Modified-Since` travel too, for the Origin to answer with a 304. The
 Origin's custom headers and its origin access control's signing headers are applied on top.
 
 ```typescript sim-cloudfront-origin-request-forwarding
@@ -3907,6 +4083,9 @@ Sim CloudFront currently supports:
 - `AWS::CloudFront::CachePolicy`, and a Behavior's `CachePolicyId` read back through `GetDistribution`
 - A cache on each Distribution, keyed on the Behavior's cache policy and on the edge the request
   arrived at, expiring on the simulation's clock
+- Revalidating an expired object with the Origin, and serving it stale under
+  `stale-while-revalidate`, `stale-if-error` or an Origin's 5xx
+- `ForwardedValues`, `MinTTL`, `DefaultTTL` and `MaxTTL` on a Behavior with no cache policy
 - `CreateInvalidationCommand`, `GetInvalidationCommand` and `ListInvalidationsCommand`, clearing
   what a Distribution holds and reading the batches back
 - `AWS::CloudFront::OriginRequestPolicy`, and a Behavior's `OriginRequestPolicyId` read back the
@@ -3925,27 +4104,15 @@ whether the simulator needs them to model the requested behaviour safely.
 
 Where sim CloudFront knowingly behaves differently from AWS:
 
-- **An expired entry is fetched again rather than revalidated.** Real CloudFront asks the Origin
-  whether the object has changed and takes a `304 Not Modified` as permission to carry on serving
-  what it holds. Here the expired entry is dropped and the Origin's next answer replaces it.
-  `Stale-While-Revalidate` and `Stale-If-Error` are read as no directive at all. Nothing stale is
-  ever served.
-- **A cached entry stays until it expires or an invalidation clears it.** Nothing evicts one to make
-  room.
-- **`X-Cache` says Hit or Miss and nothing else.** Real CloudFront also reports `RefreshHit`,
-  `Error`, `Redirect`, `LambdaGeneratedResponse` and `FunctionGeneratedResponse` there. A response
-  answered before the cache was reached (one a web ACL blocked, or one a viewer-request function
-  returned) carries no `X-Cache` at all.
+- **A cached entry is never evicted.** An expired one stays until the Origin's next answer replaces it
+  or an invalidation clears it.
+- **`Vary` is ignored.** What a response varies on has to be in the Behavior's cache key.
+- **Some `X-Cache` values are inferred.** AWS documents the names as result types in its logs. A stale
+  object served over an Origin error reads `Hit` here, and a response a web ACL blocked carries no
+  `X-Cache`. `Redirect` is never written, because `ViewerProtocolPolicy` is accepted and ignored.
 - **An invalidation listing is never paged.** `ListInvalidations` echoes the `Marker` and `MaxItems`
   it was sent and answers with every invalidation the Distribution holds. `IsTruncated` is always
   false and no `NextMarker` comes back. Real CloudFront pages at 100.
-- **A Behavior with no cache policy caches nothing.** Real CloudFront falls back to the legacy
-  `ForwardedValues` and the TTLs beside it, and sim CloudFront skips both. Give the Behavior a
-  `CachePolicyId`, as CDK and the console both do.
-- **Every error status is held for its error TTL.** Real CloudFront caches 404, 414, 500, 501, 502,
-  503 and 504, and caches 400, 403 and 405 only where the Origin sent a `Cache-Control max-age` or
-  `s-maxage` header. It then holds the error for the longer of that header and `ErrorCachingMinTTL`.
-  Here every status of 400 and above is held for `ErrorCachingMinTTL` alone.
 - **An Origin keeps its kind and its Bucket through an origin-request function.** Real CloudFront
   lets a handler hand back `origin.s3` where it was given `origin.custom`, or point an S3 Origin at
   another Bucket. Both need something a simulated Origin does not hold, the dispatcher that reaches

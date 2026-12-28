@@ -71,7 +71,10 @@ export class SimCognitoUserPoolClientCommands {
     const client = this.clientFactory.make({
       pool,
       generateSecret: input.GenerateSecret,
-      settings: new SimCognitoUserPoolClientSettings(input),
+      settings: new SimCognitoUserPoolClientSettings(input, {
+        hasSecret: input.GenerateSecret === true,
+        resourceServers: pool.auth.resourceServers,
+      }),
     });
 
     pool.addClient(client);
@@ -114,10 +117,13 @@ export class SimCognitoUserPoolClientCommands {
     );
 
     client.update(
-      new SimCognitoUserPoolClientSettings({
-        ...input,
-        ClientName: input.ClientName ?? client.name,
-      }),
+      new SimCognitoUserPoolClientSettings(
+        { ...input, ClientName: input.ClientName ?? client.name },
+        {
+          hasSecret: client.hasSecret,
+          resourceServers: pool.auth.resourceServers,
+        },
+      ),
     );
 
     return { $metadata: {}, UserPoolClient: this.view.describe(client) };

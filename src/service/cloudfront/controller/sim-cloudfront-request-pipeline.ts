@@ -75,7 +75,7 @@ export class SimCloudFrontRequestPipeline {
       behaviour,
     );
     if (cffResult instanceof Response) {
-      return cffResult;
+      return simCfCacheStatusResponse(cffResult, "FunctionGeneratedResponse");
     }
     requestReference = cffResult;
 
@@ -88,12 +88,12 @@ export class SimCloudFrontRequestPipeline {
       behaviour,
     );
     if (edgeResult instanceof Response) {
-      return edgeResult;
+      return simCfCacheStatusResponse(edgeResult, "LambdaGeneratedResponse");
     }
     requestReference = edgeResult;
 
     // Answer from this edge's cache where it holds the key, and from the Origin
-    // where it does not. A miss runs the origin-request and origin-response
+    // where it does not. An expired key is revalidated. A miss runs the origin-request and origin-response
     // Lambda@Edge functions either side of the fetch, has an Origin error
     // replaced with the Distribution's custom error page, and is stored.
     const content = await this.stages.contentStage.serve({
@@ -104,11 +104,14 @@ export class SimCloudFrontRequestPipeline {
       edgeId: edge.edgeId,
     });
 
-    // Say whether the cache or the Origin answered, as CloudFront says it. A
+    // Say what answered, as CloudFront says it. A
     // hit already carries the `Age` the cache measured. Both go on ahead of the
     // response headers policy and the viewer-response event. A policy can take
     // either off, and a viewer-response function sees them.
-    const served = simCfCacheStatusResponse(content.response, content.cacheHit);
+    const served = simCfCacheStatusResponse(
+      content.response,
+      content.cacheStatus,
+    );
 
     // Apply the Behavior's response headers policy, if it names one. CloudFront
     // does this after the response leaves the cache and before the

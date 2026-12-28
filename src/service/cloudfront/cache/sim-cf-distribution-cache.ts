@@ -1,40 +1,22 @@
 import { type SimClock, SimRealClock } from "../../../util/clock/sim-clock.js";
 import { simCfInvalidationBatchCovers } from "../invalidation/sim-cf-invalidation-path.js";
-import { simCfAgeHeaderName, simCfCacheAgeSec } from "./sim-cf-cache-status.js";
+import { SimCfCacheEntry } from "./sim-cf-cache-entry.js";
 import { simCfCacheEntryKeyPath } from "./sim-cf-cache-entry-key-path.js";
+import type { SimCfCacheLifetime } from "./sim-cf-cache-lifetime.js";
 
 /**
- * A response as a Distribution holds it, rather than as a stream something has
- * already read.
- *
- * A Response body can be read once, so what is stored is the bytes, and every
- * read builds a Response of its own from them. Two viewers served the same
- * entry therefore get a body each.
+ * An answer to hold, and how long to hold it for.
  */
-interface SimCfCachedResponse {
-  readonly status: number;
-  readonly statusText: string;
-  readonly headers: readonly (readonly [string, string])[];
-  readonly body: Uint8Array;
+interface SimCfCacheable {
+  readonly response: Response;
 
   /**
-   * When the entry was stored, off the simulation's clock. The `Age` header a
-   * hit carries is measured from this.
+   * The status the Origin answered with, which a custom error page can have
+   * replaced on the response.
    */
-  readonly storedAt: Date;
-
-  /**
-   * The instant the entry stops being served. A request arriving on or after
-   * it reaches the Origin.
-   */
-  readonly expiresAt: Date;
+  readonly originStatus: number;
+  readonly lifetime: SimCfCacheLifetime;
 }
-
-/**
- * The statuses HTTP gives no body, which a Response refuses to be built with
- * one for.
- */
-const bodylessStatuses = new Set([101, 103, 204, 205, 304]);
 
 /**
  * What one simulated Distribution has cached.
@@ -43,17 +25,14 @@ const bodylessStatuses = new Set([101, 103, 204, 205, 304]);
  * per Distribution, which the edge in the key stands for. One cache holds an
  * entry per edge, and a request arriving at another edge misses.
  *
- * An entry leaves the cache two ways. It expires on the simulation's clock
- * rather than the host's. A test reaches the instant an object goes stale by
- * advancing simulated time, with no waiting. Or an invalidation clears it ahead
- * of that instant.
- *
- * Storing takes its seconds from the caller. An Origin's answer is held for
- * what its cache policy allows, and an error's own `ErrorCachingMinTTL` fits
- * the same call.
+ * An entry expires on the simulation's clock. A test reaches the instant an
+ * object goes stale by advancing simulated time, with no waiting. The expired
+ * entry stays here for the Origin to be asked about, and until the Origin's
+ * next answer replaces it. An invalidation clears an entry outright.
  */
 export class SimCfDistributionCache {
-  private readonly entries = new Map<string, SimCfCachedResponse>();
+  private readonly entries = new Map<string, SimCfCacheEntry>();
+  private readonly clearedBatches: (readonly string[])[] = [];
   private readonly clock: SimClock;
 
   /**
@@ -65,71 +44,36 @@ export class SimCfDistributionCache {
   }
 
   /**
-   * The response cached under a key, or none where the cache does not hold it.
-   *
-   * An entry that has reached its expiry is dropped here. The request then goes
-   * to the Origin, and what the Origin answers replaces the expired entry.
-   *
-   * What comes back carries `Age`, counted on the simulation's clock from the
-   * instant the Origin's answer was stored. An `Age` the Origin sent is
-   * replaced by the Distribution's own, as CloudFront replaces one.
+   * The entry held under a key, expired or not.
    */
-  read(key: string): Response | undefined {
-    const entry = this.entries.get(key);
-
-    if (entry === undefined) {
-      return undefined;
-    }
-
-    const now = this.clock.now();
-
-    if (now.getTime() >= entry.expiresAt.getTime()) {
-      this.entries.delete(key);
-
-      return undefined;
-    }
-
-    const response = cachedResponse(entry);
-
-    response.headers.set(
-      simCfAgeHeaderName,
-      String(simCfCacheAgeSec(entry.storedAt, now)),
-    );
-
-    return response;
+  entry(key: string): SimCfCacheEntry | undefined {
+    return this.entries.get(key);
   }
 
   /**
-   * Cache a response under a key for a number of seconds, and hand back one to
-   * carry on with.
+   * Cache a response under a key, and hand back one to carry on with.
    *
-   * Storing reads the response's body, which can only happen once, so the
-   * response the caller continues with is built from the bytes that were
-   * stored rather than being the one passed in. A TTL of no seconds stores
-   * nothing, and the response passed in is handed straight back unread.
+   * Storing reads the response's body, which can only happen once. The
+   * response the caller continues with is built from the bytes stored.
    */
-  async store(
-    key: string,
-    response: Response,
-    ttlSec: number,
-  ): Promise<Response> {
-    if (!Number.isFinite(ttlSec) || ttlSec <= 0) {
-      return response;
-    }
-
+  async store(key: string, cacheable: SimCfCacheable): Promise<Response> {
     const storedAt = this.clock.now();
-    const entry: SimCfCachedResponse = {
-      status: response.status,
-      statusText: response.statusText,
-      headers: [...response.headers],
-      body: new Uint8Array(await response.arrayBuffer()),
+    const entry = new SimCfCacheEntry({
+      ...cacheable,
+      body: new Uint8Array(await cacheable.response.arrayBuffer()),
       storedAt,
-      expiresAt: new Date(storedAt.getTime() + ttlSec * 1000),
-    };
+    });
 
     this.entries.set(key, entry);
 
-    return cachedResponse(entry);
+    return entry.toResponse();
+  }
+
+  /**
+   * Forget the entry held under a key.
+   */
+  forget(key: string): void {
+    this.entries.delete(key);
   }
 
   /**
@@ -142,26 +86,41 @@ export class SimCfDistributionCache {
    * arrive at.
    */
   clearPaths(paths: readonly string[]): void {
-    for (const key of this.entries.keys()) {
-      const path = simCfCacheEntryKeyPath(key);
+    this.clearedBatches.push(paths);
 
-      if (path !== undefined && simCfInvalidationBatchCovers(paths, path)) {
+    for (const key of this.entries.keys()) {
+      if (covers(paths, key)) {
         this.entries.delete(key);
       }
     }
   }
+
+  /**
+   * How many batches of paths have been cleared, which a fetch notes as it
+   * starts.
+   */
+  get clearedCount(): number {
+    return this.clearedBatches.length;
+  }
+
+  /**
+   * Whether a batch cleared since that count names a key.
+   *
+   * An answer the Origin gave before an invalidation may be the very object the
+   * invalidation was for, and is not stored after it.
+   */
+  isClearedSince(clearedCount: number, key: string): boolean {
+    return this.clearedBatches
+      .slice(clearedCount)
+      .some((paths) => covers(paths, key));
+  }
 }
 
 /**
- * Build a response from a cached one, which every read needs its own of.
- *
- * No `Age` goes on here. A response on its way into the cache has been held
- * for no time at all, and only one leaving it has an age to report.
+ * Whether an invalidation's paths name the path in a key.
  */
-function cachedResponse(entry: SimCfCachedResponse): Response {
-  return new Response(bodylessStatuses.has(entry.status) ? null : entry.body, {
-    status: entry.status,
-    statusText: entry.statusText,
-    headers: new Headers(entry.headers.map(([name, value]) => [name, value])),
-  });
+function covers(paths: readonly string[], key: string): boolean {
+  const path = simCfCacheEntryKeyPath(key);
+
+  return path !== undefined && simCfInvalidationBatchCovers(paths, path);
 }

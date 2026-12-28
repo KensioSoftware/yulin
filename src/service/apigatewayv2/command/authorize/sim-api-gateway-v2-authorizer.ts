@@ -6,7 +6,7 @@ import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-int
 /**
  * The HTTP methods the API Gateway control plane authorizes against.
  */
-export type SimApiGatewayV2Method = "GET" | "POST" | "DELETE";
+export type SimApiGatewayV2Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 interface SimApiGatewayV2AuthorizerProperties {
   readonly iam: SimIamInterServiceAuthZ;

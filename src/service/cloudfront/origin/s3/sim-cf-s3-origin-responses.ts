@@ -1,4 +1,5 @@
 import type { SimS3BucketName } from "../../../s3/bucket/sim-s3-bucket.js";
+import type { SimS3NotModified } from "../../../s3/error/sim-s3-not-modified.error.js";
 import type { SimS3Object } from "../../../s3/object/s3-object.js";
 import { simS3ObjectResponseHeaders } from "../../../s3/object/s3-object-response-headers.js";
 import { simS3QuotedETag } from "../../../s3/object/s3-object-etag.js";
@@ -34,6 +35,20 @@ export class SimCfS3OriginResponses {
     }
 
     return new Response(object.body, { status: 200, headers });
+  }
+
+  /**
+   * Say that the Object is the one the request's conditional headers name.
+   */
+  notModified(object: SimS3NotModified): Response {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ...object.cacheHeaders,
+        etag: object.etag,
+        "last-modified": object.lastModified.toUTCString(),
+      },
+    });
   }
 
   /**

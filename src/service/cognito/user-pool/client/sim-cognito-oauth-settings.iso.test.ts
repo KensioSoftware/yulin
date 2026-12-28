@@ -8,6 +8,7 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import { SimCognitoResourceServerStore } from "../resource-server/sim-cognito-resource-server-store.js";
 import { SimCognitoOAuthSettings } from "./sim-cognito-oauth-settings.js";
 
 interface RefusedSettings {
@@ -46,20 +47,28 @@ const refusedSettings: readonly RefusedSettings[] = [
     says: "is not an OAuth flow",
   },
   {
-    label: "the implicit grant",
+    label: "client credentials beside another flow",
     input: {
       AllowedOAuthFlowsUserPoolClient: true,
-      AllowedOAuthFlows: ["implicit"],
+      AllowedOAuthFlows: ["code", "client_credentials"],
     },
-    says: "'implicit' is not simulated",
+    says: "can not be selected along with code flow or implicit flow",
   },
   {
-    label: "a custom scope",
+    label: "client credentials without a client secret",
+    input: {
+      AllowedOAuthFlowsUserPoolClient: true,
+      AllowedOAuthFlows: ["client_credentials"],
+    },
+    says: "if client does not have a client secret",
+  },
+  {
+    label: "a custom scope no resource server defines",
     input: {
       AllowedOAuthFlowsUserPoolClient: true,
       AllowedOAuthScopes: ["https://api.example.com/read"],
     },
-    says: "belongs to a resource server",
+    says: "no resource server of the pool defines it",
   },
   {
     label: "a callback URL with a fragment",
@@ -97,20 +106,30 @@ const refusedSettings: readonly RefusedSettings[] = [
 ];
 
 describe("sim Cognito app client OAuth settings", () => {
+  /** An app client with no secret, in a pool with no resource servers. */
+  const holder: ConstructorParameters<typeof SimCognitoOAuthSettings>[1] = {
+    hasSecret: false,
+    allowsClientToken: false,
+    resourceServers: new SimCognitoResourceServerStore(),
+  };
+
   it("holds what an authorization code client is configured with", () => {
     // Given the settings a server-side client signing in with Google needs.
-    const settings = new SimCognitoOAuthSettings({
-      AllowedOAuthFlowsUserPoolClient: true,
-      AllowedOAuthFlows: ["code"],
-      AllowedOAuthScopes: ["openid", "email"],
-      CallbackURLs: [
-        "https://www.example.com/user/callback",
-        "myapp://signed-in",
-      ],
-      LogoutURLs: ["https://www.example.com/"],
-      DefaultRedirectURI: "https://www.example.com/user/callback",
-      SupportedIdentityProviders: ["Google"],
-    });
+    const settings = new SimCognitoOAuthSettings(
+      {
+        AllowedOAuthFlowsUserPoolClient: true,
+        AllowedOAuthFlows: ["code"],
+        AllowedOAuthScopes: ["openid", "email"],
+        CallbackURLs: [
+          "https://www.example.com/user/callback",
+          "myapp://signed-in",
+        ],
+        LogoutURLs: ["https://www.example.com/"],
+        DefaultRedirectURI: "https://www.example.com/user/callback",
+        SupportedIdentityProviders: ["Google"],
+      },
+      holder,
+    );
 
     // Then each of the checks an authorize request makes reads them back.
     assertTrue(settings.allowsCodeGrant);
@@ -124,10 +143,13 @@ describe("sim Cognito app client OAuth settings", () => {
   it("allows a loopback callback URL without TLS", () => {
     // Given a client whose callback URL is a local one, which is what an
     // application under development uses.
-    const settings = new SimCognitoOAuthSettings({
-      AllowedOAuthFlowsUserPoolClient: true,
-      CallbackURLs: ["http://localhost:3000/user/callback"],
-    });
+    const settings = new SimCognitoOAuthSettings(
+      {
+        AllowedOAuthFlowsUserPoolClient: true,
+        CallbackURLs: ["http://localhost:3000/user/callback"],
+      },
+      holder,
+    );
 
     // Then it is accepted, as real Cognito accepts a loopback address.
     assertTrue(
@@ -137,7 +159,7 @@ describe("sim Cognito app client OAuth settings", () => {
 
   it("reports only the settings a request set", () => {
     // Given a client created with none of them.
-    const settings = new SimCognitoOAuthSettings({});
+    const settings = new SimCognitoOAuthSettings({}, holder);
 
     // Then the authorization server is reported off, and no list it gates is
     // reported at all.
@@ -154,7 +176,7 @@ describe("sim Cognito app client OAuth settings", () => {
       // When a client is configured with them.
       const error = assertThrowsError(() => {
         // eslint-disable-next-line no-new -- the constructor is what refuses
-        new SimCognitoOAuthSettings(refused.input);
+        new SimCognitoOAuthSettings(refused.input, holder);
       }, refused.label);
 
       // Then it is refused, saying what was wrong with it.
