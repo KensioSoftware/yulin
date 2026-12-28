@@ -18,12 +18,14 @@ import type {
   SimGetApisCommand,
   SimGetApisCommandOutput,
 } from "./api.command.js";
+import { simHttpApiCorsInput } from "./sim-http-api-cors-input.js";
 
 const acceptedCreateApiOptions = [
   "Name",
   "ProtocolType",
   "Description",
   "DisableExecuteApiEndpoint",
+  "CorsConfiguration",
 ];
 
 interface SimHttpApiCommandsProperties {
@@ -77,6 +79,8 @@ export class SimHttpApiCommands {
       "WebSocket APIs are not simulated",
     );
 
+    const cors = simHttpApiCorsInput(input.CorsConfiguration, unsimulated);
+
     this.access.authorizeCollection("POST", options?.caller);
 
     const api = new SimHttpApi({
@@ -88,6 +92,7 @@ export class SimHttpApiCommands {
       jwtIssuerKeys: this.jwtIssuerKeys,
       description: input.Description,
       disableExecuteApiEndpoint: input.DisableExecuteApiEndpoint,
+      cors,
     });
     this.apis.add(api);
 

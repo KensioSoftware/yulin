@@ -34,7 +34,7 @@ export async function simLambdaStreamingRun(
     // A streaming handler answers through its stream, never this callback.
   });
   simLambdaInvokeRequestContext
-    .of(context.logGroupName)
+    .of(context.functionName)
     ?.onResponseStream?.(stream);
 
   try {

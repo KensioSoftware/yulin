@@ -64,6 +64,7 @@ function watchedGlobals(): {
         debug: print,
         warn: print,
         error: print,
+        trace: print,
       },
       stdout,
       stderr,

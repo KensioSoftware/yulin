@@ -3,6 +3,12 @@ import { requireLambdaEnvironmentVariables } from "../../function/environment/la
 import { requireLambdaDeadLetterTarget } from "../../function/event-invoke/lambda-dead-letter-target.js";
 import type { SimLambdaFunctionConfigurationUpdate } from "../../function/sim-lambda-function-reconfiguration.js";
 import type { SimUpdateFunctionConfigurationCommand } from "./update-function-configuration.command.js";
+import {
+  requireLambdaFunctionSettings,
+  type SimLambdaFunctionSettingsChange,
+} from "../../function/settings/sim-lambda-function-settings.js";
+import { requireLambdaFunctionBounds } from "../function/function-input-constraints.js";
+import { refuseUnsimulatedFunctionInput } from "../function/function-input-refusals.js";
 
 /**
  * Validated UpdateFunctionConfiguration input, as a settings change the
@@ -14,6 +20,7 @@ import type { SimUpdateFunctionConfigurationCommand } from "./update-function-co
 export interface UpdateFunctionConfigurationInput {
   readonly name: string;
   readonly update: SimLambdaFunctionConfigurationUpdate;
+  readonly settings: SimLambdaFunctionSettingsChange;
   /** The revision the function has to be at for the change to apply. */
   readonly revisionId: string | undefined;
 }
@@ -34,6 +41,8 @@ export function requireUpdateFunctionConfigurationInput(
     input.FunctionName,
     "UpdateFunctionConfigurationCommand.input.FunctionName required",
   );
+  refuseUnsimulatedFunctionInput(input);
+  requireLambdaFunctionBounds(input);
 
   return {
     name: input.FunctionName,
@@ -53,5 +62,6 @@ export function requireUpdateFunctionConfigurationInput(
         input.DeadLetterConfig,
       ),
     },
+    settings: requireLambdaFunctionSettings(input),
   };
 }

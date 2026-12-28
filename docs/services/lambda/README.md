@@ -216,8 +216,9 @@ test tool that swallowed the output would make a failing test harder to debug th
 of this.
 
 `context.logGroupName` and `context.logStreamName` name the group and stream that were actually
-written to, and stream names use the real `YYYY/MM/DD/[$LATEST]<hash>` format. The hash identifies
-the execution environment rather than the request. Match the shape, and leave the value alone.
+written to, and stream names use the real `YYYY/MM/DD/[$LATEST]<hash>` format. A published version's
+streams carry its number in the brackets. The hash identifies the execution environment rather than
+the request. Match the shape, and leave the value alone.
 
 A function backed by a handler function reference is recorded too, whether the handler arrived
 through `Code.ZipFile`, through a CloudFormation stack binding, or as the image of a simulated ECR
@@ -414,6 +415,76 @@ the rest of the test run and its own use cannot be measured. An invocation that 
 ends its `REPORT` line with `Status: timeout`. The request id is the `context.awsRequestId` the
 handler was given.
 
+### JSON logs and shared log groups
+
+`LoggingConfig` on `CreateFunction` or `UpdateFunctionConfiguration` picks the log format, the log
+group and the levels recorded. With `LogFormat: "JSON"`, each console call becomes one JSON object
+holding `timestamp`, `level`, `requestId` and `message`. A message that is one object is recorded as
+an object, and a CloudWatch Logs JSON filter pattern can select on its members.
+
+```typescript sim-lambda-json-logs
+/**
+ * Searching the JSON logs of a simulated Lambda function.
+ */
+
+import { FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
+import { CreateFunctionCommand, InvokeCommand } from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+
+await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "orders",
+    Role: "arn:aws:iam::111111111111:role/OrdersRole",
+    LoggingConfig: {
+      LogFormat: "JSON",
+      LogGroup: "/shop/services",
+      ApplicationLogLevel: "WARN",
+    },
+    Code: {
+      ZipFile: makeLambdaZipFileInput(() => {
+        console.log("starting");
+        console.warn({ orderId: "order-1", items: 0 });
+      }),
+    },
+  }),
+);
+
+await simAws.lambda().invoke(new InvokeCommand({ FunctionName: "orders" }));
+
+const found = await simAws.logs().filterLogEvents(
+  new FilterLogEventsCommand({
+    logGroupName: "/shop/services",
+    filterPattern: '{ $.message.orderId = "order-1" }',
+  }),
+);
+
+// {"timestamp":"...","level":"WARN","requestId":"...","message":{"orderId":"order-1","items":0}}
+console.log(found.events?.at(0)?.message);
+
+await simAws.backgroundTasksComplete();
+```
+
+`ApplicationLogLevel` drops the lines below it, and defaults to `INFO`. A line written straight to
+`process.stdout` or `process.stderr` is recorded as it was written. It is filtered by its own `level`
+where it is a JSON object with a `level` and an RFC 3339 `timestamp`, and counts as `INFO` otherwise.
+An error the handler never caught is recorded at `ERROR`, with `errorType`, `errorMessage` and
+`stackTrace` under `message`.
+
+The platform lines become `platform.start`, `platform.runtimeDone` and `platform.report` records.
+`SystemLogLevel` filters those. Its default of `INFO` leaves out the `platform.runtimeDone` of an
+invocation that succeeded, recorded at `DEBUG`. A failed invocation records it at `WARN`. Both levels
+belong to JSON logs, and naming either one for a function logging text is refused with
+`InvalidParameterValueException`.
+
+Several functions can name the same `LogGroup`. Their stream names then include the function, as
+`YYYY/MM/DD/<function>[<version>][<hash>]`. A handler can read the configuration from
+`AWS_LAMBDA_LOG_GROUP_NAME`, and from `AWS_LAMBDA_LOG_FORMAT` and `AWS_LAMBDA_LOG_LEVEL` for JSON
+logs.
+
 ## Function code from S3
 
 Function code may reference a zip object in simulated S3. Yulin reads the object once during
@@ -471,8 +542,8 @@ await simAws.backgroundTasksComplete();
 ```
 
 S3 lookup failures are wrapped AWS-style, e.g. `Error occurred while GetObject. S3 Error Code:
-NoSuchKey. ...`. `S3ObjectVersion` is accepted but ignored, as sim S3 has no object versioning
-yet. A standalone `SimLambda` (constructed directly, outside `SimAws`) has no sim S3 to
+NoSuchKey. ...`. `S3ObjectVersion` names one version of an object in a versioned bucket, and a
+version the object does not have is refused with `NoSuchVersion`. A standalone `SimLambda` (constructed directly, outside `SimAws`) has no sim S3 to
 fetch from. `SimAws`-created Lambda wires the same-scope sim S3 automatically, matching real
 Lambda's requirement for a same-region code bucket.
 
@@ -530,7 +601,7 @@ A published version keeps the code it was published with, so a version published
 
 ## Changing a function's settings
 
-`UpdateFunctionConfigurationCommand` changes the settings simulated Lambda models: `Role`, `Handler`, `Runtime`, `Description`, `Timeout`, `MemorySize` and `Environment`. A member the request leaves out keeps the value the function has. Changing one setting says nothing about the rest.
+`UpdateFunctionConfigurationCommand` changes `Role`, `Handler`, `Runtime`, `Description`, `Timeout`, `MemorySize`, `Environment`, `DeadLetterConfig`, `EphemeralStorage`, `TracingConfig` and [`LoggingConfig`](#json-logs-and-shared-log-groups). A member the request leaves out keeps the value the function has. Changing one setting says nothing about the rest.
 
 `Environment` replaces the whole variable map rather than merging into it, as on real AWS. A variable the request leaves out is gone, and `Variables: {}` clears them all. The names are validated the way `CreateFunction` validates them, down to the reserved ones the runtime owns.
 
@@ -593,6 +664,8 @@ A change can name the `RevisionId` the function reported. `UpdateFunctionCode`, 
 An alias and a resource-based policy each keep a revision of their own. `GetAlias` reports the alias's `RevisionId`, and `UpdateAlias` naming one applies only while the alias is still at it. `GetPolicy` reports the policy's, and `AddPermission` and `RemovePermission` naming one apply only while the policy is still at it. Both refuse with `PreconditionFailedException` otherwise.
 
 A function reports `CodeSha256` and `CodeSize` for the package its code came from. For a zip, whether given as `ZipFile` or loaded from S3, they are the base64 SHA-256 digest and the byte length of the archive, as on AWS. A function backed by an in-process handler reports a digest of the handler's source text and a size of 0. `PublishVersion` naming a `CodeSha256` publishes only while the code still has that digest, and refuses with `InvalidParameterValueException` once the code has been replaced.
+
+`CreateFunction` and `UpdateFunctionConfiguration` check each value against the bounds the Lambda API documents, such as a `Timeout` of 1 to 1800 seconds and a `MemorySize` of 128 to 32768 MB. A value outside them is refused with `ValidationException`. A setting with no simulated behaviour, such as `Layers` or `VpcConfig`, is refused by name with `InvalidParameterValueException`.
 
 ## Reserved concurrency
 
@@ -4211,7 +4284,9 @@ Supported function properties:
 - `FunctionName` (a function with none is named after the stack and the logical ID)
 - `Role` (typically a `Ref`/`Fn::GetAtt` to a same-stack `AWS::IAM::Role`, both resolving to the
   role's ARN)
-- `Code` (inline `ZipFile` source string, or `S3Bucket`/`S3Key` fetched from same-scope sim S3)
+- `Code` (inline `ZipFile` source string, or `S3Bucket`, `S3Key` and an optional `S3ObjectVersion`
+  fetched from same-scope sim S3)
+- `Architectures`, `EphemeralStorage`, `LoggingConfig`, `RecursiveLoop` and `TracingConfig`
 - `Handler`
 - `Runtime`
 - `Description`
@@ -4220,6 +4295,9 @@ Supported function properties:
 - `Environment`
 - `DeadLetterConfig`, whose `TargetArn` names a queue or a topic. See
   [retries and destinations in templates](#retries-and-destinations-in-templates)
+
+Any other property, such as `Layers` or `VpcConfig`, is left off the function and recorded on the
+stack's `ignoredProperties`. The function deploys without it.
 
 A function with no `FunctionName` is named from the stack name, the logical ID and a tail derived
 from both. A `RatesFunction` in `orders-stack` becomes `orders-stack-RatesFunction-` and twelve more
@@ -4929,7 +5007,10 @@ Sim Lambda currently supports:
 - `UpdateFunctionCodeCommand`, replacing the code `$LATEST` runs while the function keeps its
   policy, Function URL, versions and aliases
 - `UpdateFunctionConfigurationCommand`, changing the `Role`, `Handler`, `Runtime`, `Description`,
-  `Timeout`, `MemorySize` and `Environment` a function runs with
+  `Timeout`, `MemorySize`, `Environment`, `EphemeralStorage`, `TracingConfig` and `LoggingConfig` a
+  function runs with
+- `LoggingConfig`, recording JSON logs filtered by level, and writing to a log group of its own
+- `Architectures` on `CreateFunction` and `UpdateFunctionCode`, and `Publish` on `CreateFunction`
 - `LastUpdateStatus`, reporting a code or settings change `InProgress` until it has rolled out, and
   refusing another change, a `PublishVersion` or a `TagResource` until then
 - `RevisionId` on a function's configuration, and as a precondition on `UpdateFunctionCode`,
@@ -5010,7 +5091,7 @@ Sim Lambda currently supports:
 - Function code from three sources:
   - an in-process handler function passed via `makeLambdaZipFileInput(...)`
   - zip archive bytes on `Code.ZipFile` (build them with `makeLambdaCodeZip(...)`)
-  - a zip object stored in sim S3 via `Code.S3Bucket`/`S3Key`
+  - a zip object stored in sim S3 via `Code.S3Bucket` and `S3Key`, at the `S3ObjectVersion` named
 - A Node.js `vm` runtime for zip-packaged code, with warm module state across invocations, and
   writable standard streams for handler output, including a bundled AWS Lambda Powertools logger's
   own console
@@ -5065,10 +5146,17 @@ Current documented limitations:
   a throttled event again. Every other path treats a throttle as a failed invocation.
 - Tags are kept on functions alone. Event source mappings and code signing configs take none, and
   `Tags` on `CreateEventSourceMapping` is refused. CloudFormation adds none of the `aws:cloudformation:*` tags real CloudFormation writes.
-- `UpdateFunctionCode` leaves out `Architectures` and `SourceKMSKeyArn`.
-  `UpdateFunctionConfiguration` takes only the settings simulated Lambda models, leaving out
-  `Layers`, `VpcConfig`, `TracingConfig`, `KMSKeyArn`, `EphemeralStorage`, `SnapStart` and
-  `LoggingConfig`. A function's `RevisionId` moves on when its code or settings change, and stays
+- `CreateFunction`, `UpdateFunctionCode` and `UpdateFunctionConfiguration` refuse by name each
+  setting with no simulated behaviour, unless it states the default. These are `Layers`,
+  `VpcConfig`, `FileSystemConfigs`, `KMSKeyArn`, `SourceKMSKeyArn`, `SnapStart`, `ImageConfig`,
+  `CodeSigningConfigArn`, `RuntimeConfig`, `DurableConfig`, `TenancyConfig`,
+  `CapacityProviderConfig`, `AcceleratorConfig` and `PublishTo`. A template function deploys without
+  them.
+- `Architectures`, `EphemeralStorage` and `TracingConfig` are reported back and change nothing about
+  a run. Function code sees the host's architecture and disk, and no trace is recorded.
+- JSON logs hold the `platform.start`, `platform.runtimeDone` and `platform.report` records, without
+  the initialization records real Lambda adds around a cold start.
+- A function's `RevisionId` moves on when its code or settings change, and stays
   where it is for a tag or permission change. `ListFunctions` leaves out
   `MasterRegion`. A listing's `Marker` is an offset into what that request selected, and a marker
   from a different selection is refused.
@@ -5133,7 +5221,7 @@ Current documented limitations:
 - A handler function reference is recorded through the process console and the process standard
   streams, both of which a test runner is free to replace. `console.trace` and `console.dir`
   decorate what they print, and either one reaches the log group only where the host console passes
-  it on to `process.stdout`. See [What a handler prints](#what-a-handler-prints).
+  it on to a standard stream. A function logging JSON records `console.trace` itself. See [What a handler prints](#what-a-handler-prints).
 - Execution environments are never recycled, so a function keeps one log stream for as long as it
   exists. The `REPORT` line's `Max Memory Used` is a nominal figure.
 - Container image functions are never run. Yulin never reads a container image, and stays
@@ -5142,7 +5230,6 @@ Current documented limitations:
   in-process handler stands in for its image, either one bound to it or one registered in the
   [simulated ECR](https://yulinsim.dev/services/ecr/ "Simulated ECR usage docs") repository the image URI names. See
   [Container image functions](#container-image-functions).
-- Lambda Layers are left out.
 - Environment variables declared with `Environment.Variables` reach a real in-process handler
   function only while it runs, so a variable read at module scope sees the host process value
   instead. A handler module the function imports at cold start reads the function's own values. See
@@ -5171,10 +5258,6 @@ Current documented limitations:
 - A time read at module scope, like an environment variable read there, is read before any
   invocation and sees the host clock. A handler module the function imports at cold start reads
   simulated time. See [The time inside a handler](#the-time-inside-a-handler).
-- The S3 object version a code location names is accepted but ignored, as sim S3 has no object
-  versioning yet. That covers `Code.S3ObjectVersion` on `CreateFunction` and on a template
-  function, and `S3ObjectVersion` on `UpdateFunctionCode`. A versioned location loads the object as
-  it stands.
 - SQS queues, DynamoDB streams and Kinesis streams are the only event sources. Kafka, DocumentDB and
   Kinesis enhanced fan-out consumers are refused outright. `CreateEventSourceMapping` also refuses
   `ScalingConfig`, `ParallelizationFactor`, `TumblingWindowInSeconds` and the

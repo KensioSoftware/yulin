@@ -2,6 +2,7 @@ import type { SimAwsServiceRequest } from "../../../serve/controller/sim-service
 import { SimHttpApiRouteAuthorizer } from "./auth/sim-http-api-route-authorizer.js";
 import { SimApiGatewayV2ErrorResponse } from "./sim-api-gateway-v2-error-response.js";
 import type { SimApiGatewayV2Router } from "./sim-api-gateway-v2-router.js";
+import { simHttpApiCorsResponse } from "./sim-http-api-cors-response.js";
 import { SimHttpApiIntegrationInvocation } from "./sim-http-api-integration-invocation.js";
 import { SimHttpApiRefusalResponse } from "./sim-http-api-refusal-response.js";
 import type {
@@ -92,6 +93,14 @@ export class SimHttpApiServePipeline {
       integrationLatency: clock.now().getTime() - invokedAt,
     };
 
-    return { response: integration.response, authorization, integration };
+    // An invocation that never reached a handler was answered by the endpoint
+    // itself, and AWS documents the CORS headers as added to the response from
+    // an integration.
+    const response =
+      outcome.integrationStatus === undefined
+        ? outcome.response
+        : simHttpApiCorsResponse(api.cors, request, outcome.response);
+
+    return { response, authorization, integration };
   }
 }

@@ -1,13 +1,14 @@
-import {
-  SimLogsInvalidParameterException,
-  SimLogsUnsupportedOperationException,
-} from "../error/sim-logs.error.js";
+import { simLogsInvalidFilterPattern } from "./sim-logs-filter-pattern-error.js";
+import { simLogsPatternRegex } from "./sim-logs-pattern-regex.js";
 
 export type SimLogsFilterTermKind = "required" | "optional" | "excluded";
 
 export interface SimLogsFilterTerm {
   readonly kind: SimLogsFilterTermKind;
   readonly text: string;
+
+  /** Set where the term is a regular expression between two `%`. */
+  readonly regex: RegExp | undefined;
 }
 
 const termKindsByPrefix = new Map<string, SimLogsFilterTermKind>([
@@ -21,9 +22,9 @@ const escape = "\\";
 /**
  * Read the terms out of a plain text CloudWatch Logs filter pattern.
  *
- * A term is a bare word or a quoted phrase, optionally prefixed with `?` to
- * make it one of the alternatives or `-` to exclude it. Whitespace separates
- * terms, and only a quoted phrase may carry a space of its own.
+ * A term is a bare word, a quoted phrase or a regular expression between two
+ * `%`, optionally prefixed with `?` to make it one of the alternatives or `-`
+ * to exclude it. Whitespace separates terms, and a bare word cannot hold any.
  *
  * The scan reads characters with `charAt` rather than by index, which answers
  * with the empty string past the end instead of undefined. That keeps the
@@ -46,12 +47,17 @@ export function simLogsFilterTerms(
 
     const kind = termKindsByPrefix.get(character);
     const start = kind === undefined ? index : index + 1;
-    const read =
-      pattern.charAt(start) === quote
-        ? readQuoted(pattern, start)
-        : readBare(pattern, start);
+    const read = readTerm(pattern, start);
 
-    terms.push({ kind: kind ?? "required", text: refuseUnreadable(read.text) });
+    if (read.text.length === 0) {
+      throw simLogsInvalidFilterPattern("a term was empty");
+    }
+
+    terms.push({
+      kind: kind ?? "required",
+      text: read.text,
+      regex: read.regex,
+    });
     index = read.next;
   }
 
@@ -60,7 +66,43 @@ export function simLogsFilterTerms(
 
 interface SimLogsFilterTermRead {
   readonly text: string;
+  readonly regex?: RegExp;
   readonly next: number;
+}
+
+/**
+ * Read one term, by the character it opens with.
+ */
+function readTerm(pattern: string, start: number): SimLogsFilterTermRead {
+  if (pattern.charAt(start) === quote) {
+    return readQuoted(pattern, start);
+  }
+
+  return readRegex(pattern, start) ?? readBare(pattern, start);
+}
+
+/**
+ * Read a regular expression, which runs from one `%` to the next.
+ *
+ * A `%` with no partner is part of an ordinary word.
+ */
+function readRegex(
+  pattern: string,
+  start: number,
+): SimLogsFilterTermRead | undefined {
+  const found = /^%([^%]+)%(?=\s|$)/.exec(pattern.slice(start));
+
+  if (found === null) {
+    return undefined;
+  }
+
+  const [whole, source = ""] = found;
+
+  return {
+    text: source,
+    regex: simLogsPatternRegex(source),
+    next: start + whole.length,
+  };
 }
 
 /**
@@ -87,9 +129,7 @@ function readQuoted(pattern: string, start: number): SimLogsFilterTermRead {
     index += 1;
   }
 
-  throw new SimLogsInvalidParameterException(
-    "Invalid filter pattern: a quoted term was not closed",
-  );
+  throw simLogsInvalidFilterPattern("a quoted term was not closed");
 }
 
 /**
@@ -101,28 +141,4 @@ function readBare(pattern: string, start: number): SimLogsFilterTermRead {
   const text = length === -1 ? remainder : remainder.slice(0, length);
 
   return { text, next: start + text.length };
-}
-
-/**
- * Refuse a term this simulator would otherwise match on the wrong terms.
- *
- * A regular expression term is the one piece of plain text pattern syntax that
- * is not a substring match, so treating it as one would match the wrong events
- * rather than fewer of them.
- */
-function refuseUnreadable(text: string): string {
-  if (text.length === 0) {
-    throw new SimLogsInvalidParameterException(
-      "Invalid filter pattern: a term was empty",
-    );
-  }
-
-  if (text.length > 1 && text.startsWith("%") && text.endsWith("%")) {
-    throw new SimLogsUnsupportedOperationException(
-      `Simulated CloudWatch Logs does not support regular expression filter ` +
-        `terms yet: ${text}`,
-    );
-  }
-
-  return text;
 }

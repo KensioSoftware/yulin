@@ -71,34 +71,72 @@ describe("sim Cognito user pool LambdaConfig", () => {
     });
   });
 
-  it("refuses the token trigger versions that customise an access token", async () => {
+  it("reports a token trigger config the way it was given", async () => {
     // Given a simulation.
     const cognito = new SimAws().cognitoIdentityProvider();
 
-    // When a pool asks for the V2_0 or V3_0 token trigger.
-    const error = await assertThrowsErrorAsync(async () =>
-      cognito.createUserPool(
-        new CreateUserPoolCommand({
-          PoolName: "myapp-users",
-          LambdaConfig: {
-            PreTokenGenerationConfig: {
-              LambdaArn: triggerFunctionArn,
-              LambdaVersion: "V2_0",
-            },
-          },
-        }),
-      ),
+    // When a pool asks for the V2_0 token trigger, naming the same function in
+    // PreTokenGeneration as a template that supports both does.
+    const lambdaConfig = {
+      PreTokenGeneration: triggerFunctionArn,
+      PreTokenGenerationConfig: {
+        LambdaArn: triggerFunctionArn,
+        LambdaVersion: "V2_0",
+      },
+    } as const;
+    const created = await cognito.createUserPool(
+      new CreateUserPoolCommand({
+        PoolName: "myapp-users",
+        LambdaConfig: lambdaConfig,
+      }),
     );
 
-    // Then it is refused, and pointed at the trigger that does run here.
-    assertIdentical(error.name, "InvalidParameterException");
-    assertStringIncludes(
-      error.message,
-      "CreateUserPool LambdaConfig PreTokenGenerationConfig is not simulated",
-    );
-    assertStringIncludes(
-      error.message,
-      "Name the function in PreTokenGeneration",
+    // Then the pool reports both.
+    assertObjectEquals(created.UserPool?.LambdaConfig, lambdaConfig);
+  });
+
+  it("refuses a token trigger config real Cognito would refuse", async () => {
+    // Given a simulation, and configs with one thing wrong in each.
+    const cognito = new SimAws().cognitoIdentityProvider();
+    const refused = [
+      {
+        config: {
+          PreTokenGenerationConfig: {
+            LambdaArn: triggerFunctionArn,
+            LambdaVersion: "V9_0",
+          },
+        },
+        says: "LambdaVersion 'V9_0' must be one of V1_0, V2_0, V3_0",
+      },
+      {
+        config: { PreTokenGenerationConfig: { LambdaVersion: "V2_0" } },
+        says: "PreTokenGenerationConfig LambdaArn must be the ARN",
+      },
+      {
+        config: {
+          PreTokenGeneration: otherFunctionArn,
+          PreTokenGenerationConfig: {
+            LambdaArn: triggerFunctionArn,
+            LambdaVersion: "V2_0",
+          },
+        },
+        says: "PreTokenGeneration must be the function",
+      },
+    ];
+
+    await Promise.all(
+      refused.map(async ({ config, says }) => {
+        // When a pool is created with one of them.
+        const error = await assertThrowsErrorAsync(async () =>
+          cognito.createUserPool({
+            input: { PoolName: "myapp-users", LambdaConfig: config },
+          }),
+        );
+
+        // Then it is refused, saying what was wrong.
+        assertIdentical(error.name, "InvalidParameterException");
+        assertStringIncludes(error.message, says);
+      }),
     );
   });
 
