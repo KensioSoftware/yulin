@@ -21,6 +21,7 @@ export const simHttpApiDefaultRouteKey = "$default";
 export class SimHttpApiDefaultRouteKey implements SimHttpApiRouteKey {
   public readonly text = simHttpApiDefaultRouteKey;
   public readonly signature = simHttpApiDefaultRouteKey;
+  public readonly resourcePath = simHttpApiDefaultRouteKey;
   public readonly rank = new SimHttpApiRouteRank({
     tier: defaultRouteTier,
     methodRank: exactMethodRank,

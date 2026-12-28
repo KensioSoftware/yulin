@@ -75,24 +75,23 @@ describe("What sim API Gateway v2 refuses rather than ignores", () => {
     ).rejects.toThrow(SimApiGatewayV2BadRequest);
   });
 
-  it("refuses payload format 1.0", async () => {
+  it("refuses a payload format AWS does not have", async () => {
     // Given an API
     const simAws = new SimAws();
     const apiId = await createdApiId(simAws);
 
-    // When an integration asks for the older payload format
-    // Then it is refused, because a handler written for 1.0 reads event
-    // fields a 2.0 event does not have
+    // When an integration asks for a version nothing builds an event in
+    // Then it is refused, naming the two there are
     await expect(
       simAws.apiGatewayV2().createIntegration(
         new CreateIntegrationCommand({
           ApiId: apiId,
           IntegrationType: "AWS_PROXY",
           IntegrationUri: functionArn,
-          PayloadFormatVersion: "1.0",
+          PayloadFormatVersion: "3.0",
         }),
       ),
-    ).rejects.toThrow(/PayloadFormatVersion '1.0' is not simulated/);
+    ).rejects.toThrow(/'3.0' is not a payload format: AWS has '1.0' and '2.0'/);
   });
 
   it("refuses an integration type other than AWS_PROXY", async () => {

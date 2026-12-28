@@ -80,6 +80,25 @@ describe("API Gateway v2 CloudFormation validation", () => {
     );
   });
 
+  it("refuses a payload format AWS does not have", async () => {
+    // Given an integration asking for a version nothing builds an event in
+    const simAws = simAwsInEuWest2();
+
+    // When the template is deployed
+    const error = await deployHttpApiFailure(
+      simAws,
+      simCfnHttpApiTemplateFactory.make({
+        integrationProperties: { PayloadFormatVersion: "3.0" },
+      }),
+    );
+
+    // Then CreateIntegration refuses it, with the reason it refuses it
+    assertStringIncludes(
+      error.message,
+      "PayloadFormatVersion '3.0' is not a payload format",
+    );
+  });
+
   it("refuses an Api declaring a resource policy", async () => {
     // Given a template carrying the Policy property a REST API takes
     const simAws = simAwsInEuWest2();

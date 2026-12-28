@@ -1437,6 +1437,29 @@ request matched, carrying the route key's path template. `GET /orders/{orderId}`
 There is no `body` and no `isBase64Encoded`. AWS's published example of this event carries neither, and
 an authorizer cannot read the request body here or on AWS.
 
+With `AuthorizerPayloadFormatVersion: "1.0"` the event is `SimHttpApiPayload1AuthorizerEvent`:
+
+```json
+{
+  "version": "1.0",
+  "type": "REQUEST",
+  "methodArn": "arn:aws:execute-api:us-east-1:888888888888:a1b2c3d4e5/$default/GET/account",
+  "identitySource": "session=valid",
+  "authorizationToken": "session=valid",
+  "resource": "/account",
+  "path": "/account",
+  "httpMethod": "GET",
+  "headers": { "cookie": "session=valid" },
+  "queryStringParameters": {},
+  "pathParameters": {},
+  "stageVariables": {},
+  "requestContext": { "...": "as the integration receives it" }
+}
+```
+
+`identitySource` and `authorizationToken` both hold the identity source values, joined with commas. A
+1.0 authorizer always answers with a policy, for the ARN in `methodArn`.
+
 ### Answering with a policy
 
 With `EnableSimpleResponses` left off, the function answers a `principalId` and an IAM policy
@@ -1695,6 +1718,16 @@ API's own hostname, in place of the localhost one the request arrived at. `x-for
 
 The stage's variables, when it has any, reach the handler as `event.stageVariables`.
 
+### Payload format 1.0
+
+An integration with `PayloadFormatVersion: "1.0"` sends a `SimHttpApiPayload1Event`. It is close to the
+event a REST API sends. The path template is in `resource`, repeated headers and query parameters are
+in `multiValueHeaders` and `multiValueQueryStringParameters`, and an empty field is `null`.
+
+`requestContext.authorizer` holds the `claims` and `scopes` of a JWT, both `null` on an open route. A
+Lambda authorizer's `principalId` and the members of its context are in the same block. `path` keeps
+the base path of an API mapping.
+
 ### Making one without an API
 
 A test of the integration handler on its own, with no API in front of it, still has to pass it a
@@ -1764,6 +1797,9 @@ A result with `statusCode` becomes the HTTP response. `headers` are sent as resp
 A handler returning anything else produces a 200 whose body is that value as JSON. That includes an
 object with no `statusCode` in it. A handler returning `{ body: "hi" }` produces a 200 whose body is
 the JSON `{"body":"hi"}` with `content-type: application/json`. Real API Gateway does the same.
+
+A payload format 1.0 handler has to return a `statusCode`. Any other result is a 500. It sends a header
+more than once with `multiValueHeaders`.
 
 ## Reading an API back
 
@@ -2523,9 +2559,8 @@ work. The `AWS::Lambda::Permission` alongside it needs a `SourceArn` of
 writes, and what the authorizer is invoked under. A function used both as an integration and as an
 authorizer needs two permissions, as it does on AWS.
 
-CDK's `HttpLambdaAuthorizer` deploys when it is given `responseTypes: [HttpLambdaResponseType.SIMPLE]`.
-Its default is `IAM`, which sets `AuthorizerPayloadFormatVersion` to `1.0`, and that authorizer event
-is [not simulated](#limitations).
+CDK's `HttpLambdaAuthorizer` deploys. It takes payload format 1.0 by default, and 2.0 with
+`responseTypes: [HttpLambdaResponseType.SIMPLE]`:
 
 ```typescript
 const authorizer = new HttpLambdaAuthorizer("SessionAuthorizer", authorizerFn, {
@@ -2740,8 +2775,12 @@ Current documented limitations:
   does. A version or alias qualifier on the end is kept and resolved at each request (see
   [Routing to a published version or an alias](#routing-to-a-published-version-or-an-alias)). HTTP
   proxy integrations and AWS service integrations are outside the simulation.
-- Payload format 1.0 is refused. A handler written for 1.0 reads event fields absent from a 2.0
-  event, so treating one as the other would pass here and fail on AWS.
+- AWS publishes one example of each payload format 1.0 event an HTTP API sends. Three parts are
+  inferred. A `$default` route's `resource` is `$default`. A Lambda authorizer's `principalId` and
+  context are in `requestContext.authorizer` directly, as a REST API has them. A handler result with
+  no `statusCode` is a 500.
+- A repeated request header reaches `multiValueHeaders` as one joined value, where real API Gateway
+  lists each one.
 - `AuthorizationScopes` on an `AWS_IAM` or `CUSTOM` route is refused. This is stricter than AWS, which
   documents route scopes as meaningful only for `JWT` and ignores them here. Accepting one would let a
   test assert on a scope restriction no code applies. An `AWS::ApiGatewayV2::Route` carrying one is
@@ -2769,12 +2808,8 @@ Current documented limitations:
 - HTTP API resource policies are outside the simulation, because AWS has none. A caller from another
   Account is therefore always refused, since a cross-Account request needs an Allow from the resource
   side. Assume a Role in the API's Account instead. That is the route through on AWS as well.
-- `AuthorizerPayloadFormatVersion: "2.0"` is required on a `REQUEST` authorizer, and omitting it is
-  refused too. AWS defaults it to `1.0`, which builds a different event and answers a policy
-  against a method ARN, and none of that is built here. CDK defaults `HttpLambdaAuthorizer` to
-  `responseTypes: [HttpLambdaResponseType.IAM]`, which sets the format to `1.0`, so a default
-  `new HttpLambdaAuthorizer(...)` is skipped, along with every route using it. Pass
-  `responseTypes: [HttpLambdaResponseType.SIMPLE]` to get an authorizer that deploys.
+- `AuthorizerPayloadFormatVersion` is required on a `REQUEST` authorizer, as AWS documents.
+  `EnableSimpleResponses` is refused with `1.0`, which AWS documents as answering with a policy.
 - A `REQUEST` authorizer's event carries no `body` and no `isBase64Encoded`. AWS's published example
   of that event carries neither, so an authorizer cannot read the request body.
 - An authorizer function that throws is a 500 rather than a 401. Real Lambda turns a thrown error
@@ -2791,8 +2826,8 @@ Current documented limitations:
   source is the documented way to separate routes.
 - An authorizer that could not answer at all, by throwing or by replying in neither format, is never
   held. There is no answer to hold, and the next request asks the function again.
-- A `REQUEST` authorizer requires at least one `IdentitySource`. An authorizer with none is invoked
-  for every request on AWS, including one carrying nothing, and that is outside the simulation.
+- A `REQUEST` authorizer with no `IdentitySource` is invoked for every request. The `identitySource`
+  its function is sent is empty, which is inferred.
 - A `REQUEST` authorizer's identity source is `$request.header.<name>`,
   `$request.querystring.<name>` or `$context.routeKey`. The rest of `$context` and all of
   `$stageVariables`, which a `REQUEST` authorizer may also name on AWS, are refused, with nowhere to
