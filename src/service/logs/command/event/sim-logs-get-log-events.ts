@@ -1,5 +1,6 @@
+import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import { requiredSimLogsIdentifiedGroupName } from "../sim-logs-identified-group.js";
 import { simLogsEventsInWindow } from "../../event/sim-logs-event-window.js";
-import { requiredSimLogsLogGroupName } from "../../group/sim-logs-log-group-name.js";
 import type { SimLogsLogGroupStore } from "../../group/sim-logs-log-group-store.js";
 import { requiredSimLogsLogStreamName } from "../../stream/sim-logs-log-stream-name.js";
 import type { SimLogsAuthorizer } from "../authorize/sim-logs-authorizer.js";
@@ -16,6 +17,7 @@ const maximumLimit = 10_000;
 interface SimLogsGetLogEventsProperties {
   readonly groups: SimLogsLogGroupStore;
   readonly authorizer: SimLogsAuthorizer;
+  readonly accountRegionScope: SimAwsAccountRegionScope;
 }
 
 /**
@@ -24,10 +26,12 @@ interface SimLogsGetLogEventsProperties {
 export class SimLogsGetLogEvents {
   readonly #groups: SimLogsLogGroupStore;
   readonly #authorizer: SimLogsAuthorizer;
+  readonly #scope: SimAwsAccountRegionScope;
 
   constructor(properties: SimLogsGetLogEventsProperties) {
     this.#groups = properties.groups;
     this.#authorizer = properties.authorizer;
+    this.#scope = properties.accountRegionScope;
   }
 
   /**
@@ -38,7 +42,7 @@ export class SimLogsGetLogEvents {
     options?: SimLogsRequestOptions,
   ): SimGetLogEventsCommandOutput {
     const input = command.input;
-    const logGroupName = requiredSimLogsLogGroupName(input.logGroupName);
+    const logGroupName = requiredSimLogsIdentifiedGroupName(input, this.#scope);
     const logStreamName = requiredSimLogsLogStreamName(input.logStreamName);
 
     this.#authorizer.authorizeLogGroup(

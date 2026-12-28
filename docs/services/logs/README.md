@@ -42,11 +42,11 @@ await logs.putLogEvents(
     logStreamName,
     logEvents: [
       {
-        timestamp: Date.parse("2026-08-16T09:00:00Z"),
+        timestamp: simAws.now().getTime(),
         message: "INFO handling order-1",
       },
       {
-        timestamp: Date.parse("2026-08-16T09:00:01Z"),
+        timestamp: simAws.now().getTime(),
         message: "ERROR order has no items",
       },
     ],
@@ -64,6 +64,23 @@ console.log(found.events?.length, found.events?.[0]?.logStreamName);
 A write needs both the group and the stream to exist already. Real CloudWatch Logs refuses a write
 to either one that is absent. A missing `logs:CreateLogStream` permission therefore shows up as a failure, where
 otherwise the logs would quietly never appear.
+
+An event can be turned away while the rest of its batch is written. The limits are measured from
+simulated time.
+
+| Event                                     | Reported in `rejectedLogEventsInfo` |
+| ----------------------------------------- | ----------------------------------- |
+| more than two hours in the future         | `tooNewLogEventStartIndex`          |
+| more than 14 days old                     | `tooOldLogEventEndIndex`            |
+| older than the retention of the log group | `expiredLogEventEndIndex`           |
+
+`PutLogEvents` succeeds either way, as it does in an account. A test writing fixed timestamps sets
+the clock near them first, with `simAws.clock().setTo(...)`. A batch spanning more than 24 hours is
+refused whole as `InvalidParameterException`.
+
+`FilterLogEvents` answers oldest first. Setting `startFromHead` to `false` asks for the newest first,
+and needs a `startTime` in 2024 or later. `FilterLogEvents`, `GetLogEvents` and `DescribeLogStreams`
+take a `logGroupIdentifier` (a name or an ARN) in place of `logGroupName`.
 
 ## Filter patterns
 
@@ -128,7 +145,7 @@ await logs.putLogEvents(
     logGroupName,
     logStreamName,
     logEvents: [1, 2, 3, 4, 5].map((second) => ({
-      timestamp: Date.parse("2026-08-16T09:00:00Z") + second * 1000,
+      timestamp: simAws.now().getTime() + second * 1000,
       message: `line ${second}`,
     })),
   }),
@@ -159,20 +176,23 @@ console.log(read);
 
 ## Retention
 
-Retention is stored and reported but leaves events in place. A log group without a retention setting
-keeps events forever, matching the AWS default.
+A log group drops an event once it is older than the group's retention. A log group without a
+retention setting keeps events forever, matching the AWS default. Moving the clock is enough to see
+an event go.
 
 The accepted values are a fixed set. A reasonable-looking `retentionInDays: 10` is refused here
 exactly as it is by an account.
 
 ```typescript sim-logs-retention
 /**
- * Asserting on the retention a simulated log group was given.
+ * Seeing a log event expire.
  */
 
 import {
   CreateLogGroupCommand,
-  DescribeLogGroupsCommand,
+  CreateLogStreamCommand,
+  FilterLogEventsCommand,
+  PutLogEventsCommand,
   PutRetentionPolicyCommand,
 } from "@aws-sdk/client-cloudwatch-logs";
 
@@ -181,23 +201,36 @@ import { SimAws } from "@kensio/yulin";
 const simAws = new SimAws();
 const logs = simAws.logs();
 
-const logGroupName = "/aws/lambda/orders";
+const logGroupName = "/orders/api";
+const logStreamName = "web-1";
 
 await logs.createLogGroup(new CreateLogGroupCommand({ logGroupName }));
+await logs.createLogStream(
+  new CreateLogStreamCommand({ logGroupName, logStreamName }),
+);
 await logs.putRetentionPolicy(
   new PutRetentionPolicyCommand({ logGroupName, retentionInDays: 14 }),
 );
-
-const described = await logs.describeLogGroups(
-  new DescribeLogGroupsCommand({ logGroupNamePrefix: "/aws/lambda/" }),
+await logs.putLogEvents(
+  new PutLogEventsCommand({
+    logGroupName,
+    logStreamName,
+    logEvents: [{ timestamp: simAws.now().getTime(), message: "order placed" }],
+  }),
 );
 
-// 14, and the ARN form a policy is written against.
-console.log(
-  described.logGroups?.[0]?.retentionInDays,
-  described.logGroups?.[0]?.arn,
+await simAws.clock().advanceBy({ days: 15 });
+
+const found = await logs.filterLogEvents(
+  new FilterLogEventsCommand({ logGroupName }),
 );
+
+console.log(found.events?.length); // 0
 ```
+
+`DescribeLogGroups` reports `retentionInDays` for a test checking the value a stack set. Its
+`storedBytes` leaves expired events out. A stream stays in place when its last event has gone, and
+`DeleteLogStream` removes one.
 
 ## Lambda handler output
 
@@ -579,11 +612,11 @@ await simAws.logs().putLogEvents(
     logStreamName,
     logEvents: [
       {
-        timestamp: Date.parse("2026-08-16T09:00:00Z"),
+        timestamp: simAws.now().getTime(),
         message: "INFO starting",
       },
       {
-        timestamp: Date.parse("2026-08-16T09:00:01Z"),
+        timestamp: simAws.now().getTime(),
         message: "ERROR order has no items",
       },
     ],
@@ -707,7 +740,12 @@ await simAws.logs().putLogEvents(
   new PutLogEventsCommand({
     logGroupName,
     logStreamName,
-    logEvents: [{ timestamp: 1000, message: "ERROR order has no items" }],
+    logEvents: [
+      {
+        timestamp: simAws.now().getTime(),
+        message: "ERROR order has no items",
+      },
+    ],
   }),
 );
 
@@ -1106,8 +1144,10 @@ removes as `aws:TagKeys`. Creating a group with tags needs `logs:TagResource` as
 `logs:CreateLogGroup`, or the older `logs:TagLogGroup`, which CloudWatch Logs still accepts in its
 place. `logs:TagResource`, `logs:UntagResource` and `logs:ListTagsForResource` authorize against the
 group's ARN without the trailing `:*`, as the CloudWatch Logs reference says a policy names them.
-Every other log group action authorizes against the ARN with it. The older `TagLogGroup`, `UntagLogGroup` and `ListTagsLogGroup` operations themselves are
-absent.
+Every other log group action authorizes against the ARN with it.
+
+The older `TagLogGroup`, `UntagLogGroup` and `ListTagsLogGroup` name a log group by its name and
+change the same tags. Each is an IAM action of its own.
 
 ```typescript sim-logs-tags
 /**
@@ -1228,7 +1268,8 @@ console.log(described.logGroups?.[0]?.logGroupArn);
 
 ## Limitations
 
-- **Events never expire.** Retention is stored and reported, never acted on.
+- **Expired events go at once.** Real CloudWatch Logs deletes an event up to 72 hours after it
+  expires.
 - **A metric filter reading a field of the log event.** A `metricValue` or a dimension value
   beginning `$` is refused where the filter is put. Both need a structured filter pattern, and
   both require a structured syntax, which Yulin refuses.
@@ -1246,9 +1287,6 @@ console.log(described.logGroups?.[0]?.logGroupArn);
   ignored properties. Log transformers are absent.
 - **Delivery resources store configuration only.** A delivery records that a source was joined to a destination
   and how the records would be written. No access log file ever reaches the bucket.
-- **`GetDeliverySource`, `GetDeliveryDestination` and `GetDelivery`.** Absent as SDK operations. The
-  three `Describe` operations report the same resources. The three action names are authorized where
-  CloudFormation reads a delivery Resource back.
 - **Delivery resource tags and cross-account delivery.** `PutDeliverySource`,
   `PutDeliveryDestination` and `CreateDelivery` refuse tags outright. `DeliveryDestinationPolicy` in
   a template is recorded as an ignored property.
@@ -1260,8 +1298,9 @@ console.log(described.logGroups?.[0]?.logGroupArn);
 - **Logs Insights, export tasks, encryption and data protection policies.** Absent. `kmsKeyId` on
   `CreateLogGroup` is refused outright. A property cannot look set here and behave differently in an
   account.
-- **Tags on anything but a log group.** Destinations, deliveries and the rest hold none, and the
-  older `TagLogGroup`, `UntagLogGroup` and `ListTagsLogGroup` operations are absent.
+- **Tags on anything but a log group.** Destinations, deliveries and the rest hold none.
+- **Cross-account observability.** A `logGroupIdentifier` naming a log group in another account or
+  region is `ResourceNotFoundException`.
 - **Per-stream `storedBytes`.** Always zero, matching real CloudWatch Logs, which stopped reporting
   the figure per stream in 2019. `DescribeLogGroups` reports the bytes a group holds.
 - **Log capture from a handler function reference.** Recorded through the process console and the

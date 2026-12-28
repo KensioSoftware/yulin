@@ -1,6 +1,6 @@
 import { SimLogsInvalidParameterException } from "../error/sim-logs.error.js";
 import {
-  simLogsEventSizeBytes,
+  simLogsEventsSizeBytes,
   type SimLogsStoredEvent,
 } from "./sim-logs-event.js";
 import type { SimLogsEventIds } from "./sim-logs-event-ids.js";
@@ -8,6 +8,7 @@ import type { SimLogsEventIds } from "./sim-logs-event-ids.js";
 /** What real CloudWatch Logs accepts in one PutLogEvents batch. */
 const maximumBatchEvents = 10_000;
 const maximumBatchBytes = 1_048_576;
+const maximumBatchSpanMilliseconds = 24 * 60 * 60 * 1000;
 
 /**
  * A log event as a caller sends it, before it is accepted onto a stream.
@@ -43,6 +44,7 @@ export class SimLogsEventBatch {
       ingestionTime: properties.ingestionTime,
       message: requiredMessage(event),
     }));
+    refuseOverlongSpan(this.events);
   }
 }
 
@@ -74,15 +76,27 @@ function requiredBatch(
  * CloudWatch Logs counts.
  */
 function refuseOversizedBatch(events: readonly SimLogsInputEvent[]): void {
-  const totalBytes = events.reduce(
-    (total, event) => total + simLogsEventSizeBytes(event.message ?? ""),
-    0,
-  );
+  const totalBytes = simLogsEventsSizeBytes(events);
 
   if (totalBytes > maximumBatchBytes) {
     throw new SimLogsInvalidParameterException(
       `Log event batch of ${totalBytes} bytes exceeds the ` +
         `${maximumBatchBytes} byte limit`,
+    );
+  }
+}
+
+/**
+ * Refuse a batch whose first and last events are more than a day apart.
+ */
+function refuseOverlongSpan(events: readonly SimLogsStoredEvent[]): void {
+  const first = events.at(0)?.timestamp ?? 0;
+  const last = events.at(-1)?.timestamp ?? 0;
+
+  if (last - first > maximumBatchSpanMilliseconds) {
+    throw new SimLogsInvalidParameterException(
+      "The batch of log events in a single PutLogEvents request cannot span " +
+        "more than 24 hours.",
     );
   }
 }

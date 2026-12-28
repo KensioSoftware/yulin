@@ -1,6 +1,7 @@
-import { compareSimLogsEvents } from "../../event/sim-logs-event.js";
+import { simLogsSearchOrder } from "./sim-logs-search-order.js";
+import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import { requiredSimLogsIdentifiedGroupName } from "../sim-logs-identified-group.js";
 import { SimLogsFilterPattern } from "../../event/sim-logs-filter-pattern.js";
-import { requiredSimLogsLogGroupName } from "../../group/sim-logs-log-group-name.js";
 import type { SimLogsLogGroupStore } from "../../group/sim-logs-log-group-store.js";
 import type { SimLogsAuthorizer } from "../authorize/sim-logs-authorizer.js";
 import { SimLogsPage } from "../sim-logs-page.js";
@@ -19,6 +20,7 @@ const maximumLimit = 10_000;
 interface SimLogsFilterLogEventsProperties {
   readonly groups: SimLogsLogGroupStore;
   readonly authorizer: SimLogsAuthorizer;
+  readonly accountRegionScope: SimAwsAccountRegionScope;
 }
 
 /**
@@ -31,21 +33,24 @@ interface SimLogsFilterLogEventsProperties {
 export class SimLogsFilterLogEvents {
   readonly #groups: SimLogsLogGroupStore;
   readonly #authorizer: SimLogsAuthorizer;
+  readonly #scope: SimAwsAccountRegionScope;
 
   constructor(properties: SimLogsFilterLogEventsProperties) {
     this.#groups = properties.groups;
     this.#authorizer = properties.authorizer;
+    this.#scope = properties.accountRegionScope;
   }
 
   /**
-   * Search a log group's events, oldest first.
+   * Search a log group's events, oldest first unless the request asks for the
+   * newest.
    */
   handle(
     command: SimFilterLogEventsCommand,
     options?: SimLogsRequestOptions,
   ): SimFilterLogEventsCommandOutput {
     const input = command.input;
-    const logGroupName = requiredSimLogsLogGroupName(input.logGroupName);
+    const logGroupName = requiredSimLogsIdentifiedGroupName(input, this.#scope);
 
     this.#authorizer.authorizeLogGroup(
       "logs:FilterLogEvents",
@@ -57,7 +62,7 @@ export class SimLogsFilterLogEvents {
     const group = this.#groups.require(logGroupName);
     const matched = searchedSimLogsStreams(group, input)
       .flatMap((stream) => filteredSimLogsEvents(stream, input, pattern))
-      .toSorted((left, right) => compareSimLogsEvents(left, right));
+      .toSorted(simLogsSearchOrder(input));
 
     const page = new SimLogsPage({
       listed: matched,
@@ -66,6 +71,11 @@ export class SimLogsFilterLogEvents {
       maximumLimit,
     });
 
-    return { $metadata: {}, events: page.items, nextToken: page.nextToken };
+    return {
+      $metadata: {},
+      events: page.items,
+      searchedLogStreams: [],
+      nextToken: page.nextToken,
+    };
   }
 }

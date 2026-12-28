@@ -4,8 +4,11 @@ import {
   SimLogsResourceNotFoundException,
 } from "../error/sim-logs.error.js";
 import { SimLogsLogGroup } from "./sim-logs-log-group.js";
+import type { SimClock } from "../../../util/clock/sim-clock.js";
 
 interface SimLogsLogGroupStoreProperties {
+  /** The simulated time events in these groups age on. */
+  readonly clock: SimClock;
   readonly accountRegionScope: SimAwsAccountRegionScope;
 }
 
@@ -16,10 +19,12 @@ interface SimLogsLogGroupStoreProperties {
  * unique within one account and region, and it is what the ARN carries.
  */
 export class SimLogsLogGroupStore {
+  readonly #clock: SimClock;
   readonly #accountRegionScope: SimAwsAccountRegionScope;
   readonly #groups = new Map<string, SimLogsLogGroup>();
 
   constructor(properties: SimLogsLogGroupStoreProperties) {
+    this.#clock = properties.clock;
     this.#accountRegionScope = properties.accountRegionScope;
   }
 
@@ -48,6 +53,7 @@ export class SimLogsLogGroupStore {
       logGroupName,
       accountRegionScope: this.#accountRegionScope,
       creationTime,
+      clock: this.#clock,
       tags,
     });
 

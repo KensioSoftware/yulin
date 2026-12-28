@@ -49,3 +49,15 @@ export function compareSimLogsEvents(
     left.eventId.localeCompare(right.eventId)
   );
 }
+
+/**
+ * The bytes CloudWatch Logs counts for a run of events.
+ */
+export function simLogsEventsSizeBytes(
+  events: readonly { readonly message?: string | undefined }[],
+): number {
+  return events.reduce(
+    (total, { message = "" }) => total + simLogsEventSizeBytes(message),
+    0,
+  );
+}

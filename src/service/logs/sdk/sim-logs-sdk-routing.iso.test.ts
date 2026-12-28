@@ -65,6 +65,7 @@ describe("SimLogsSdkCommandRouter", () => {
       "PutRetentionPolicyCommand",
       "DeleteRetentionPolicyCommand",
       "CreateLogStreamCommand",
+      "DeleteLogStreamCommand",
       "DescribeLogStreamsCommand",
       "PutLogEventsCommand",
       "GetLogEventsCommand",
@@ -76,6 +77,9 @@ describe("SimLogsSdkCommandRouter", () => {
       "TagResourceCommand",
       "UntagResourceCommand",
       "ListTagsForResourceCommand",
+      "TagLogGroupCommand",
+      "UntagLogGroupCommand",
+      "ListTagsLogGroupCommand",
       "DescribeMetricFiltersCommand",
       "DeleteMetricFilterCommand",
       "PutDeliverySourceCommand",
@@ -87,6 +91,9 @@ describe("SimLogsSdkCommandRouter", () => {
       "CreateDeliveryCommand",
       "DescribeDeliveriesCommand",
       "DeleteDeliveryCommand",
+      "GetDeliverySourceCommand",
+      "GetDeliveryDestinationCommand",
+      "GetDeliveryCommand",
     ]);
   });
 
@@ -119,7 +126,9 @@ describe("CloudWatch Logs SDK interception", () => {
       new PutLogEventsCommand({
         logGroupName,
         logStreamName,
-        logEvents: [{ timestamp: 1000, message: "ERROR order has no items" }],
+        logEvents: [
+          { timestamp: Date.now(), message: "ERROR order has no items" },
+        ],
       }),
     );
     const found = await client.send(
@@ -152,7 +161,7 @@ describe("CloudWatch Logs SDK interception", () => {
       new PutLogEventsCommand({
         logGroupName,
         logStreamName,
-        logEvents: [{ timestamp: 1000, message: "starting" }],
+        logEvents: [{ timestamp: Date.now(), message: "starting" }],
       }),
     );
 

@@ -8,6 +8,9 @@ import type {
   SimLogsFilteredLogEvent,
 } from "./event.command.js";
 
+/** How many streams one search may name. */
+const maximumLogStreamNames = 100;
+
 /**
  * The streams a FilterLogEvents request searches: named ones, ones under a
  * prefix, or all of them.
@@ -33,7 +36,7 @@ export function searchedSimLogsStreams(
   }
 
   if (logStreamNames !== undefined) {
-    refuseEmptyNames(logStreamNames);
+    refuseNameCount(logStreamNames);
 
     return group.streams.filter((stream) =>
       logStreamNames.includes(stream.logStreamName),
@@ -64,7 +67,15 @@ export function filteredSimLogsEvents(
     }));
 }
 
-function refuseEmptyNames(logStreamNames: readonly string[]): void {
+function refuseNameCount(logStreamNames: readonly string[]): void {
+  if (logStreamNames.length > maximumLogStreamNames) {
+    throw new SimLogsInvalidParameterException(
+      "1 validation error detected: Value at 'logStreamNames' failed to " +
+        "satisfy constraint: Member must have length less than or equal to " +
+        `${maximumLogStreamNames}`,
+    );
+  }
+
   if (logStreamNames.length === 0) {
     throw new SimLogsInvalidParameterException(
       "1 validation error detected: Value at 'logStreamNames' failed to " +

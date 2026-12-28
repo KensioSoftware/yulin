@@ -73,7 +73,7 @@ describe("A CloudWatch Logs subscription filter delivering to a Lambda alias", (
       new PutLogEventsCommand({
         logGroupName,
         logStreamName,
-        logEvents: [{ timestamp: 1000, message: "order failed" }],
+        logEvents: [{ timestamp: Date.now(), message: "order failed" }],
       }),
     );
     await simAws.backgroundTasksComplete();

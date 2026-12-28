@@ -3,10 +3,14 @@ import {
   SimLogsResourceNotFoundException,
 } from "../error/sim-logs.error.js";
 import { SimLogsLogStream } from "./sim-logs-log-stream.js";
+import type { SimLogsEventExpiry } from "../group/sim-logs-event-expiry.js";
 
 interface SimLogsLogStreamStoreProperties {
   /** How a stream in this group is named in an ARN. */
   readonly arnOf: (logStreamName: string) => string;
+
+  /** When the events of the group holding these streams expire. */
+  readonly expiry: SimLogsEventExpiry;
 }
 
 /**
@@ -18,10 +22,12 @@ interface SimLogsLogStreamStoreProperties {
  */
 export class SimLogsLogStreamStore {
   readonly #arnOf: (logStreamName: string) => string;
+  readonly #expiry: SimLogsEventExpiry;
   readonly #streams = new Map<string, SimLogsLogStream>();
 
   constructor(properties: SimLogsLogStreamStoreProperties) {
     this.#arnOf = properties.arnOf;
+    this.#expiry = properties.expiry;
   }
 
   /**
@@ -45,6 +51,7 @@ export class SimLogsLogStreamStore {
       logStreamName,
       arn: this.#arnOf(logStreamName),
       creationTime,
+      expiry: this.#expiry,
     });
 
     this.#streams.set(logStreamName, stream);
@@ -76,5 +83,13 @@ export class SimLogsLogStreamStore {
     }
 
     return stream;
+  }
+
+  /**
+   * Remove a stream and the events on it, refusing a name that is not there.
+   */
+  delete(logStreamName: string): void {
+    this.require(logStreamName);
+    this.#streams.delete(logStreamName);
   }
 }

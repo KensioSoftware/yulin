@@ -1,13 +1,15 @@
 # Simulated CloudWatch Logs implementation
 
 This directory contains the simulated CloudWatch Logs service implementation. Log groups, log
-streams, the events in them, and retention as a property to assert on.
+streams, the events in them, and how long they are kept.
 
-The guiding decision here is that nothing expires. Retention is stored and reported rather than
-acted on, because a test would have to move the clock by months to see an event expire, and what
-teams actually get wrong about retention is the value they deployed rather than the deletion that
-eventually follows from it. A log group with no retention keeps its events forever, which is both
-the AWS default and the mistake worth catching.
+An event expires on simulated time, once it is older than its group's retention. `SimLogsEventExpiry`
+holds a group's retention beside the clock, and each stream drops what has expired as it is read. A
+change of retention drops the expired events first. A log group with no retention keeps its events
+forever, which is the AWS default.
+
+`SimLogsAcceptedEvents` applies the same clock to a write. It turns away events too new, too old or
+already expired, and reports where each run of them ends.
 
 ## Entry points
 
@@ -214,7 +216,7 @@ shares.
 
 ## What is not simulated
 
-Nothing expires, as above. Logs Insights queries, export tasks, encryption and data protection
+Logs Insights queries, export tasks, encryption and data protection
 policies are all absent. Log groups hold tags, through the shared `SimAwsResourceTags`, and
 `simLogsTagConditionIam` gives a group's tags to a request naming the group or a stream in it.
 Nothing else here holds tags. A stream's `storedBytes` is always zero too, which matches

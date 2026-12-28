@@ -75,11 +75,11 @@ await simAws.logs().putLogEvents(
     logStreamName,
     logEvents: [
       {
-        timestamp: Date.parse("2026-08-16T09:00:00Z"),
+        timestamp: simAws.now().getTime(),
         message: "INFO starting",
       },
       {
-        timestamp: Date.parse("2026-08-16T09:00:01Z"),
+        timestamp: simAws.now().getTime(),
         message: "ERROR order has no items",
       },
     ],

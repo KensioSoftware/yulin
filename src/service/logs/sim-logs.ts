@@ -20,10 +20,8 @@ import type { SimLogsServiceWriter } from "./write/sim-logs-service-writer.js";
  * group name is unique within one of those scopes and its ARN names the
  * region.
  *
- * Nothing expires here. Retention is held as a property to assert on rather
- * than acted on, because a test would have to move the clock by months to see
- * an event expire, and what teams get wrong about retention is the value they
- * deployed rather than the deletion that eventually follows from it.
+ * Events expire on simulated time, once they are older than the retention their
+ * log group was given.
  *
  * The delivery, metric and tag operations are held apart in
  * `SimLogsDeliveryOperations`, `SimLogsMetricOperations` and
@@ -141,6 +139,17 @@ export class SimLogs extends SimLogsTagOperations {
   ): Promise<simLogsCommands.SimCreateLogStreamCommandOutput> {
     await this.commands.background.sequence();
     return this.commands.streams.createLogStream(command, options);
+  }
+
+  /**
+   * Handle a DeleteLogStream Command from the SDK.
+   */
+  async deleteLogStream(
+    command: simLogsCommands.SimDeleteLogStreamCommand,
+    options?: SimLogsRequestOptions,
+  ): Promise<simLogsCommands.SimDeleteLogStreamCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.streams.deleteLogStream(command, options);
   }
 
   /**

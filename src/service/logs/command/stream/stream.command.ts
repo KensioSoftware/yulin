@@ -19,6 +19,24 @@ export interface SimCreateLogStreamCommandOutput {
 }
 
 /**
+ * Minimal structural sim CloudWatch Logs DeleteLogStream command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/cloudwatch-logs/command/DeleteLogStreamCommand/
+ */
+export interface SimDeleteLogStreamCommand {
+  readonly input: SimDeleteLogStreamCommandInput;
+}
+
+export interface SimDeleteLogStreamCommandInput {
+  readonly logGroupName?: string | undefined;
+  readonly logStreamName?: string | undefined;
+}
+
+export interface SimDeleteLogStreamCommandOutput {
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
  * Minimal structural sim CloudWatch Logs DescribeLogStreams command.
  *
  * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/cloudwatch-logs/command/DescribeLogStreamsCommand/
@@ -29,6 +47,9 @@ export interface SimDescribeLogStreamsCommand {
 
 export interface SimDescribeLogStreamsCommandInput {
   readonly logGroupName?: string | undefined;
+
+  /** The name or ARN of the log group, in place of `logGroupName`. */
+  readonly logGroupIdentifier?: string | undefined;
   readonly logStreamNamePrefix?: string | undefined;
   readonly orderBy?: string | undefined;
   readonly descending?: boolean | undefined;

@@ -18,11 +18,8 @@ interface SimLogsRetentionCommandsProperties {
 /**
  * The commands that set and clear how long a log group keeps its events.
  *
- * Nothing here expires anything. Retention is held so a test can assert on
- * what a stack set, which is the mistake worth catching: a group deployed with
- * the wrong retention, or with none at all, costs money quietly for years.
- * Simulating the expiry itself would need a test to move the clock by months
- * to see any effect.
+ * The group acts on it. `SimLogsEventExpiry` decides which events have expired,
+ * and each stream drops them as it is read.
  */
 export class SimLogsRetentionCommands {
   readonly #groups: SimLogsLogGroupStore;
