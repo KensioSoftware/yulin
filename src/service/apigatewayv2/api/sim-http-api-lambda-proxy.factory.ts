@@ -5,6 +5,7 @@ import { assertDefined } from "../../../util/type-guard/defined.js";
 import { simApiGatewayServicePrincipal } from "../../apigateway/sim-api-gateway-service-principal.js";
 import { DEFAULT_SIM_AWS_ACCOUNT_ID } from "../../aws/sim-aws-account.js";
 import type { SimAws } from "../../aws/sim-aws.js";
+import type { SimHttpApiCorsConfiguration } from "./cors/sim-http-api-cors.type.js";
 import { makeLambdaZipFileInput } from "../../lambda/function/code/lambda-zip-file-input.js";
 import type { SimHttpApiAccessLogSettingsInput } from "./stage/access-log/sim-http-api-access-log-settings.type.js";
 import type {
@@ -39,6 +40,8 @@ export interface SimHttpApiLambdaProxyInput {
    */
   readonly payloadFormatVersion: SimHttpApiPayloadFormatVersion;
   readonly disableExecuteApiEndpoint: boolean;
+  /** How the API answers cross-origin requests, if it answers them itself. */
+  readonly corsConfiguration: SimHttpApiCorsConfiguration | undefined;
   /** The route keys the API routes, all onto the one integration. */
   readonly routeKeys: readonly string[];
   /**
@@ -117,6 +120,7 @@ export const simHttpApiLambdaProxyFactory = new AsyncMappedFactory<
     handler: (): string => "hello",
     payloadFormatVersion: "2.0",
     disableExecuteApiEndpoint: false,
+    corsConfiguration: undefined,
     routeKeys: ["$default"],
     jwtAuthorizer: undefined,
     requestAuthorizer: undefined,
@@ -145,6 +149,7 @@ export const simHttpApiLambdaProxyFactory = new AsyncMappedFactory<
         Name: input.apiName,
         ProtocolType: "HTTP",
         DisableExecuteApiEndpoint: input.disableExecuteApiEndpoint,
+        CorsConfiguration: input.corsConfiguration,
       },
     });
 

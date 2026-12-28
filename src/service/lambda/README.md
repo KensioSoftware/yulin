@@ -125,8 +125,7 @@ one of those two API primitives. The simulator supports both, plus a sim-only co
 3. **A zip object in sim S3** via `Code.S3Bucket`/`S3Key`. The fetch goes through the sim S3
    GetObject operation as the creating caller, so simulated IAM applies to the code object, and S3
    lookup failures are wrapped AWS-style (`Error occurred while GetObject. S3 Error Code:
-   NoSuchKey. ...`). `S3ObjectVersion` is accepted but ignored, as sim S3 has no object versioning
-   yet. A standalone `SimLambda` has no sim S3; `SimAws`-created Lambda wires the same-scope sim S3
+   NoSuchKey. ...`). `S3ObjectVersion` names the version to read. A standalone `SimLambda` has no sim S3; `SimAws`-created Lambda wires the same-scope sim S3
    automatically (real Lambda requires a same-region code bucket).
 
 `function/code/` owns this: `lambda-code-source.ts` validates the `Code` input into a discriminated
@@ -175,6 +174,11 @@ An invocation ending in an error nothing caught has the error recorded too, as r
 records one. `SimLambdaFunctionLogging.around` catches it, flushes whatever line was open, writes
 the `ERROR Invoke Error` document `simLambdaInvokeErrorLine` builds, and rethrows. The caller still
 gets `FunctionError` and the trace in its Invoke payload.
+
+`function/logging/json/` holds the writer a function with `LogFormat: JSON` records through. The text
+and JSON writers share the `SimLambdaInvocationLog` interface. The console calls `print` with its
+arguments before they are formatted, and the JSON writer keeps an object as an object. The settings
+themselves are resolved in `function/settings/`.
 
 `SimLambdaExecutableCode.recordOutputTo` is the seam. `SimLambdaVmZipCode` passes the sink to the
 sandbox streams; `SimLambdaHandlerReferenceCode` implements it as a no-op, because a referenced
@@ -896,15 +900,14 @@ and are skipped by the CloudFormation engine with an "Unsupported" diagnostic.
   in-process handler an executable binding or a simulated ECR repository stands in with, and is
   skipped or refused where neither does
 - provisioned concurrency, tags on anything but a function, and tags as IAM condition keys
-- `Architectures` and `SourceKMSKeyArn` on `UpdateFunctionCode`, the
-  settings simulated Lambda does not model on `UpdateFunctionConfiguration` (`Layers`, `VpcConfig`,
-  `TracingConfig`, `KMSKeyArn`, `EphemeralStorage`, `SnapStart`, `LoggingConfig`),
-  and `MasterRegion` on `ListFunctions`
+- the settings `command/function/function-input-refusals.ts` lists, which the SDK commands refuse by
+  name and a template function records as ignored properties
+- any effect of `Architectures`, `EphemeralStorage` and `TracingConfig` on a run
+- `MasterRegion` on `ListFunctions`
 - the previous code and settings answering invocations while a change is `InProgress`, a change
   ending `Failed`, and the refusal of a change to a function still `Pending`
 - alias `RoutingConfig` weights, and provisioned concurrency, including `RoutingConfig`,
   `ProvisionedConcurrencyConfig`, `CodeSha256` and `RuntimePolicy` on the two template resources
-- Lambda Layers
 - environment variables reaching a real in-process handler's module scope (see "Environment
   variables" above), and the same limitation for a time read there or a request made there
 - outbound HTTP from any client other than `fetch`, `node:http` and `node:https`, and following a

@@ -1,8 +1,10 @@
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { SimHttpApiAuthorizerStore } from "./authorizer/sim-http-api-authorizer-store.js";
+import type { SimHttpApiCors } from "./cors/sim-http-api-cors.js";
 import type { SimHttpApiJwtIssuerKeys } from "./authorizer/sim-http-api-jwt-issuer-keys.js";
 import { SimHttpApiIntegrationStore } from "./integration/sim-http-api-integration-store.js";
 import { SimHttpApiRouteStore } from "./route/sim-http-api-route-store.js";
+import { SimHttpApiStageSelector } from "./stage/sim-http-api-stage-selector.js";
 import { SimHttpApiStageStore } from "./stage/sim-http-api-stage-store.js";
 import { SimApiGatewayV2BadRequest } from "../error/sim-api-gateway-v2.error.js";
 import { simHttpApiHost, simHttpApiLogicalHost } from "./sim-http-api-host.js";
@@ -28,6 +30,18 @@ interface SimHttpApiProperties {
   readonly jwtIssuerKeys: SimHttpApiJwtIssuerKeys;
   readonly description?: string | undefined;
   readonly disableExecuteApiEndpoint?: boolean | undefined;
+  readonly cors?: SimHttpApiCors | undefined;
+}
+
+/**
+ * The parts of an API that can change after it is created. An undefined
+ * member keeps the value the API has.
+ */
+interface SimHttpApiUpdate {
+  readonly name: string | undefined;
+  readonly description: string | undefined;
+  readonly disableExecuteApiEndpoint: boolean | undefined;
+  readonly cors: SimHttpApiCors | undefined;
 }
 
 /**
@@ -40,12 +54,9 @@ interface SimHttpApiProperties {
  */
 export class SimHttpApi {
   public readonly apiId: SimHttpApiId;
-  public readonly name: string;
   public readonly protocolType: SimHttpApiProtocolType;
   public readonly accountRegionScope: SimAwsAccountRegionScope;
   public readonly createdDate: Date;
-  public readonly description?: string | undefined;
-  public readonly disableExecuteApiEndpoint: boolean;
 
   /**
    * The issuers this API's JWT authorizers can reach.
@@ -64,16 +75,42 @@ export class SimHttpApi {
 
   private readonly matcher = new SimHttpApiMatcher();
 
+  #name: string;
+  #description: string | undefined;
+  #disableExecuteApiEndpoint: boolean;
+  #cors: SimHttpApiCors | undefined;
+
   constructor(properties: SimHttpApiProperties) {
     this.apiId = properties.apiId;
-    this.name = properties.name;
+    this.#name = properties.name;
     this.protocolType = properties.protocolType;
     this.accountRegionScope = properties.accountRegionScope;
     this.createdDate = properties.createdDate;
     this.jwtIssuerKeys = properties.jwtIssuerKeys;
-    this.description = properties.description;
-    this.disableExecuteApiEndpoint =
+    this.#description = properties.description;
+    this.#disableExecuteApiEndpoint =
       properties.disableExecuteApiEndpoint ?? false;
+    this.#cors = properties.cors;
+  }
+
+  get name(): string {
+    return this.#name;
+  }
+
+  get description(): string | undefined {
+    return this.#description;
+  }
+
+  get disableExecuteApiEndpoint(): boolean {
+    return this.#disableExecuteApiEndpoint;
+  }
+
+  /**
+   * How this API answers cross-origin requests, or undefined for an API that
+   * leaves CORS to its integrations.
+   */
+  get cors(): SimHttpApiCors | undefined {
+    return this.#cors;
   }
 
   /**
@@ -105,6 +142,34 @@ export class SimHttpApi {
    */
   get apiEndpoint(): string {
     return `https://${this.hostname}`;
+  }
+
+  /**
+   * Change this API, as UpdateApi does.
+   */
+  update(changes: SimHttpApiUpdate): void {
+    this.#name = changes.name ?? this.#name;
+    this.#description = changes.description ?? this.#description;
+    this.#disableExecuteApiEndpoint =
+      changes.disableExecuteApiEndpoint ?? this.#disableExecuteApiEndpoint;
+    this.#cors = changes.cors ?? this.#cors;
+  }
+
+  /**
+   * Leave CORS to this API's integrations again.
+   */
+  removeCors(): void {
+    this.#cors = undefined;
+  }
+
+  /**
+   * Whether this API has a stage serving a request, whatever its routes make
+   * of it.
+   */
+  hasStageFor(request: SimHttpApiRequest): boolean {
+    const selector = new SimHttpApiStageSelector();
+
+    return selector.select(this.stages, request.segments) !== undefined;
   }
 
   /**

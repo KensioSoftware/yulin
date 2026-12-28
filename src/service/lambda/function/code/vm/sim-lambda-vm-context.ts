@@ -1,4 +1,3 @@
-import { Console } from "node:console";
 import vm from "node:vm";
 import { makeSimClockDate } from "../../../../../util/clock/sim-clock-date.js";
 import {
@@ -23,6 +22,7 @@ import {
 import { installSimLambdaTimerModules } from "../../invoke/timer/sim-lambda-timer-modules.js";
 import type { SimLambdaOutboundHttp } from "../../outbound/sim-lambda-outbound-http.js";
 import { simLambdaVmHostGlobals } from "./sim-lambda-vm-host-globals.js";
+import { makeSimLambdaVmConsole } from "./sim-lambda-vm-console.js";
 import { SimLambdaVmOutputStream } from "./sim-lambda-vm-output-stream.js";
 import { simLambdaAwsLambdaGlobal } from "../../stream/sim-lambda-awslambda-global.js";
 
@@ -101,7 +101,7 @@ export function makeSimLambdaVmContext(
     // The sandbox's console is built over those streams, as the real
     // runtime's is, so everything function code prints goes to one place
     // whether it printed through the console or wrote to the stream itself.
-    console: new Console({ stdout, stderr }),
+    console: makeSimLambdaVmConsole({ stdout, stderr, sink, output }),
     process: {
       env: environment.variables(),
       stdout,

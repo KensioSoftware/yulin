@@ -10,6 +10,7 @@ import {
 } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { SimLambdaEnvironmentConflicts } from "../../function/environment/sim-lambda-environment-conflicts.js";
 import type { SimLambdaEnvironment } from "../../function/environment/sim-lambda-environment.js";
+import { simLambdaChangedSettings } from "../../function/settings/sim-lambda-function-settings.js";
 import { simLambdaUnqualifiedFunctionOf } from "../../function/sim-lambda-function-reference.js";
 import type {
   SimLambdaFunction,
@@ -77,7 +78,7 @@ export class UpdateFunctionConfigurationCommandHandler implements CommandHandler
     command: SimUpdateFunctionConfigurationCommand,
     options?: UpdateFunctionConfigurationCommandHandlerOptions,
   ): Promise<SimUpdateFunctionConfigurationCommandOutput> {
-    const { name, update, revisionId } =
+    const { name, update, settings, revisionId } =
       requireUpdateFunctionConfigurationInput(command);
 
     // Allow for potential non-deterministic sequencing of async events.
@@ -91,8 +92,12 @@ export class UpdateFunctionConfigurationCommandHandler implements CommandHandler
     );
 
     const simFunction = this.functions.require(functionName);
+    const changedSettings = simLambdaChangedSettings(
+      simFunction.settings,
+      settings,
+    );
     simFunction.updates.begin(simFunction.arn, this.background, revisionId);
-    simFunction.updateConfiguration(update);
+    simFunction.updateConfiguration({ ...update, settings: changedSettings });
 
     if (update.environmentVariables !== undefined) {
       this.environmentConflicts.check(

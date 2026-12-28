@@ -1,5 +1,6 @@
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 import type { SimKmsKeyUsage } from "../../key/spec/sim-kms-key-spec.js";
+import type { SimKmsUnsimulatedInput } from "../sim-kms-unsimulated-input.js";
 
 /**
  * Minimal structural sim KMS Sign command.
@@ -10,13 +11,12 @@ export interface SimSignCommand {
   readonly input: SimSignCommandInput;
 }
 
-export interface SimSignCommandInput {
+export interface SimSignCommandInput extends SimKmsUnsimulatedInput {
   readonly KeyId?: string | undefined;
   readonly Message?: Uint8Array | undefined;
 
   /**
-   * `RAW` only. A `DIGEST` message is refused, because Node cannot sign a
-   * digest that has already been computed.
+   * `RAW`, the default, or `DIGEST` for a message the caller already hashed.
    */
   readonly MessageType?: string | undefined;
 
@@ -39,7 +39,7 @@ export interface SimVerifyCommand {
   readonly input: SimVerifyCommandInput;
 }
 
-export interface SimVerifyCommandInput {
+export interface SimVerifyCommandInput extends SimKmsUnsimulatedInput {
   readonly KeyId?: string | undefined;
   readonly Message?: Uint8Array | undefined;
   readonly MessageType?: string | undefined;
@@ -63,7 +63,7 @@ export interface SimGetPublicKeyCommand {
   readonly input: SimGetPublicKeyCommandInput;
 }
 
-export interface SimGetPublicKeyCommandInput {
+export interface SimGetPublicKeyCommandInput extends SimKmsUnsimulatedInput {
   readonly KeyId?: string | undefined;
 }
 

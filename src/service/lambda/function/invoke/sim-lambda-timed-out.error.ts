@@ -34,11 +34,10 @@ export function simLambdaTimedOutError(
 }
 
 /**
- * The `Status` a `REPORT` line gives an invocation that ended in this error,
- * which real Lambda writes as `timeout`. Any other ending writes none.
+ * How the report of an invocation that ended in this error says it ended.
  */
-export function simLambdaReportStatus(error: unknown): string | undefined {
+export function simLambdaReportStatus(error: unknown): "error" | "timeout" {
   return error instanceof Error && error.name === timedOutErrorType
     ? "timeout"
-    : undefined;
+    : "error";
 }

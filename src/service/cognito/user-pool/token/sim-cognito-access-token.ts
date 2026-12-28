@@ -35,28 +35,17 @@ export class SimCognitoAccessToken {
    * The claims this token is signed with.
    */
   claims(): SimCognitoTokenClaims {
-    const { client, user } = this.properties;
+    const { client, user, groups, scopes } = this.properties;
 
     return {
       ...this.shared.build(),
+      ...groups.accessTokenClaims(),
       client_id: client.id,
       token_use: "access",
-      scope: this.scope(),
+      // The claim is one space separated string however many scopes there are,
+      // and a token with none left has no claim.
+      ...(scopes.length > 0 && { scope: scopes.join(" ") }),
       username: user.username,
     };
-  }
-
-  /**
-   * The `scope` claim, which is a space separated list however many scopes
-   * the sign-in was granted.
-   */
-  private scope(): string {
-    const { scopes } = this.properties;
-
-    if (scopes === undefined) {
-      return simCognitoUserPoolAdminScope;
-    }
-
-    return scopes.join(" ");
   }
 }

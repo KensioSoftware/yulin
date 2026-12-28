@@ -25,13 +25,13 @@ describe("API Gateway v2 CloudFormation validation", () => {
       simAws,
       simCfnHttpApiTemplateFactory.make({
         apiProperties: {
-          CorsConfiguration: { AllowOrigins: ["https://example.com"] },
+          RouteSelectionExpression: "$request.method $request.path",
         },
       }),
     );
 
-    // Then the API is created without answering preflight requests, and the
-    // record names the logical ID, the property and what is simulated
+    // Then the API is created without it, and the record
+    // names the logical ID, the property and what is simulated
     assertTrue(stack.getResource("Api")?.deployed);
 
     const [reason] = ignoredReasons(stack);
@@ -39,12 +39,13 @@ describe("API Gateway v2 CloudFormation validation", () => {
     assertStringIncludes(reason, "Api");
     assertStringIncludes(
       reason,
-      "AWS::ApiGatewayV2::Api property CorsConfiguration is not simulated",
+      "AWS::ApiGatewayV2::Api property RouteSelectionExpression is " +
+        "not simulated",
     );
     assertStringIncludes(
       reason,
       "The simulated properties are Name, ProtocolType, Description, " +
-        "DisableExecuteApiEndpoint, Body, FailOnWarnings.",
+        "DisableExecuteApiEndpoint, CorsConfiguration, Body, FailOnWarnings.",
     );
   });
 

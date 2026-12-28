@@ -38,23 +38,13 @@ describe("What sim API Gateway v2 refuses rather than ignores", () => {
     ).rejects.toThrow(SimApiGatewayV2BadRequest);
   });
 
-  it("refuses CORS configuration and tags on an API", async () => {
+  it("refuses tags on an API", async () => {
     // Given a simulated AWS
     const simAws = new SimAws();
 
     // When an API asks for behaviour nothing here applies
-    // Then each option is refused by name rather than dropped, which would
+    // Then the option is refused by name rather than dropped, which would
     // leave the API looking configured to the request that made it
-    await expect(
-      simAws.apiGatewayV2().createApi(
-        new CreateApiCommand({
-          Name: "orders",
-          ProtocolType: "HTTP",
-          CorsConfiguration: { AllowOrigins: ["https://yulinsim.dev"] },
-        }),
-      ),
-    ).rejects.toThrow(/CorsConfiguration is not simulated/);
-
     await expect(
       simAws.apiGatewayV2().createApi(
         new CreateApiCommand({

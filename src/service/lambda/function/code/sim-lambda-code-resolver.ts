@@ -99,6 +99,7 @@ export class SimLambdaCodeResolver {
         const zipBytes = await this.codeStore.getZipBytes({
           bucketName: source.bucketName,
           objectKey: source.objectKey,
+          objectVersion: source.objectVersion,
           caller: context.caller,
         });
         return this.vmZipCodeFactory.make(zipBytes, context);

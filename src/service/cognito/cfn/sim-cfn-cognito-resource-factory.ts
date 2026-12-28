@@ -10,6 +10,7 @@ import { SimCfnCognitoClientCreator } from "./client/sim-cfn-cognito-client-crea
 import { SimCfnCognitoDomainCreator } from "./domain/sim-cfn-cognito-domain-creator.js";
 import { SimCfnCognitoIdpCreator } from "./idp/sim-cfn-cognito-idp-creator.js";
 import { SimCfnCognitoGroupCreator } from "./group/sim-cfn-cognito-group-creator.js";
+import { SimCfnCognitoResourceServerCreator } from "./resource-server/sim-cfn-cognito-resource-server-creator.js";
 import { SimCfnCognitoUserPoolCreator } from "./user-pool/sim-cfn-cognito-user-pool-creator.js";
 import { SimCfnCognitoResourceDeleter } from "./sim-cfn-cognito-resource-deleter.js";
 
@@ -26,6 +27,7 @@ export class SimCognitoCfnResourceFactory implements SimCfnServiceResourceFactor
   private readonly groupCreator: SimCfnCognitoGroupCreator;
   private readonly domainCreator: SimCfnCognitoDomainCreator;
   private readonly idpCreator: SimCfnCognitoIdpCreator;
+  private readonly resourceServerCreator: SimCfnCognitoResourceServerCreator;
   private readonly deleter: SimCfnCognitoResourceDeleter;
 
   constructor(properties: SimCognitoCfnResourceFactoryProperties) {
@@ -36,15 +38,17 @@ export class SimCognitoCfnResourceFactory implements SimCfnServiceResourceFactor
     this.groupCreator = new SimCfnCognitoGroupCreator({ cognito });
     this.domainCreator = new SimCfnCognitoDomainCreator({ cognito });
     this.idpCreator = new SimCfnCognitoIdpCreator({ cognito });
+    this.resourceServerCreator = new SimCfnCognitoResourceServerCreator({
+      cognito,
+    });
     this.deleter = new SimCfnCognitoResourceDeleter({ cognito });
   }
 
   /**
    * Create a simulated Cognito resource from a CloudFormation Resource.
    *
-   * Resource servers and the user Resource types are not simulated, so their
-   * Resource types are reported as unsupported rather than quietly treated as
-   * deployed.
+   * The user Resource types are not simulated. They are reported as
+   * unsupported rather than quietly treated as deployed.
    */
   async create(
     resourceTypeName: string,
@@ -69,6 +73,13 @@ export class SimCognitoCfnResourceFactory implements SimCfnServiceResourceFactor
       }
       case "UserPoolIdentityProvider": {
         return await this.idpCreator.create(resource, properties, options);
+      }
+      case "UserPoolResourceServer": {
+        return await this.resourceServerCreator.create(
+          resource,
+          properties,
+          options,
+        );
       }
       default: {
         throw new Error(

@@ -22,11 +22,22 @@ export interface SimCfBehaviorPolicyRegistries {
  * none, which is the same reading the Distribution's cache takes. Without
  * either registry there is nothing to read a policy from, and the Behavior
  * carries the same nothing.
+ *
+ * A Behavior on the legacy cache settings names neither policy. What it carries
+ * comes from its `ForwardedValues`, and depends on the request's method.
  */
 export function simCfBehaviorForwardedToOrigin(
   behaviour: SimCloudFrontBehavior,
+  method: string,
   registries?: SimCfBehaviorPolicyRegistries,
 ): SimCfForwardedToOrigin {
+  if (
+    behaviour.legacyCacheSettings !== undefined &&
+    behaviour.cachePolicyId === undefined
+  ) {
+    return behaviour.legacyCacheSettings.forwardedToOrigin(method);
+  }
+
   const cachePolicy =
     behaviour.cachePolicyId === undefined
       ? undefined

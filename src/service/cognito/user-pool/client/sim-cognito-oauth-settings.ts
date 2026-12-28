@@ -1,5 +1,10 @@
 import type { SimCognitoRedirectUrls } from "./sim-cognito-redirect-urls.js";
-import { simCognitoSimulatedOAuthFlow } from "./sim-cognito-oauth-grants.js";
+import {
+  simCognitoClientCredentialsFlow,
+  simCognitoCodeFlow,
+  simCognitoImplicitFlow,
+  type SimCognitoOAuthHolder,
+} from "./sim-cognito-oauth-grants.js";
 import { SimCognitoRequestedOAuth } from "./sim-cognito-requested-oauth.js";
 
 /**
@@ -37,8 +42,19 @@ export class SimCognitoOAuthSettings {
   public readonly defaultRedirectUri: string | undefined;
   public readonly identityProviders: readonly string[];
 
-  constructor(settings: SimCognitoOAuthSettingsType) {
-    const requested = new SimCognitoRequestedOAuth(settings);
+  /**
+   * Whether this client may get a token from its own id and secret, either by
+   * `GetClientToken` or by a client credentials grant.
+   */
+  public readonly allowsClientToken: boolean;
+
+  constructor(
+    settings: SimCognitoOAuthSettingsType,
+    holder: SimCognitoOAuthHolder & { readonly allowsClientToken: boolean },
+  ) {
+    const requested = new SimCognitoRequestedOAuth(settings, holder);
+
+    this.allowsClientToken = holder.allowsClientToken;
 
     this.enabled = requested.enabled;
     this.flows = requested.flows;
@@ -79,7 +95,24 @@ export class SimCognitoOAuthSettings {
    * Whether this client may complete an authorization code grant.
    */
   get allowsCodeGrant(): boolean {
-    return this.enabled && this.flows.includes(simCognitoSimulatedOAuthFlow);
+    return this.allows(simCognitoCodeFlow);
+  }
+
+  /**
+   * Whether this client may be handed tokens by the authorize endpoint.
+   */
+  get allowsImplicitGrant(): boolean {
+    return this.allows(simCognitoImplicitFlow);
+  }
+
+  /**
+   * Whether this client may exchange its id and secret for an access token at
+   * the token endpoint.
+   */
+  get allowsClientCredentialsGrant(): boolean {
+    return (
+      this.allowsClientToken || this.allows(simCognitoClientCredentialsFlow)
+    );
   }
 
   /**
@@ -101,5 +134,9 @@ export class SimCognitoOAuthSettings {
    */
   allowsIdentityProvider(providerName: string): boolean {
     return this.identityProviders.includes(providerName);
+  }
+
+  private allows(flow: string): boolean {
+    return this.enabled && this.flows.includes(flow);
   }
 }

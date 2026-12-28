@@ -1,11 +1,13 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
-import type { SimIamConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
 import { SimKmsAccessDeniedException } from "../../error/sim-kms.error.js";
 import { SimKmsCallerAccountCondition } from "../../key/sim-kms-caller-account.js";
 import type { SimKmsKey } from "../../key/sim-kms-key.js";
-import { SimKmsViaService } from "../../key/sim-kms-via-service.js";
 import type { SimKmsRequestOptions } from "../sim-kms-request-options.js";
+import {
+  simKmsKeyTypeConditions,
+  simKmsRequestConditions,
+} from "./sim-kms-request-conditions.js";
 
 interface SimKmsAuthorizerProperties {
   readonly iam: SimIamInterServiceAuthZ;
@@ -26,9 +28,10 @@ interface SimKmsAuthorizerProperties {
  * Both carry the KMS condition values a key policy can be written against:
  * `kms:CallerAccount` for the Account the request came from, and
  * `kms:ViaService` where another service made the request on the caller's
- * behalf. A service passing on the caller's own KMS permissions says so, and
- * a key policy admitting whoever the request came from is then not enough by
- * itself.
+ * behalf. A request on a key adds the key's type, and the command supplies
+ * whatever else the request itself says, such as its encryption context. A
+ * service passing on the caller's own KMS permissions says so, and a key
+ * policy admitting whoever the request came from is then not enough by itself.
  */
 export class SimKmsAuthorizer {
   private readonly iam: SimIamInterServiceAuthZ;
@@ -56,21 +59,17 @@ export class SimKmsAuthorizer {
       action,
       resource: key.arn,
       caller: options.caller,
-      conditionContext: this.conditionContext(options),
+      conditionContext: {
+        ...simKmsRequestConditions(options, this.accountRegionScope.regionName),
+        ...simKmsKeyTypeConditions(key.keySpec),
+      },
       callerConditions: this.callerAccount,
       resourcePolicies: [key.policy.asResourcePolicy()],
       requiresResourcePolicyAllow: true,
       withCallerPermissions: options.withCallerPermissions,
     });
 
-    if (decision.isDenied) {
-      throw new SimKmsAccessDeniedException({
-        principal: decision.caller.principal,
-        reason: decision.denialReason,
-        action,
-        resource: key.arn,
-      });
-    }
+    this.requireAllowed(decision, action, key.arn);
   }
 
   /**
@@ -83,10 +82,21 @@ export class SimKmsAuthorizer {
       action,
       resource,
       caller: options.caller,
-      conditionContext: this.conditionContext(options),
+      conditionContext: simKmsRequestConditions(
+        options,
+        this.accountRegionScope.regionName,
+      ),
       callerConditions: this.callerAccount,
     });
 
+    this.requireAllowed(decision, action, resource);
+  }
+
+  private requireAllowed(
+    decision: ReturnType<SimIamInterServiceAuthZ["authorize"]>,
+    action: string,
+    resource: string,
+  ): void {
     if (decision.isDenied) {
       throw new SimKmsAccessDeniedException({
         principal: decision.caller.principal,
@@ -95,27 +105,5 @@ export class SimKmsAuthorizer {
         resource,
       });
     }
-  }
-
-  /**
-   * The condition values this request carries.
-   *
-   * A request the caller made itself supplies no `kms:ViaService`, so a policy
-   * conditioned on it fails to match rather than matching anything.
-   */
-  private conditionContext(options: SimKmsRequestOptions): SimIamConditions {
-    const requested = options.requestConditions ?? {};
-
-    if (options.viaService === undefined) {
-      return requested;
-    }
-
-    return {
-      ...requested,
-      ...new SimKmsViaService(
-        options.viaService,
-        this.accountRegionScope.regionName,
-      ).asConditionContext(),
-    };
   }
 }

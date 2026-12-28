@@ -37,6 +37,19 @@ export function answeringTriggerHandler(
 }
 
 /**
+ * Answer with one `claimsAndScopeOverrideDetails`, which is where a `V2_0` or
+ * `V3_0` token trigger writes its changes.
+ */
+export function claimsAndScopeOverrideHandler(
+  details: unknown,
+): (event: unknown) => unknown {
+  return (event: unknown) => ({
+    ...(event as object),
+    response: { claimsAndScopeOverrideDetails: details },
+  });
+}
+
+/**
  * Answer with one `claimsOverrideDetails`, which is how a `PreTokenGeneration`
  * handler says what a token is to carry.
  */

@@ -13,6 +13,7 @@ import {
 import { SimHttpApiStore } from "./api/sim-http-api-store.js";
 import { SimHttpApiDomainStore } from "./domain/sim-http-api-domain-store.js";
 import { SimHttpApiCommands } from "./command/api/sim-http-api-commands.js";
+import { SimHttpApiUpdateCommands } from "./command/api/sim-http-api-update-commands.js";
 import { SimHttpApiImportCommands } from "./command/api/sim-http-api-import-commands.js";
 import { SimApiGatewayV2Authorizer } from "./command/authorize/sim-api-gateway-v2-authorizer.js";
 import { SimHttpApiAuthorizerCommands } from "./command/authorizer/sim-http-api-authorizer-commands.js";
@@ -55,6 +56,7 @@ export class SimApiGatewayV2Commands {
   public readonly apis = new SimHttpApiStore();
   public readonly domains = new SimHttpApiDomainStore();
   public readonly api: SimHttpApiCommands;
+  public readonly apiUpdates: SimHttpApiUpdateCommands;
   public readonly imports: SimHttpApiImportCommands;
   public readonly authorizers: SimHttpApiAuthorizerCommands;
   public readonly integrations: SimHttpApiIntegrationCommands;
@@ -95,6 +97,7 @@ export class SimApiGatewayV2Commands {
       clock: background,
       jwtIssuerKeys,
     });
+    this.apiUpdates = new SimHttpApiUpdateCommands({ access });
     this.authorizers = new SimHttpApiAuthorizerCommands({ access });
     this.integrations = new SimHttpApiIntegrationCommands({ access });
     this.routes = new SimHttpApiRouteCommands({ access });
