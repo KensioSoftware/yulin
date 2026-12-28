@@ -10,8 +10,9 @@ import {
 } from "../../aws/sim-aws-account.js";
 import type { SimCloudFrontDistributionConfig } from "../command/create-distribution/create-distribution.command.js";
 import { type SimClock, SimRealClock } from "../../../util/clock/sim-clock.js";
-import { SimCloudFrontDistributionNotDisabled } from "../error/sim-cloudfront.error.js";
+import { assertSimCfDistributionDeletable } from "./sim-cf-distribution-deletable.js";
 import { SimCfDistributionCache } from "../cache/sim-cf-distribution-cache.js";
+import { makeSimCloudFrontETag } from "../sim-cf-etag.js";
 import { SimCfInvalidations } from "../invalidation/sim-cf-invalidations.js";
 
 export type SimCloudFrontDistributionId = Brand<
@@ -19,7 +20,7 @@ export type SimCloudFrontDistributionId = Brand<
   "SimCloudFrontDistributionId"
 >;
 
-export type SimCloudFrontDistributionStatus = "Deploying" | "Deployed";
+export type SimCloudFrontDistributionStatus = "InProgress" | "Deployed";
 
 interface SimCloudFrontDistributionProperties {
   readonly distributionId?: SimCloudFrontDistributionId;
@@ -42,7 +43,6 @@ export class SimCloudFrontDistribution {
   public readonly accountId: SimAwsAccountId;
   public readonly behaviors: SimCloudFrontBehavior[] = [];
   public readonly customErrorResponses: SimCloudFrontCustomErrorResponse[] = [];
-  public readonly lastModifiedTime: Date;
 
   /**
    * The clock this Distribution reads, which its cache expires on.
@@ -68,6 +68,8 @@ export class SimCloudFrontDistribution {
   public readonly invalidations = new SimCfInvalidations();
 
   #status: SimCloudFrontDistributionStatus;
+  #etag = makeSimCloudFrontETag();
+  #lastModifiedTime: Date;
   #distributionConfig: SimCloudFrontDistributionConfig | undefined;
   #enabled: boolean;
   #defaultRootObject: string | undefined;
@@ -88,7 +90,7 @@ export class SimCloudFrontDistribution {
 
     this.clock = clock;
     this.cache = new SimCfDistributionCache(clock);
-    this.lastModifiedTime = clock.now();
+    this.#lastModifiedTime = clock.now();
     this.distributionId = distributionId;
     this.#status = status;
     this.accountId = accountId;
@@ -101,6 +103,20 @@ export class SimCloudFrontDistribution {
    */
   get status(): SimCloudFrontDistributionStatus {
     return this.#status;
+  }
+
+  /**
+   * The version of this Distribution a write has to carry to be accepted.
+   */
+  get etag(): string {
+    return this.#etag;
+  }
+
+  /**
+   * When this Distribution was created, or last updated.
+   */
+  get lastModifiedTime(): Date {
+    return this.#lastModifiedTime;
   }
 
   /**
@@ -183,14 +199,16 @@ export class SimCloudFrontDistribution {
    * CloudFront takes a whole DistributionConfig on an update rather than a
    * patch, so an update is a replacement here too: the caller applies the new
    * config from scratch, the same way creation does. The Distribution goes
-   * back into Deploying while that happens, as it does in AWS.
+   * back into InProgress while that happens, as it does in AWS.
    */
   replaceConfiguration(
     distributionConfig: SimCloudFrontDistributionConfig,
   ): void {
     this.#distributionConfig = distributionConfig;
     this.#enabled = distributionConfig.Enabled ?? true;
-    this.#status = "Deploying";
+    this.#status = "InProgress";
+    this.#etag = makeSimCloudFrontETag();
+    this.#lastModifiedTime = this.clock.now();
     this.#defaultRootObject = undefined;
     this.#webAclArn = undefined;
     this.#redundantOrigins = [];
@@ -201,19 +219,10 @@ export class SimCloudFrontDistribution {
   }
 
   /**
-   * Refuse deletion while this sim Distribution is still enabled.
-   *
-   * CloudFront will not delete a Distribution that is still serving, so the
-   * real sequence is UpdateDistribution with `Enabled: false` and then
-   * DeleteDistribution. Nothing here waits for the disable to deploy, which
-   * real CloudFront does before it accepts the deletion.
+   * Refuse deletion while this sim Distribution is still serving.
    */
   assertDeletable(): void {
-    if (this.#enabled) {
-      throw new SimCloudFrontDistributionNotDisabled(
-        `Sim CloudFront Distribution ${this.distributionId} is enabled, so it cannot be deleted. Disable it with UpdateDistribution first.`,
-      );
-    }
+    assertSimCfDistributionDeletable(this);
   }
 
   /**

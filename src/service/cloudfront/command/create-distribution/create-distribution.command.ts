@@ -21,6 +21,7 @@ export interface SimCreateDistributionCommandInput {
 export interface SimCreateDistributionCommandOutput {
   readonly Distribution?: SimCloudFrontDistributionView | undefined;
   readonly Location?: string | undefined;
+  readonly ETag?: string | undefined;
   readonly $metadata: SimResponseMetadata;
 }
 

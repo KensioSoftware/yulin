@@ -11,6 +11,11 @@ import {
   SimCffConfiguration,
   type SimCffConfigurationProperties,
 } from "./sim-cff-configuration.js";
+import type { SimCffVersion } from "./sim-cff-version.js";
+import {
+  type CloudFrontFunctionStatus,
+  SimCffVersions,
+} from "./sim-cff-versions.js";
 import { cffCloudFrontModule } from "./kvs/cff-cloudfront-module.js";
 import { simCffCloudFrontGlobal } from "./kvs/sim-cff-cloudfront-global.js";
 
@@ -19,11 +24,6 @@ export type SimCloudFrontFunctionName = Brand<
   "SimCloudFrontFunctionName"
 >;
 
-export type CloudFrontFunctionStatus =
-  | "UNPUBLISHED"
-  | "UNASSOCIATED"
-  | "ASSOCIATED";
-
 interface SimCloudFrontFunctionProperties extends SimCffConfigurationProperties {
   name: SimCloudFrontFunctionName | string;
   status?: CloudFrontFunctionStatus;
@@ -31,6 +31,8 @@ interface SimCloudFrontFunctionProperties extends SimCffConfigurationProperties 
   handlerFunction?: CloudFrontFunction.Handler;
   eventAdapter?: SimCffEventAdapter;
   keyValueStore?: SimCloudFrontKeyValueStore | undefined;
+  /** The version to hold in DEVELOPMENT, in place of the parts of one. */
+  readonly version?: SimCffVersion | undefined;
 }
 
 export const defaultCffHandler: CloudFrontFunction.Handler = (
@@ -49,17 +51,10 @@ export class SimCloudFrontFunction {
   public readonly name: SimCloudFrontFunctionName;
   public readonly accountId: SimAwsAccountId;
 
-  /**
-   * What this Function was created with, which every read of it reports.
-   */
-  public readonly config: SimCffConfiguration;
+  /** The versions this Function holds, in DEVELOPMENT and in LIVE. */
+  public readonly versions: SimCffVersions;
 
-  #status: CloudFrontFunctionStatus;
-  private readonly handlerFunction: CloudFrontFunction.Handler;
   private readonly eventAdapter: SimCffEventAdapter;
-  private readonly associatedKeyValueStore:
-    | SimCloudFrontKeyValueStore
-    | undefined;
 
   constructor(properties: SimCloudFrontFunctionProperties) {
     const {
@@ -70,19 +65,23 @@ export class SimCloudFrontFunction {
       eventAdapter = new SimCffEventAdapter(),
     } = properties;
     this.name = name as SimCloudFrontFunctionName;
-    this.#status = status;
     this.accountId = accountId;
-    this.config = new SimCffConfiguration(properties);
-    this.handlerFunction = handlerFunction;
+    this.versions = new SimCffVersions(
+      properties.version ?? {
+        config: new SimCffConfiguration(properties),
+        handlerFunction,
+        keyValueStore: properties.keyValueStore,
+      },
+      status,
+    );
     this.eventAdapter = eventAdapter;
-    this.associatedKeyValueStore = properties.keyValueStore;
   }
 
   /**
    * Get the current status of this sim CloudFront Function.
    */
   get status(): CloudFrontFunctionStatus {
-    return this.#status;
+    return this.versions.status;
   }
 
   /**
@@ -93,18 +92,25 @@ export class SimCloudFrontFunction {
   }
 
   /**
-   * Move this sim CloudFront Function to the PUBLISHED status.
+   * Copy the DEVELOPMENT version to LIVE.
    */
-  publish(): Promise<void> {
-    this.#status = "UNASSOCIATED";
-    return Promise.resolve();
+  async publish(): Promise<void> {
+    await this.versions.publish();
   }
 
   /**
-   * The key value store this Function may read, if it is associated with one.
+   * The configuration of the DEVELOPMENT version.
+   */
+  get config(): SimCffConfiguration {
+    return this.versions.development.config;
+  }
+
+  /**
+   * The key value store the DEVELOPMENT version may read, if it is associated
+   * with one.
    */
   get keyValueStore(): SimCloudFrontKeyValueStore | undefined {
-    return this.associatedKeyValueStore;
+    return this.versions.development.keyValueStore;
   }
 
   /**
@@ -117,9 +123,11 @@ export class SimCloudFrontFunction {
   async handleViewerRequest(request: Request): Promise<Request | Response> {
     const cffEvent = this.eventAdapter.toViewerRequestEvent(request);
 
+    const version = this.versions.running;
     const handlerFunction =
-      this.handlerFunction as CloudFrontFunction.ViewerRequestHandler;
-    const cffResult = await this.running(
+      version.handlerFunction as CloudFrontFunction.ViewerRequestHandler;
+    const cffResult = await this.run(
+      version,
       async () => await handlerFunction(cffEvent),
     );
 
@@ -135,9 +143,11 @@ export class SimCloudFrontFunction {
   ): Promise<Response> {
     const cffEvent = this.eventAdapter.toViewerResponseEvent(request, response);
 
+    const version = this.versions.running;
     const handlerFunction =
-      this.handlerFunction as CloudFrontFunction.ViewerResponseHandler;
-    const cffResult = await this.running(
+      version.handlerFunction as CloudFrontFunction.ViewerResponseHandler;
+    const cffResult = await this.run(
+      version,
       async () => await handlerFunction(cffEvent),
     );
 
@@ -153,9 +163,12 @@ export class SimCloudFrontFunction {
    * global `cf` resolves to it. Setting it for both is harmless and means the
    * two kinds of Function reach a store the same way.
    */
-  private async running<T>(handler: () => Promise<T>): Promise<T> {
+  private async run<T>(
+    version: SimCffVersion,
+    handler: () => Promise<T>,
+  ): Promise<T> {
     return await simCffCloudFrontGlobal.run(
-      cffCloudFrontModule(this.associatedKeyValueStore),
+      cffCloudFrontModule(version.keyValueStore),
       handler,
     );
   }

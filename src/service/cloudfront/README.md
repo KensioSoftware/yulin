@@ -88,9 +88,8 @@ Reading a store is asynchronous, so `SimCloudFrontFunction.handleViewerRequest` 
 `handleViewerResponse` return promises and `SimCffApplicator` awaits them. A synchronous handler
 still works unchanged: awaiting a plain value is what makes both shapes the same.
 
-Unlike the Distribution commands, these enforce the `IfMatch` ETag rather than accepting and
-ignoring it. The data API requires it on every write and CloudFront refuses a stale one, so a caller
-that does not thread the ETag through fails here the way it would fail against CloudFront.
+These enforce the `IfMatch` ETag. The data API requires it on every write and CloudFront refuses a
+stale one.
 
 The main `SimCloudFront` class owns the Distribution, Function and response headers policy maps
 and nothing else. The key value store registry is owned by `SimCloudFrontCommands` instead, because
@@ -131,7 +130,20 @@ that is still serving. Deleting also deregisters the Distribution from `SimCloud
 which is what actually stops it serving: request routing reads the registry rather than one
 Account's own Distribution map.
 
-The `IfMatch` ETag is accepted and not checked. See the Limitations section of the usage docs.
+A Distribution takes a new ETag from each update. `assertSimCfIfMatch` compares it with the
+`IfMatch` of a write, for Distributions and Functions alike. A Distribution is `InProgress` until the
+background scheduler deploys it, and `assertDeletable` refuses it until then.
+
+`SimCfDistributionReads` holds `GetDistributionConfig` and `ListDistributions`. `simCfPage` takes one
+page from a listing for every command that pages.
+
+### Function versions
+
+A `SimCloudFrontFunction` holds a `SimCffVersion` in `DEVELOPMENT` and one in `LIVE`. Each has its
+own code, config, ETag and key value store. `update` replaces the first and `publish` copies it to
+the second, and a Distribution runs `LIVE`. `DeleteFunction` asks `simCfDistributionsUsingFunction`
+for the Distributions running a Function before it removes one. The CloudFormation deleter skips
+that question, because a Stack update here replaces a Function that CloudFormation changes in place.
 
 ### Default root object and custom error responses
 

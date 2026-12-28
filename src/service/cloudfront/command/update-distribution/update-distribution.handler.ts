@@ -3,6 +3,7 @@ import {
   type BackgroundScheduler,
   BackgroundTasks,
 } from "../../../../util/background/background.js";
+import { assertSimCfIfMatch } from "../sim-cf-if-match.js";
 import { assertDefined } from "../../../../util/type-guard/defined.js";
 import type { SimAcmRegistry } from "../../../acm/registry/sim-acm-registry.js";
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
@@ -101,10 +102,8 @@ export class UpdateDistributionCommandHandler implements CommandHandler<
   /**
    * Handle updating a CloudFront Distribution.
    *
-   * The `IfMatch` ETag is accepted and not checked. Nothing else in this
-   * simulator versions a resource, and a stale ETag is a retry rather than a
-   * design mistake, so the concept would cost every CloudFront command for
-   * very little. A test expecting PreconditionFailed will not get it.
+   * `IfMatch` carries the ETag of the config being replaced. A second writer
+   * holding the same one is refused, and reads the Distribution again.
    */
   async handle(
     command: SimUpdateDistributionCommand,
@@ -132,6 +131,12 @@ export class UpdateDistributionCommandHandler implements CommandHandler<
       );
     }
 
+    assertSimCfIfMatch(
+      `sim CloudFront Distribution ${distributionId}`,
+      command.input.IfMatch,
+      distribution.etag,
+    );
+
     // Reject an unusable viewer certificate or Lambda@Edge association before
     // the Distribution is touched, as CloudFront rejects the whole request.
     this.viewerCertificateValidator.validate(distributionConfig);
@@ -147,6 +152,7 @@ export class UpdateDistributionCommandHandler implements CommandHandler<
 
     return {
       Distribution: simCloudFrontDistributionView(distribution),
+      ETag: distribution.etag,
       $metadata: {},
     };
   }

@@ -10,9 +10,8 @@ export interface SimDeleteFunctionCommand {
 /**
  * Minimal structural sim CloudFront DeleteFunction input.
  *
- * `IfMatch` carries the ETag from the preceding DescribeFunction. It is
- * accepted and not checked here, so neither `PreconditionFailed` nor
- * `InvalidIfMatchVersion` can come back. See the handler for why.
+ * `IfMatch` carries the ETag from the preceding DescribeFunction. A
+ * deletion without the current one is refused.
  */
 export interface SimDeleteFunctionCommandInput {
   readonly Name?: string | undefined;

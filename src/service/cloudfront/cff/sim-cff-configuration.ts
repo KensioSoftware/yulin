@@ -16,14 +16,17 @@ export interface SimCffConfigurationProperties {
   readonly functionCode?: Uint8Array | undefined;
   /** When this Function was created, off the simulation's clock. */
   readonly createdTime?: Date | undefined;
+  /** When this version was written, or the created time for the first one. */
+  readonly lastModifiedTime?: Date | undefined;
 }
 
 /**
- * What a CloudFront Function was created with, which every read of it reports.
+ * What one version of a CloudFront Function was written with, which every read
+ * of that version reports.
  *
  * This is the `FunctionConfig` and `FunctionMetadata` pair the API answers
- * with, held together because they are written once at creation and read
- * together afterwards. The Function itself is what runs; this is what it says
+ * with, held together because they are written once and read together
+ * afterwards. The Function itself is what runs; this is what it says
  * about itself.
  */
 export class SimCffConfiguration {
@@ -32,11 +35,7 @@ export class SimCffConfiguration {
   public readonly functionCode: Uint8Array;
 
   /**
-   * When this Function was created, and when it was last changed.
-   *
-   * They are the same instant here. What moves the modified time apart from
-   * the created time in CloudFront is UpdateFunction and PublishFunction, and
-   * neither is simulated yet.
+   * When this Function was created, and when this version of it was written.
    */
   public readonly createdTime: Date;
   public readonly lastModifiedTime: Date;
@@ -51,6 +50,6 @@ export class SimCffConfiguration {
     this.runtime = properties.runtime ?? "cloudfront-js-2.0";
     this.functionCode = properties.functionCode ?? new Uint8Array();
     this.createdTime = properties.createdTime ?? new Date();
-    this.lastModifiedTime = this.createdTime;
+    this.lastModifiedTime = properties.lastModifiedTime ?? this.createdTime;
   }
 }

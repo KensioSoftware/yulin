@@ -22,6 +22,7 @@ import {
   SimCloudFrontInvalidViewerCertificate,
   SimCloudFrontNoSuchDistribution,
 } from "../../error/sim-cloudfront.error.js";
+import { distributionETag } from "../../../../../test/cloudfront/etag.js";
 import type { SimCloudFront } from "../../sim-cloudfront.js";
 
 interface Distro {
@@ -88,13 +89,13 @@ describe("CloudFront UpdateDistributionCommand", () => {
     const output = await distro.simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: distro.distributionId,
-        IfMatch: "E2QWRUHAPOMQZL",
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
         DistributionConfig: distributionConfig({ Enabled: false }),
       }),
     );
 
     // Then CloudFront redeploys the Distribution as disabled.
-    assertIdentical(output.Distribution?.Status, "Deploying");
+    assertIdentical(output.Distribution?.Status, "InProgress");
     assertFalse(output.Distribution.DistributionConfig?.Enabled);
     assertFalse(
       distro.simCloudFront.getSimDistributionById(distro.distributionId)
@@ -114,6 +115,7 @@ describe("CloudFront UpdateDistributionCommand", () => {
     await distro.simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
         DistributionConfig: distributionConfig({
           DefaultRootObject: "index.html",
           Aliases: { Quantity: 1, Items: ["cdn.updatable.test"] },
@@ -129,6 +131,7 @@ describe("CloudFront UpdateDistributionCommand", () => {
     await distro.simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
         DistributionConfig: distributionConfig(),
       }),
     );
@@ -160,6 +163,7 @@ describe("CloudFront UpdateDistributionCommand", () => {
     await distro.simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
         DistributionConfig: distributionConfig({
           Aliases: { Quantity: 1, Items: ["renamed.updatable.test"] },
         }),
@@ -197,6 +201,10 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simCloudFront.updateDistribution(
         new UpdateDistributionCommand({
           Id: other.Distribution?.Id,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            other.Distribution?.Id,
+          ),
           DistributionConfig: distributionConfig({
             CallerReference: "other-distribution",
             Aliases: { Quantity: 1, Items: ["taken.updatable.test"] },
@@ -228,6 +236,10 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simCloudFront.updateDistribution(
         new UpdateDistributionCommand({
           Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
           DistributionConfig: distributionConfig({
             Enabled: false,
             ViewerCertificate: {
@@ -275,6 +287,10 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simCloudFront.updateDistribution(
         new UpdateDistributionCommand({
           Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
           DistributionConfig: undefined,
         }),
       ),
@@ -293,6 +309,10 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simCloudFront.updateDistribution(
         new UpdateDistributionCommand({
           Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
           DistributionConfig: distributionConfig({ Enabled: false }),
         }),
         { caller: { kind: "anonymous" } },

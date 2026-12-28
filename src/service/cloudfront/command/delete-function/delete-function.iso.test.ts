@@ -13,6 +13,7 @@ import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import { SimCloudFrontNoSuchFunctionExists } from "../../error/sim-cloudfront.error.js";
+import { functionETag } from "../../../../../test/cloudfront/etag.js";
 import type { SimCloudFront } from "../../sim-cloudfront.js";
 
 const functionCode = Buffer.from(`
@@ -52,7 +53,7 @@ describe("CloudFront DeleteFunctionCommand", () => {
     const output = await simCloudFront.deleteFunction(
       new DeleteFunctionCommand({
         Name: "deletable-cff",
-        IfMatch: "E2QWRUHAPOMQZL",
+        IfMatch: functionETag(simCloudFront, "deletable-cff"),
       }),
     );
 

@@ -8,12 +8,16 @@ import {
   DeleteFunctionCommand,
   DescribeFunctionCommand,
   GetDistributionCommand,
+  GetDistributionConfigCommand,
   GetFunctionCommand,
   GetInvalidationCommand,
+  ListCachePoliciesCommand,
   ListDistributionsCommand,
   ListFunctionsCommand,
   ListInvalidationsCommand,
+  PublishFunctionCommand,
   UpdateDistributionCommand,
+  UpdateFunctionCommand,
 } from "@aws-sdk/client-cloudfront";
 import { CreateBucketCommand } from "@aws-sdk/client-s3";
 import {
@@ -23,6 +27,7 @@ import {
   assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
+import { simCfSiteDistributionConfig } from "../../../../test/cloudfront/site-fixture.js";
 import { SimSdk } from "../../../sdk/index.js";
 
 describe("simulated CloudFront SDK Command routing", () => {
@@ -70,10 +75,10 @@ describe("simulated CloudFront SDK Command routing", () => {
     assertIdentical(distroOut.Distribution?.Id, distributionId);
 
     // Disabling and then deleting goes through the router the same way.
-    await client.send(
+    const disabled = await client.send(
       new UpdateDistributionCommand({
         Id: distributionId,
-        IfMatch: "E2QWRUHAPOMQZL",
+        IfMatch: distroOut.ETag,
         DistributionConfig: {
           CallerReference: "sdk-intercept-ref-1",
           DefaultRootObject: "index.html",
@@ -97,7 +102,13 @@ describe("simulated CloudFront SDK Command routing", () => {
         },
       }),
     );
-    await client.send(new DeleteDistributionCommand({ Id: distributionId }));
+    await simSdk.simAws.backgroundTasksComplete();
+    await client.send(
+      new DeleteDistributionCommand({
+        Id: distributionId,
+        IfMatch: disabled.ETag,
+      }),
+    );
 
     assertUndefined(
       simSdk.simAws.cloudFront().getSimDistributionById(distributionId),
@@ -109,7 +120,7 @@ describe("simulated CloudFront SDK Command routing", () => {
     const client = new CloudFrontClient({ region: "us-east-1" });
     simSdk.intercept(client);
 
-    const distroCreation = await client.send(
+    const functionCreation = await client.send(
       new CreateFunctionCommand({
         Name: "intercepted-cff",
         FunctionConfig: {
@@ -124,7 +135,7 @@ describe("simulated CloudFront SDK Command routing", () => {
       }),
     );
 
-    assertIdentical(distroCreation.FunctionSummary?.Status, "UNPUBLISHED");
+    assertIdentical(functionCreation.FunctionSummary?.Status, "UNPUBLISHED");
     assertNonNullable(
       simSdk.simAws.cloudFront().getCloudFrontFunctionByName("intercepted-cff"),
     );
@@ -133,7 +144,7 @@ describe("simulated CloudFront SDK Command routing", () => {
     await client.send(
       new DeleteFunctionCommand({
         Name: "intercepted-cff",
-        IfMatch: "E2QWRUHAPOMQZL",
+        IfMatch: functionCreation.ETag,
       }),
     );
 
@@ -252,16 +263,71 @@ describe("simulated CloudFront SDK Command routing", () => {
     );
   });
 
+  it("routes the commands that read and change by ETag", async () => {
+    // Given a Function and a Distribution created through a client.
+    using simSdk = new SimSdk();
+    const client = new CloudFrontClient({ region: "us-east-1" });
+    simSdk.intercept(client);
+    await simSdk.simAws
+      .s3()
+      .createBucket(new CreateBucketCommand({ Bucket: "sdk-listed" }));
+    const config = {
+      Comment: "SDK intercepted",
+      Runtime: "cloudfront-js-2.0",
+    } as const;
+    const code = Buffer.from("function handler(e) { return e.request; }");
+    const created = await client.send(
+      new CreateFunctionCommand({
+        Name: "sdk-versioned",
+        FunctionConfig: config,
+        FunctionCode: code,
+      }),
+    );
+    const distribution = await client.send(
+      new CreateDistributionCommand({
+        DistributionConfig: simCfSiteDistributionConfig("sdk-listed"),
+      }),
+    );
+
+    // When the client updates and publishes the one, and reads the other.
+    const updated = await client.send(
+      new UpdateFunctionCommand({
+        Name: "sdk-versioned",
+        FunctionConfig: config,
+        FunctionCode: code,
+        IfMatch: created.ETag,
+      }),
+    );
+    const published = await client.send(
+      new PublishFunctionCommand({
+        Name: "sdk-versioned",
+        IfMatch: updated.ETag,
+      }),
+    );
+    const read = await client.send(
+      new GetDistributionConfigCommand({ Id: distribution.Distribution?.Id }),
+    );
+    const listing = await client.send(new ListDistributionsCommand({}));
+
+    // Then every one of them reached simulated CloudFront.
+    assertIdentical(published.FunctionSummary?.FunctionMetadata?.Stage, "LIVE");
+    assertIdentical(read.ETag, distribution.ETag);
+    assertIdentical(
+      listing.DistributionList?.Items?.[0]?.Id,
+      distribution.Distribution?.Id,
+    );
+  });
+
   it("rejects a Command simulated CloudFront does not support", async () => {
     using simSdk = new SimSdk();
     const client = new CloudFrontClient({ region: "us-east-1" });
     simSdk.intercept(client);
 
     const error = await assertThrowsErrorAsync(async () => {
-      await client.send(new ListDistributionsCommand({}));
+      await client.send(new ListCachePoliciesCommand({}));
     });
 
-    assertStringIncludes(error.message, "ListDistributionsCommand");
+    assertStringIncludes(error.message, "ListCachePoliciesCommand");
     assertStringIncludes(error.message, "CreateDistributionCommand");
   });
 });

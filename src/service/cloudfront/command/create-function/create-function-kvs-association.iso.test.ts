@@ -13,6 +13,7 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import { functionETag } from "../../../../../test/cloudfront/etag.js";
 import { SimAws } from "../../../aws/sim-aws.js";
 
 async function storeArn(simAws: SimAws, name = "redirects"): Promise<string> {
@@ -212,10 +213,11 @@ describe("Associating a key value store with a CloudFront Function", () => {
     assertStringIncludes(error.message, "holder");
 
     // And deleting the Function frees the store
+    const ifMatch = functionETag(simAws.cloudFront(), "holder");
     await simAws.cloudFront().deleteFunction(
       new DeleteFunctionCommand({
         Name: "holder",
-        IfMatch: "E2QWRUHAPOMQZL",
+        IfMatch: ifMatch,
       }),
     );
 

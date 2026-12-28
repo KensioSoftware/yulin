@@ -9,11 +9,6 @@ import {
   type SimCloudFrontFunctionName,
 } from "../../cff/sim-cloudfront-function.js";
 import {
-  cffFunctionCodeSource,
-  CffUint8ArrayFunctionCodeExtractor,
-} from "../../cff/function-code-input/cff-function-code-input.js";
-import { cffCloudFrontModule } from "../../cff/kvs/cff-cloudfront-module.js";
-import {
   type BackgroundScheduler,
   BackgroundTasks,
 } from "../../../../util/background/background.js";
@@ -24,8 +19,9 @@ import {
 } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import { CreateFunctionAuthorizer } from "./create-function-authorizer.js";
-import { CreateFunctionKeyValueStoreAssociation } from "./create-function-kvs-association.js";
-import { assertCffCodeWithinSizeLimit } from "./create-function-code-size.js";
+import { SimCloudFrontFunctionAlreadyExists } from "../../error/sim-cf-write-refusal.error.js";
+import { simCfFunctionSummary } from "../function/sim-cf-function-summary.js";
+import { simCfFunctionVersion } from "../function/sim-cf-function-version.js";
 import { SimCloudFrontKeyValueStoreRegistry } from "../../key-value-store/sim-cf-key-value-store-registry.js";
 
 export type SimCloudFrontFunctionMap = Map<
@@ -58,7 +54,7 @@ export class CreateFunctionCommandHandler implements CommandHandler<
   private readonly cloudFrontFunctions: SimCloudFrontFunctionMap;
   private readonly authorizer: CreateFunctionAuthorizer;
   private readonly background: BackgroundScheduler;
-  private readonly keyValueStoreAssociation: CreateFunctionKeyValueStoreAssociation;
+  private readonly keyValueStores: SimCloudFrontKeyValueStoreRegistry;
 
   constructor(properties: CreateFunctionCommandHandlerProperties) {
     const {
@@ -75,9 +71,7 @@ export class CreateFunctionCommandHandler implements CommandHandler<
       iam,
     });
     this.background = background;
-    this.keyValueStoreAssociation = new CreateFunctionKeyValueStoreAssociation(
-      keyValueStores,
-    );
+    this.keyValueStores = keyValueStores;
   }
 
   /**
@@ -98,47 +92,38 @@ export class CreateFunctionCommandHandler implements CommandHandler<
 
     this.authorizer.authorize(command.input.Name, options?.caller);
 
-    assertCffCodeWithinSizeLimit(
-      command.input.Name,
-      command.input.FunctionCode,
-    );
+    const functionName = command.input.Name as SimCloudFrontFunctionName;
 
-    const keyValueStore = this.keyValueStoreAssociation.resolve(
-      command.input.Name,
-      command.input.FunctionConfig,
-    );
+    if (this.cloudFrontFunctions.has(functionName)) {
+      throw new SimCloudFrontFunctionAlreadyExists(
+        `A sim CloudFront Function named ${functionName} already exists. ` +
+          `Change it with UpdateFunction.`,
+      );
+    }
 
-    // The extractor is given the store so that source code running in the vm
-    // sandbox gets a `cf` bound to this Function's own association.
-    const extractor = new CffUint8ArrayFunctionCodeExtractor(
-      command.input.FunctionCode,
-      cffCloudFrontModule(keyValueStore),
-    );
-    const handlerFunction = extractor.extractHandlerFunction();
-    const simCff = new SimCloudFrontFunction({
-      name: command.input.Name,
-      accountId: this.accountId,
-      handlerFunction,
-      keyValueStore,
-      // The config a Function was created with is what every read of it
-      // reports, so it is kept rather than only acted on here.
-      comment: command.input.FunctionConfig?.Comment,
-      runtime: command.input.FunctionConfig?.Runtime,
-      functionCode: cffFunctionCodeSource(command.input.FunctionCode),
+    const version = simCfFunctionVersion({
+      functionName,
+      functionCode: command.input.FunctionCode,
+      functionConfig: command.input.FunctionConfig,
+      keyValueStores: this.keyValueStores,
       createdTime: this.background.now(),
+    });
+    const simCff = new SimCloudFrontFunction({
+      name: functionName,
+      accountId: this.accountId,
+      version,
     });
 
     this.cloudFrontFunctions.set(simCff.name, simCff);
 
     // New CFF becomes available async in background.
-    this.background.schedule(() => simCff.publish());
+    this.background.schedule(() => simCff.versions.publishCreated(version));
 
     return {
       $metadata: {},
-      FunctionSummary: {
-        Name: simCff.name,
-        Status: simCff.status,
-      },
+      ETag: version.config.etag,
+      Location: `https://cloudfront.amazonaws.com/2020-05-31/function/${simCff.arn}`,
+      FunctionSummary: simCfFunctionSummary(simCff, "DEVELOPMENT"),
       FunctionMetadata: {
         FunctionARN: simCff.arn,
       },

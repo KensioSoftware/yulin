@@ -29,7 +29,7 @@ export function simCloudFrontDistributionView(
     Status: distribution.status,
     LastModifiedTime: distribution.lastModifiedTime,
     InProgressInvalidationBatches: distribution.invalidations.inProgressCount,
-    DomainName: `${distribution.distributionId.toLowerCase()}.cloudfront.net`,
+    DomainName: simCloudFrontDomainName(distribution),
     DistributionConfig: distribution.distributionConfig,
   };
 }
@@ -42,4 +42,13 @@ export function simCloudFrontDistributionArn(
   distribution: SimCloudFrontDistribution,
 ): string {
   return `arn:aws:cloudfront::${distribution.accountId}:distribution/${distribution.distributionId}`;
+}
+
+/**
+ * The domain name CloudFront gives a Distribution.
+ */
+export function simCloudFrontDomainName(
+  distribution: SimCloudFrontDistribution,
+): string {
+  return `${distribution.distributionId.toLowerCase()}.cloudfront.net`;
 }

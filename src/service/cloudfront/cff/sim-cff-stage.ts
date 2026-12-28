@@ -1,4 +1,5 @@
 import { SimCloudFrontInvalidArgument } from "../error/sim-cloudfront.error.js";
+import type { SimCffVersion } from "./sim-cff-version.js";
 import type { SimCloudFrontFunction } from "./sim-cloudfront-function.js";
 
 /**
@@ -47,5 +48,18 @@ export function simCffInStage(
   cloudFrontFunction: SimCloudFrontFunction,
   stage: SimCloudFrontFunctionStage,
 ): boolean {
-  return stage === "DEVELOPMENT" || cloudFrontFunction.status !== "UNPUBLISHED";
+  return simCffVersionInStage(cloudFrontFunction, stage) !== undefined;
+}
+
+/**
+ * The version of a Function one stage holds, or none where it has not been
+ * published to LIVE.
+ */
+export function simCffVersionInStage(
+  cloudFrontFunction: SimCloudFrontFunction,
+  stage: SimCloudFrontFunctionStage,
+): SimCffVersion | undefined {
+  return stage === "LIVE"
+    ? cloudFrontFunction.versions.live
+    : cloudFrontFunction.versions.development;
 }

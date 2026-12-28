@@ -4,6 +4,7 @@ import {
   simCffInStage,
   simCffRequestedStage,
 } from "../../cff/sim-cff-stage.js";
+import { simCfPage } from "../sim-cf-page.js";
 import { simCfFunctionSummary } from "./sim-cf-function-summary.js";
 import type {
   SimListFunctionsCommand,
@@ -22,9 +23,6 @@ export class SimCfListFunctions {
 
   /**
    * List this Account's sim CloudFront Functions in one stage.
-   *
-   * The whole list comes back. `Marker` and `MaxItems` are the paging every
-   * other simulated listing leaves out, so there is no `NextMarker` either.
    */
   async handle(
     command: SimListFunctionsCommand,
@@ -46,11 +44,19 @@ export class SimCfListFunctions {
       .filter((cloudFrontFunction) => simCffInStage(cloudFrontFunction, stage))
       .toArray();
 
+    const page = simCfPage(
+      cloudFrontFunctions,
+      (cloudFrontFunction) => cloudFrontFunction.name,
+      command.input,
+    );
+
     return {
       $metadata: {},
       FunctionList: {
-        Quantity: cloudFrontFunctions.length,
-        Items: cloudFrontFunctions.map((cloudFrontFunction) =>
+        MaxItems: page.maxItems,
+        ...(page.nextMarker !== undefined && { NextMarker: page.nextMarker }),
+        Quantity: page.items.length,
+        Items: page.items.map((cloudFrontFunction) =>
           simCfFunctionSummary(cloudFrontFunction, stage),
         ),
       },

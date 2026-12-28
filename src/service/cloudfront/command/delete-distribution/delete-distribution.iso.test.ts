@@ -24,6 +24,7 @@ import {
   SimCloudFrontDistributionNotDisabled,
   SimCloudFrontNoSuchDistribution,
 } from "../../error/sim-cloudfront.error.js";
+import { distributionETag } from "../../../../../test/cloudfront/etag.js";
 import type { SimCloudFront } from "../../sim-cloudfront.js";
 
 interface Distro {
@@ -100,7 +101,7 @@ async function disable(distro: Distro): Promise<void> {
   await distro.simCloudFront.updateDistribution(
     new UpdateDistributionCommand({
       Id: distro.distributionId,
-      IfMatch: "E2QWRUHAPOMQZL",
+      IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
       DistributionConfig: distributionConfig({
         Enabled: false,
         Aliases: { Quantity: distro.aliases.length, Items: distro.aliases },
@@ -132,7 +133,10 @@ describe("CloudFront DeleteDistributionCommand", () => {
 
     // When the Distribution is deleted.
     const output = await distro.simCloudFront.deleteDistribution(
-      new DeleteDistributionCommand({ Id: distro.distributionId }),
+      new DeleteDistributionCommand({
+        Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
+      }),
     );
 
     // Then CloudFront accepts it, and the Distribution is gone.
@@ -152,7 +156,13 @@ describe("CloudFront DeleteDistributionCommand", () => {
     // When the Distribution is deleted.
     const error = await assertThrowsErrorAsync(async () =>
       distro.simCloudFront.deleteDistribution(
-        new DeleteDistributionCommand({ Id: distro.distributionId }),
+        new DeleteDistributionCommand({
+          Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
+        }),
       ),
     );
 
@@ -177,7 +187,10 @@ describe("CloudFront DeleteDistributionCommand", () => {
 
     // When the Distribution is deleted.
     await distro.simCloudFront.deleteDistribution(
-      new DeleteDistributionCommand({ Id: distro.distributionId }),
+      new DeleteDistributionCommand({
+        Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
+      }),
     );
 
     // Then a request to its domain no longer resolves to it.
@@ -199,7 +212,10 @@ describe("CloudFront DeleteDistributionCommand", () => {
 
     // When the Distribution is deleted.
     await distro.simCloudFront.deleteDistribution(
-      new DeleteDistributionCommand({ Id: distro.distributionId }),
+      new DeleteDistributionCommand({
+        Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
+      }),
     );
 
     // Then the alternate domain name routes to nothing, and is free again.
@@ -253,7 +269,13 @@ describe("CloudFront DeleteDistributionCommand", () => {
     // When an anonymous caller deletes it.
     const error = await assertThrowsErrorAsync(async () =>
       distro.simCloudFront.deleteDistribution(
-        new DeleteDistributionCommand({ Id: distro.distributionId }),
+        new DeleteDistributionCommand({
+          Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
+        }),
         { caller: { kind: "anonymous" } },
       ),
     );

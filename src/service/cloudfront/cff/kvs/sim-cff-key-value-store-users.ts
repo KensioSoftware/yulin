@@ -19,7 +19,11 @@ export class SimCffKeyValueStoreUsers implements SimCfKeyValueStoreUsers {
   functionsUsing(storeId: SimCloudFrontKeyValueStoreId): readonly string[] {
     return this.cloudFrontFunctions
       .values()
-      .filter((cff) => cff.keyValueStore?.id === storeId)
+      .filter((cff) =>
+        [cff.versions.development, cff.versions.live].some(
+          (version) => version?.keyValueStore?.id === storeId,
+        ),
+      )
       .map((cff) => cff.name as string)
       .toArray();
   }

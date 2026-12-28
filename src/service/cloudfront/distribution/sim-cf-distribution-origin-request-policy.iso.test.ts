@@ -17,6 +17,7 @@ import { SimAws } from "../../aws/sim-aws.js";
 import { SimCloudFrontOriginRequestPolicy } from "../origin-request-policy/sim-cf-origin-request-policy.js";
 import { simCfManagedOriginRequestPolicyIds } from "../origin-request-policy/sim-cf-managed-origin-request-policies.js";
 import { SimCloudFrontNoSuchOriginRequestPolicy } from "../error/sim-cf-origin-request-policy.error.js";
+import { defaultDistributionETag } from "../../../../test/cloudfront/etag.js";
 import {
   simCfSiteBucket,
   simCfSiteDistributionConfig,
@@ -156,6 +157,7 @@ describe("A Cache Behavior's OriginRequestPolicyId", () => {
     const update = await simAws.cloudFront().updateDistribution(
       new UpdateDistributionCommand({
         Id: distributionId,
+        IfMatch: defaultDistributionETag(simAws, distributionId),
         DistributionConfig: simCfSiteDistributionConfig(bucketName, {
           DefaultCacheBehavior: {
             TargetOriginId: "site-origin",
@@ -239,6 +241,7 @@ describe("A Cache Behavior's OriginRequestPolicyId", () => {
       await simAws.cloudFront().updateDistribution(
         new UpdateDistributionCommand({
           Id: distributionId,
+          IfMatch: defaultDistributionETag(simAws, distributionId),
           DistributionConfig: simCfSiteDistributionConfig(bucketName, {
             DefaultCacheBehavior: {
               TargetOriginId: "site-origin",

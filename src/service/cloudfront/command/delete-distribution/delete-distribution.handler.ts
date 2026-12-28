@@ -3,6 +3,7 @@ import {
   type BackgroundScheduler,
   BackgroundTasks,
 } from "../../../../util/background/background.js";
+import { assertSimCfIfMatch } from "../sim-cf-if-match.js";
 import { assertDefined } from "../../../../util/type-guard/defined.js";
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimAwsAccountId } from "../../../aws/sim-aws-account.js";
@@ -75,13 +76,7 @@ export class DeleteDistributionCommandHandler implements CommandHandler<
    * The Distribution has to be disabled first, as it does in AWS, so a Stack
    * teardown that forgets fails here the way it fails there.
    *
-   * Real CloudFront also takes an `IfMatch` ETag from the preceding read and
-   * answers PreconditionFailed or InvalidIfMatchVersion when it is wrong or
-   * missing. That is not modelled: `IfMatch` is accepted and ignored. Nothing
-   * else in this simulator versions a resource, and a stale ETag is a retry
-   * rather than a design mistake, so the concept would cost every CloudFront
-   * command for very little. A test expecting the ETag refusal will not get
-   * it.
+   * `IfMatch` carries the ETag of the update that disabled it.
    */
   async handle(
     command: SimDeleteDistributionCommand,
@@ -103,6 +98,11 @@ export class DeleteDistributionCommandHandler implements CommandHandler<
       );
     }
 
+    assertSimCfIfMatch(
+      `sim CloudFront Distribution ${distributionId}`,
+      command.input.IfMatch,
+      distribution.etag,
+    );
     distribution.assertDeletable();
 
     this.distributions.delete(distributionId);

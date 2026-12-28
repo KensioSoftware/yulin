@@ -15,9 +15,8 @@ export interface SimUpdateDistributionCommand {
  * CloudFront takes the whole DistributionConfig rather than a patch, so the
  * usual sequence is GetDistribution, change a field, then UpdateDistribution.
  *
- * `IfMatch` carries the ETag from that read. It is accepted and not checked
- * here, so neither `PreconditionFailed` nor `InvalidIfMatchVersion` can come
- * back. See the handler for why.
+ * `IfMatch` carries the ETag from that read. A write without the
+ * current one is refused.
  */
 export interface SimUpdateDistributionCommandInput {
   readonly Id?: string | undefined;
@@ -30,5 +29,6 @@ export interface SimUpdateDistributionCommandInput {
  */
 export interface SimUpdateDistributionCommandOutput {
   readonly Distribution?: SimCloudFrontDistributionView | undefined;
+  readonly ETag?: string | undefined;
   readonly $metadata: SimResponseMetadata;
 }
