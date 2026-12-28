@@ -18,19 +18,23 @@ export class SimLambdaResponseFollower {
   #ended = false;
   #woken = Promise.withResolvers<undefined>();
 
+  readonly #hold = (chunk: Buffer): void => {
+    this.#held.push(chunk);
+    this.#woken.resolve(undefined);
+  };
+
   constructor(stream: SimLambdaResponseStream) {
     this.stream = stream;
     this.chunks = this.#follow();
-    stream.on("chunk", (chunk: Buffer) => {
-      this.#held.push(chunk);
-      this.#woken.resolve(undefined);
-    });
+    stream.on("chunk", this.#hold);
   }
 
   /**
-   * Report that the invocation has settled, after which nothing is written.
+   * Report that the invocation has settled. A handler that has timed out may
+   * go on writing, and none of that is followed.
    */
   end(): void {
+    this.stream.off("chunk", this.#hold);
     this.#ended = true;
     this.#woken.resolve(undefined);
   }

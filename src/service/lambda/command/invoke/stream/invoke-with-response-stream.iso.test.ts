@@ -13,11 +13,16 @@ import {
   assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
+import type { Writable } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 import { describe, it } from "vitest";
 
+import { createdFunctionFactory } from "../../../../../../test/lambda/created-function.factory.js";
 import { twoVersionFunctionFactory } from "../../../../../../test/lambda/two-version-function.factory.js";
 import { SimAws } from "../../../../aws/sim-aws.js";
+import { makeLambdaZipFileInput } from "../../../function/code/lambda-zip-file-input.js";
 import { makeLambdaCodeZip } from "../../../function/code/make-lambda-code-zip.js";
+import { simLambdaAwsLambdaGlobal } from "../../../function/stream/sim-lambda-awslambda-global.js";
 import type {
   SimInvokeWithResponseStreamCommandOutput,
   SimInvokeWithResponseStreamEvent,
@@ -128,6 +133,49 @@ describe("InvokeWithResponseStream", () => {
     assertIdentical(textOf(chunk), "partial");
     assertIdentical(end?.InvokeComplete?.ErrorCode, "Unhandled");
     assertStringIncludes(end.InvokeComplete.ErrorDetails, "ran out");
+  });
+
+  it("leaves out what a handler writes after it has timed out", async () => {
+    // Given a streaming handler waiting on work its timeout cannot cancel.
+    const simAws = new SimAws();
+    simAws.clock().freeze();
+    const work = Promise.withResolvers<undefined>();
+    const wroteLate = Promise.withResolvers<undefined>();
+    const { FunctionName } = await createdFunctionFactory.make(
+      {
+        Timeout: 3,
+        Code: {
+          ZipFile: makeLambdaZipFileInput(
+            simLambdaAwsLambdaGlobal.streamifyResponse(
+              async (_event: unknown, second: unknown) => {
+                const stream = second as Writable;
+                stream.write("in time");
+                await work.promise;
+                stream.write("too late");
+                wroteLate.resolve(undefined);
+              },
+            ),
+          ),
+        },
+      },
+      { simAws },
+    );
+
+    // When it times out, and the work then finishes before anything is read.
+    const output = await simAws
+      .lambda()
+      .invokeWithResponseStream(
+        new InvokeWithResponseStreamCommand({ FunctionName }),
+      );
+    await simAws.clock().advanceBy({ seconds: 3 });
+    await setImmediate();
+    work.resolve(undefined);
+    await wroteLate.promise;
+    const [chunk, end] = await eventsOf(output);
+
+    // Then only the chunk written in time comes before the timeout.
+    assertIdentical(textOf(chunk), "in time");
+    assertStringIncludes(end?.InvokeComplete?.ErrorDetails, "timed out");
   });
 
   it("answers any other handler's result as one chunk", async () => {

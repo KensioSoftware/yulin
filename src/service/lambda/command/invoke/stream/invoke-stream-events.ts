@@ -1,3 +1,4 @@
+import { SimLambdaStreamedResponse } from "../../../function/stream/sim-lambda-response-stream.js";
 import { functionErrorDocument, resultPayload } from "../invoke-payload.js";
 import type {
   SimInvokeWithResponseStreamComplete,
@@ -22,7 +23,15 @@ export async function simLambdaStreamEnding(
   settled: () => Promise<void>,
 ): Promise<SimLambdaStreamEnding> {
   try {
-    return { chunks: [resultPayload(await invocation)] };
+    const result = await invocation;
+
+    // A streamed response has been followed chunk by chunk already.
+    return {
+      chunks:
+        result instanceof SimLambdaStreamedResponse
+          ? []
+          : [resultPayload(result)],
+    };
   } catch (error) {
     return {
       chunks: [],
