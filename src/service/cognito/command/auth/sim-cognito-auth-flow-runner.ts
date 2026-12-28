@@ -5,6 +5,7 @@ import type {
   SimCognitoPasswordSignIn,
   SimCognitoAuthRequest,
 } from "./sim-cognito-password-sign-in.js";
+import type { SimCognitoCustomAuthSignIn } from "./sim-cognito-custom-auth-sign-in.js";
 import type { SimCognitoRefreshSignIn } from "./sim-cognito-refresh-sign-in.js";
 import type { SimCognitoUserAuthSignIn } from "./sim-cognito-user-auth-sign-in.js";
 import type { SimCognitoAuthenticationOutput } from "./auth.command.js";
@@ -14,6 +15,7 @@ interface SimCognitoAuthFlowRunnerProperties {
   readonly passwordSignIn: SimCognitoPasswordSignIn;
   readonly refreshSignIn: SimCognitoRefreshSignIn;
   readonly userAuthSignIn: SimCognitoUserAuthSignIn;
+  readonly customAuthSignIn: SimCognitoCustomAuthSignIn;
 }
 
 /**
@@ -33,12 +35,14 @@ export class SimCognitoAuthFlowRunner {
   private readonly passwordSignIn: SimCognitoPasswordSignIn;
   private readonly refreshSignIn: SimCognitoRefreshSignIn;
   private readonly userAuthSignIn: SimCognitoUserAuthSignIn;
+  private readonly customAuthSignIn: SimCognitoCustomAuthSignIn;
 
   constructor(properties: SimCognitoAuthFlowRunnerProperties) {
     this.poolMetrics = properties.poolMetrics;
     this.passwordSignIn = properties.passwordSignIn;
     this.refreshSignIn = properties.refreshSignIn;
     this.userAuthSignIn = properties.userAuthSignIn;
+    this.customAuthSignIn = properties.customAuthSignIn;
   }
 
   /**
@@ -72,6 +76,10 @@ export class SimCognitoAuthFlowRunner {
 
     if (flow.offersChoice) {
       return await this.userAuthSignIn.handle(request);
+    }
+
+    if (flow.runsCustomChallenges) {
+      return await this.customAuthSignIn.handle(request);
     }
 
     return await this.passwordSignIn.handle(request);

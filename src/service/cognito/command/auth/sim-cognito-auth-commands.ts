@@ -12,6 +12,9 @@ import { SimCognitoGetTokensFromRefreshToken } from "./sim-cognito-get-tokens-fr
 import type { SimCognitoAuthResolver } from "./sim-cognito-auth-resolver.js";
 import { SimCognitoChallengeResponses } from "./sim-cognito-challenge-responses.js";
 import type { SimCognitoFirstFactorChallenge } from "./sim-cognito-first-factor-challenge.js";
+import { SimCognitoCustomAuthSignIn } from "./sim-cognito-custom-auth-sign-in.js";
+import { SimCognitoCustomChallenge } from "./sim-cognito-custom-challenge.js";
+import { SimCognitoCustomChallengeResponse } from "./sim-cognito-custom-challenge-response.js";
 import { SimCognitoFirstFactorResponse } from "./sim-cognito-first-factor-response.js";
 import { SimCognitoPasswordResponse } from "./sim-cognito-password-response.js";
 import { SimCognitoWebAuthnResponse } from "./sim-cognito-web-authn-response.js";
@@ -106,6 +109,13 @@ export class SimCognitoAuthCommands {
       challenge: new SimCognitoNewPasswordChallenge({ clock }),
       triggers,
     });
+    // The first request of a custom sign-in and every answer after it end by
+    // asking the pool's DefineAuthChallenge trigger what comes next.
+    const customChallenge = new SimCognitoCustomChallenge({
+      triggers: triggers.customAuth,
+      completion,
+      clock,
+    });
     const flowRunner = new SimCognitoAuthFlowRunner({
       poolMetrics: properties.poolMetrics,
       passwordSignIn,
@@ -116,6 +126,11 @@ export class SimCognitoAuthCommands {
         passwordSignIn,
         triggers,
       }),
+      customAuthSignIn: new SimCognitoCustomAuthSignIn({
+        authResolver,
+        challenge: customChallenge,
+        triggers,
+      }),
     });
     const responses = new SimCognitoChallengeResponses({
       newPassword: new SimCognitoNewPasswordResponse({
@@ -124,6 +139,12 @@ export class SimCognitoAuthCommands {
         clock,
       }),
       mfa: new SimCognitoMfaResponse({ authResolver, completion, clock }),
+      custom: new SimCognitoCustomChallengeResponse({
+        authResolver,
+        challenge: customChallenge,
+        triggers: triggers.customAuth,
+        clock,
+      }),
       firstFactor: new SimCognitoFirstFactorResponse({
         authResolver,
         challenge: firstFactor,

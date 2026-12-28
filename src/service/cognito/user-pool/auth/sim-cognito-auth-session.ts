@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { SimCognitoNotAuthorizedException } from "../../error/sim-cognito.error.js";
 import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
+import type { SimCognitoCustomAuthProgress } from "./sim-cognito-custom-auth-progress.js";
 import type { SimCognitoWebAuthnRequestOptions } from "../user/web-authn/sim-cognito-web-authn-document.js";
 
 const sessionBytes = 48;
@@ -36,6 +37,11 @@ interface SimCognitoAuthSessionProperties {
    * to.
    */
   readonly webAuthnOptions?: SimCognitoWebAuthnRequestOptions | undefined;
+
+  /**
+   * How far a custom sign-in has got, for a `CUSTOM_CHALLENGE`.
+   */
+  readonly customAuth?: SimCognitoCustomAuthProgress | undefined;
 }
 
 /**
@@ -68,6 +74,8 @@ export class SimCognitoAuthSession {
   /** What this challenge asked a passkey to be presented against. */
   public readonly webAuthnOptions: SimCognitoWebAuthnRequestOptions | undefined;
 
+  private readonly customAuth: SimCognitoCustomAuthProgress | undefined;
+
   constructor(properties: SimCognitoAuthSessionProperties) {
     this.id = randomBytes(sessionBytes).toString("base64url");
     this.username = properties.username;
@@ -79,6 +87,7 @@ export class SimCognitoAuthSession {
     );
     this.code = properties.code;
     this.webAuthnOptions = properties.webAuthnOptions;
+    this.customAuth = properties.customAuth;
   }
 
   /**
@@ -100,6 +109,20 @@ export class SimCognitoAuthSession {
     }
 
     return this.webAuthnOptions;
+  }
+
+  /**
+   * How far the custom sign-in this challenge belongs to has got, or a refusal
+   * where it belongs to none.
+   */
+  requireCustomAuth(): SimCognitoCustomAuthProgress {
+    if (this.customAuth === undefined) {
+      throw new SimCognitoNotAuthorizedException(
+        "Invalid session for the user.",
+      );
+    }
+
+    return this.customAuth;
   }
 
   /**

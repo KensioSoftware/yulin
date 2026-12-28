@@ -177,6 +177,31 @@ export class SimCognitoTriggerOccasion {
       "CustomMessage_Authentication",
     );
 
+  /**
+   * A custom sign-in asking what happens next.
+   */
+  public static readonly defineAuthChallenge = new SimCognitoTriggerOccasion(
+    "DefineAuthChallenge",
+    "DefineAuthChallenge_Authentication",
+  );
+
+  /**
+   * A custom sign-in making the challenge to put to its user.
+   */
+  public static readonly createAuthChallenge = new SimCognitoTriggerOccasion(
+    "CreateAuthChallenge",
+    "CreateAuthChallenge_Authentication",
+  );
+
+  /**
+   * A custom sign-in having its user's answer judged.
+   */
+  public static readonly verifyAuthChallengeResponse =
+    new SimCognitoTriggerOccasion(
+      "VerifyAuthChallengeResponse",
+      "VerifyAuthChallengeResponse_Authentication",
+    );
+
   public readonly trigger: SimCognitoTriggerName;
   public readonly source: string;
 

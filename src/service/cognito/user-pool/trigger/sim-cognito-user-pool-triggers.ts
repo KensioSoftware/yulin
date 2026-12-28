@@ -1,5 +1,6 @@
 import type { SimCognitoClaimsOverride } from "../token/sim-cognito-claims-override.js";
 import { SimCognitoClaimsOverrideReader } from "../token/sim-cognito-claims-override-reader.js";
+import { SimCognitoCustomAuthTriggers } from "./sim-cognito-custom-auth-triggers.js";
 import { SimCognitoCustomMessage } from "./sim-cognito-custom-message.js";
 import { SimCognitoPreSignUpResponse } from "./sim-cognito-pre-sign-up-response.js";
 import type { SimCognitoTriggerContext } from "./sim-cognito-trigger-context.js";
@@ -20,11 +21,15 @@ interface SimCognitoUserPoolTriggersProperties {
  * `SimCognitoTriggerInvocation`.
  */
 export class SimCognitoUserPoolTriggers {
+  /** The three triggers a custom authentication flow is made of. */
+  public readonly customAuth: SimCognitoCustomAuthTriggers;
+
   private readonly invocation: SimCognitoTriggerInvocation;
   private readonly claimsOverrides = new SimCognitoClaimsOverrideReader();
 
   constructor(properties: SimCognitoUserPoolTriggersProperties) {
     this.invocation = new SimCognitoTriggerInvocation(properties.functions);
+    this.customAuth = new SimCognitoCustomAuthTriggers(this.invocation);
   }
 
   /**

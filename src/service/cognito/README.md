@@ -586,6 +586,12 @@ response is read at all, and both read a dropped response as a handler having as
 no. `CustomMessage` is not: a message that is not a string is refused rather than rendered into what
 the pool records.
 
+`SimCognitoCustomAuthTriggers` runs the three triggers of the `CUSTOM_AUTH` flow. The first request
+(`SimCognitoCustomAuthSignIn`) and every answer after it (`SimCognitoCustomChallengeResponse`) end in
+`SimCognitoCustomChallenge.next`, which asks `DefineAuthChallenge` what to do. The answered
+challenges and the private parameters travel on the `SimCognitoAuthSession`, in its
+`SimCognitoCustomAuthProgress`.
+
 `SimAwsCognitoTriggerFunctions` is the bridge to simulated Lambda, and
 `SimCognitoNoTriggerFunctions` is what a standalone `SimCognitoIdentityProvider` gets instead. The
 functions come from the whole simulation rather than from the pool's own scope, because a
@@ -776,9 +782,9 @@ resource, here or on real AWS.
   against, so the two disagree here and agree on real Cognito. Its `authorization_endpoint`,
   `token_endpoint` and `end_session_endpoint` name the pool's domain, once it has one, at that
   domain's local hostname. It names no `userinfo_endpoint`, which is not served.
-- The password, refresh and choice-based flows run on both sides of the API, and
-  `NEW_PASSWORD_REQUIRED`, `SMS_MFA`, `SOFTWARE_TOKEN_MFA`, `SELECT_CHALLENGE`, `PASSWORD` and
-  `WEB_AUTHN` are the challenges issued. SRP, custom authentication and device tracking are refused
+- The password, refresh, choice-based and custom flows run on both sides of the API, and
+  `NEW_PASSWORD_REQUIRED`, `SMS_MFA`, `SOFTWARE_TOKEN_MFA`, `SELECT_CHALLENGE`, `PASSWORD`,
+  `WEB_AUTHN` and `CUSTOM_CHALLENGE` are the challenges issued. SRP and device tracking are refused
   rather than treated as a flow that is simulated, and so are the `MFA_SETUP` and `SELECT_MFA_TYPE`
   challenges. A `USER_AUTH` sign-in offers `EMAIL_OTP` and `SMS_OTP` where the pool's policy allows
   them, because that is what the policy says, and choosing one is refused: nothing here delivers a

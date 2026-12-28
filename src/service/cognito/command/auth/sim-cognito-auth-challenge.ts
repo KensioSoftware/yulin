@@ -1,4 +1,5 @@
 import { SimCognitoInvalidParameterException } from "../../error/sim-cognito.error.js";
+import { simCognitoCustomChallenge } from "../../user-pool/auth/sim-cognito-custom-auth-progress.js";
 import {
   simCognitoSmsMfa,
   simCognitoSoftwareTokenMfa,
@@ -22,9 +23,10 @@ export const newPasswordRequiredChallenge = "NEW_PASSWORD_REQUIRED";
  * challenged with `SOFTWARE_TOKEN_MFA` and answers with a
  * `SOFTWARE_TOKEN_MFA_CODE`.
  *
- * The last three are the first factors of a `USER_AUTH` sign-in.
+ * The next three are the first factors of a `USER_AUTH` sign-in.
  * `SELECT_CHALLENGE` is answered with the factor the user picked, and the
- * other two with the factor itself.
+ * other two with the factor itself. The last is the one a `CUSTOM_AUTH`
+ * sign-in puts to its user.
  */
 const answerableChallenges: readonly string[] = [
   newPasswordRequiredChallenge,
@@ -33,13 +35,14 @@ const answerableChallenges: readonly string[] = [
   simCognitoSelectChallenge,
   simCognitoPasswordChallenge,
   simCognitoWebAuthnChallenge,
+  simCognitoCustomChallenge,
 ];
 
 /**
  * Refuse a challenge this simulation cannot answer.
  *
- * `MFA_SETUP` and the custom authentication challenges are refused rather than
- * answered as one of these, because what a caller has to send back is
+ * `MFA_SETUP` and the SRP challenges are refused rather than answered as one
+ * of these, because what a caller has to send back is
  * different for each.
  */
 export function requireSimCognitoChallengeName(

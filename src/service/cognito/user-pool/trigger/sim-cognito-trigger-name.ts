@@ -2,8 +2,8 @@
  * The Lambda triggers a simulated user pool runs.
  *
  * These are the ones that fire around a sign-up, around a sign-in, around a
- * message, and over the tokens a sign-in hands out, which is the part of a
- * user's life this simulation has. A federated sign-in reaches four of them,
+ * message, and over the tokens a sign-in hands out, and the three a custom
+ * sign-in is made of. A federated sign-in reaches four of them,
  * under the sources real Cognito reports for a user arriving from an identity
  * provider.
  */
@@ -14,6 +14,9 @@ export const simCognitoTriggerNames = [
   "PostAuthentication",
   "PreTokenGeneration",
   "CustomMessage",
+  "DefineAuthChallenge",
+  "CreateAuthChallenge",
+  "VerifyAuthChallengeResponse",
 ] as const;
 
 export type SimCognitoTriggerName = (typeof simCognitoTriggerNames)[number];
@@ -34,9 +37,6 @@ export const simCognitoUnsimulatedTriggers: ReadonlyMap<string, string> =
         "and scopes. Name the function in PreTokenGeneration for the V1_0 " +
         "trigger, which customises the id token",
     ],
-    ["DefineAuthChallenge", "the custom authentication challenge flow"],
-    ["CreateAuthChallenge", "the custom authentication challenge flow"],
-    ["VerifyAuthChallengeResponse", "the custom authentication challenge flow"],
     [
       "UserMigration",
       "importing a user from an external directory on first sign-in",

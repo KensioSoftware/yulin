@@ -2,6 +2,7 @@ import {
   simCognitoCodeParameter,
   simCognitoUsernameParameter,
 } from "../message/sim-cognito-message-placeholders.js";
+import { simCognitoCustomAuthRequest } from "./sim-cognito-custom-auth-request.js";
 import type { SimCognitoTriggerContext } from "./sim-cognito-trigger-context.js";
 import { SimCognitoTriggerOccasion } from "./sim-cognito-trigger-occasion.js";
 
@@ -46,6 +47,11 @@ export class SimCognitoTriggerRequest {
       }
       case "CustomMessage": {
         return this.customMessage(occasion);
+      }
+      case "DefineAuthChallenge":
+      case "CreateAuthChallenge":
+      case "VerifyAuthChallengeResponse": {
+        return this.customAuth(occasion);
       }
     }
   }
@@ -122,6 +128,26 @@ export class SimCognitoTriggerRequest {
         usernameParameter: simCognitoUsernameParameter,
       }),
       ...this.clientMetadata(),
+    };
+  }
+
+  /**
+   * What the three custom authentication handlers are given.
+   *
+   * `userNotFound` is there for an app client that hides user existence, and
+   * is always false. A sign-in naming a user the pool does not hold is refused
+   * before any trigger runs here.
+   */
+  private customAuth(occasion: SimCognitoTriggerOccasion): object {
+    const { client, customAuth } = this.context;
+
+    return {
+      userAttributes: this.userAttributes(),
+      ...simCognitoCustomAuthRequest(occasion.trigger, customAuth),
+      ...this.clientMetadata(),
+      ...(client?.preventUserExistenceErrors.hidesUserExistence === true && {
+        userNotFound: false,
+      }),
     };
   }
 

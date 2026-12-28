@@ -1,6 +1,6 @@
 import { simCognitoUserPoolRegionName } from "../sim-cognito-user-pool-id.js";
 import type { SimCognitoTriggerContext } from "./sim-cognito-trigger-context.js";
-import type { SimCognitoTriggerName } from "./sim-cognito-trigger-name.js";
+import { simCognitoBlankTriggerResponse } from "./sim-cognito-trigger-blank-response.js";
 import type { SimCognitoTriggerOccasion } from "./sim-cognito-trigger-occasion.js";
 import { SimCognitoTriggerRequest } from "./sim-cognito-trigger-request.js";
 
@@ -27,34 +27,13 @@ const adminCallerClientId = "CLIENT_ID_NOT_APPLICABLE";
  * The event document a simulated Cognito Lambda trigger is invoked with.
  *
  * The shape is the real one, down to the `response` a handler is expected to
- * hand back with its answer written into it. Only `PreSignUp` is asked
- * anything, so it is the only one whose response arrives with fields already
- * in it, which is how real Cognito sends it.
+ * hand back with its answer written into it.
  */
 export class SimCognitoTriggerEvent {
   private readonly context: SimCognitoTriggerContext;
 
   constructor(context: SimCognitoTriggerContext) {
     this.context = context;
-  }
-
-  /**
-   * The response half of the event, as real Cognito sends it.
-   *
-   * A `PreSignUp` handler is sent the three flags it can answer with, already
-   * set to false, so a handler reading one before writing it finds what it
-   * would find against a real pool.
-   */
-  private static response(trigger: SimCognitoTriggerName): object {
-    if (trigger !== "PreSignUp") {
-      return {};
-    }
-
-    return {
-      autoConfirmUser: false,
-      autoVerifyEmail: false,
-      autoVerifyPhone: false,
-    };
   }
 
   /**
@@ -72,7 +51,7 @@ export class SimCognitoTriggerEvent {
       },
       triggerSource: occasion.source,
       request: new SimCognitoTriggerRequest(this.context).document(occasion),
-      response: SimCognitoTriggerEvent.response(occasion.trigger),
+      response: simCognitoBlankTriggerResponse(occasion.trigger),
     };
   }
 }

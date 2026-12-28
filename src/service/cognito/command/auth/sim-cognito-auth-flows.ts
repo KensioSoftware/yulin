@@ -49,6 +49,18 @@ export const userAuthFlow = new SimCognitoAuthFlow({
 });
 
 /**
+ * Sign-in through challenges the pool's own Lambda triggers define.
+ *
+ * It runs on both entry points, as it does on real Cognito.
+ */
+export const customAuthFlow = new SimCognitoAuthFlow({
+  name: "CUSTOM_AUTH",
+  clientSetting: "ALLOW_CUSTOM_AUTH",
+  legacySettings: ["CUSTOM_AUTH_FLOW_ONLY"],
+  runsCustomChallenges: true,
+});
+
+/**
  * The flows one entry point into authentication runs.
  *
  * `InitiateAuth` and `AdminInitiateAuth` do not run the same set, as real
@@ -83,7 +95,7 @@ export class SimCognitoAuthFlows {
     throw new SimCognitoInvalidParameterException(
       `AuthFlow '${String(authFlow)}' is not simulated: ${this.operation} ` +
         `here runs ${this.flows.map((each) => each.name).join(" and ")}. SRP ` +
-        `and custom authentication are not implemented.`,
+        `is not implemented.`,
     );
   }
 }
@@ -95,6 +107,7 @@ export const adminAuthFlows = new SimCognitoAuthFlows("AdminInitiateAuth", [
   adminUserPasswordFlow,
   refreshTokenFlow,
   userAuthFlow,
+  customAuthFlow,
 ]);
 
 /**
@@ -104,4 +117,5 @@ export const clientAuthFlows = new SimCognitoAuthFlows("InitiateAuth", [
   userPasswordFlow,
   refreshTokenFlow,
   userAuthFlow,
+  customAuthFlow,
 ]);

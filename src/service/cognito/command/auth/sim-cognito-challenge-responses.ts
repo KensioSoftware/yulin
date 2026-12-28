@@ -7,6 +7,8 @@ import {
   simCognitoWebAuthnChallenge,
 } from "./sim-cognito-available-challenges.js";
 import { simCognitoSelectChallenge } from "./sim-cognito-first-factor-challenge.js";
+import { simCognitoCustomChallenge } from "../../user-pool/auth/sim-cognito-custom-auth-progress.js";
+import type { SimCognitoCustomChallengeResponse } from "./sim-cognito-custom-challenge-response.js";
 import type { SimCognitoFirstFactorResponse } from "./sim-cognito-first-factor-response.js";
 import type { SimCognitoMfaResponse } from "./sim-cognito-mfa-response.js";
 import type {
@@ -19,6 +21,7 @@ interface SimCognitoChallengeResponsesProperties {
   readonly newPassword: SimCognitoNewPasswordResponse;
   readonly mfa: SimCognitoMfaResponse;
   readonly firstFactor: SimCognitoFirstFactorResponse;
+  readonly custom: SimCognitoCustomChallengeResponse;
 }
 
 /**
@@ -41,11 +44,13 @@ export class SimCognitoChallengeResponses {
   private readonly newPassword: SimCognitoNewPasswordResponse;
   private readonly mfa: SimCognitoMfaResponse;
   private readonly firstFactor: SimCognitoFirstFactorResponse;
+  private readonly custom: SimCognitoCustomChallengeResponse;
 
   constructor(properties: SimCognitoChallengeResponsesProperties) {
     this.newPassword = properties.newPassword;
     this.mfa = properties.mfa;
     this.firstFactor = properties.firstFactor;
+    this.custom = properties.custom;
   }
 
   /**
@@ -60,6 +65,10 @@ export class SimCognitoChallengeResponses {
 
     if (challenge === newPasswordRequiredChallenge) {
       return await this.newPassword.handle(request);
+    }
+
+    if (challenge === simCognitoCustomChallenge) {
+      return await this.custom.handle(request);
     }
 
     if (firstFactorChallenges.has(challenge)) {

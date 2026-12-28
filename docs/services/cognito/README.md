@@ -1222,8 +1222,9 @@ out is quicker to write against a client that asked for fifteen.
 The legacy authentication flows (`ADMIN_NO_SRP_AUTH`, `CUSTOM_AUTH_FLOW_ONLY` and
 `USER_PASSWORD_AUTH`) work on their own, and a request mixing them with the `ALLOW_` prefixed values
 is refused, as real Cognito refuses it. A client holding `ADMIN_NO_SRP_AUTH` can run
-`ADMIN_USER_PASSWORD_AUTH` and one holding `USER_PASSWORD_AUTH` can run `USER_PASSWORD_AUTH`, what
-those settings meant before the `ALLOW_` prefixed ones replaced them.
+`ADMIN_USER_PASSWORD_AUTH`, one holding `CUSTOM_AUTH_FLOW_ONLY` can run `CUSTOM_AUTH`, and one
+holding `USER_PASSWORD_AUTH` can run `USER_PASSWORD_AUTH`. That is what those settings meant before
+the `ALLOW_` prefixed ones replaced them.
 
 ## Updating an app client
 
@@ -2544,22 +2545,25 @@ example, including the request body that Cognito withholds from AWS WAF at a hos
 A pool created with a `LambdaConfig` runs the functions it names as part of a sign-up, a sign-in or
 a message. Each one is given the real event and has to return it, changed or not.
 
-| Trigger              | Fires                                                                         | `triggerSource`                          |
-| -------------------- | ----------------------------------------------------------------------------- | ---------------------------------------- |
-| `PreSignUp`          | `SignUp`, before the pool takes the new user                                  | `PreSignUp_SignUp`                       |
-| `PreSignUp`          | `AdminCreateUser`, before the pool takes the new user                         | `PreSignUp_AdminCreateUser`              |
-| `PostConfirmation`   | `ConfirmSignUp` and `AdminConfirmSignUp`, once the user is `CONFIRMED`        | `PostConfirmation_ConfirmSignUp`         |
-| `PostConfirmation`   | `ConfirmForgotPassword`, once the reset has confirmed the user                | `PostConfirmation_ConfirmForgotPassword` |
-| `PreAuthentication`  | a sign-in, once the user is known and before its password is checked          | `PreAuthentication_Authentication`       |
-| `PreTokenGeneration` | a sign-in, where the claims of its tokens are settled                         | `TokenGeneration_Authentication`         |
-| `PreTokenGeneration` | the sign-in that finishes by answering the new password challenge             | `TokenGeneration_NewPasswordChallenge`   |
-| `PreTokenGeneration` | a `REFRESH_TOKEN_AUTH` refresh, over the tokens it reissues                   | `TokenGeneration_RefreshTokens`          |
-| `PostAuthentication` | a sign-in, once the tokens have been issued                                   | `PostAuthentication_Authentication`      |
-| `CustomMessage`      | `SignUp`, before the verification message is recorded                         | `CustomMessage_SignUp`                   |
-| `CustomMessage`      | `ResendConfirmationCode`, before the message is recorded                      | `CustomMessage_ResendCode`               |
-| `CustomMessage`      | `AdminCreateUser`, before the invitation is recorded                          | `CustomMessage_AdminCreateUser`          |
-| `CustomMessage`      | an MFA code, before the text message is recorded                              | `CustomMessage_Authentication`           |
-| `CustomMessage`      | `ForgotPassword` and `AdminResetUserPassword`, before the message is recorded | `CustomMessage_ForgotPassword`           |
+| Trigger                       | Fires                                                                         | `triggerSource`                              |
+| ----------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------- |
+| `PreSignUp`                   | `SignUp`, before the pool takes the new user                                  | `PreSignUp_SignUp`                           |
+| `PreSignUp`                   | `AdminCreateUser`, before the pool takes the new user                         | `PreSignUp_AdminCreateUser`                  |
+| `PostConfirmation`            | `ConfirmSignUp` and `AdminConfirmSignUp`, once the user is `CONFIRMED`        | `PostConfirmation_ConfirmSignUp`             |
+| `PostConfirmation`            | `ConfirmForgotPassword`, once the reset has confirmed the user                | `PostConfirmation_ConfirmForgotPassword`     |
+| `PreAuthentication`           | a sign-in, once the user is known and before its password is checked          | `PreAuthentication_Authentication`           |
+| `PreTokenGeneration`          | a sign-in, where the claims of its tokens are settled                         | `TokenGeneration_Authentication`             |
+| `PreTokenGeneration`          | the sign-in that finishes by answering the new password challenge             | `TokenGeneration_NewPasswordChallenge`       |
+| `PreTokenGeneration`          | a `REFRESH_TOKEN_AUTH` refresh, over the tokens it reissues                   | `TokenGeneration_RefreshTokens`              |
+| `PostAuthentication`          | a sign-in, once the tokens have been issued                                   | `PostAuthentication_Authentication`          |
+| `CustomMessage`               | `SignUp`, before the verification message is recorded                         | `CustomMessage_SignUp`                       |
+| `CustomMessage`               | `ResendConfirmationCode`, before the message is recorded                      | `CustomMessage_ResendCode`                   |
+| `CustomMessage`               | `AdminCreateUser`, before the invitation is recorded                          | `CustomMessage_AdminCreateUser`              |
+| `CustomMessage`               | an MFA code, before the text message is recorded                              | `CustomMessage_Authentication`               |
+| `CustomMessage`               | `ForgotPassword` and `AdminResetUserPassword`, before the message is recorded | `CustomMessage_ForgotPassword`               |
+| `DefineAuthChallenge`         | a `CUSTOM_AUTH` sign-in, at the start and after every answer                  | `DefineAuthChallenge_Authentication`         |
+| `CreateAuthChallenge`         | a `CUSTOM_AUTH` sign-in, to make the challenge it was asked for               | `CreateAuthChallenge_Authentication`         |
+| `VerifyAuthChallengeResponse` | a response to a `CUSTOM_CHALLENGE`, to judge the answer                       | `VerifyAuthChallengeResponse_Authentication` |
 
 `CustomMessage` is the one whose response is read for more than a flag, and it is covered in
 [The CustomMessage trigger](#the-custommessage-trigger) above. The rest are here.
@@ -3024,6 +3028,177 @@ that already exists.
 `PostAuthentication` stays unfired at the hosted domain. AWS names it for a federated sign-in and
 leaves it out of the table for a local user at managed login, and what real Cognito does there was
 not checked against a live account.
+
+### Custom authentication triggers
+
+The `CUSTOM_AUTH` flow signs a user in through challenges the pool's own functions make up, such as
+a code sent by email. Three triggers run it, and the app client has to allow `ALLOW_CUSTOM_AUTH`.
+
+`DefineAuthChallenge` decides what happens next. It answers with `issueTokens`, with
+`failAuthentication`, or with a `challengeName` of `CUSTOM_CHALLENGE`. `CreateAuthChallenge` then
+makes the challenge. Its `publicChallengeParameters` go to the application and its
+`privateChallengeParameters` are put aside. `VerifyAuthChallengeResponse` is given those private
+parameters with the user's answer, and says whether the answer was right.
+
+```typescript sim-cognito-custom-auth
+/**
+ * A user signing in with a one-time code instead of a password.
+ */
+
+import {
+  AdminCreateUserCommand,
+  CreateUserPoolClientCommand,
+  CreateUserPoolCommand,
+  InitiateAuthCommand,
+  RespondToAuthChallengeCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+const lambda = simAws.lambda();
+const cognito = simAws.cognitoIdentityProvider();
+
+/**
+ * The part of a custom authentication event these handlers read.
+ */
+interface CustomAuthEvent {
+  readonly request: {
+    readonly session: readonly { readonly challengeResult: boolean }[];
+    readonly privateChallengeParameters: Readonly<Record<string, string>>;
+    readonly challengeAnswer: string;
+  };
+}
+
+// The codes the pool has "sent". A real handler would send an email.
+const sentCodes: string[] = [];
+
+const handlers = {
+  // Issue tokens for a right answer, and allow three tries at one.
+  define: (event: CustomAuthEvent): object => {
+    const { session } = event.request;
+    const issueTokens = session.at(-1)?.challengeResult === true;
+
+    return {
+      ...event,
+      response: {
+        issueTokens,
+        failAuthentication: !issueTokens && session.length >= 3,
+        challengeName: "CUSTOM_CHALLENGE",
+      },
+    };
+  },
+  create: (event: CustomAuthEvent): object => {
+    const code = "482913";
+
+    sentCodes.push(code);
+
+    return {
+      ...event,
+      response: {
+        publicChallengeParameters: { sentTo: "email" },
+        privateChallengeParameters: { code },
+      },
+    };
+  },
+  verify: (event: CustomAuthEvent): object => {
+    const { privateChallengeParameters, challengeAnswer } = event.request;
+    const answerCorrect =
+      privateChallengeParameters["code"] === challengeAnswer;
+
+    return { ...event, response: { answerCorrect } };
+  },
+};
+
+const arnPrefix = "arn:aws:lambda:us-east-1:888888888888:function";
+const pool = await cognito.createUserPool(
+  new CreateUserPoolCommand({
+    PoolName: "myapp-users",
+    LambdaConfig: {
+      DefineAuthChallenge: `${arnPrefix}:define`,
+      CreateAuthChallenge: `${arnPrefix}:create`,
+      VerifyAuthChallengeResponse: `${arnPrefix}:verify`,
+    },
+  }),
+);
+
+await Promise.all(
+  Object.entries(handlers).map(async ([name, handler]) => {
+    await lambda.createFunction(
+      new CreateFunctionCommand({
+        FunctionName: name,
+        Role: "arn:aws:iam::888888888888:role/CustomAuthRole",
+        Code: { ZipFile: makeLambdaZipFileInput(handler) },
+      }),
+    );
+    await lambda.addPermission(
+      new AddPermissionCommand({
+        FunctionName: name,
+        StatementId: "AllowCognito",
+        Action: "lambda:InvokeFunction",
+        Principal: "cognito-idp.amazonaws.com",
+        SourceArn: pool.UserPool?.Arn,
+      }),
+    );
+  }),
+);
+
+const appClient = await cognito.createUserPoolClient(
+  new CreateUserPoolClientCommand({
+    UserPoolId: pool.UserPool?.Id,
+    ClientName: "web",
+    ExplicitAuthFlows: ["ALLOW_CUSTOM_AUTH"],
+  }),
+);
+
+await cognito.adminCreateUser(
+  new AdminCreateUserCommand({
+    UserPoolId: pool.UserPool?.Id,
+    Username: "alice",
+    UserAttributes: [{ Name: "email", Value: "alice@example.com" }],
+  }),
+);
+
+const challenge = await cognito.initiateAuth(
+  new InitiateAuthCommand({
+    ClientId: appClient.UserPoolClient?.ClientId,
+    AuthFlow: "CUSTOM_AUTH",
+    AuthParameters: { USERNAME: "alice" },
+  }),
+);
+
+console.log(challenge.ChallengeName); // "CUSTOM_CHALLENGE"
+console.log(challenge.ChallengeParameters?.["sentTo"]); // "email"
+
+const signedIn = await cognito.respondToAuthChallenge(
+  new RespondToAuthChallengeCommand({
+    ClientId: appClient.UserPoolClient?.ClientId,
+    ChallengeName: "CUSTOM_CHALLENGE",
+    Session: challenge.Session,
+    ChallengeResponses: { USERNAME: "alice", ANSWER: sentCodes.at(-1) ?? "" },
+  }),
+);
+
+console.log(signedIn.AuthenticationResult?.TokenType); // "Bearer"
+```
+
+`DefineAuthChallenge` is given every answered challenge in `request.session`, oldest first, each with
+its `challengeResult` and the `challengeMetadata` that `CreateAuthChallenge` named it with. A wrong
+answer is one of those results. The handler decides whether the user gets another try, and
+`failAuthentication` refuses the sign-in with the `NotAuthorizedException` a wrong password gets.
+
+The `ClientMetadata` of a challenge response reaches all three handlers as `request.clientMetadata`.
+The metadata on `InitiateAuth` and `AdminInitiateAuth` reaches none of them, as AWS documents.
+`PreAuthentication` runs before the first `DefineAuthChallenge`, and `PostAuthentication` runs once
+the tokens are issued.
+
+A pool missing one of the three triggers refuses the sign-in with `InvalidParameterException`,
+naming the missing one.
 
 ### Federated sign-in triggers
 
@@ -5023,6 +5198,8 @@ Sim Cognito currently supports:
   `AdminRespondToAuthChallengeCommand`, with the texted code recorded as a message on the pool
 - The `USER_AUTH` flow on both sides of the API, with the `SELECT_CHALLENGE`, `PASSWORD` and
   `WEB_AUTHN` challenges it issues, and the passkey a test presents read off the pool
+- The `CUSTOM_AUTH` flow on both sides of the API, run by the `DefineAuthChallenge`,
+  `CreateAuthChallenge` and `VerifyAuthChallengeResponse` Lambda triggers
 - `StartWebAuthnRegistrationCommand`, `CompleteWebAuthnRegistrationCommand`,
   `ListWebAuthnCredentialsCommand` and `DeleteWebAuthnCredentialCommand`, which register and manage
   the signed-in user's passkeys, with the credential the user's own authenticator would have made
@@ -5134,15 +5311,23 @@ Current documented limitations:
   `ThrottleCount` under `AWS/Usage` are absent. A client-side request naming an app client the pool
   has none of counts nothing at all, because the app client id is what finds the pool and an unknown
   one reaches no pool to report against.
-- Five authentication flows run: `ADMIN_USER_PASSWORD_AUTH` and `REFRESH_TOKEN_AUTH` through
-  `AdminInitiateAuth`, `USER_PASSWORD_AUTH` and `REFRESH_TOKEN_AUTH` through `InitiateAuth`, and
-  `USER_AUTH` through either. SRP, custom authentication and device tracking are outside the
-  simulation, and an `AuthFlow` naming one of them is refused, never run as a flow that is.
+- `ADMIN_USER_PASSWORD_AUTH` runs through `AdminInitiateAuth` and `USER_PASSWORD_AUTH` through
+  `InitiateAuth`. `REFRESH_TOKEN_AUTH`, `USER_AUTH` and `CUSTOM_AUTH` run through either. SRP and
+  device tracking are outside the simulation, and an `AuthFlow` naming SRP is refused.
   `GetTokensFromRefreshToken` runs beside them and is not a flow, as it is not one on real Cognito.
-- `NEW_PASSWORD_REQUIRED`, `SMS_MFA`, `SOFTWARE_TOKEN_MFA`, `SELECT_CHALLENGE`, `PASSWORD` and
-  `WEB_AUTHN` are the challenges issued, so `MFA_SETUP`, `SELECT_MFA_TYPE` and the custom
-  authentication challenges cannot be reached. A `ChallengeName` this simulation never issues is
-  refused, never answered as one it does.
+- `NEW_PASSWORD_REQUIRED`, `SMS_MFA`, `SOFTWARE_TOKEN_MFA`, `SELECT_CHALLENGE`, `PASSWORD`,
+  `WEB_AUTHN` and `CUSTOM_CHALLENGE` are the challenges issued. `MFA_SETUP` and `SELECT_MFA_TYPE`
+  cannot be reached. A `ChallengeName` this simulation never issues is refused.
+- A `CUSTOM_AUTH` sign-in that starts with a `CHALLENGE_NAME` of `SRP_A` is refused, and so is a
+  `DefineAuthChallenge` handler asking for any challenge but `CUSTOM_CHALLENGE`. Custom
+  authentication never checks a password here.
+- A `CUSTOM_AUTH` sign-in naming a user the pool lacks is refused before any trigger runs. Real
+  Cognito runs the triggers with `userNotFound` set to true where the app client's
+  `PreventUserExistenceErrors` is `ENABLED`. Here `userNotFound` is only ever false.
+- A user in `FORCE_CHANGE_PASSWORD` can sign in through `CUSTOM_AUTH`, and is not asked for a new
+  password. AWS documents that step for the SRP form of the flow only. What real Cognito does
+  without SRP was not checked against a live account. A registered second factor is not asked for
+  either.
 - `EMAIL_OTP` and `SMS_OTP` are named in a `USER_AUTH` sign-in's `AvailableChallenges` where the
   pool's policy allows them, and choosing one is refused. Nothing here delivers a message, and the
   pool's own `EmailConfiguration` and `SmsConfiguration` are refused for the same reason.

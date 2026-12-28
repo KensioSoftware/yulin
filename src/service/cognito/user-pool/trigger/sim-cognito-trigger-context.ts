@@ -1,5 +1,6 @@
 import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
 import type { SimCognitoUserPool } from "../sim-cognito-user-pool.js";
+import type { SimCognitoCustomAuthContext } from "./sim-cognito-custom-auth-request.js";
 import type { SimCognitoUser } from "../user/sim-cognito-user.js";
 
 /**
@@ -35,4 +36,7 @@ export interface SimCognitoTriggerContext {
    * `PreSignUp` handler and goes no further.
    */
   readonly validationData?: Readonly<Record<string, string>> | undefined;
+
+  /** How far a custom sign-in has got, for the three triggers it runs. */
+  readonly customAuth?: SimCognitoCustomAuthContext | undefined;
 }
