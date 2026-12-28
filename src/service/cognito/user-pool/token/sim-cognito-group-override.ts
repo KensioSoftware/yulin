@@ -1,6 +1,4 @@
-/* oxlint-disable security/detect-object-injection -- every lookup here is a
-   field name this simulation asks for, such as `groupsToOverride`, read out of
-   the plain object a trigger handler returned. */
+import { SimCognitoGroupConfiguration } from "./sim-cognito-group-configuration.js";
 import {
   refuseSimCognitoResponse,
   requireSimCognitoResponseObject,
@@ -8,71 +6,47 @@ import {
 } from "./sim-cognito-claims-override-values.js";
 
 /**
- * The fields of `groupOverrideDetails` that name IAM roles.
+ * The groups and roles a handler asked the tokens to carry, or nothing when it
+ * said nothing about groups and the user's own are to stand.
  *
- * Both feed claims this simulation does not issue, so a handler naming one is
- * refused rather than half-applied: the groups would change and the roles the
- * handler asked for would silently not be there.
- */
-const roleOverrideFields = ["iamRolesToOverride", "preferredRole"] as const;
-
-/**
- * The groups a handler asked the `cognito:groups` claim to carry, or nothing
- * when it said nothing about groups and the user's own are to stand.
- *
- * A `groupOverrideDetails` that is there but empty, or null, suppresses the
- * claim, as it does on real Cognito. That is why the key being present is what
- * matters rather than what it holds.
+ * What a handler writes replaces the whole configuration. A field it leaves
+ * out is empty on the token, and a `groupOverrideDetails` that is empty or null
+ * takes the claims off altogether, as it does on real Cognito. That is why the
+ * key being present is what matters here.
  */
 export function readSimCognitoGroupOverride(
   details: Record<string, unknown>,
-): readonly string[] | undefined {
+): SimCognitoGroupConfiguration | undefined {
   if (!("groupOverrideDetails" in details)) {
     return undefined;
   }
 
-  const overrideDetails: unknown = details["groupOverrideDetails"];
-
-  if (overrideDetails === undefined || overrideDetails === null) {
-    return [];
-  }
-
   const group = requireSimCognitoResponseObject(
-    overrideDetails,
+    details["groupOverrideDetails"] ?? {},
     "groupOverrideDetails",
   );
 
-  refuseRoleOverrides(group);
-
-  return requireSimCognitoResponseStrings(
-    group["groupsToOverride"],
-    "groupsToOverride",
-  );
+  return new SimCognitoGroupConfiguration({
+    groups: requireSimCognitoResponseStrings(
+      group["groupsToOverride"],
+      "groupsToOverride",
+    ),
+    roles: requireSimCognitoResponseStrings(
+      group["iamRolesToOverride"],
+      "iamRolesToOverride",
+    ),
+    preferredRole: readPreferredRole(group["preferredRole"]),
+  });
 }
 
-/**
- * Refuse a group override naming IAM roles.
- *
- * A field that is there and names no role is left alone, so a handler copying
- * the request's group configuration back into its response, which is how real
- * Cognito says to leave the groups as they are, is accepted.
- */
-function refuseRoleOverrides(group: Record<string, unknown>): void {
-  for (const field of roleOverrideFields) {
-    const value: unknown = group[field];
-
-    if (value === undefined || value === null) {
-      continue;
-    }
-
-    if (Array.isArray(value) && value.length === 0) {
-      continue;
-    }
-
-    refuseSimCognitoResponse(
-      `a groupOverrideDetails naming ${field}. The cognito:roles and ` +
-        `cognito:preferred_role claims are not issued on a token here, so ` +
-        `the roles it names would go nowhere while its groups were applied.`,
-    );
+function readPreferredRole(value: unknown = ""): string | undefined {
+  if (value === null) {
+    return undefined;
   }
+
+  if (typeof value !== "string") {
+    refuseSimCognitoResponse("a preferredRole that is not a string.");
+  }
+
+  return value === "" ? undefined : value;
 }

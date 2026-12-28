@@ -203,6 +203,13 @@ export {
   type SimCognitoOAuthErrorCode,
 } from "./error/sim-cognito-oauth.error.js";
 export {
+  SimCognitoInvalidOAuthFlowException,
+  SimCognitoScopeDoesNotExistException,
+} from "./error/sim-cognito-oauth-client.error.js";
+export { SimCognitoResourceServer } from "./user-pool/resource-server/sim-cognito-resource-server.js";
+export type { SimCognitoResourceServerScopeType } from "./user-pool/resource-server/sim-cognito-resource-server-scopes.js";
+export type { SimCognitoTokenTriggerVersion } from "./user-pool/trigger/sim-cognito-token-trigger-config.js";
+export {
   SimCognitoAliasExistsException,
   SimCognitoCodeMismatchException,
   SimCognitoDuplicateProviderException,

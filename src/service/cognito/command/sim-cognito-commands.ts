@@ -19,6 +19,9 @@ import { SimCognitoUserFactory } from "../user-pool/user/sim-cognito-user-factor
 import type { SimCognitoDomainRegistry } from "../registry/sim-cognito-domain-registry.js";
 import type { SimWafProtection } from "../../wafv2/association/sim-waf-protection.js";
 import { SimCognitoTokenIssuer } from "../user-pool/token/sim-cognito-token-issuer.js";
+import { SimCognitoMachineTokenIssuer } from "../user-pool/token/sim-cognito-machine-token-issuer.js";
+import { SimCognitoGetClientToken } from "./client/sim-cognito-get-client-token.js";
+import { SimCognitoResourceServerCommands } from "./resource-server/sim-cognito-resource-server-commands.js";
 import { SimCognitoAuthCommands } from "./auth/sim-cognito-auth-commands.js";
 import { SimCognitoDomainCommands } from "./domain/sim-cognito-domain-commands.js";
 import { SimCognitoHostedCommands } from "./hosted/sim-cognito-hosted-commands.js";
@@ -89,6 +92,8 @@ export class SimCognitoCommands {
   public readonly identityProviders: SimCognitoIdentityProviderCommands;
   public readonly providerLinks: SimCognitoAdminLinkProviderForUser;
   public readonly hosted: SimCognitoHostedCommands;
+  public readonly resourceServers: SimCognitoResourceServerCommands;
+  public readonly clientToken: SimCognitoGetClientToken;
 
   /**
    * The pools and app clients this simulation is told already exist, which no
@@ -143,6 +148,12 @@ export class SimCognitoCommands {
     // One token issuer serves the API sign-ins and the hosted endpoints, so a
     // token is the same thing however the user reached it.
     const tokenIssuer = new SimCognitoTokenIssuer({ clock, triggers });
+    // The tokens applications get for themselves come from one issuer too,
+    // whether from the token endpoint or from GetClientToken.
+    const machineTokenIssuer = new SimCognitoMachineTokenIssuer({
+      clock,
+      triggers,
+    });
     // The operations a signed-in user performs on itself name no pool at all:
     // the access token is what says which pool the request is for.
     const tokenUser = new SimCognitoTokenUser({ pools, clock });
@@ -245,12 +256,18 @@ export class SimCognitoCommands {
       resolver,
       clock,
     });
+    this.resourceServers = new SimCognitoResourceServerCommands({ resolver });
+    this.clientToken = new SimCognitoGetClientToken({
+      authResolver,
+      machineTokenIssuer,
+    });
     // The hosted endpoints issue the same tokens the API sign-ins issue, and
     // create pool users the same way a sign-up does, so they are given the
     // same collaborators rather than ones of their own.
     this.hosted = new SimCognitoHostedCommands({
       poolMetrics,
       tokenIssuer,
+      machineTokenIssuer,
       userFactory,
       triggers,
       challenge: firstFactor,

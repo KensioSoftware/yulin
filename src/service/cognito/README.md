@@ -751,8 +751,7 @@ resource, here or on real AWS.
   hidden inputs, where real managed login carries them in a `page-data` cookie. A sign-in managed
   login would answer
   with a second page, which is a user owing a second factor and a user holding a temporary
-  password, is refused. The implicit and client credentials grants are refused too, and
-  `/oauth2/userInfo`, `/oauth2/revoke` and the SAML endpoints are not served.
+  password, is refused. `/oauth2/userInfo`, `/oauth2/revoke` and the SAML endpoints are not served.
 - A simulated identity provider signs in the user `signInAs` put there, and calls nothing. A
   provider nobody is signed in at refuses the authorize request rather than inventing one.
 - A custom domain answers on its own hostname with no Route53 record, where real AWS needs an alias
@@ -802,11 +801,12 @@ resource, here or on real AWS.
   challenge real Cognito issues one for is not simulated, and `VerifySoftwareToken` refuses a
   `FriendlyDeviceName` because device tracking is not.
 - A `PreTokenGeneration` response is refused where real Cognito would quietly drop part of it: a
-  reserved claim, any `cognito:` claim in `claimsToAddOrOverride`, a claim value that is not a
-  string, and a group override naming IAM roles. The trigger runs at `V1_0` only, so
-  `PreTokenGenerationConfig` is refused, and the group override replacing `cognito:groups` is the
-  only change that reaches an access token. The `V2_0` and `V3_0` access token claims and scopes are
-  not customised.
+  reserved claim, any `cognito:` claim in `claimsToAddOrOverride`, and a `V1_0` claim value that is
+  not a string. `SimCognitoClaimsOverrideReader` reads the `V1_0` response into the same
+  `SimCognitoClaimsOverride` the `V2_0` and `V3_0` ones become, and the token issuers apply that.
+- Resource servers live on `pool.auth.resourceServers`. `SimCognitoMachineTokenIssuer` signs the
+  access tokens applications get for themselves, for the token endpoint and for `GetClientToken`.
+  Those tokens are not kept on the pool.
 - A refresh answers with no new refresh token, as real Cognito does with refresh token rotation off.
   A client created with a `RefreshTokenRotation` renews through `GetTokensFromRefreshToken` and gets
   a replacement, and `REFRESH_TOKEN_AUTH` against one is refused as an `InvalidParameterException`.

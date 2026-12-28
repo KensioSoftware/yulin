@@ -8,6 +8,8 @@ import type {
   SimCognitoTriggerFunctionRequest,
   SimCognitoTriggerFunctions,
 } from "./sim-cognito-trigger-functions.js";
+import type { SimCognitoUserPool } from "../sim-cognito-user-pool.js";
+import type { SimCognitoTriggerName } from "./sim-cognito-trigger-name.js";
 import type { SimCognitoTriggerOccasion } from "./sim-cognito-trigger-occasion.js";
 import { requireSimCognitoTriggerResponse } from "./sim-cognito-trigger-response.js";
 
@@ -38,8 +40,21 @@ export class SimCognitoTriggerInvocation {
     occasion: SimCognitoTriggerOccasion,
     context: SimCognitoTriggerContext,
   ): Promise<unknown> {
-    const { trigger } = occasion;
-    const functionArn = context.pool.settings.lambdaConfig.find(trigger);
+    return await this.send(occasion, context.pool, () =>
+      new SimCognitoTriggerEvent(context).document(occasion),
+    );
+  }
+
+  /**
+   * Invoke the trigger for one occasion with an event of the caller's own,
+   * which is how an occasion with no user in it is fired.
+   */
+  async send(
+    { trigger }: SimCognitoTriggerOccasion,
+    pool: SimCognitoUserPool,
+    event: () => object,
+  ): Promise<unknown> {
+    const functionArn = pool.settings.lambdaConfig.find(trigger);
 
     if (functionArn === undefined) {
       return undefined;
@@ -47,19 +62,19 @@ export class SimCognitoTriggerInvocation {
 
     const request: SimCognitoTriggerFunctionRequest = {
       functionArn,
-      userPoolArn: context.pool.arn.value,
-      userPoolAccountId: context.pool.arn.accountId,
+      userPoolArn: pool.arn.value,
+      userPoolAccountId: pool.arn.accountId,
     };
     const refusal = this.functions.invokeRefusal(request);
 
     if (refusal !== undefined) {
       throw new SimCognitoUnexpectedLambdaException(
-        `The ${trigger} trigger of user pool ${context.pool.id} could not be ` +
+        `The ${trigger} trigger of user pool ${pool.id} could not be ` +
           `invoked. ${refusal}`,
       );
     }
 
-    const returned = await this.invoke(occasion, request, context);
+    const returned = await this.invoke(trigger, request, event());
 
     requireSimCognitoTriggerResponse(trigger, returned);
 
@@ -74,18 +89,15 @@ export class SimCognitoTriggerInvocation {
    * throws, and the words it threw are what the caller is told.
    */
   private async invoke(
-    occasion: SimCognitoTriggerOccasion,
+    trigger: SimCognitoTriggerName,
     request: SimCognitoTriggerFunctionRequest,
-    context: SimCognitoTriggerContext,
+    event: object,
   ): Promise<unknown> {
     try {
-      return await this.functions.invoke(
-        request,
-        new SimCognitoTriggerEvent(context).document(occasion),
-      );
+      return await this.functions.invoke(request, event);
     } catch (error) {
       throw new SimCognitoUserLambdaValidationException(
-        `${occasion.trigger} failed with error ${
+        `${trigger} failed with error ${
           error instanceof Error ? error.message : String(error)
         }.`,
       );

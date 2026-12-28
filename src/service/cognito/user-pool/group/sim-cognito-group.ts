@@ -59,8 +59,8 @@ export class SimCognitoGroup {
   /**
    * The IAM role a member of this group prefers, if the group has one.
    *
-   * Nothing here assumes that role. It reaches the token claims, which are
-   * not simulated yet, and identity pools, which are not simulated at all.
+   * It reaches the role claims of an id token. Nothing here assumes the role,
+   * because identity pools are what would, and they are not simulated.
    */
   get roleArn(): string | undefined {
     return this.groupSettings.roleArn;
