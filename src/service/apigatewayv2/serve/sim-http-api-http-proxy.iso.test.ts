@@ -186,6 +186,25 @@ describe("Serving a sim HTTP API route with an HTTP proxy integration", () => {
     assertIdentical(slashed.rawPath, "/v1/store/checkout/");
   });
 
+  it("keeps every trailing slash of a $default route's path", async () => {
+    // Given a $default route in front of another API
+    const simAws = new SimAws();
+    const backend = await echoBackend(simAws);
+    const api = await simHttpApiHttpProxyFactory.make(
+      { integrationUri: backend.apiEndpoint },
+      simAws,
+    );
+
+    // When paths ending in different numbers of slashes are asked for
+    const paths = ["/", "//", "/a", "/a/", "/a//"];
+    const events = await Promise.all(
+      paths.map(async (path) => await received(simAws, api, path)),
+    );
+
+    // Then the endpoint is asked for each path as the client wrote it
+    expect(events.map((event) => event.rawPath)).toStrictEqual(paths);
+  });
+
   it("keeps a query string the URI has of its own", async () => {
     // Given an integration URI with a query string
     const simAws = new SimAws();

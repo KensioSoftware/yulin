@@ -2,6 +2,8 @@ import { SimAwsHttp } from "../../../serve/http/sim-aws-http.js";
 import type { SimAws } from "../../aws/sim-aws.js";
 import type { SimHttpApiHttpTarget } from "../api/integration/sim-http-api-http-target.js";
 import { SimApiGatewayV2ErrorResponse } from "./sim-api-gateway-v2-error-response.js";
+import { stripSimHttpApiConnectionHeaders } from "./sim-http-api-connection-headers.js";
+import { forwardSimHttpApiRequestDeeper } from "./sim-http-api-http-proxy-depth.js";
 import { simHttpApiHttpProxyRequest } from "./sim-http-api-http-proxy-request.js";
 import type { SimHttpApiIntegrationInvocationInput } from "./sim-http-api-integration-input.js";
 import {
@@ -38,6 +40,8 @@ export class SimHttpApiHttpProxy {
         simHttpApiHttpProxyRequest(target, input),
       );
 
+      stripSimHttpApiConnectionHeaders(response.headers);
+
       return { response, integrationStatus: response.status };
     } catch (error) {
       return simHttpApiIntegrationFailure(
@@ -58,9 +62,11 @@ export class SimHttpApiHttpProxy {
     }
 
     // Made on first use, because making one builds every service's controller.
-    this.#http ??= new SimAwsHttp({ simAws: this.#simAws });
+    const http = (this.#http ??= new SimAwsHttp({ simAws: this.#simAws }));
 
-    return await this.#http.handleRequest(request);
+    return await forwardSimHttpApiRequestDeeper(
+      async () => await http.handleRequest(request),
+    );
   }
 
   #serves(hostname: string): boolean {

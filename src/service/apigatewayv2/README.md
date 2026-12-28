@@ -331,7 +331,9 @@ fails the stack rather than deploying a template written two ways at once.
    stage's own segment. An integration whose target is a `SimHttpApiHttpTarget` goes to
    `sim-http-api-http-proxy.ts` instead. `sim-http-api-http-proxy-request.ts` builds the outgoing
    request, and `SimAwsHttp` serves it in process, the way sim CloudFront reaches a custom Origin. A
-   host simulated Route53 does not resolve is a 503. Steps 3 and 5 are for a Lambda function.
+   host simulated Route53 does not resolve is a 503. So is a request that has been through 10
+   integrations, counted in `sim-http-api-http-proxy-depth.ts`, because an integration can name its
+   own API. Steps 3 and 5 are for a Lambda function.
 5. `src/serve/payload-2/` builds the payload format 2.0 event and turns the handler's result back
    into an HTTP response. That machinery is shared with Lambda Function URLs, which speak the same
    format. An integration taking payload format

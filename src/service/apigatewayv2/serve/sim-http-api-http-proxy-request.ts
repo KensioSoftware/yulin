@@ -2,13 +2,15 @@ import { SimAwsLocalUrl } from "../../../serve/http/url/sim-aws-local-url.js";
 import { stripSimAwsControlHeaders } from "../../iam/request/sim-aws-control-headers.js";
 import type { SimHttpApiHttpTarget } from "../api/integration/sim-http-api-http-target.js";
 import { simHttpApiDefaultRouteKey } from "../api/route/key/sim-http-api-default-route-key.js";
+import { stripSimHttpApiConnectionHeaders } from "./sim-http-api-connection-headers.js";
 import type { SimHttpApiIntegrationInvocationInput } from "./sim-http-api-integration-input.js";
 
 /**
  * Build the request an HTTP proxy integration sends to its endpoint.
  *
- * The client's query string, headers and body go through as they arrived. The
- * `host` header names the endpoint. The endpoint's hostname is rewritten to
+ * The client's query string and body go through as they arrived, and so do its
+ * headers, apart from the ones describing its own connection. The `host`
+ * header names the endpoint. The endpoint's hostname is rewritten to
  * its Yulin-local form, where the simulated environment serves it.
  */
 export function simHttpApiHttpProxyRequest(
@@ -22,6 +24,7 @@ export function simHttpApiHttpProxyRequest(
   }).toURL();
 
   const headers = new Headers(request.headers);
+  stripSimHttpApiConnectionHeaders(headers);
   headers.set("host", url.host);
 
   // These headers tell the simulator who a request is from. The endpoint sees
@@ -31,7 +34,6 @@ export function simHttpApiHttpProxyRequest(
   // A Fetch request with either method cannot hold a body.
   if (method === "GET" || method === "HEAD") {
     headers.delete("content-length");
-    headers.delete("transfer-encoding");
 
     return new Request(url, { method, headers });
   }
@@ -70,14 +72,13 @@ function endpointUrl(
 
 /**
  * The path the client asked for, after any stage segment. Route matching drops
- * a trailing slash, and the endpoint is sent it.
+ * a trailing slash, and the endpoint is sent as many as the client wrote.
  */
 function requestPath(input: SimHttpApiIntegrationInvocationInput): string {
-  const path = `/${input.match.pathAfterStage}`;
+  const { match, rawPath } = input;
 
-  if (input.rawPath.endsWith("/") && !path.endsWith("/")) {
-    return `${path}/`;
-  }
+  const trailingSlashes = /\/*$/u.exec(rawPath)?.[0] ?? "";
+  const path = `/${match.pathAfterStage}`.replace(/\/+$/u, "");
 
-  return path;
+  return `${path}${trailingSlashes}` || "/";
 }

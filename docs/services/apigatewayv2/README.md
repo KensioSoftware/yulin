@@ -446,8 +446,10 @@ The integration URI may name the route's path parameters. A route `GET /pets/{pe
 `IntegrationMethod` is the method the endpoint is called with. `ANY` keeps the client's method.
 
 The client's query string, headers and body are forwarded. The `host` header is replaced with the
-endpoint's own. An API with a `CorsConfiguration` replaces the CORS headers of the response, as it
-does for a function.
+endpoint's own. Headers that describe a single connection (`Connection`, any header it names,
+`Keep-Alive`, `Transfer-Encoding` and the like) are removed from the request and from the response.
+An API with a `CorsConfiguration` replaces the CORS headers of the response, as it does for a
+function.
 
 Requests are served in process and never reach the internet. An endpoint on a host the simulation
 does not serve is answered with a 503 and `{"message":"Service Unavailable"}`. The reason is in the
@@ -2918,6 +2920,10 @@ Current documented limitations:
 - AWS documents a `$default` route as sending the full request path to an `HTTP_PROXY` integration.
   Leaving a named stage's segment off that path is inferred, as is joining it onto a path the
   integration URI already has.
+- An `HTTP_PROXY` integration removes the connection headers RFC 9110 has an intermediary remove. AWS
+  does not publish which headers it removes.
+- A request that has been through 10 `HTTP_PROXY` integrations is taken to be in a loop and answered
+  with a 503. AWS publishes no such limit. An integration there times out after 30 seconds at most.
 - No forwarding headers, such as `Forwarded` or `Via`, are added to a request an `HTTP_PROXY`
   integration sends. AWS does not publish which ones it adds.
 - An `HTTP_PROXY` endpoint called with `GET` or `HEAD` is sent no body, even where the client sent one.
