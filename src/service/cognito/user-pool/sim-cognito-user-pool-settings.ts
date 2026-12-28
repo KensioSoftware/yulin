@@ -6,6 +6,10 @@ import {
   SimCognitoAdminCreateUserConfig,
   type SimCognitoAdminCreateUserConfigType,
 } from "./sim-cognito-admin-create-user-config.js";
+import {
+  SimCognitoAttributeUpdateSettings,
+  type SimCognitoUserAttributeUpdateSettingsType,
+} from "./sim-cognito-attribute-update-settings.js";
 import { SimCognitoAutoVerifiedAttributes } from "./sim-cognito-auto-verified-attributes.js";
 import { SimCognitoDeletionProtection } from "./sim-cognito-deletion-protection.js";
 import { SimCognitoMfaConfiguration } from "./mfa/sim-cognito-mfa-configuration.js";
@@ -42,6 +46,9 @@ export interface SimCognitoUserPoolSettingsInput extends SimCognitoVerificationM
     | SimCognitoAdminCreateUserConfigType
     | undefined;
   readonly AutoVerifiedAttributes?: readonly string[] | undefined;
+  readonly UserAttributeUpdateSettings?:
+    | SimCognitoUserAttributeUpdateSettingsType
+    | undefined;
   readonly LambdaConfig?: object | undefined;
 
   /**
@@ -120,6 +127,9 @@ export class SimCognitoUserPoolSettings {
   public readonly adminCreateUserConfig: SimCognitoAdminCreateUserConfig;
   public readonly autoVerifiedAttributes: SimCognitoAutoVerifiedAttributes;
 
+  /** Which attributes keep their value until a new one is verified. */
+  public readonly attributeUpdates: SimCognitoAttributeUpdateSettings;
+
   /**
    * The Lambda triggers the pool runs, by the ARN of the function each names.
    */
@@ -174,6 +184,9 @@ export class SimCognitoUserPoolSettings {
     );
     this.autoVerifiedAttributes = new SimCognitoAutoVerifiedAttributes(
       input.AutoVerifiedAttributes,
+    );
+    this.attributeUpdates = new SimCognitoAttributeUpdateSettings(
+      input.UserAttributeUpdateSettings,
     );
     this.lambdaConfig = new SimCognitoLambdaConfig(
       input.LambdaConfig,

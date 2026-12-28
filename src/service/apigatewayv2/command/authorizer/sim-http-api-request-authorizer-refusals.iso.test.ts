@@ -39,22 +39,21 @@ function requestAuthorizer(
 }
 
 describe("What a Lambda REQUEST authorizer refuses rather than ignores", () => {
-  it("refuses payload format 1.0, and an unstated format", async () => {
+  it("refuses an unknown payload format, and an unstated one", async () => {
     // Given an API
     const simAws = new SimAws();
     const apiId = await createdApiId(simAws);
 
-    // When an authorizer asks for the older payload format, and when it says
-    // nothing, which is the same thing on AWS
-    // Then both are refused by name, since a 1.0 authorizer receives a
-    // different event and answers against a different ARN
+    // When an authorizer asks for a version nothing builds an event in, and
+    // when it states none
+    // Then both are refused, naming the two there are
     await expect(
       simAws
         .apiGatewayV2()
         .createAuthorizer(
-          requestAuthorizer(apiId, { AuthorizerPayloadFormatVersion: "1.0" }),
+          requestAuthorizer(apiId, { AuthorizerPayloadFormatVersion: "3.0" }),
         ),
-    ).rejects.toThrow(/AuthorizerPayloadFormatVersion '1.0' is not simulated/);
+    ).rejects.toThrow(/'3.0' is not a payload format: AWS has '1.0' and '2.0'/);
 
     await expect(
       simAws.apiGatewayV2().createAuthorizer(
@@ -66,7 +65,7 @@ describe("What a Lambda REQUEST authorizer refuses rather than ignores", () => {
           IdentitySource: ["$request.header.cookie"],
         }),
       ),
-    ).rejects.toThrow(/AWS defaults it to '1.0'/);
+    ).rejects.toThrow(/requires AuthorizerPayloadFormatVersion/);
   });
 
   it("refuses a result cache AWS would refuse the length of", async () => {
@@ -201,21 +200,30 @@ describe("What a Lambda REQUEST authorizer refuses rather than ignores", () => {
     ).rejects.toThrow(/which is not a header name/);
   });
 
-  it("requires an identity source, and one it would read", async () => {
+  it("refuses simple responses for payload format 1.0", async () => {
     // Given an API
     const simAws = new SimAws();
     const apiId = await createdApiId(simAws);
 
-    // When an authorizer names none, then one naming neither a header nor a
-    // query string parameter
-    // Then each is refused: an authorizer with no source runs for every
-    // request on AWS, and a `$context` source is read from nowhere here
+    // When a 1.0 authorizer asks to answer yes or no in place of a policy
+    // Then it is refused, since AWS documents that for payload format 2.0
     await expect(
-      simAws
-        .apiGatewayV2()
-        .createAuthorizer(requestAuthorizer(apiId, { IdentitySource: [] })),
-    ).rejects.toThrow(/CreateAuthorizer requires IdentitySource/);
+      simAws.apiGatewayV2().createAuthorizer(
+        requestAuthorizer(apiId, {
+          AuthorizerPayloadFormatVersion: "1.0",
+          EnableSimpleResponses: true,
+        }),
+      ),
+    ).rejects.toThrow(/EnableSimpleResponses is set on an authorizer/);
+  });
 
+  it("refuses an identity source it would not read", async () => {
+    // Given an API
+    const simAws = new SimAws();
+    const apiId = await createdApiId(simAws);
+
+    // When an authorizer names a `$context` member nothing here holds
+    // Then it is refused rather than looked for and never found
     await expect(
       simAws.apiGatewayV2().createAuthorizer(
         requestAuthorizer(apiId, {

@@ -4,6 +4,7 @@ import type { SimS3ReadPrecondition } from "../../../s3/command/object/sim-s3-re
 import type { SimS3RequestOptions } from "../../../s3/command/sim-s3-request-options.js";
 import { SimS3NoSuchKey } from "../../../s3/error/sim-s3.error.js";
 import { SimS3NotModified } from "../../../s3/error/sim-s3-not-modified.error.js";
+import { simS3UnquotedETag } from "../../../s3/object/s3-object-etag.js";
 import { SimS3Object } from "../../../s3/object/s3-object.js";
 import { simS3WriteMetadata } from "../../../s3/object/s3-write-metadata.js";
 import type { SimS3 } from "../../../s3/sim-s3.js";
@@ -62,10 +63,18 @@ export class SimCfS3OriginObjectLoader {
       // Object the Origin serves is rebuilt from them the way one being stored
       // would be. Reading only `Metadata` would drop the content type and the
       // encoding, and the Distribution would serve bytes no client can decode.
+      // The write time and the ETag are the ones the Bucket holds, which a
+      // viewer's conditional headers are compared with.
       return new SimS3Object({
         key: objectKey,
         body: await simS3BodyToBuffer(output.Body as AsyncIterable<Buffer>),
         metadata: simS3WriteMetadata(output),
+        ...(output.LastModified !== undefined && {
+          lastModified: output.LastModified,
+        }),
+        ...(output.ETag !== undefined && {
+          etag: simS3UnquotedETag(output.ETag),
+        }),
       });
     } catch (error) {
       if (error instanceof SimS3NoSuchKey) {

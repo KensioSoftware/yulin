@@ -1,3 +1,4 @@
+import type { SimLambdaEventSourceConcurrency } from "./sim-lambda-event-source-concurrency.js";
 import type { SimLambdaStreamDestinationConfiguration } from "./sim-lambda-stream-destination-config.js";
 import type { SimLambdaDestinationTargets } from "../destination/sim-lambda-destination-targets.js";
 import { SimLambdaNoDestinationTargets } from "../destination/sim-lambda-destination-targets.js";
@@ -70,6 +71,7 @@ interface SimLambdaEventSourceMappingProperties {
     | undefined;
   readonly destinations?: SimLambdaDestinationTargets | undefined;
   readonly filterCriteria?: SimLambdaFilterCriteria | undefined;
+  readonly concurrency?: SimLambdaEventSourceConcurrency | undefined;
   readonly createdAt: Date;
 }
 
@@ -78,7 +80,10 @@ interface SimLambdaEventSourceMappingProperties {
  * CreateEventSourceMapping, GetEventSourceMapping, ListEventSourceMappings and
  * DeleteEventSourceMapping responses all report it.
  */
-export interface SimLambdaEventSourceMappingConfiguration extends Partial<SimLambdaStreamRetryLimitsConfiguration> {
+export interface SimLambdaEventSourceMappingConfiguration
+  extends
+    Partial<SimLambdaStreamRetryLimitsConfiguration>,
+    SimLambdaEventSourceConcurrency {
   readonly DestinationConfig?:
     | SimLambdaStreamDestinationConfiguration
     | undefined;
@@ -152,6 +157,9 @@ export class SimLambdaEventSourceMapping {
    */
   public filterCriteria: SimLambdaFilterCriteria | undefined;
 
+  /** How many batches may be in flight at once, for a Get to report. */
+  public concurrency: SimLambdaEventSourceConcurrency;
+
   /**
    * When this mapping stops delivering a batch its function keeps failing, for
    * a source that leaves the counting to the mapping.
@@ -186,6 +194,7 @@ export class SimLambdaEventSourceMapping {
     this.functionResponseTypes = [...(properties.functionResponseTypes ?? [])];
     this.streamRetryLimits = properties.streamRetryLimits;
     this.filterCriteria = properties.filterCriteria;
+    this.concurrency = properties.concurrency ?? {};
     this.enabled = properties.enabled ?? true;
     this.lastModified = properties.createdAt;
   }
@@ -202,9 +211,7 @@ export class SimLambdaEventSourceMapping {
     return `arn:aws:lambda:${regionName}:${accountId}:event-source-mapping:${this.uuid}`;
   }
 
-  /**
-   * The state this mapping is in.
-   */
+  /** The state this mapping is in. */
   get state(): SimLambdaEventSourceMappingState {
     return this.#state;
   }
@@ -250,6 +257,7 @@ export class SimLambdaEventSourceMapping {
       ...(update.functionResponseTypes ?? this.functionResponseTypes),
     ];
     this.destinationConfig = update.destinationConfig ?? this.destinationConfig;
+    this.concurrency = update.concurrency ?? this.concurrency;
     this.streamRetryLimits?.apply(update.retryLimits ?? {});
 
     const target = update.target ?? this;
@@ -274,16 +282,14 @@ export class SimLambdaEventSourceMapping {
       BatchSize: this.batchSize,
       StartingPosition: this.start?.position,
       StartingPositionTimestamp: this.start?.timestamp,
-      // Partial batches are delivered as soon as anything is available, so the
-      // batching window is always zero. Anything else is refused at creation.
       MaximumBatchingWindowInSeconds: this.batchingWindowSeconds,
       // Real Lambda reports both failed-batch limits for a stream mapping and
       // neither for a queue one, so a mapping with no limits to keep leaves
       // them out rather than reporting a limit it does not have.
       ...this.streamRetryLimits?.configuration(),
+      ...structuredClone(this.concurrency),
       FunctionResponseTypes: this.functionResponseTypes,
-      // A mapping created without filters reports none, as real Lambda does,
-      // rather than reporting an empty list of them.
+      // A mapping without filters reports none, as real Lambda does.
       FilterCriteria: this.filterCriteria?.configuration(),
       State: this.#state,
       StateTransitionReason: "USER_INITIATED",

@@ -1,9 +1,10 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import { SimCognitoPasswordCheck } from "../../user-pool/sim-cognito-password-check.js";
-import { SimCognitoSignInValueCheck } from "./sim-cognito-sign-in-value-check.js";
-import { SimCognitoUnsimulatedUserOptions } from "./sim-cognito-unsimulated-user-options.js";
+import type { SimCognitoAttributeUpdate } from "./sim-cognito-attribute-update.js";
 import type { SimCognitoRequestResolver } from "../sim-cognito-request-resolver.js";
 import type {
+  SimAdminDeleteUserAttributesCommand,
+  SimAdminDeleteUserAttributesCommandOutput,
   SimAdminDisableUserCommand,
   SimAdminDisableUserCommandOutput,
   SimAdminEnableUserCommand,
@@ -16,6 +17,7 @@ import type {
 
 interface SimCognitoUserUpdateCommandsProperties {
   readonly resolver: SimCognitoRequestResolver;
+  readonly attributeUpdate: SimCognitoAttributeUpdate;
 }
 
 interface SimCognitoCommandOptions {
@@ -31,10 +33,11 @@ interface SimCognitoCommandOptions {
  */
 export class SimCognitoUserUpdateCommands {
   private readonly resolver: SimCognitoRequestResolver;
-  private readonly unsimulatedOptions = new SimCognitoUnsimulatedUserOptions();
+  private readonly attributeUpdate: SimCognitoAttributeUpdate;
 
   constructor(properties: SimCognitoUserUpdateCommandsProperties) {
     this.resolver = properties.resolver;
+    this.attributeUpdate = properties.attributeUpdate;
   }
 
   /**
@@ -69,12 +72,14 @@ export class SimCognitoUserUpdateCommands {
    * Change a user's attributes.
    *
    * The request names only the attributes it changes. The rest keep their
-   * values, as they do on real Cognito.
+   * values, as they do on real Cognito. A pool that verifies the email address
+   * or phone number sends a code to a new one, unless the request declares it
+   * verified.
    */
-  updateAttributes(
+  async updateAttributes(
     command: SimAdminUpdateUserAttributesCommand,
     options?: SimCognitoCommandOptions,
-  ): SimAdminUpdateUserAttributesCommandOutput {
+  ): Promise<SimAdminUpdateUserAttributesCommandOutput> {
     const { input } = command;
     const { pool, user } = this.resolver.poolUser(
       "cognito-idp:AdminUpdateUserAttributes",
@@ -82,13 +87,26 @@ export class SimCognitoUserUpdateCommands {
       options,
     );
 
-    this.unsimulatedOptions.refuseInUpdate(input);
-    new SimCognitoSignInValueCheck(pool).requireFreeFor(
-      user,
-      input.UserAttributes,
+    await this.attributeUpdate.apply(
+      { pool, user, clientMetadata: input.ClientMetadata },
+      input.UserAttributes ?? [],
     );
 
-    user.updateAttributes(input.UserAttributes);
+    return { $metadata: {} };
+  }
+
+  /**
+   * Delete some of a user's attributes.
+   */
+  deleteAttributes(
+    command: SimAdminDeleteUserAttributesCommand,
+    options?: SimCognitoCommandOptions,
+  ): SimAdminDeleteUserAttributesCommandOutput {
+    const { input } = command;
+
+    this.resolver
+      .user("cognito-idp:AdminDeleteUserAttributes", input, options)
+      .deleteAttributes(input.UserAttributeNames ?? []);
 
     return { $metadata: {} };
   }

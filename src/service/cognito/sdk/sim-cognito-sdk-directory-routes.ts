@@ -36,6 +36,7 @@ import type {
 } from "../command/user/user-mfa.command.js";
 import type {
   SimAdminCreateUserCommand,
+  SimAdminDeleteUserAttributesCommand,
   SimAdminDeleteUserCommand,
   SimAdminDisableUserCommand,
   SimAdminEnableUserCommand,
@@ -175,6 +176,14 @@ export function simCognitoSdkDirectoryRoutes(
       async (command, context): Promise<unknown> =>
         await simCognito.adminUpdateUserAttributes(
           command as SimAdminUpdateUserAttributesCommand,
+          simSdkCallerOptions(context),
+        ),
+    ],
+    [
+      "AdminDeleteUserAttributesCommand",
+      async (command, context): Promise<unknown> =>
+        await simCognito.adminDeleteUserAttributes(
+          command as SimAdminDeleteUserAttributesCommand,
           simSdkCallerOptions(context),
         ),
     ],

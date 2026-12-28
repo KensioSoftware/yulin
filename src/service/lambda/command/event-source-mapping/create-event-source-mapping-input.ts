@@ -2,6 +2,10 @@ import {
   simLambdaStreamDestinationConfig,
   type SimLambdaStreamDestinationConfiguration,
 } from "../../event-source/sim-lambda-stream-destination-config.js";
+import {
+  simLambdaEventSourceConcurrency,
+  type SimLambdaEventSourceConcurrency,
+} from "../../event-source/sim-lambda-event-source-concurrency.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import {
   type SimLambdaEventSourceArn,
@@ -38,6 +42,7 @@ interface SimLambdaEventSourceMappingInputProperties {
     | undefined;
   readonly streamRetryLimits: SimLambdaStreamRetryLimits | undefined;
   readonly filterCriteria: SimLambdaFilterCriteria | undefined;
+  readonly concurrency: SimLambdaEventSourceConcurrency;
 }
 
 /**
@@ -83,6 +88,8 @@ export class SimLambdaEventSourceMappingInput {
    */
   public readonly filterCriteria: SimLambdaFilterCriteria | undefined;
 
+  public readonly concurrency: SimLambdaEventSourceConcurrency;
+
   private constructor(properties: SimLambdaEventSourceMappingInputProperties) {
     this.eventSourceArn = properties.eventSourceArn;
     this.functionName = properties.functionName;
@@ -95,6 +102,7 @@ export class SimLambdaEventSourceMappingInput {
     this.destinationConfig = properties.destinationConfig;
     this.streamRetryLimits = properties.streamRetryLimits;
     this.filterCriteria = properties.filterCriteria;
+    this.concurrency = properties.concurrency;
   }
 
   /**
@@ -136,6 +144,7 @@ export class SimLambdaEventSourceMappingInput {
         input.FilterCriteria,
         eventSourceArn.kind,
       ),
+      concurrency: simLambdaEventSourceConcurrency(input, eventSourceArn.kind),
       streamRetryLimits: eventSourceArn.retryLimitRules.limitsIn({
         maximumRetryAttempts: input.MaximumRetryAttempts,
         maximumRecordAgeInSeconds: input.MaximumRecordAgeInSeconds,

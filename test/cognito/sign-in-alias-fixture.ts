@@ -10,6 +10,7 @@
  */
 
 import type {
+  CreateUserPoolCommandInput,
   ExplicitAuthFlowsType,
   UsernameAttributeType,
 } from "@aws-sdk/client-cognito-identity-provider";
@@ -54,6 +55,9 @@ export interface SimCognitoAliasPoolOptions {
 
   /** The flows the app client allows, the password and refresh ones by default. */
   readonly authFlows?: ExplicitAuthFlowsType[];
+
+  /** Anything else the pool is created with. */
+  readonly pool?: Partial<CreateUserPoolCommandInput>;
 }
 
 /**
@@ -67,6 +71,7 @@ export async function simCognitoAliasPool(
     new CreateUserPoolCommand({
       PoolName: "myapp-users",
       UsernameAttributes: [...(options.usernameAttributes ?? ["email"])],
+      ...options.pool,
     }),
   );
 
