@@ -1,4 +1,9 @@
+import type { SimLogsStoredEvent } from "../event/sim-logs-event.js";
 import { SimLogsFilterPattern } from "../event/sim-logs-filter-pattern.js";
+import {
+  simLogsSubscribedEvents,
+  type SimLogsSubscribedEvent,
+} from "./sim-logs-subscribed-event.js";
 
 interface SimLogsSubscriptionFilterProperties {
   readonly filterName: string;
@@ -41,9 +46,18 @@ export class SimLogsSubscriptionFilter {
   }
 
   /**
-   * Whether this filter wants an event's message.
+   * Whether this filter's pattern carries a regular expression.
    */
-  wants(message: string): boolean {
-    return this.#pattern.matches(message);
+  get hasRegex(): boolean {
+    return this.#pattern.hasRegex;
+  }
+
+  /**
+   * The events this filter wants, out of the ones written.
+   */
+  wanted(
+    events: readonly SimLogsStoredEvent[],
+  ): readonly SimLogsSubscribedEvent[] {
+    return simLogsSubscribedEvents(this.#pattern, events);
   }
 }
