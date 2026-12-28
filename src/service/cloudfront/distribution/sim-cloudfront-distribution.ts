@@ -217,6 +217,13 @@ export class SimCloudFrontDistribution {
   }
 
   /**
+   * The domain name CloudFront gives this Distribution.
+   */
+  get domainName(): string {
+    return `${this.distributionId.toLowerCase()}.cloudfront.net`;
+  }
+
+  /**
    * Get the alternate domain names for this sim Distribution.
    */
   getAlternateDomainNames(): ReadonlySet<string> {

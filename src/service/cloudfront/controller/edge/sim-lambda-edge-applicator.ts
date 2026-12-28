@@ -1,3 +1,4 @@
+import { simAwsProxiedSourceIp } from "../../../../serve/http/sim-aws-proxied-connection.js";
 import type { LambdaAtEdge } from "../../typings/lambda-at-edge.namespace.js";
 import type { SimCloudFrontBehavior } from "../../behaviour/sim-cloud-front-behavior.js";
 import type { SimCloudFrontDistribution } from "../../distribution/sim-cloudfront-distribution.js";
@@ -44,6 +45,7 @@ export class SimLambdaEdgeApplicator {
     request: Request,
     distribution: SimCloudFrontDistribution,
     behaviour: SimCloudFrontBehavior,
+    viewerIp = simAwsProxiedSourceIp,
   ): Promise<Request | Response> {
     const association = behaviour.lambdaFunctionAssociations?.viewerRequest;
     const edgeFunctions = this.edgeFunctions;
@@ -57,6 +59,7 @@ export class SimLambdaEdgeApplicator {
         request,
         association.includeBody,
         simCfEdgeDistributionConfig(distribution),
+        viewerIp,
       );
 
       return this.eventAdapter.fromRequestResult(
@@ -77,6 +80,7 @@ export class SimLambdaEdgeApplicator {
     response: Response,
     distribution: SimCloudFrontDistribution,
     behaviour: SimCloudFrontBehavior,
+    viewerIp = simAwsProxiedSourceIp,
   ): Promise<Response> {
     const association = behaviour.lambdaFunctionAssociations?.viewerResponse;
     const edgeFunctions = this.edgeFunctions;
@@ -90,6 +94,7 @@ export class SimLambdaEdgeApplicator {
         request,
         response,
         simCfEdgeDistributionConfig(distribution),
+        viewerIp,
       );
 
       return this.eventAdapter.fromResponseResult(

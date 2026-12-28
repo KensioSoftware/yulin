@@ -83,13 +83,13 @@ describe("sim CloudFront local server", () => {
             Quantity: 2,
             Items: [
               {
-                PathPattern: "/assets/*",
-                TargetOriginId: "origin-a",
+                PathPattern: "/assets/foo/*",
+                TargetOriginId: "origin-b",
                 ViewerProtocolPolicy: "allow-all",
               },
               {
-                PathPattern: "/assets/foo/*",
-                TargetOriginId: "origin-b",
+                PathPattern: "/assets/*",
+                TargetOriginId: "origin-a",
                 ViewerProtocolPolicy: "allow-all",
               },
             ],

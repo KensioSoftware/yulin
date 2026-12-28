@@ -13,6 +13,7 @@ import { SimCfOriginStage } from "../origin/sim-cf-origin-stage.js";
 import { SimCfContentStage } from "../content/sim-cf-content-stage.js";
 import { SimCfCustomErrorResponder } from "../error/sim-cf-custom-error-responder.js";
 import { SimCfResponseHeadersApplicator } from "../response-headers/sim-cf-response-headers-applicator.js";
+import { SimCfAdmissionStage } from "../refusal/sim-cf-admission-stage.js";
 import { SimCfWebAclGuard } from "../web-acl/sim-cf-web-acl-guard.js";
 import { makeSimCfWebAclResolver } from "../../web-acl/sim-cf-web-acl-resolver.factory.js";
 
@@ -32,8 +33,7 @@ export interface SimCloudFrontServiceControllerProperties {
 
 export interface SimCloudFrontControllerDependencies {
   readonly distroRouter: SimCloudFrontDistroRouter;
-  readonly webAclGuard: SimCfWebAclGuard;
-  readonly behaviourResolver: SimCloudFrontBehaviorResolver;
+  readonly admissionStage: SimCfAdmissionStage;
   readonly cffApplicator: SimCffApplicator;
   readonly edgeApplicator: SimLambdaEdgeApplicator;
   readonly contentStage: SimCfContentStage;
@@ -77,13 +77,15 @@ export class SimCloudFrontControllerDependenciesFactory {
           simAws,
           cloudFrontRegistry,
         }),
-      webAclGuard:
+      admissionStage: new SimCfAdmissionStage(
         properties.webAclGuard ??
-        new SimCfWebAclGuard(
-          makeSimCfWebAclResolver(simAws),
-          customErrorResponder,
-        ),
-      behaviourResolver,
+          new SimCfWebAclGuard(
+            makeSimCfWebAclResolver(simAws),
+            customErrorResponder,
+          ),
+        behaviourResolver,
+        customErrorResponder,
+      ),
       cffApplicator: properties.cffApplicator ?? new SimCffApplicator(),
       edgeApplicator:
         properties.edgeApplicator ??

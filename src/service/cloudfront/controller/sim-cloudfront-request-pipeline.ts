@@ -1,13 +1,19 @@
 import type { SimCloudFrontControllerDependencies } from "./dependency/sim-cf-controller-dependency.js";
 import { simCfCacheStatusResponse } from "../cache/sim-cf-cache-status.js";
 import { simCfRequestEdge } from "../cache/sim-cf-edge.js";
-import { simCfDefaultRootObjectRequest } from "./root-object/sim-cf-default-root-object-request.js";
+import type { SimCfReceivedRequest } from "./sim-cf-received-request.js";
+import { simCfDescribedRequest } from "./edge-headers/sim-cf-described-request.js";
+import { simCfForwardedRequest } from "./edge-headers/sim-cf-forwarded-request.js";
+import { makeSimCfRequestId } from "./edge-headers/sim-cf-request-id.js";
+import { simCfServedResponse } from "./edge-headers/sim-cf-served-response.js";
+import { simCfDisabledResponse } from "./refusal/sim-cf-request-refusal.js";
 
 /**
  * Runs a single simulated CloudFront request through its lifecycle:
  * read the edge it arrived at, route to a Distribution, put the request
  * through the Distribution's web ACL, apply the default root object, resolve
- * the matching Behavior, run viewer-request hooks, answer from that edge's
+ * the matching Behavior, refuse a method it does not allow, run viewer-request
+ * hooks, write the headers CloudFront adds, answer from that edge's
  * cache or from the Origin, say which of the two answered in `X-Cache`, apply
  * the Behavior's response headers policy, then run viewer-response hooks where
  * the Origin did not answer with an error.
@@ -28,14 +34,12 @@ export class SimCloudFrontRequestPipeline {
   /**
    * Process one incoming request and produce the response the caller sees.
    */
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, viewerIp: string): Promise<Response> {
     // The edge is read first and its header taken off the request. A web ACL
     // rule, an edge function and the Origin therefore never see an instruction
     // that was addressed to the simulator.
     const edge = simCfRequestEdge(request);
-    let requestReference = edge.request;
-
-    const route = this.stages.distroRouter.routeForRequest(requestReference);
+    const route = this.stages.distroRouter.routeForRequest(edge.request);
 
     if (route === undefined) {
       return new Response("Suitable sim CloudFront Distribution not found", {
@@ -43,27 +47,53 @@ export class SimCloudFrontRequestPipeline {
       });
     }
 
-    const { cloudFront, distribution: distro } = route;
+    const viewer = { ip: viewerIp, requestId: makeSimCfRequestId() };
+    const response = route.distribution.enabled
+      ? await this.serve({ ...route, ...edge, viewer })
+      : simCfDisabledResponse();
 
-    // Put the request through the Distribution's web ACL, if it has one.
-    // CloudFront asks WAF before any content handling, so a blocked request is
-    // answered at the edge without a Behavior, a CloudFront Function or the
-    // Origin ever seeing it. Its 403 still goes through the Distribution's
-    // custom error responses, unless the block action named its own response.
-    const webAclResult = await this.stages.webAclGuard.apply(
-      requestReference,
-      distro,
-    );
-    if (webAclResult instanceof Response) {
-      return webAclResult;
+    return simCfServedResponse(response, route.distribution, viewer);
+  }
+
+  /**
+   * Take a request through the stages of the Distribution it was routed to.
+   */
+  private async serve(received: SimCfReceivedRequest): Promise<Response> {
+    const { cloudFront, distribution: distro, edgeId, viewer } = received;
+
+    // Put the request through the web ACL and the Behavior's allowed methods.
+    // A request either one refuses is answered at the edge, before an edge
+    // function or the Origin sees it.
+    const admitted = await this.stages.admissionStage.admit(received);
+    if (admitted instanceof Response) {
+      return admitted;
     }
-    requestReference = webAclResult;
 
-    requestReference = simCfDefaultRootObjectRequest(requestReference, distro);
+    const { behaviour } = admitted;
+    let requestReference = admitted.request;
 
-    const behaviour = this.stages.behaviourResolver.resolve(
+    // Handle viewer-request Lambda@Edge, if any. A handler answers with the
+    // request to send to the Origin or with a response of its own, the same
+    // two outcomes a CloudFront Function has.
+    const edgeResult = await this.stages.edgeApplicator.applyViewerRequest(
       requestReference,
       distro,
+      behaviour,
+      viewer.ip,
+    );
+    if (edgeResult instanceof Response) {
+      return edgeResult;
+    }
+    requestReference = edgeResult;
+
+    // Write the CloudFront headers the Behavior's policies name. A CloudFront
+    // Function reads them at the viewer-request event. Lambda@Edge reads them
+    // at the origin events only.
+    requestReference = simCfDescribedRequest(
+      requestReference,
+      behaviour,
+      cloudFront.behaviorPolicies,
+      viewer,
     );
 
     // Handle viewer-request CFF, if any.
@@ -73,35 +103,23 @@ export class SimCloudFrontRequestPipeline {
       cloudFront,
       requestReference,
       behaviour,
+      viewer.ip,
     );
     if (cffResult instanceof Response) {
       return cffResult;
     }
     requestReference = cffResult;
 
-    // Handle viewer-request Lambda@Edge, if any. A handler answers with the
-    // request to send to the Origin or with a response of its own, the same
-    // two outcomes a CloudFront Function has.
-    const edgeResult = await this.stages.edgeApplicator.applyViewerRequest(
-      requestReference,
-      distro,
-      behaviour,
-    );
-    if (edgeResult instanceof Response) {
-      return edgeResult;
-    }
-    requestReference = edgeResult;
-
     // Answer from this edge's cache where it holds the key, and from the Origin
     // where it does not. A miss runs the origin-request and origin-response
     // Lambda@Edge functions either side of the fetch, has an Origin error
     // replaced with the Distribution's custom error page, and is stored.
     const content = await this.stages.contentStage.serve({
-      request: requestReference,
+      request: simCfForwardedRequest(requestReference, distro, viewer),
       cloudFront,
       distribution: distro,
       behaviour,
-      edgeId: edge.edgeId,
+      edgeId,
     });
 
     // Say whether the cache or the Origin answered, as CloudFront says it. A
@@ -139,6 +157,7 @@ export class SimCloudFrontRequestPipeline {
       requestReference,
       response,
       behaviour,
+      viewer.ip,
     );
 
     // Handle viewer-response Lambda@Edge, if any.
@@ -147,6 +166,7 @@ export class SimCloudFrontRequestPipeline {
       cffResponse,
       distro,
       behaviour,
+      viewer.ip,
     );
   }
 }

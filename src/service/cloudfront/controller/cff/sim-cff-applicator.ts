@@ -13,6 +13,7 @@ export class SimCffApplicator {
     cloudFront: SimCloudFront,
     request: Request,
     behaviour: SimCloudFrontBehavior,
+    viewerIp?: string,
   ): Promise<Request | Response> {
     const viewerRequestCffArn = behaviour.functionAssociations?.viewerRequest;
     if (viewerRequestCffArn === undefined) {
@@ -26,7 +27,7 @@ export class SimCffApplicator {
       `CloudFront Function ${viewerRequestCffArn} for viewer-request`,
     );
 
-    return await viewerRequestCff.handleViewerRequest(request);
+    return await viewerRequestCff.handleViewerRequest(request, viewerIp);
   }
 
   /**
@@ -37,6 +38,7 @@ export class SimCffApplicator {
     request: Request,
     response: Response,
     behaviour: SimCloudFrontBehavior,
+    viewerIp?: string,
   ): Promise<Response> {
     const viewerResponseCffArn = behaviour.functionAssociations?.viewerResponse;
     if (viewerResponseCffArn === undefined) {
@@ -50,6 +52,10 @@ export class SimCffApplicator {
       `CloudFront Function ${viewerResponseCffArn} for viewer-response`,
     );
 
-    return await viewerResponseCff.handleViewerResponse(request, response);
+    return await viewerResponseCff.handleViewerResponse(
+      request,
+      response,
+      viewerIp,
+    );
   }
 }

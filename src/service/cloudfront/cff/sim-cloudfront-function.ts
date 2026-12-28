@@ -114,8 +114,11 @@ export class SimCloudFrontFunction {
    * reads nothing is synchronous and still works: awaiting a plain value is
    * what makes both shapes the same here.
    */
-  async handleViewerRequest(request: Request): Promise<Request | Response> {
-    const cffEvent = this.eventAdapter.toViewerRequestEvent(request);
+  async handleViewerRequest(
+    request: Request,
+    viewerIp?: string,
+  ): Promise<Request | Response> {
+    const cffEvent = this.eventAdapter.toViewerRequestEvent(request, viewerIp);
 
     const handlerFunction =
       this.handlerFunction as CloudFrontFunction.ViewerRequestHandler;
@@ -132,8 +135,13 @@ export class SimCloudFrontFunction {
   async handleViewerResponse(
     request: Request,
     response: Response,
+    viewerIp?: string,
   ): Promise<Response> {
-    const cffEvent = this.eventAdapter.toViewerResponseEvent(request, response);
+    const cffEvent = this.eventAdapter.toViewerResponseEvent(
+      request,
+      response,
+      viewerIp,
+    );
 
     const handlerFunction =
       this.handlerFunction as CloudFrontFunction.ViewerResponseHandler;

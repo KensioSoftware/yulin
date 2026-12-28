@@ -54,6 +54,7 @@ function siteTemplate(
             DefaultCacheBehavior: {
               TargetOriginId: "SiteOrigin",
               ViewerProtocolPolicy: "redirect-to-https",
+              AllowedMethods: ["GET", "HEAD", "OPTIONS"],
               ResponseHeadersPolicyId: { Ref: "CacheHeaders" },
             },
             ...distributionConfig,

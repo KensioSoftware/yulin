@@ -42,6 +42,7 @@ export class SimCfWebAclGuard {
   async apply(
     request: Request,
     distribution: SimCloudFrontDistribution,
+    viewerIp?: string,
   ): Promise<Request | Response> {
     const webAclArn = distribution.webAclArn;
 
@@ -65,6 +66,7 @@ export class SimCfWebAclGuard {
       webAclArn,
       request,
       body: await requestBody(request),
+      sourceIp: viewerIp,
       resourceType: "CLOUDFRONT",
     });
 

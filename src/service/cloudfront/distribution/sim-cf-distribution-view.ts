@@ -29,7 +29,7 @@ export function simCloudFrontDistributionView(
     Status: distribution.status,
     LastModifiedTime: distribution.lastModifiedTime,
     InProgressInvalidationBatches: distribution.invalidations.inProgressCount,
-    DomainName: `${distribution.distributionId.toLowerCase()}.cloudfront.net`,
+    DomainName: distribution.domainName,
     DistributionConfig: distribution.distributionConfig,
   };
 }

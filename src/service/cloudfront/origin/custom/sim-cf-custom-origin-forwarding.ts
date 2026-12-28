@@ -11,13 +11,17 @@ const cloudFrontUserAgent = "Amazon CloudFront";
 /**
  * The headers CloudFront sends whatever the policies name.
  *
- * These describe the body travelling with the request rather than the viewer
- * making it, and an Origin that lost them would read the wrong bytes.
+ * The first three describe the body travelling with the request, and an Origin
+ * that lost them would read the wrong bytes. The others are the ones CloudFront
+ * writes on every request itself.
  */
-const bodyHeaders = new Set([
+const alwaysForwardedHeaders = new Set([
   "content-length",
   "content-type",
   "transfer-encoding",
+  "via",
+  "x-amz-cf-id",
+  "x-forwarded-for",
 ]);
 
 /**
@@ -56,7 +60,7 @@ export function simCfForwardedOriginHeaders(
   const headers = new Headers();
 
   for (const [name, value] of viewerHeaders) {
-    if (bodyHeaders.has(name) || forwarded.forwardsHeader(name)) {
+    if (alwaysForwardedHeaders.has(name) || forwarded.forwardsHeader(name)) {
       headers.set(name, value);
     }
   }
