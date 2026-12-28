@@ -101,6 +101,7 @@ export class SimCloudFrontCustomOrigin implements SimCloudFrontOrigin {
       viewerProtocolPolicy: request.behavior.viewerProtocolPolicy,
       forwarded: simCfBehaviorForwardedToOrigin(
         request.behavior,
+        request.req.method,
         this.policies,
       ),
       customHeaders: this.customHeaders,

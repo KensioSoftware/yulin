@@ -9,7 +9,10 @@ import {
   type SimAwsAccountId,
 } from "../../aws/sim-aws-account.js";
 import type { SimCloudFrontDistributionConfig } from "../command/create-distribution/create-distribution.command.js";
-import { type SimClock, SimRealClock } from "../../../util/clock/sim-clock.js";
+import {
+  type BackgroundScheduler,
+  BackgroundTasks,
+} from "../../../util/background/background.js";
 import { SimCloudFrontDistributionNotDisabled } from "../error/sim-cloudfront.error.js";
 import { SimCfDistributionCache } from "../cache/sim-cf-distribution-cache.js";
 import { SimCfInvalidations } from "../invalidation/sim-cf-invalidations.js";
@@ -27,11 +30,11 @@ interface SimCloudFrontDistributionProperties {
   readonly accountId?: SimAwsAccountId;
   readonly distributionConfig?: SimCloudFrontDistributionConfig;
   /**
-   * Clock stamping this Distribution's last modified time and expiring what its
-   * cache holds. A Distribution built standalone, outside a SimAws instance,
-   * falls back to the real clock.
+   * The clock stamping this Distribution's last modified time and expiring what
+   * its cache holds, and the scheduler refreshing a stale entry. A Distribution
+   * built standalone, outside a SimAws instance, has one on the real clock.
    */
-  readonly clock?: SimClock;
+  readonly background?: BackgroundScheduler;
 }
 
 /**
@@ -45,9 +48,10 @@ export class SimCloudFrontDistribution {
   public readonly lastModifiedTime: Date;
 
   /**
-   * The clock this Distribution reads, which its cache expires on.
+   * The clock this Distribution reads, which its cache expires on, and the
+   * scheduler it refreshes a stale entry with.
    */
-  public readonly clock: SimClock;
+  public readonly background: BackgroundScheduler;
 
   /**
    * What this Distribution has cached, keyed by cache key.
@@ -83,12 +87,12 @@ export class SimCloudFrontDistribution {
       status = "Deployed",
       accountId = makeSimAwsAccountId(),
       distributionConfig,
-      clock = new SimRealClock(),
+      background = new BackgroundTasks(),
     } = properties;
 
-    this.clock = clock;
-    this.cache = new SimCfDistributionCache(clock);
-    this.lastModifiedTime = clock.now();
+    this.background = background;
+    this.cache = new SimCfDistributionCache(background);
+    this.lastModifiedTime = background.now();
     this.distributionId = distributionId;
     this.#status = status;
     this.accountId = accountId;
