@@ -4,12 +4,15 @@ import { SimCognitoAuthorizeRoute } from "./sim-cognito-authorize-route.js";
 import type { SimCognitoDomainRequest } from "./sim-cognito-domain-request.js";
 import { SimCognitoOAuthResponse } from "./sim-cognito-oauth-response.js";
 import { SimCognitoSessionCookie } from "./sim-cognito-session-cookie.js";
+import { SimCognitoSessionRoutes } from "./sim-cognito-session-routes.js";
 import { SimCognitoTokenRequest } from "./sim-cognito-token-request.js";
 
 /**
  * The remaining paths a hosted domain serves.
  */
 const tokenPath = "/oauth2/token";
+const revokePath = "/oauth2/revoke";
+const userInfoPath = "/oauth2/userInfo";
 const logoutPath = "/logout";
 
 /**
@@ -23,8 +26,8 @@ export type { SimCognitoDomainRequest } from "./sim-cognito-domain-request.js";
 /**
  * The endpoints and pages a pool's hosted domain serves.
  *
- * The token and logout endpoints take one HTTP method each, as real Cognito's
- * do. The authorize endpoint takes the post of the sign-in form it serves as
+ * The token, revoke, userInfo and logout endpoints take one HTTP method each,
+ * as real Cognito's do. The authorize endpoint takes the post of the sign-in form it serves as
  * well as the get an application sends the browser on, and so do the two pages
  * reached from that form.
  */
@@ -33,6 +36,7 @@ export class SimCognitoDomainEndpoints {
   private readonly tokenRequest = new SimCognitoTokenRequest();
   private readonly pages = new SimCognitoManagedLogin();
   private readonly sessionCookie = new SimCognitoSessionCookie();
+  private readonly sessionRoutes = new SimCognitoSessionRoutes();
   private readonly authorizeRoute = new SimCognitoAuthorizeRoute();
 
   /**
@@ -47,6 +51,18 @@ export class SimCognitoDomainEndpoints {
 
     if (pathname === tokenPath) {
       return await this.token(request);
+    }
+
+    if (pathname === revokePath) {
+      return await this.answered(request, "POST", async () =>
+        this.sessionRoutes.revoke(request),
+      );
+    }
+
+    if (pathname === userInfoPath) {
+      return await this.answered(request, "GET", async () =>
+        this.sessionRoutes.userInfo(request),
+      );
     }
 
     if (pathname === logoutPath) {

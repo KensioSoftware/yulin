@@ -26,6 +26,7 @@ export interface SimCognitoUserPoolClientSettingsProperties
   extends SimCognitoTokenValidityInput, SimCognitoOAuthSettingsType {
   readonly ClientName?: string | undefined;
   readonly AuthSessionValidity?: number | undefined;
+  readonly EnableTokenRevocation?: boolean | undefined;
   readonly ExplicitAuthFlows?: readonly string[] | undefined;
   readonly PreventUserExistenceErrors?: string | undefined;
   readonly RefreshTokenRotation?:
@@ -60,6 +61,12 @@ export class SimCognitoUserPoolClientSettings {
   public readonly refreshTokenRotation: SimCognitoRefreshTokenRotation;
 
   /**
+   * Whether a session made through this client can be revoked, which is on
+   * unless a request turns it off.
+   */
+  public readonly revokesTokens: boolean;
+
+  /**
    * What this client may do at the pool's hosted domain.
    */
   public readonly oauth: SimCognitoOAuthSettings;
@@ -82,6 +89,7 @@ export class SimCognitoUserPoolClientSettings {
     this.refreshTokenRotation = new SimCognitoRefreshTokenRotation(
       properties.RefreshTokenRotation,
     );
+    this.revokesTokens = properties.EnableTokenRevocation ?? true;
     this.oauth = new SimCognitoOAuthSettings(properties);
   }
 }

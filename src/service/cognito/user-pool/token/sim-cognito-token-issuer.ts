@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { SimCognitoIssuedToken } from "../auth/sim-cognito-issued-token.js";
 import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
@@ -9,15 +9,11 @@ import type { SimCognitoUser } from "../user/sim-cognito-user.js";
 import { SimCognitoAccessToken } from "./sim-cognito-access-token.js";
 import type { SimCognitoClaimsOverride } from "./sim-cognito-claims-override.js";
 import { SimCognitoIdToken } from "./sim-cognito-id-token.js";
-
-/**
- * How many bytes a refresh token carries.
- *
- * A real refresh token is an opaque string rather than a JWT, so this is one
- * too. What it means is held on the pool that issued it, which is where
- * `REFRESH_TOKEN_AUTH` looks it up.
- */
-const refreshTokenBytes = 48;
+import {
+  mintSimCognitoRefreshToken,
+  newSimCognitoTokenOrigin,
+  type SimCognitoTokenOrigin,
+} from "./sim-cognito-token-origin.js";
 
 /**
  * The tokens one authentication produced.
@@ -103,13 +99,6 @@ export class SimCognitoTokenIssuer {
   }
 
   /**
-   * Mint an opaque refresh token, as real Cognito's is opaque.
-   */
-  private static mintRefreshToken(): string {
-    return randomBytes(refreshTokenBytes).toString("base64url");
-  }
-
-  /**
    * Sign an id token and an access token for a user, and mint a refresh
    * token to go with them.
    *
@@ -126,15 +115,16 @@ export class SimCognitoTokenIssuer {
   ): Promise<SimCognitoIssuedTokens> {
     const { pool, client, user } = properties;
     const issuedAt = this.clock.now();
-    const signed = await this.signTokens(properties, issuedAt);
-    const refreshToken = SimCognitoTokenIssuer.mintRefreshToken();
+    const origin = newSimCognitoTokenOrigin(client, issuedAt);
+    const signed = await this.signTokens(properties, origin);
+    const refreshToken = mintSimCognitoRefreshToken();
 
     pool.auth.addRefreshToken(
       new SimCognitoIssuedToken({
         value: refreshToken,
         username: user.username,
         clientId: client.id,
-        issuedAt,
+        ...origin,
         expiresAt: SimCognitoTokenIssuer.expiryOf(
           issuedAt,
           client.tokenValidity.refreshToken.seconds,
@@ -157,9 +147,12 @@ export class SimCognitoTokenIssuer {
    * that expires.
    */
   async reissue(
-    properties: SimCognitoIssueTokensProperties,
+    properties: SimCognitoRefreshTokensProperties,
   ): Promise<SimCognitoIssuedTokens> {
-    return await this.signTokens(properties, this.clock.now());
+    return await this.signTokens(properties, {
+      issuedAt: this.clock.now(),
+      originId: properties.spent.originId,
+    });
   }
 
   /**
@@ -196,9 +189,10 @@ export class SimCognitoTokenIssuer {
     gracePeriodSeconds: number,
   ): Promise<SimCognitoIssuedTokens> {
     const { pool, spent } = properties;
+    const { originId } = spent;
     const issuedAt = this.clock.now();
-    const signed = await this.signTokens(properties, issuedAt);
-    const refreshToken = SimCognitoTokenIssuer.mintRefreshToken();
+    const signed = await this.signTokens(properties, { issuedAt, originId });
+    const refreshToken = mintSimCognitoRefreshToken();
 
     pool.auth.addRefreshToken(spent.replacedBy(refreshToken, issuedAt));
     pool.auth.revokeRefreshTokenAt(
@@ -211,9 +205,10 @@ export class SimCognitoTokenIssuer {
 
   private async signTokens(
     properties: SimCognitoIssueTokensProperties,
-    issuedAt: Date,
+    origin: SimCognitoTokenOrigin,
   ): Promise<SimCognitoIssuedTokens> {
     const { pool, client, user } = properties;
+    const { issuedAt } = origin;
     const claimsOverride = await this.claimsOverride(properties);
     const accessTokenSeconds = client.tokenValidity.accessToken.seconds;
     const accessTokenExpiresAt = SimCognitoTokenIssuer.expiryOf(
@@ -223,7 +218,7 @@ export class SimCognitoTokenIssuer {
 
     const idToken = new SimCognitoIdToken({
       ...properties,
-      issuedAt,
+      ...origin,
       expiresAt: SimCognitoTokenIssuer.expiryOf(
         issuedAt,
         client.tokenValidity.idToken.seconds,
@@ -233,7 +228,7 @@ export class SimCognitoTokenIssuer {
 
     const accessToken = new SimCognitoAccessToken({
       ...properties,
-      issuedAt,
+      ...origin,
       expiresAt: accessTokenExpiresAt,
       tokenId: randomUUID(),
     });
@@ -250,7 +245,7 @@ export class SimCognitoTokenIssuer {
         value: signedAccessToken,
         username: user.username,
         clientId: client.id,
-        issuedAt,
+        ...origin,
         expiresAt: accessTokenExpiresAt,
         // The pool records what the token carries, because an operation a user
         // performs on itself is refused unless the scope allows it, and the

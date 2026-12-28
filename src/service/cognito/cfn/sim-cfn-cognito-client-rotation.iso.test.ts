@@ -6,6 +6,8 @@ import {
   InitiateAuthCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import {
+  assertArrayEmpty,
+  assertFalse,
   assertNonNullable,
   assertObjectEquals,
   assertStringIncludes,
@@ -104,6 +106,43 @@ describe("Cognito CloudFormation refresh token rotation", () => {
       RetryGracePeriodSeconds: 30,
     });
     assertNonNullable(renewed.AuthenticationResult?.RefreshToken);
+  });
+
+  it("deploys an app client with token revocation turned off", async () => {
+    // Given a stack whose app client turns token revocation off.
+    const simAws = simAwsInEuWest2();
+    const stack = await deploySuccess(
+      simAws,
+      {
+        AppPool: appPool,
+        AppClient: {
+          Type: "AWS::Cognito::UserPoolClient",
+          Properties: {
+            UserPoolId: { Ref: "AppPool" },
+            EnableTokenRevocation: false,
+          },
+        },
+      },
+      outputs,
+    );
+    const userPoolId = stack.outputs.get("PoolId")?.value;
+    const clientId = stack.outputs.get("ClientId")?.value;
+
+    assertTypeString(userPoolId);
+    assertTypeString(clientId);
+
+    // Then the client has the setting, and nothing was left out of it.
+    const described = await simAws
+      .cognitoIdentityProvider()
+      .describeUserPoolClient(
+        new DescribeUserPoolClientCommand({
+          UserPoolId: userPoolId,
+          ClientId: clientId,
+        }),
+      );
+
+    assertFalse(described.UserPoolClient?.EnableTokenRevocation);
+    assertArrayEmpty(ignoredReasons(stack));
   });
 
   it("records a RefreshTokenRotation key it does not model", async () => {

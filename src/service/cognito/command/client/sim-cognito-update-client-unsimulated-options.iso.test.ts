@@ -26,11 +26,6 @@ interface RefusedInput {
 
 const refusedInputs: readonly RefusedInput[] = [
   {
-    label: "EnableTokenRevocation",
-    input: { EnableTokenRevocation: false },
-    says: "token revocation",
-  },
-  {
     label: "AnalyticsConfiguration",
     input: { AnalyticsConfiguration: { ApplicationId: "app" } },
     says: "Amazon Pinpoint analytics",
@@ -133,7 +128,6 @@ describe("sim Cognito UpdateUserPoolClient unsimulated options", () => {
         ClientName: "web",
         SupportedIdentityProviders: ["COGNITO"],
         AllowedOAuthFlowsUserPoolClient: false,
-        EnableTokenRevocation: true,
       }),
     );
 

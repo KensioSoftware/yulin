@@ -11,6 +11,7 @@ import type {
   SimInitiateAuthCommand,
   SimRespondToAuthChallengeCommand,
 } from "../command/auth/auth.command.js";
+import type { SimRevokeTokenCommand } from "../command/auth/revoke-token.command.js";
 import type { SimCognitoIdentityProvider } from "../sim-cognito-identity-provider.js";
 
 /**
@@ -58,6 +59,11 @@ export function simCognitoSdkAuthRoutes(
         await simCognito.getTokensFromRefreshToken(
           command as SimGetTokensFromRefreshTokenCommand,
         ),
+    ],
+    [
+      "RevokeTokenCommand",
+      async (command): Promise<unknown> =>
+        await simCognito.revokeToken(command as SimRevokeTokenCommand),
     ],
     [
       "GlobalSignOutCommand",

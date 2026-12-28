@@ -116,9 +116,7 @@ export class SimCognitoUser {
    * Whether the user may authenticate at all.
    *
    * A disabled user keeps its password and its attributes, and neither real
-   * Cognito nor this simulation signs it in. A refresh is refused too, so
-   * disabling a user ends the sessions it has rather than only stopping new
-   * ones.
+   * Cognito nor this simulation signs it in.
    */
   get enabled(): boolean {
     return this.isEnabled;

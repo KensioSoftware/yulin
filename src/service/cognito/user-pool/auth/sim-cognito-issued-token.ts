@@ -14,6 +14,13 @@ interface SimCognitoIssuedTokenProperties {
   readonly scopes?: readonly string[] | undefined;
 
   /**
+   * The sign-in this token goes back to, which every token of one session
+   * shares and which revoking the session goes by. An app client with token
+   * revocation off gives its tokens none.
+   */
+  readonly originId?: string | undefined;
+
+  /**
    * When this token stops being honoured, where something has spent it before
    * its expiry. A refresh token that has been rotated out has one, set to the
    * end of the app client's retry grace period.
@@ -44,6 +51,11 @@ export class SimCognitoIssuedToken {
   public readonly scopes: readonly string[];
 
   /**
+   * The sign-in this token goes back to, where it can be revoked.
+   */
+  public readonly originId: string | undefined;
+
+  /**
    * When a rotated-out refresh token stops working, which is undefined for
    * every token nothing has replaced.
    */
@@ -56,6 +68,7 @@ export class SimCognitoIssuedToken {
     this.issuedAt = properties.issuedAt;
     this.expiresAt = properties.expiresAt;
     this.scopes = properties.scopes ?? [];
+    this.originId = properties.originId;
     this.revokedAt = properties.revokedAt;
   }
 
@@ -97,15 +110,16 @@ export class SimCognitoIssuedToken {
   }
 
   /**
-   * This token as it is once a rotation has replaced it.
+   * This token as it is once something has ended it.
    *
-   * It goes on working until the app client's retry grace period is up, so a
+   * A token a rotation replaced goes on working until the app client's retry grace period is up, so a
    * client retrying a request whose answer it never saw is answered rather
    * than signed out. A token already rotated out keeps the window it was
-   * given, so retrying inside the grace period does not extend it.
+   * given, so retrying inside the grace period does not extend it. Revoking
+   * its session cuts that window short.
    */
-  rotatedOutAt(revokedAt: Date): SimCognitoIssuedToken {
-    if (this.revokedAt !== undefined) {
+  endedAt(revokedAt: Date): SimCognitoIssuedToken {
+    if (this.isRevokedAt(revokedAt)) {
       return this;
     }
 
@@ -150,6 +164,7 @@ export class SimCognitoIssuedToken {
       issuedAt: this.issuedAt,
       expiresAt: this.expiresAt,
       scopes: this.scopes,
+      originId: this.originId,
       revokedAt: this.revokedAt,
     };
   }

@@ -95,6 +95,13 @@ export class SimCognitoUserPoolClient {
   }
 
   /**
+   * Whether a session made through this client can be revoked.
+   */
+  get revokesTokens(): boolean {
+    return this.clientSettings.revokesTokens;
+  }
+
+  /**
    * What this client may do at its pool's hosted domain: which grant, which
    * scopes, which redirects and which identity providers.
    */

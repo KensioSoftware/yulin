@@ -115,12 +115,12 @@ export class SimCognitoOAuthResponse {
    * error, which is what the token endpoint answers with and what a client
    * library reads.
    */
-  refusedRequest(error: unknown): Response {
+  refusedRequest(error: unknown, status = 400): Response {
     const oauthError = SimCognitoOAuthResponse.oauthError(error);
 
     return Response.json(
       { error: oauthError.code, error_description: oauthError.description },
-      { status: 400 },
+      { status },
     );
   }
 
@@ -133,7 +133,8 @@ export class SimCognitoOAuthResponse {
         error: "invalid_request",
         error_description:
           `A simulated user pool domain serves nothing at ${pathname}. It ` +
-          `serves /oauth2/authorize, /oauth2/token and /logout.`,
+          `serves /oauth2/authorize, /oauth2/token, /oauth2/revoke, ` +
+          `/oauth2/userInfo and /logout.`,
       },
       { status: 404 },
     );

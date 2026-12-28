@@ -24,6 +24,7 @@ import { SimCognitoPasswordSignIn } from "./sim-cognito-password-sign-in.js";
 import { SimCognitoRefreshSignIn } from "./sim-cognito-refresh-sign-in.js";
 import { SimCognitoRefreshedTokens } from "./sim-cognito-refreshed-tokens.js";
 import { SimCognitoRespondToChallenge } from "./sim-cognito-respond-to-challenge.js";
+import { SimCognitoRevokeToken } from "./sim-cognito-revoke-token.js";
 import { SimCognitoSignInCompletion } from "./sim-cognito-sign-in-completion.js";
 import { SimCognitoUserAuthSignIn } from "./sim-cognito-user-auth-sign-in.js";
 import { SimCognitoSignOutCommands } from "./sim-cognito-sign-out.js";
@@ -75,6 +76,7 @@ export class SimCognitoAuthCommands {
   public readonly initiateAuth: SimCognitoInitiateAuth;
   public readonly respondToChallenge: SimCognitoRespondToChallenge;
   public readonly getTokensFromRefreshToken: SimCognitoGetTokensFromRefreshToken;
+  public readonly revokeToken: SimCognitoRevokeToken;
   public readonly signOut: SimCognitoSignOutCommands;
 
   constructor(properties: SimCognitoAuthCommandsProperties) {
@@ -157,6 +159,7 @@ export class SimCognitoAuthCommands {
       refreshedTokens,
       clock,
     });
+    this.revokeToken = new SimCognitoRevokeToken({ pools, clock });
     this.signOut = new SimCognitoSignOutCommands({ resolver, pools, clock });
   }
 }

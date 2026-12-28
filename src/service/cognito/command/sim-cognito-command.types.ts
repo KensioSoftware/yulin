@@ -237,3 +237,8 @@ export type {
   SimCognitoTokenInput,
   SimCognitoTokenOutput,
 } from "./hosted/hosted-auth.command.js";
+export type {
+  SimRevokeTokenCommand,
+  SimRevokeTokenCommandInput,
+  SimRevokeTokenCommandOutput,
+} from "./auth/revoke-token.command.js";

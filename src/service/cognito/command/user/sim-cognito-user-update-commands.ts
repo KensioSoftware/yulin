@@ -100,9 +100,14 @@ export class SimCognitoUserUpdateCommands {
     command: SimAdminDisableUserCommand,
     options?: SimCognitoCommandOptions,
   ): SimAdminDisableUserCommandOutput {
-    this.resolver
-      .user("cognito-idp:AdminDisableUser", command.input, options)
-      .disable();
+    const { pool, user } = this.resolver.poolUser(
+      "cognito-idp:AdminDisableUser",
+      command.input,
+      options,
+    );
+
+    user.disable();
+    pool.auth.signOut(user.username);
 
     return { $metadata: {} };
   }

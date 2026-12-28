@@ -8,7 +8,9 @@ import type { SimCognitoFirstFactorChallenge } from "../auth/sim-cognito-first-f
 import { SimCognitoAuthorizeEndpoint } from "./sim-cognito-authorize-endpoint.js";
 import { SimCognitoHostedSignIn } from "./sim-cognito-hosted-sign-in.js";
 import { SimCognitoLogoutEndpoint } from "./sim-cognito-logout-endpoint.js";
+import { SimCognitoRevokeEndpoint } from "./sim-cognito-revoke-endpoint.js";
 import { SimCognitoTokenEndpoint } from "./sim-cognito-token-endpoint.js";
+import { SimCognitoUserInfoEndpoint } from "./sim-cognito-user-info-endpoint.js";
 
 interface SimCognitoHostedCommandsProperties {
   readonly poolMetrics: SimCognitoPoolMetrics;
@@ -41,6 +43,8 @@ interface SimCognitoHostedCommandsProperties {
 export class SimCognitoHostedCommands {
   public readonly authorize: SimCognitoAuthorizeEndpoint;
   public readonly token: SimCognitoTokenEndpoint;
+  public readonly revoke: SimCognitoRevokeEndpoint;
+  public readonly userInfo: SimCognitoUserInfoEndpoint;
   public readonly logout = new SimCognitoLogoutEndpoint();
 
   constructor(properties: SimCognitoHostedCommandsProperties) {
@@ -58,6 +62,8 @@ export class SimCognitoHostedCommands {
       }),
       clock,
     });
+    this.revoke = new SimCognitoRevokeEndpoint({ clock });
+    this.userInfo = new SimCognitoUserInfoEndpoint({ clock });
     this.token = new SimCognitoTokenEndpoint({
       poolMetrics: properties.poolMetrics,
       tokenIssuer,
