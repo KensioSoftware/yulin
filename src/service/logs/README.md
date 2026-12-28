@@ -127,7 +127,9 @@ function either.
 
 ## Subscription filters
 
-`subscription/` delivers what is written to a log group onward to a Lambda function.
+`subscription/` delivers what is written to a log group onward to a Lambda function, a Kinesis stream
+or a Firehose stream. `SimAwsLogsSubscriptionDestinations` reads the destination ARN and hands the
+delivery to `lambda/` or `stream/`.
 
 The shape follows simulated SNS's fan-out, for the same reasons. `SimLogsSubscriptionFanOut`
 schedules a delivery on the background scheduler rather than making it inline, because real
@@ -152,6 +154,11 @@ A destination ARN may carry a version or alias qualifier. `SimLogsSubscriptionFu
 beside the function name and `permittedSimLogsDestinationFunction` resolves it through
 `getSimFunctionTarget` at both of those points. The alias is what the delivery is authorized
 against, and the version behind it is what runs.
+
+A stream destination is reached through a role. `assumeSimLogsSubscriptionRole` assumes it with the
+log group as the `aws:SourceArn`, and `permittedSimLogsStreamCaller` evaluates the write permission
+at the same two points. The check writes nothing. Real CloudWatch Logs sends a control message, and
+a test reading the stream would find a record its own log events did not produce.
 
 Failures are kept rather than thrown. Real CloudWatch Logs tells nobody about a failed delivery,
 which would leave a test with a handler that mysteriously never ran, so every failure lands in
@@ -230,7 +237,5 @@ No log file is ever delivered. A delivery records that a source was joined to a 
 the records would be written, which is what a test of a construct that sets logging up has to assert
 on. Writing CloudFront access log files into the bucket is a separate piece of work.
 
-Subscription filters deliver to a Lambda destination only. Kinesis, Firehose and the logical
-destinations that reach another Account are refused rather than accepted and never delivered to,
-and `Distribution` is held and reported but changes nothing, since there are no shards to spread
-across.
+Subscription filters refuse a logical destination, which is how CloudWatch Logs reaches another
+Account, and an OpenTelemetry endpoint.

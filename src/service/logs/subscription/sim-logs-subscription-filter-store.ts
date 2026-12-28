@@ -7,11 +7,10 @@ import type { SimLogsSubscriptionFilter } from "./sim-logs-subscription-filter.j
 /**
  * How many subscription filters real CloudWatch Logs allows on one log group.
  *
- * Two is the current account default. It used to be one, which is why a
- * template written a few years ago assumes a group can only have the one, and
- * why exceeding it is worth failing on rather than quietly allowing.
+ * The quota is five, and AWS does not raise it. It has been one and then two,
+ * and older templates and guides still assume so.
  */
-export const simLogsMaximumSubscriptionFilters = 2;
+export const simLogsMaximumSubscriptionFilters = 5;
 
 /**
  * The subscription filters on one log group.
@@ -28,6 +27,13 @@ export class SimLogsSubscriptionFilterStore {
    */
   get all(): readonly SimLogsSubscriptionFilter[] {
     return this.#filters.values().toArray();
+  }
+
+  /**
+   * The filter of a name, if this group has one.
+   */
+  find(filterName: string): SimLogsSubscriptionFilter | undefined {
+    return this.#filters.get(filterName);
   }
 
   /**

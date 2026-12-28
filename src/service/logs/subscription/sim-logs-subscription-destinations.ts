@@ -1,4 +1,5 @@
 import { SimLogsUnsupportedOperationException } from "../error/sim-logs.error.js";
+import type { SimLogsSubscriptionDestination } from "./sim-logs-subscription-destination.js";
 import type { SimLogsSubscriptionDelivery } from "./sim-logs-subscription-event.js";
 
 /**
@@ -14,13 +15,13 @@ export interface SimLogsSubscriptionDestinations {
    * the configuration and delivers nothing is the hardest kind of thing to
    * find.
    */
-  check(destinationArn: string): Promise<void>;
+  check(destination: SimLogsSubscriptionDestination): Promise<void>;
 
   /**
    * Deliver matched events to a destination.
    */
   deliver(
-    destinationArn: string,
+    destination: SimLogsSubscriptionDestination,
     delivery: SimLogsSubscriptionDelivery,
   ): Promise<void>;
 }
@@ -38,23 +39,23 @@ export class SimLogsNoSubscriptionDestinations implements SimLogsSubscriptionDes
   /**
    * Refuse every destination, explaining how to get one.
    */
-  check(destinationArn: string): Promise<void> {
-    return Promise.reject(this.refusal(destinationArn));
+  check(destination: SimLogsSubscriptionDestination): Promise<void> {
+    return Promise.reject(this.refusal(destination));
   }
 
   /**
    * Refuse every delivery, explaining how to get one.
    */
-  deliver(destinationArn: string): Promise<void> {
-    return Promise.reject(this.refusal(destinationArn));
+  deliver(destination: SimLogsSubscriptionDestination): Promise<void> {
+    return Promise.reject(this.refusal(destination));
   }
 
-  private refusal(destinationArn: string): Error {
+  private refusal({ destinationArn }: SimLogsSubscriptionDestination): Error {
     return new SimLogsUnsupportedOperationException(
       `Cannot deliver to ${destinationArn}: this SimLogs was constructed on ` +
         `its own, so it has no other simulated services to deliver to and no ` +
         `shared background scheduler to deliver on. Reach simulated ` +
-        `CloudWatch Logs through SimAws to deliver to a function.`,
+        `CloudWatch Logs through SimAws to deliver to a function or a stream.`,
     );
   }
 }

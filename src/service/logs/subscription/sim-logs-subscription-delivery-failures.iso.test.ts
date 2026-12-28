@@ -107,9 +107,9 @@ describe("CloudWatch Logs subscription filter delivery failures", () => {
     assertArrayLength(simAws.logs().subscriptionFailures, 1);
   });
 
-  it("refuses a destination that is not a simulated Lambda function", async () => {
-    // Given a log group and a Kinesis stream ARN, which real CloudWatch Logs
-    // takes as a destination and this simulation has no machinery for.
+  it("refuses a kind of destination that is not simulated", async () => {
+    // Given a log group and a logical destination, which real CloudWatch Logs
+    // takes and this simulation has no machinery for.
     const { simAws } = await simLogsWithTracker();
 
     // When a filter is put on it.
@@ -118,17 +118,16 @@ describe("CloudWatch Logs subscription filter delivery failures", () => {
         await simAws.logs().putSubscriptionFilter(
           new PutSubscriptionFilterCommand({
             logGroupName,
-            filterName: "errors-to-stream",
+            filterName: "errors-to-central",
             filterPattern: "",
-            destinationArn: `arn:aws:kinesis:${simAws.defaultRegionName}:${simAws.defaultAccountId}:stream/orders`,
+            destinationArn: `arn:aws:logs:${simAws.defaultRegionName}:${simAws.defaultAccountId}:destination:central`,
           }),
         ),
     );
 
-    // Then it says only a Lambda destination is simulated, rather than
-    // accepting it and delivering nothing.
+    // Then it names the destinations there are.
     assertIdentical(error.name, "UnsupportedOperationException");
-    assertStringIncludes(error.message, "Only a Lambda destination");
+    assertStringIncludes(error.message, "Only a Lambda function");
   });
 
   it("refuses a delivery from a SimLogs built on its own", async () => {
@@ -218,7 +217,12 @@ describe("CloudWatch Logs subscription filter delivery failures", () => {
 
     // When it is asked to deliver rather than only to check.
     const error = await assertThrowsErrorAsync(async () => {
-      await destinations.deliver("arn:aws:lambda:us-east-1:1:function:x");
+      await destinations.deliver({
+        logGroupName,
+        destinationArn: "arn:aws:lambda:us-east-1:1:function:x",
+        roleArn: undefined,
+        distribution: "ByLogStream",
+      });
     });
 
     // Then it refuses the same way it refuses the check, so a delivery that
