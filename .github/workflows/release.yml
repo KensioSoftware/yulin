@@ -235,9 +235,13 @@ jobs:
           # later step could use.
           persist-credentials: false
 
+      # semantic-release 26 refuses to start on anything older than Node 26.13,
+      # and .nvmrc holds the rest of the repository on 24. The build is plain
+      # tsc output, and the tarball has the same contents on either version.
+      # When semantic-release raises its minimum again, this is what to raise.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version: 26.15.1
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
