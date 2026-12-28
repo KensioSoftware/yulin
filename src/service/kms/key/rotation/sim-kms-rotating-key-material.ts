@@ -1,5 +1,4 @@
 import { SimKmsInvalidCiphertextException } from "../../error/sim-kms.error.js";
-import type { SimKmsCiphertextBlobParts } from "../sim-kms-ciphertext-blob.js";
 import type { SimKmsEncryptionContext } from "../sim-kms-encryption-context.js";
 import { SimKmsKeyMaterial } from "../sim-kms-key-material.js";
 import type { SimKmsKeySpec } from "../spec/sim-kms-key-spec.js";
@@ -56,9 +55,10 @@ export class SimKmsRotatingKeyMaterial extends SimKmsKeyMaterial {
    */
   override encrypt(
     plaintext: Uint8Array,
-    encryptionContext?: SimKmsEncryptionContext,
+    encryptionContext: SimKmsEncryptionContext | undefined,
+    algorithm: string,
   ): Uint8Array {
-    return this.materials[0].encrypt(plaintext, encryptionContext);
+    return this.materials[0].encrypt(plaintext, encryptionContext, algorithm);
   }
 
   /**
@@ -68,14 +68,15 @@ export class SimKmsRotatingKeyMaterial extends SimKmsKeyMaterial {
    * each one is tried in turn, newest first.
    */
   override decrypt(
-    parts: SimKmsCiphertextBlobParts,
-    encryptionContext?: SimKmsEncryptionContext,
+    ciphertext: Uint8Array,
+    encryptionContext: SimKmsEncryptionContext | undefined,
+    algorithm: string,
   ): Uint8Array {
     let refusal: unknown;
 
     for (const material of this.materials) {
       try {
-        return material.decrypt(parts, encryptionContext);
+        return material.decrypt(ciphertext, encryptionContext, algorithm);
       } catch (error) {
         if (!(error instanceof SimKmsInvalidCiphertextException)) {
           throw error;

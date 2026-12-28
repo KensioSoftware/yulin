@@ -1,5 +1,6 @@
 import {
   assertArrayEmpty,
+  assertIdentical,
   assertInstanceOf,
   assertObjectEquals,
   assertStringIncludes,

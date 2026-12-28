@@ -4,6 +4,7 @@ import {
   EnableKeyRotationCommand,
   EncryptCommand,
   GetKeyRotationStatusCommand,
+  ReEncryptCommand,
   RotateKeyOnDemandCommand,
 } from "@aws-sdk/client-kms";
 import { faker } from "@faker-js/faker";
@@ -47,6 +48,37 @@ describe("KMS RotateKeyOnDemandCommand", () => {
     const { Plaintext } = await simAws
       .kms()
       .decrypt(new DecryptCommand({ CiphertextBlob }));
+    assertNonNullable(Plaintext);
+    assertIdentical(Buffer.from(Plaintext).toString(), secret);
+  });
+
+  it("moves an old ciphertext onto another rotated key", async () => {
+    // Given a value encrypted under a key that has rotated since.
+    const simAws = new SimAws();
+    const KeyId = await newKeyId(simAws);
+    const DestinationKeyId = await newKeyId(simAws);
+    const secret = faker.internet.password();
+    const { CiphertextBlob } = await simAws
+      .kms()
+      .encrypt(new EncryptCommand({ KeyId, Plaintext: Buffer.from(secret) }));
+    await simAws
+      .kms()
+      .rotateKeyOnDemand(new RotateKeyOnDemandCommand({ KeyId }));
+
+    // When it is re-encrypted under another key, which then rotates too.
+    const moved = await simAws
+      .kms()
+      .reEncrypt(new ReEncryptCommand({ CiphertextBlob, DestinationKeyId }));
+    await simAws
+      .kms()
+      .rotateKeyOnDemand(
+        new RotateKeyOnDemandCommand({ KeyId: DestinationKeyId }),
+      );
+
+    // Then the moved ciphertext still decrypts.
+    const { Plaintext } = await simAws
+      .kms()
+      .decrypt(new DecryptCommand({ CiphertextBlob: moved.CiphertextBlob }));
     assertNonNullable(Plaintext);
     assertIdentical(Buffer.from(Plaintext).toString(), secret);
   });
