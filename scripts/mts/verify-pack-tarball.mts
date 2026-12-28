@@ -32,9 +32,13 @@ const forbiddenTarballEntries = [
  * joined the package. They add about two megabytes across 45 pages and an
  * index, taking the tarball to 17.83 MiB, and the gap above it is back to
  * what it was.
+ *
+ * Simulated services have since taken the package to 12,005 files and
+ * 23.29 MiB. The limits went from 12,000 files to 14,000, and from 24 MiB to
+ * 28 MiB, to leave room for about as much work again.
  */
-const maximumUnpackedBytes = 24 * 1024 * 1024;
-const maximumFileCount = 12_000;
+const maximumUnpackedBytes = 28 * 1024 * 1024;
+const maximumFileCount = 14_000;
 
 /** Fails when the tarball carries a build artefact that must not ship. */
 export async function assertTarballHygiene(tarballPath: string): Promise<void> {
