@@ -63,12 +63,52 @@ export class SimKinesisResourceInUseException extends SimKinesisError {
 /**
  * Simulated Kinesis ExpiredIteratorException error.
  *
- * Real Kinesis reports a shard iterator older than five minutes this way.
- * Nothing here expires an iterator, so this is raised for one the simulation
- * never issued, which is the other case real Kinesis refuses.
+ * Real Kinesis reports a shard iterator older than five minutes this way. One
+ * the simulation never issued is refused the same way.
  */
 export class SimKinesisExpiredIteratorException extends SimKinesisError {
   public override readonly name = "ExpiredIteratorException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated Kinesis ExpiredNextTokenException error.
+ *
+ * Real Kinesis reports a ListShards token older than 300 seconds this way.
+ */
+export class SimKinesisExpiredNextTokenException extends SimKinesisError {
+  public override readonly name = "ExpiredNextTokenException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated Kinesis LimitExceededException error.
+ *
+ * Real Kinesis reports a stream over its tag limit this way, and one scaled too
+ * many times in a day.
+ */
+export class SimKinesisLimitExceededException extends SimKinesisError {
+  public override readonly name = "LimitExceededException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated Kinesis ValidationException error.
+ *
+ * Real Kinesis reports an operation the stream's capacity mode rules out this
+ * way, such as splitting a shard of an on-demand stream.
+ */
+export class SimKinesisValidationException extends SimKinesisError {
+  public override readonly name = "ValidationException";
 
   constructor(message: string) {
     super(message, { httpStatusCode: 400 });

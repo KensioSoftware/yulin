@@ -1,9 +1,10 @@
 import { SimS3PreconditionFailed } from "../../error/sim-s3.error.js";
 import type { SimS3Object } from "../../object/s3-object.js";
 import {
-  simS3ETagMatches,
-  simS3PreconditionMessage,
-} from "../object/sim-s3-write-precondition.js";
+  simS3IsChangedObject,
+  simS3IsExpectedObject,
+} from "../object/sim-s3-object-condition.js";
+import { simS3PreconditionMessage } from "../object/sim-s3-write-precondition.js";
 
 /**
  * The conditions a copy can place on its source Object, as the
@@ -31,38 +32,25 @@ export function simS3RequireCopySourcePrecondition(
   source: SimS3Object,
   condition: SimS3CopySourcePrecondition,
 ): void {
-  if (!sourceConditionsHold(source, condition)) {
-    throw new SimS3PreconditionFailed(simS3PreconditionMessage);
-  }
-}
-
-function sourceConditionsHold(
-  source: SimS3Object,
-  condition: SimS3CopySourcePrecondition,
-): boolean {
-  const modified = wholeSeconds(source.lastModified);
   const {
-    CopySourceIfMatch: ifMatch,
-    CopySourceIfNoneMatch: ifNoneMatch,
-    CopySourceIfModifiedSince: ifModifiedSince,
-    CopySourceIfUnmodifiedSince: ifUnmodifiedSince,
+    CopySourceIfMatch,
+    CopySourceIfNoneMatch,
+    CopySourceIfModifiedSince,
+    CopySourceIfUnmodifiedSince,
   } = condition;
 
-  const matchHolds =
-    ifMatch === undefined
-      ? ifUnmodifiedSince === undefined ||
-        modified <= wholeSeconds(ifUnmodifiedSince)
-      : simS3ETagMatches(ifMatch, source.etag);
-
-  const noneMatchHolds =
-    ifNoneMatch === undefined
-      ? ifModifiedSince === undefined ||
-        modified > wholeSeconds(ifModifiedSince)
-      : !simS3ETagMatches(ifNoneMatch, source.etag);
-
-  return matchHolds && noneMatchHolds;
-}
-
-function wholeSeconds(date: Date): number {
-  return Math.floor(date.getTime() / 1000);
+  if (
+    !simS3IsExpectedObject(
+      source,
+      CopySourceIfMatch,
+      CopySourceIfUnmodifiedSince,
+    ) ||
+    !simS3IsChangedObject(
+      source,
+      CopySourceIfNoneMatch,
+      CopySourceIfModifiedSince,
+    )
+  ) {
+    throw new SimS3PreconditionFailed(simS3PreconditionMessage);
+  }
 }

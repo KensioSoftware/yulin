@@ -120,7 +120,7 @@ describe("S3 Object Lock governance bypass", () => {
     const s3 = simAws.account(accountId).region("eu-west-2").s3();
     const VersionId = await retainedVersion(s3, simAws, "GOVERNANCE");
     const roleArn = await roleAllowing(simAws, accountId, [
-      "s3:DeleteObject",
+      "s3:DeleteObjectVersion",
       "s3:BypassGovernanceRetention",
     ]);
 
@@ -147,7 +147,7 @@ describe("S3 Object Lock governance bypass", () => {
     const s3 = simAws.account(accountId).region("eu-west-2").s3();
     const VersionId = await retainedVersion(s3, simAws, "COMPLIANCE");
     const roleArn = await roleAllowing(simAws, accountId, [
-      "s3:DeleteObject",
+      "s3:DeleteObjectVersion",
       "s3:BypassGovernanceRetention",
     ]);
 
@@ -176,7 +176,9 @@ describe("S3 Object Lock governance bypass", () => {
     const simAws = new SimAws();
     const s3 = simAws.account(accountId).region("eu-west-2").s3();
     const VersionId = await retainedVersion(s3, simAws, "GOVERNANCE");
-    const roleArn = await roleAllowing(simAws, accountId, ["s3:DeleteObject"]);
+    const roleArn = await roleAllowing(simAws, accountId, [
+      "s3:DeleteObjectVersion",
+    ]);
 
     // When it names the bypass, then IAM refuses it, because bypassing is a
     // permission of its own alongside the delete.
@@ -202,7 +204,7 @@ describe("S3 Object Lock governance bypass", () => {
     const s3 = simAws.account(accountId).region("eu-west-2").s3();
     const VersionId = await retainedVersion(s3, simAws, "GOVERNANCE");
     const roleArn = await roleAllowing(simAws, accountId, [
-      "s3:DeleteObject",
+      "s3:DeleteObjectVersion",
       "s3:BypassGovernanceRetention",
     ]);
 

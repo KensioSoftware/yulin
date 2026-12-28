@@ -6,7 +6,11 @@ import {
   simS3ReadObjectRange,
 } from "../../object/s3-object-range.js";
 import type { SimS3ReadObjectVersion } from "../object/sim-s3-read-object-version.js";
-import type { SimGetObjectCommandOutput } from "./get-object.command.js";
+import { simS3RequireReadPrecondition } from "../object/sim-s3-read-precondition.js";
+import type {
+  SimGetObjectCommandInput,
+  SimGetObjectCommandOutput,
+} from "./get-object.command.js";
 
 /**
  * Converts an authorized S3 Object to a GetObject response.
@@ -15,6 +19,7 @@ import type { SimGetObjectCommandOutput } from "./get-object.command.js";
  * calling this class. The response is built from the Object the decision was
  * made on:
  *
+ * - a condition the Object fails ends the read before any bytes are sent;
  * - the stored Buffer, or the part of it the read asked for, becomes the
  *   readable response body;
  * - what S3 was told about the Object becomes the response's own fields, and
@@ -28,12 +33,13 @@ export class GetObjectLoader {
    */
   load(
     read: SimS3ReadObjectVersion,
-    rangeHeader?: string,
+    request: SimGetObjectCommandInput,
   ): SimGetObjectCommandOutput {
     const object = read.object;
+    simS3RequireReadPrecondition(object, request);
 
     const size = object.body.length;
-    const range = simS3ReadObjectRange(rangeHeader, size);
+    const range = simS3ReadObjectRange(request.Range, size);
     const body =
       range === undefined
         ? object.body

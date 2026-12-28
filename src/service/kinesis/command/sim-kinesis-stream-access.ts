@@ -1,4 +1,5 @@
 import type { SimAwsResolvedCaller } from "../../aws/caller/sim-aws-caller-resolver.js";
+import type { SimIamConditions } from "../../iam/tag/sim-iam-tag-conditions.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { simKinesisStreamArn } from "../stream/sim-kinesis-stream-arn.js";
 import type { SimKinesisStream } from "../stream/sim-kinesis-stream.js";
@@ -49,11 +50,13 @@ export class SimKinesisStreamAccess {
     action: string,
     name: string,
     options?: SimKinesisRequestOptions,
+    conditions?: SimIamConditions,
   ): SimAwsResolvedCaller {
     return this.authorizer.authorizeStream(
       action,
       simKinesisStreamArn(this.scope, name),
       options?.caller,
+      conditions,
     );
   }
 
@@ -69,11 +72,14 @@ export class SimKinesisStreamAccess {
 
   /**
    * Resolve the stream a request names, authorizing the action first.
+   *
+   * A request about tags also says what it carries, for a policy's conditions.
    */
   require(
     action: string,
     ref: SimKinesisStreamRef,
     options?: SimKinesisRequestOptions,
+    conditions?: SimIamConditions,
   ): SimKinesisStream {
     const name = simKinesisRefLookupName(ref, this.scope);
 
@@ -81,6 +87,7 @@ export class SimKinesisStreamAccess {
       action,
       simKinesisRefArn(ref, this.scope),
       options?.caller,
+      conditions,
     );
 
     return this.streams.require(name);

@@ -26,6 +26,8 @@ export function readSimS3DeleteRequest(body: string): object {
   return {
     Objects: xmlChildren(root, "Object").map((object) => ({
       ...defined("Key", xmlText(object, "Key")),
+      ...defined("VersionId", xmlText(object, "VersionId")),
+      ...defined("ETag", xmlText(object, "ETag")),
     })),
     ...defined("Quiet", quiet),
   };

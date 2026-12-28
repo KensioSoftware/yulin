@@ -39,11 +39,16 @@ export class SimFirehoseSourceReader implements SimFirehoseSourceWatcher {
   private readonly activity: SimFirehoseSourceActivity;
   private readonly poll: SimFirehoseSourcePoll;
 
-  private shards = new SimFirehoseSourceShards([]);
+  private readonly shards: SimFirehoseSourceShards;
 
   constructor(properties: SimFirehoseSourceReaderProperties) {
     this.properties = properties;
     this.activity = properties.records.streamActivity();
+    this.shards = new SimFirehoseSourceShards({
+      records: properties.records,
+      streamArn: properties.source.streamArn.value,
+      caller: properties.source.caller,
+    });
     this.poll = new SimFirehoseSourcePoll({
       background: properties.background,
       read: async (): Promise<void> => {
@@ -53,7 +58,7 @@ export class SimFirehoseSourceReader implements SimFirehoseSourceWatcher {
   }
 
   /**
-   * Open every shard of the source stream at its end, and watch for records.
+   * Open every open shard of the source stream at its end, and watch for records.
    *
    * The shards are found before CreateDeliveryStream answers, rather than at
    * the first read. Both calls are made as the source Role, and a record put
@@ -61,15 +66,10 @@ export class SimFirehoseSourceReader implements SimFirehoseSourceWatcher {
    * already taken.
    */
   async start(): Promise<void> {
-    const { records, source } = this.properties;
-    const streamArn = source.streamArn.value;
+    const streamArn = this.properties.source.streamArn.value;
 
     try {
-      this.shards = await SimFirehoseSourceShards.atLatestOf(
-        records,
-        streamArn,
-        source.caller,
-      );
+      await this.shards.openAtLatest();
     } catch (error) {
       this.failed(error);
 
@@ -107,9 +107,8 @@ export class SimFirehoseSourceReader implements SimFirehoseSourceWatcher {
         delivery.accept(deliveryStream, record);
       }
 
-      // A read that filled the request has left records behind it, so the
-      // delivery stream goes round again rather than waiting for the next put.
-      if (read.filled) {
+      // There may be more to read already, and no put to come that would say so.
+      if (read.unfinished) {
         this.poll.soon();
       }
     } catch (error) {

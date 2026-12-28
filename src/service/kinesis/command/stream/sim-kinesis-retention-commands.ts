@@ -1,6 +1,10 @@
+import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import { SimKinesisInvalidArgumentException } from "../../error/sim-kinesis.error.js";
-import { simKinesisRetentionHours } from "../../stream/sim-kinesis-retention.js";
-import type { SimKinesisStream } from "../../stream/sim-kinesis-stream.js";
+import {
+  assertSimKinesisRetentionDirection,
+  simKinesisRetentionHours,
+  type SimKinesisRetentionDirection,
+} from "../../stream/sim-kinesis-retention.js";
 import type { SimKinesisRequestOptions } from "../sim-kinesis-request-options.js";
 import type { SimKinesisStreamAccess } from "../sim-kinesis-stream-access.js";
 import type {
@@ -11,6 +15,7 @@ import type {
 
 interface SimKinesisRetentionCommandsProperties {
   readonly access: SimKinesisStreamAccess;
+  readonly background: BackgroundScheduler;
 }
 
 /**
@@ -21,31 +26,25 @@ interface SimKinesisRetentionCommandsProperties {
  * more, is a mistake about what the caller believed the stream was set to.
  */
 export class SimKinesisRetentionCommands {
-  private readonly access: SimKinesisStreamAccess;
+  private readonly properties: SimKinesisRetentionCommandsProperties;
 
   constructor(properties: SimKinesisRetentionCommandsProperties) {
-    this.access = properties.access;
+    this.properties = properties;
   }
 
   /**
    * Keep records for longer than the stream keeps them now.
    */
   increase(
-    command: SimIncreaseStreamRetentionPeriodCommand,
+    { input }: SimIncreaseStreamRetentionPeriodCommand,
     options?: SimKinesisRequestOptions,
   ): SimStreamRetentionPeriodCommandOutput {
-    const { input } = command;
-    const stream = this.access.require(
+    return this.change(
       "kinesis:IncreaseStreamRetentionPeriod",
+      "increase",
       input,
       options,
     );
-    const hours = requiredHours(input.RetentionPeriodHours);
-
-    assertDirection(stream, hours, "increase");
-    stream.setRetentionHours(hours);
-
-    return { $metadata: {} };
   }
 
   /**
@@ -55,18 +54,35 @@ export class SimKinesisRetentionCommands {
    * since retention is applied when a stream is read.
    */
   decrease(
-    command: SimDecreaseStreamRetentionPeriodCommand,
+    { input }: SimDecreaseStreamRetentionPeriodCommand,
     options?: SimKinesisRequestOptions,
   ): SimStreamRetentionPeriodCommandOutput {
-    const { input } = command;
-    const stream = this.access.require(
+    return this.change(
       "kinesis:DecreaseStreamRetentionPeriod",
+      "decrease",
       input,
       options,
     );
+  }
+
+  /**
+   * Move the retention of the stream a request names.
+   *
+   * What the period it had has already outlived goes first, since a longer one
+   * brings none of it back.
+   */
+  private change(
+    action: string,
+    direction: SimKinesisRetentionDirection,
+    input: SimIncreaseStreamRetentionPeriodCommand["input"],
+    options: SimKinesisRequestOptions | undefined,
+  ): SimStreamRetentionPeriodCommandOutput {
+    const { access, background } = this.properties;
+    const stream = access.require(action, input, options);
     const hours = requiredHours(input.RetentionPeriodHours);
 
-    assertDirection(stream, hours, "decrease");
+    assertSimKinesisRetentionDirection(stream, hours, direction);
+    stream.applyRetention(background.now());
     stream.setRetentionHours(hours);
 
     return { $metadata: {} };
@@ -85,28 +101,4 @@ function requiredHours(hours: number | undefined): number {
   }
 
   return simKinesisRetentionHours(hours);
-}
-
-/**
- * Refuse a change that does not go the way the command asking for it goes.
- *
- * Real Kinesis wants the new period to be strictly more for an increase and
- * strictly less for a decrease, so asking for what the stream already keeps is
- * refused as well. A caller doing that has the wrong idea of what the stream is
- * set to, which is the mistake both commands exist to catch.
- */
-function assertDirection(
-  stream: SimKinesisStream,
-  hours: number,
-  direction: "increase" | "decrease",
-): void {
-  const held = stream.retentionHours;
-  const wrongWay = direction === "increase" ? hours <= held : hours >= held;
-
-  if (wrongWay) {
-    throw new SimKinesisInvalidArgumentException(
-      `Cannot ${direction} the retention of stream ${stream.name} from ` +
-        `${held} hours to ${hours}`,
-    );
-  }
 }

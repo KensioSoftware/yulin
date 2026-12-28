@@ -13,6 +13,8 @@ export interface SimDeleteObjectsCommand {
 export interface SimDeleteObjectsCommandInput {
   readonly Bucket?: string | undefined;
   readonly Delete?: SimDeleteObjectsRequest | undefined;
+  /** Whether to get past a governance retention period on a named version. */
+  readonly BypassGovernanceRetention?: boolean | undefined;
 }
 
 /**
@@ -31,6 +33,10 @@ export interface SimDeleteObjectsRequest {
  */
 export interface SimS3ObjectIdentifier {
   readonly Key?: string | undefined;
+  /** The version to remove for good, in place of the current one. */
+  readonly VersionId?: string | undefined;
+  /** The ETag the current Object has to carry, or `*` for any Object. */
+  readonly ETag?: string | undefined;
 }
 
 /**
@@ -48,9 +54,13 @@ export interface SimDeleteObjectsCommandOutput {
  * A versioned Bucket hides the Object behind a marker instead of removing it,
  * and reports the marker it wrote under `DeleteMarker` and
  * `DeleteMarkerVersionId`. A Bucket without versioning carries neither.
+ *
+ * `VersionId` is the version the request named. Where that version was itself
+ * a delete marker, the two marker fields describe it.
  */
 export interface SimS3DeletedObject {
   readonly Key: string;
+  readonly VersionId?: string | undefined;
   readonly DeleteMarker?: boolean | undefined;
   readonly DeleteMarkerVersionId?: string | undefined;
 }
@@ -60,6 +70,7 @@ export interface SimS3DeletedObject {
  */
 export interface SimS3DeleteObjectsError {
   readonly Key: string;
+  readonly VersionId?: string | undefined;
   readonly Code: string;
   readonly Message: string;
 }

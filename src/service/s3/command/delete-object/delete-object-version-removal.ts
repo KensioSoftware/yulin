@@ -52,7 +52,7 @@ export class DeleteObjectVersionRemoval {
    * A version Object Lock is holding is refused with `AccessDenied` before
    * anything is removed. Naming `BypassGovernanceRetention` gets past a
    * governance period, and needs `s3:BypassGovernanceRetention` as well as the
-   * `s3:DeleteObject` the request already needed.
+   * `s3:DeleteObjectVersion` the request already needed.
    */
   async remove(
     request: SimS3VersionRemoval,

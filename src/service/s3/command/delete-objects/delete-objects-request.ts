@@ -8,6 +8,15 @@ import type { SimDeleteObjectsRequest } from "./delete-objects.command.js";
 const maximumKeys = 1000;
 
 /**
+ * One Object of the batch, named by its key and perhaps by a version.
+ */
+export interface SimS3NamedObject {
+  readonly key: string;
+  readonly versionId: string | undefined;
+  readonly ifMatch: string | undefined;
+}
+
+/**
  * The keys a DeleteObjects request names, and whether it asked to be quiet.
  *
  * Real S3 refuses the whole request before deleting anything when the document
@@ -15,7 +24,7 @@ const maximumKeys = 1000;
  * reported per key.
  */
 export class DeleteObjectsRequest {
-  public readonly keys: readonly string[];
+  public readonly objects: readonly SimS3NamedObject[];
   public readonly quiet: boolean;
 
   constructor(request: SimDeleteObjectsRequest) {
@@ -35,13 +44,17 @@ export class DeleteObjectsRequest {
       );
     }
 
-    this.keys = objects.map((object) => {
+    this.objects = objects.map((object) => {
       assertDefined(
         object.Key,
         "DeleteObjectsCommand.input.Delete.Objects Key",
       );
 
-      return object.Key;
+      return {
+        key: object.Key,
+        versionId: object.VersionId,
+        ifMatch: object.ETag,
+      };
     });
     this.quiet = request.Quiet ?? false;
   }

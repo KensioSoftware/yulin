@@ -20,16 +20,24 @@ describe("A simulated Kinesis shard iterator", () => {
       { kind: "timestamp", epochMillis: 1_756_000_000_000 },
     ];
 
+    const issuedAt = new Date("2026-09-01T00:00:00.000Z");
+
     // When each one is written into a token and read back out.
     for (const position of positions) {
       const read = readSimKinesisShardIteratorToken(
-        simKinesisShardIteratorToken({ streamArn, shardId, position }),
+        simKinesisShardIteratorToken({
+          streamArn,
+          shardId,
+          position,
+          issuedAt,
+        }),
       );
 
       // Then the place it stands for survives the round trip.
       assertIdentical(read.streamArn, streamArn);
       assertIdentical(read.shardId, shardId);
       assertObjectEquals(read.position, position);
+      assertObjectEquals(read.issuedAt, issuedAt);
     }
   });
 });

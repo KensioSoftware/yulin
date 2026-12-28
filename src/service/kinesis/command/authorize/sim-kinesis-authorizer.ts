@@ -1,6 +1,7 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimAwsResolvedCaller } from "../../../aws/caller/sim-aws-caller-resolver.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
+import type { SimIamConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 
 interface SimKinesisAuthorizerProperties {
@@ -34,8 +35,9 @@ export class SimKinesisAuthorizer {
     action: string,
     streamArn: string,
     caller?: SimAwsCaller,
+    conditions?: SimIamConditions,
   ): SimAwsResolvedCaller {
-    return this.authorizeResource(action, streamArn, caller);
+    return this.authorizeResource(action, streamArn, caller, conditions);
   }
 
   /**
@@ -55,8 +57,14 @@ export class SimKinesisAuthorizer {
     action: string,
     resource: string,
     caller: SimAwsCaller | undefined,
+    conditions?: SimIamConditions,
   ): SimAwsResolvedCaller {
-    const decision = this.iam.authorize({ action, resource, caller });
+    const decision = this.iam.authorize({
+      action,
+      resource,
+      caller,
+      conditionContext: conditions,
+    });
 
     if (decision.isDenied) {
       throw new SimIamAccessDenied({

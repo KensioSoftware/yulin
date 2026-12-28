@@ -802,6 +802,68 @@ Both the S3 REST endpoint and an endpoint URL a client is pointed at answer the 
 - `PartNumber` is left out. A read names the bytes it wants, and the part they were uploaded in is
   not something it can ask for.
 
+## Conditional reads
+
+`GetObjectCommand` and `HeadObjectCommand` take four conditions on the object they find:
+
+- `IfMatch` and `IfUnmodifiedSince` answer `PreconditionFailed` (412) for an object that has changed.
+- `IfNoneMatch` and `IfModifiedSince` answer 304 for an object that has stayed the same.
+
+```typescript sim-s3-conditional-read
+/**
+ * Reading a simulated S3 Object only where it has changed.
+ */
+
+import {
+  CreateBucketCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const simS3 = simAws.s3();
+
+await simS3.createBucket(new CreateBucketCommand({ Bucket: "price-lists" }));
+const written = await simS3.putObject(
+  new PutObjectCommand({
+    Bucket: "price-lists",
+    Key: "spring.json",
+    Body: JSON.stringify({ tulip: 3 }),
+  }),
+);
+
+try {
+  await simS3.getObject(
+    new GetObjectCommand({
+      Bucket: "price-lists",
+      Key: "spring.json",
+      IfNoneMatch: written.ETag,
+    }),
+  );
+} catch (error) {
+  // The SDK raises a 304 as an error, and has no code to name it by.
+  const { $metadata } = error as { $metadata?: { httpStatusCode?: number } };
+  console.log($metadata?.httpStatusCode); // 304
+}
+```
+
+`IfMatch` and `IfNoneMatch` take one ETag, a comma-separated list of them, or `*` for any object.
+
+An ETag condition outranks the date condition paired with it, as RFC 7232 has it. Dates are compared
+to the second. The conditions are looked at once the object has been found, and a missing key is
+reported as missing whatever the request stated.
+
+A served endpoint reads the conditions from `If-Match`, `If-None-Match`, `If-Modified-Since` and
+`If-Unmodified-Since`. A browser revalidating a presigned URL gets a 304 with no body. It carries
+the `ETag` and `Last-Modified` headers, and `Cache-Control` and `Expires` where the object has them.
+
+### Limitations
+
+- A read through the static website endpoint or a CloudFront S3 origin places no condition on the
+  object.
+- A weak entity tag, or a list of several, matches no object.
+
 ## Copying Objects
 
 `CopyObjectCommand` reads one Object and writes its bytes under another key, in the same Bucket or
@@ -913,7 +975,8 @@ See [Serve simulated S3 on localhost](#serve-simulated-s3-on-localhost) for sett
 ## Deleting Objects
 
 Use `DeleteObjectCommand` to remove one object or `DeleteObjectsCommand` to remove several. Each
-object requires `s3:DeleteObject` permission on its ARN.
+object requires `s3:DeleteObject` permission on its ARN. Removing a version by its id requires
+`s3:DeleteObjectVersion`.
 
 ```typescript sim-s3-delete-object
 /**
@@ -983,12 +1046,23 @@ not delete appears in `Errors` with the code `AccessDenied`, while the rest are 
 reported in `Deleted`. Setting `Quiet: true` leaves `Deleted` out of the response, so only the
 failures come back.
 
+An object in the batch can name a `VersionId`, and that version is removed for good. The response
+reports it under `VersionId`. `DeleteMarker` and `DeleteMarkerVersionId` describe a delete marker the
+batch wrote or removed. Naming everything `ListObjectVersionsCommand` returns empties a versioned
+bucket. See [Object versioning](#object-versioning).
+
+`IfMatch` on `DeleteObjectCommand`, and `ETag` on an object in a batch, make the delete conditional
+on the current object's ETag. `*` accepts any object. A different ETag answers `PreconditionFailed`,
+and so does a key behind a delete marker. A key that never held anything answers `NoSuchKey`. A
+delete stating an ETag also requires `s3:GetObject`, and a policy condition on `s3:ExistingObjectTag`
+sees the tags of the current object.
+
 ### Limitations
 
-- `VersionId` and `MFA` are ignored on a `DeleteObjects` request. A versioned Bucket writes a delete
-  marker over each key and reports it per key under `DeleteMarker` and `DeleteMarkerVersionId`, and
-  removing a named version needs `DeleteObjectCommand`. See
-  [Object versioning](#object-versioning).
+- `MFA` is ignored on a `DeleteObject` or `DeleteObjects` request.
+- `LastModifiedTime` and `Size` on an object in a batch are ignored, as are `IfMatchLastModifiedTime`
+  and `IfMatchSize` on `DeleteObjectCommand`. Real S3 takes them for directory buckets, and simulated
+  S3 has none.
 - A request naming no Objects, or more than the thousand S3 accepts, is refused with `MalformedXML`
   before anything is deleted.
 - A Bucket using filesystem-backed storage refuses deletion. See
@@ -1101,8 +1175,22 @@ await simS3.deleteObject(
 
 `PutObjectCommand`, `CopyObjectCommand` and `CompleteMultipartUploadCommand` each report the
 `VersionId` they wrote under. `GetObjectCommand` and `HeadObjectCommand` take one and read that
-version, and report the version they read. `DeleteObjectCommand` takes one and removes that version
-for good.
+version, and report the version they read. `DeleteObjectCommand` and `DeleteObjectsCommand` take one
+and remove that version for good.
+
+A request naming a version is authorized by an action of its own. The action for the current version
+gives no access to a named one.
+
+| Operation                       | Without a `VersionId`    | With a `VersionId`              |
+| ------------------------------- | ------------------------ | ------------------------------- |
+| `GetObject`, `HeadObject`       | `s3:GetObject`           | `s3:GetObjectVersion`           |
+| `DeleteObject`, `DeleteObjects` | `s3:DeleteObject`        | `s3:DeleteObjectVersion`        |
+| `GetObjectTagging`              | `s3:GetObjectTagging`    | `s3:GetObjectVersionTagging`    |
+| `PutObjectTagging`              | `s3:PutObjectTagging`    | `s3:PutObjectVersionTagging`    |
+| `DeleteObjectTagging`           | `s3:DeleteObjectTagging` | `s3:DeleteObjectVersionTagging` |
+
+A served endpoint reads the version from the `versionId` query parameter and reports one in
+`x-amz-version-id`. A presigned URL can name a version the same way.
 
 `ListObjectVersionsCommand` reports the Objects under `Versions` and the delete markers under
 `DeleteMarkers`, keys in ascending order and each key's versions newest first. `IsLatest` marks the
@@ -1153,6 +1241,8 @@ A delete on a versioned Bucket raises `s3:ObjectRemoved:DeleteMarkerCreated` rat
   raises nothing. A `NoncurrentVersionExpiration` rule bounds the history, and `ExpiredObjectDeleteMarker`
   removes a marker left bare. See
   [Bounding the history a versioned Bucket keeps](#bounding-the-history-a-versioned-bucket-keeps).
+- A read finding a delete marker answers with the status and error code real S3 does, and leaves out
+  the `x-amz-delete-marker` header.
 - The `?versioning` and `?versions` sub-resources are refused over the served S3 REST endpoint.
   Versioning is reachable through the SDK and through a template.
 - A Bucket mounted on a filesystem directory refuses the deletion a delete marker asks for, the way
@@ -1267,8 +1357,8 @@ both leaves all three out.
 
 `GOVERNANCE` and `COMPLIANCE` differ over who can get out of them. A governance period gives way to a
 delete carrying `BypassGovernanceRetention` from a caller holding `s3:BypassGovernanceRetention`,
-which sim IAM authorizes as a decision of its own alongside the `s3:DeleteObject` the delete already
-needed. Holding the permission and using it are separate. A delete that leaves the flag off is
+which sim IAM authorizes as a decision of its own alongside the `s3:DeleteObjectVersion` the delete
+already needed. Holding the permission and using it are separate. A delete that leaves the flag off is
 refused whatever the caller may do.
 
 A compliance period gives way to nobody, the account root included. `PutObjectRetentionCommand`
@@ -1308,8 +1398,6 @@ Bucket created around the property would report a default retention it never app
   `ObjectLockLegalHoldStatus`. A version is held by the Bucket's default retention and by
   `PutObjectRetentionCommand` and `PutObjectLegalHoldCommand` afterwards.
 - `CreateBucketCommand` takes no `ObjectLockEnabledForBucket`. Turn versioning on, then Object Lock.
-- `DeleteObjectsCommand` names keys and no versions, so a batch delete writes delete markers and
-  reaches no held version. See [Deleting Objects](#deleting-objects).
 - The `?object-lock`, `?retention` and `?legal-hold` sub-resources are refused over the served S3
   REST endpoint. Object Lock is reachable through the SDK and through a template.
 - A Bucket policy setting minimum and maximum allowable retention periods is left out. The only
@@ -2386,7 +2474,7 @@ A Bucket policy granting `Principal: "*"` is refused by default. See
 What S3 answers for a missing Object depends on a second permission. A caller holding
 `s3:GetObject` alone is answered `403 AccessDenied` for a key the Bucket does not hold, the same
 answer it gets for a key it may not read. `s3:ListBucket` on the Bucket ARN is what buys
-`404 NoSuchKey`.
+`404 NoSuchKey`. `HeadObject` follows the same rule, and names the missing key `NotFound`.
 
 Which keys a Bucket holds is what a listing tells you, and real S3 admits the absence only to a
 caller that may list. A test written against a simulator that always answered `NoSuchKey` would
@@ -2751,9 +2839,10 @@ handlers an SDK caller does.
 ### Tags and IAM conditions
 
 A policy can decide on tags. `s3:ExistingObjectTag/<key>` carries a tag already on the Object, on
-`GetObject`, `HeadObject`, the source of a copy and the three tagging operations. A request naming a
-version is decided on the tags of that version. `s3:RequestObjectTag/<key>` and
-`s3:RequestObjectTagKeys` carry the tags a write or a `PutObjectTagging` request states.
+`GetObject`, `HeadObject`, the source of a copy and the three tagging operations. The `s3:GetObject`
+decision on a delete stating an ETag has it too. A request naming a version is decided on the tags of
+that version. `s3:RequestObjectTag/<key>` and `s3:RequestObjectTagKeys` carry the tags a write or a
+`PutObjectTagging` request states.
 
 ```typescript sim-s3-tag-condition
 /**
@@ -3731,8 +3820,6 @@ none of them, as real S3 serves none there.
 - `createPresignedPost` and SigV4A presigning are left out.
 - Checksums are verified for CRC32, SHA1 and SHA256. An upload stating a CRC32C or CRC64NVME checksum
   is refused, and never stored unchecked.
-- Responses carry the Object's `ETag` and `Last-Modified`, and no conditional request is honoured.
-  `If-None-Match` and `If-Modified-Since` are ignored, and the Object is served in full.
 
 ## Error documents
 
@@ -4308,7 +4395,9 @@ Sim S3 currently supports:
 - `CopyObjectCommand`, authorized as a read of the source and a write of the destination, with a
   `MetadataDirective` deciding which metadata the copy carries, over the SDK and over a served
   endpoint, letting `aws s3 cp` and `aws s3 mv` move an Object between two served Buckets
-- `DeleteObjectCommand` and `DeleteObjectsCommand`, authorized per Object by sim IAM
+- Conditions on `GetObjectCommand` and `HeadObjectCommand`, over the SDK and over a served endpoint
+- `DeleteObjectCommand` and `DeleteObjectsCommand`, authorized per Object by sim IAM, with `IfMatch`
+  and named versions
 - `PutBucketNotificationConfigurationCommand` and `GetBucketNotificationConfigurationCommand`, with
   Object events delivered to simulated Lambda, SQS, SNS and EventBridge
 - `PutBucketVersioningCommand`, `GetBucketVersioningCommand` and `ListObjectVersionsCommand`, with

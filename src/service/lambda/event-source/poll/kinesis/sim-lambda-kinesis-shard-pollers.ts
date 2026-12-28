@@ -1,34 +1,32 @@
-import type { BackgroundScheduler } from "../../../../../util/background/background.js";
-import type { SimLambdaFunctionLookup } from "../../../function/url/sim-lambda-function-lookup.js";
-import type { SimLambdaEventSourceMapping } from "../../sim-lambda-event-source-mapping.js";
-import type { SimLambdaKinesisEventSourceArn } from "../../stream/kinesis/sim-lambda-kinesis-event-source-arn.js";
-import type { SimLambdaKinesisStreams } from "../../stream/kinesis/sim-lambda-kinesis-streams.js";
+import {
+  simLambdaKinesisShardPollerFor,
+  simLambdaStartAfterReshard,
+  type SimLambdaKinesisStreamPolling,
+} from "./sim-lambda-kinesis-stream-polling.js";
+import {
+  type SimKinesisSucceedingShard,
+  SimKinesisShardSuccession,
+} from "../../../../kinesis/consumer/sim-kinesis-shard-succession.js";
+import { assertDefined } from "../../../../../util/type-guard/defined.js";
+import type { SimLambdaEventSourceStart } from "../../sim-lambda-event-source-starting-position.js";
 import { simLambdaEventSourceFunction } from "../sim-lambda-event-source-function.js";
-import { SimLambdaKinesisPolledShard } from "./sim-lambda-kinesis-polled-shard.js";
-import { SimLambdaKinesisShardPoller } from "./sim-lambda-kinesis-shard-poller.js";
-import { SimLambdaKinesisStreamDelivery } from "./sim-lambda-kinesis-stream-delivery.js";
-
-interface SimLambdaKinesisShardPollersProperties {
-  readonly mapping: SimLambdaEventSourceMapping;
-  readonly eventSourceArn: SimLambdaKinesisEventSourceArn;
-  readonly functions: SimLambdaFunctionLookup;
-  readonly kinesisStreams: SimLambdaKinesisStreams;
-  readonly background: BackgroundScheduler;
-}
+import type { SimLambdaKinesisShardPoller } from "./sim-lambda-kinesis-shard-poller.js";
 
 /**
- * The shard pollers of one mapping's stream, found once and kept.
+ * The shard pollers of one mapping's stream.
  *
- * The shards are found on the first poll rather than when the mapping is
+ * The first shards are found on the first poll rather than when the mapping is
  * created, because finding them is a DescribeStream call made as the function's
- * execution role, and the function is what a poll starts from. Nothing here
- * reshards, so the answer never changes.
+ * execution role, and the function is what a poll starts from. After that a
+ * shard's own last read says which shards follow it. A shard that has been split
+ * or merged gives way to its children once every record on it is dealt with.
  */
 export class SimLambdaKinesisShardPollers {
-  private readonly properties: SimLambdaKinesisShardPollersProperties;
-  private held: readonly SimLambdaKinesisShardPoller[] | undefined;
+  private readonly properties: SimLambdaKinesisStreamPolling;
+  private readonly succession = new SimKinesisShardSuccession();
+  private held: ReadonlyMap<string, SimLambdaKinesisShardPoller> | undefined;
 
-  constructor(properties: SimLambdaKinesisShardPollersProperties) {
+  constructor(properties: SimLambdaKinesisStreamPolling) {
     this.properties = properties;
   }
 
@@ -36,24 +34,23 @@ export class SimLambdaKinesisShardPollers {
    * The shard pollers made so far, which is none until the first poll.
    */
   get made(): readonly SimLambdaKinesisShardPoller[] {
-    return this.held ?? [];
+    return this.held?.values().toArray() ?? [];
   }
 
   /**
    * Stop every shard poller, and make no more.
    *
-   * Stopping settles this collection on having none, which is what the empty
-   * list means here. Finding the shards is a DescribeStream call, so a mapping
-   * stopped while that call is in flight would otherwise come back to shard
-   * pollers made after it stopped, which nothing would ever stop and which
-   * would go on delivering. Settling it now is what the read below finds.
+   * Stopping settles this collection on having none. Finding the shards is a
+   * DescribeStream call, and a delivery is a function call. A mapping stopped
+   * while either is in flight would otherwise come back to shard pollers made
+   * after it stopped, which nothing would ever stop.
    */
   stop(): void {
     for (const shardPoller of this.made) {
       shardPoller.stop();
     }
 
-    this.held = [];
+    this.held = new Map();
   }
 
   /**
@@ -64,16 +61,10 @@ export class SimLambdaKinesisShardPollers {
    * them.
    */
   async polling(): Promise<readonly SimLambdaKinesisShardPoller[]> {
-    const held = this.held;
-
-    if (held !== undefined) {
-      return held;
-    }
-
     const { mapping, functions } = this.properties;
 
-    if (!mapping.isPolling) {
-      return [];
+    if (this.held !== undefined || !mapping.isPolling) {
+      return this.made;
     }
 
     const simFunction = simLambdaEventSourceFunction(functions, mapping);
@@ -82,52 +73,84 @@ export class SimLambdaKinesisShardPollers {
       return [];
     }
 
-    const made = await this.forRole(simFunction.roleArn);
+    const first = await this.firstFor(simFunction.roleArn);
 
     // Stopping may have happened while the shards were being asked for, and it
-    // settles this collection on the empty list. Keeping whatever is already
+    // settles this collection on having none. Keeping whatever is already
     // settled is what drops the pollers that arrived too late.
-    this.held ??= made;
+    this.held ??= first;
 
-    return this.held;
+    return this.made;
   }
 
   /**
-   * One poller for each shard the stream reports.
-   *
-   * Each gets its own shard to read and its own delivery, because the event a
-   * function receives names the shard its records came from and each shard's
-   * batches are answered for on their own.
+   * One poller for each shard the mapping starts on.
    */
-  private async forRole(
+  private async firstFor(
     roleArn: string,
-  ): Promise<readonly SimLambdaKinesisShardPoller[]> {
-    const { mapping, eventSourceArn, kinesisStreams, background, functions } =
-      this.properties;
+  ): Promise<ReadonlyMap<string, SimLambdaKinesisShardPoller>> {
+    const { mapping, eventSourceArn, kinesisStreams } = this.properties;
+    assertDefined(mapping.start, "stream mapping start position");
+
     const shardIds = await kinesisStreams.shardIds({
       streamArn: eventSourceArn.value,
       caller: { kind: "arn", arn: roleArn },
+      startingPosition: mapping.start.position,
     });
 
-    return shardIds.map(
-      (shardId) =>
-        new SimLambdaKinesisShardPoller({
-          mapping,
-          functions,
-          background,
-          shard: new SimLambdaKinesisPolledShard({
-            streams: kinesisStreams,
-            streamArn: eventSourceArn.value,
-            shardId,
-            roleArn,
-          }),
-          delivery: new SimLambdaKinesisStreamDelivery({
-            mapping,
-            eventSourceArn,
-            shardId,
-            roleArn,
-          }),
-        }),
+    return new Map(
+      shardIds.map((shardId) => [shardId, this.pollerFor(shardId, roleArn)]),
     );
+  }
+
+  /**
+   * Leave a shard behind and start on the ones that follow it.
+   *
+   * A shard already left, or a mapping already stopped, has nothing to follow.
+   * The shard is stopped, since a wake-up noted during its last batch would
+   * otherwise read that batch again.
+   */
+  private follow(
+    shardId: string,
+    roleArn: string,
+    children: readonly SimKinesisSucceedingShard[],
+  ): void {
+    if (this.held?.has(shardId) !== true) {
+      return;
+    }
+
+    this.held.get(shardId)?.stop();
+
+    const start = simLambdaStartAfterReshard(this.properties.mapping.start);
+    const started = this.succession
+      .after(shardId, children)
+      .map((child) => [child, this.pollerFor(child, roleArn, start)] as const);
+
+    this.held = new Map([
+      ...[...this.held].filter(([held]) => held !== shardId),
+      ...started,
+    ]);
+
+    for (const [, shardPoller] of started) {
+      shardPoller.pollNow();
+    }
+  }
+
+  /**
+   * A poller for one shard, which gives way to the shard's children.
+   */
+  private pollerFor(
+    shardId: string,
+    roleArn: string,
+    start?: SimLambdaEventSourceStart,
+  ): SimLambdaKinesisShardPoller {
+    return simLambdaKinesisShardPollerFor(this.properties, {
+      shardId,
+      roleArn,
+      start,
+      finished: (children): void => {
+        this.follow(shardId, roleArn, children);
+      },
+    });
   }
 }

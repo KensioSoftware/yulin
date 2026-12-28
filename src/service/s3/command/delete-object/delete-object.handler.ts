@@ -15,9 +15,7 @@ import type {
 } from "../../bucket/sim-s3-bucket.js";
 import type { SimS3ObjectNotifier } from "../../notification/sim-s3-object-notifier.js";
 import { requireSimS3Bucket } from "../require-sim-s3-bucket.js";
-import { DeleteObjectAuthorizer } from "./delete-object-authorizer.js";
-import { DeleteObjectVersionRemoval } from "./delete-object-version-removal.js";
-import { simS3NotifyDeleted } from "./sim-s3-notify-deleted.js";
+import { DeleteObjectRemoval } from "./delete-object-removal.js";
 import type {
   SimDeleteObjectCommand,
   SimDeleteObjectCommandOutput,
@@ -40,10 +38,8 @@ export class DeleteObjectCommandHandler implements CommandHandler<
   SimDeleteObjectCommandOutput
 > {
   private readonly buckets: Map<SimS3BucketName, SimS3Bucket>;
-  private readonly authorizer: DeleteObjectAuthorizer;
   private readonly background: BackgroundScheduler;
-  private readonly notifications: SimS3ObjectNotifier;
-  private readonly versionRemoval: DeleteObjectVersionRemoval;
+  private readonly removal: DeleteObjectRemoval;
 
   constructor(properties: DeleteObjectCommandHandlerProperties) {
     const {
@@ -53,10 +49,8 @@ export class DeleteObjectCommandHandler implements CommandHandler<
     } = properties;
 
     this.buckets = buckets;
-    this.authorizer = new DeleteObjectAuthorizer({ iam });
     this.background = background;
-    this.notifications = properties.notifications;
-    this.versionRemoval = new DeleteObjectVersionRemoval({
+    this.removal = new DeleteObjectRemoval({
       notifications: properties.notifications,
       iam,
     });
@@ -68,17 +62,13 @@ export class DeleteObjectCommandHandler implements CommandHandler<
    * A missing Bucket is reported, but a missing key is not. Real S3 answers a
    * deletion the same way whether or not the Object was there, so code that
    * deletes something twice sees the same success both times.
-   *
-   * A `VersionId` asks for that one version and removes it for good. A request
-   * without one asks for the current version, which a versioned Bucket answers
-   * by writing a delete marker over it. Object Lock holds a named version and
-   * never the marker, since a marker hides an Object without losing it.
    */
   async handle(
     command: SimDeleteObjectCommand,
     options?: SimS3RequestOptions,
   ): Promise<SimDeleteObjectCommandOutput> {
-    const { Bucket, Key, VersionId, BypassGovernanceRetention } = command.input;
+    const { Bucket, Key, VersionId, IfMatch, BypassGovernanceRetention } =
+      command.input;
     assertDefined(Bucket, "DeleteObjectCommand.input.Bucket");
     assertDefined(Key, "DeleteObjectCommand.input.Key");
 
@@ -86,24 +76,13 @@ export class DeleteObjectCommandHandler implements CommandHandler<
 
     await this.background.sequence();
 
-    const caller = this.authorizer.authorize(bucket, Key, options);
-
-    if (VersionId !== undefined) {
-      return await this.versionRemoval.remove({
-        bucket,
-        key: Key,
-        versionId: VersionId,
-        caller,
-        bypassGovernance: BypassGovernanceRetention,
-        options,
-      });
-    }
-
-    const deletion = await bucket.deleteObject(Key);
-    const notifications = this.notifications;
-
-    simS3NotifyDeleted({ notifications, bucket, key: Key, caller, deletion });
-
-    return { ...deletion.reported, $metadata: {} };
+    return await this.removal.remove({
+      bucket,
+      key: Key,
+      versionId: VersionId,
+      ifMatch: IfMatch,
+      bypassGovernance: BypassGovernanceRetention,
+      options,
+    });
   }
 }

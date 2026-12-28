@@ -1,5 +1,6 @@
 import { escapeXmlText } from "../../../util/xml/xml-writer.js";
 import { SimIamAccessDenied } from "../../iam/error/sim-iam.error.js";
+import { SimS3NotModified } from "../error/sim-s3-not-modified.error.js";
 import { SimS3Error } from "../error/sim-s3.error.js";
 import { SimS3ChecksumMismatch } from "../error/sim-s3-checksum.error.js";
 
@@ -35,6 +36,17 @@ export class SimS3RestErrorResponse {
   build(error: unknown): Response {
     if (error instanceof SimIamAccessDenied) {
       return this.xml(403, "AccessDenied", error.message);
+    }
+
+    if (error instanceof SimS3NotModified) {
+      return new Response(undefined, {
+        status: 304,
+        headers: {
+          ...error.cacheHeaders,
+          etag: error.etag,
+          "last-modified": error.lastModified.toUTCString(),
+        },
+      });
     }
 
     if (error instanceof SimS3ChecksumMismatch) {

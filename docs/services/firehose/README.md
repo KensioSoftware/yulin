@@ -967,8 +967,8 @@ with `SimSdkUnsupportedCommandError`.
   Kinesis as well. `RetryOptions` on the destination is read and stored, and nothing here fails a
   read in a way that would use it. A read that fails stops the delivery stream instead, and the
   failure goes to `getSourceFailures()`.
-- **A source stream keeps the shards it was created with.** Simulated Kinesis does not reshard, so
-  the shards a delivery stream opens when it is created are the ones it reads for its life.
+- **A source stream can be resharded.** The delivery stream reads a closed shard to its end and then
+  starts on the shards it was split or merged into.
 - **A delivery stream a template cannot deploy is skipped.** A destination other than S3, a source
   outside the two simulated, and a source property such as `MSKSourceConfiguration` or
   `DatabaseSourceConfiguration`, each leave the Resource in `stack.skippedResources` while the rest
