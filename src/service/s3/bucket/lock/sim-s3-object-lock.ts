@@ -113,7 +113,7 @@ export class SimS3ObjectLock {
 
     const retention = this.retention;
 
-    if (retention === undefined || !retention.isActiveAt(instant)) {
+    if (retention?.isActiveAt(instant) !== true) {
       return undefined;
     }
 

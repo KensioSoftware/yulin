@@ -32,7 +32,7 @@ export class SimCognitoPresentedGrant {
     const { pool, client, input, now } = request;
     const code = pool.auth.spendAuthorizationCode(input.code, now);
 
-    if (code === undefined || !code.isFor(client.id)) {
+    if (code?.isFor(client.id) !== true) {
       throw new SimCognitoOAuthError({
         code: "invalid_grant",
         description:
@@ -80,7 +80,7 @@ export class SimCognitoPresentedGrant {
   user(pool: SimCognitoUserPool, username: string): SimCognitoUser {
     const user = pool.findUser(username);
 
-    if (user === undefined || !user.enabled) {
+    if (user?.enabled !== true) {
       throw new SimCognitoOAuthError({
         code: "invalid_grant",
         description:

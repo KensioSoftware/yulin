@@ -129,7 +129,7 @@ function simulatedCustomResourceType(
 ): string | undefined {
   const { type } = resource;
 
-  if (type === undefined || !type.startsWith(customResourceTypePrefix)) {
+  if (type?.startsWith(customResourceTypePrefix) !== true) {
     return undefined;
   }
 
