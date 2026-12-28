@@ -1,8 +1,14 @@
 import type { JSONValue } from "../../../util/type-guard/json.js";
-import type { SimApiGatewayV2BadRequest } from "../error/sim-api-gateway-v2.error.js";
+import type {
+  SimApiGatewayV2BadRequest,
+  SimApiGatewayV2Unsimulated,
+} from "../error/sim-api-gateway-v2.error.js";
 import { SimHttpApiOpenApiObject } from "./sim-http-api-openapi-object.js";
 import type { SimHttpApiOpenApiPointer } from "./sim-http-api-openapi-pointer.js";
-import { simHttpApiOpenApiRefusal } from "./sim-http-api-openapi-refusal.js";
+import {
+  simHttpApiOpenApiRefusal,
+  simHttpApiOpenApiUnsimulated,
+} from "./sim-http-api-openapi-refusal.js";
 
 interface SimHttpApiOpenApiValueProperties {
   readonly pointer: SimHttpApiOpenApiPointer;
@@ -40,6 +46,13 @@ export class SimHttpApiOpenApiValue {
    */
   refusal(reason: string): SimApiGatewayV2BadRequest {
     return simHttpApiOpenApiRefusal(this.pointer, reason);
+  }
+
+  /**
+   * Refuse this member as one AWS imports and this simulation does not.
+   */
+  unsimulated(reason: string): SimApiGatewayV2Unsimulated {
+    return simHttpApiOpenApiUnsimulated(this.pointer, reason);
   }
 
   /**

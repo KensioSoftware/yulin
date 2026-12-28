@@ -10,11 +10,13 @@
 
 import type {
   AttributeType,
+  CreateUserPoolCommandInput,
   ExplicitAuthFlowsType,
   UserPoolMfaType,
 } from "@aws-sdk/client-cognito-identity-provider";
 import {
   AdminCreateUserCommand,
+  AdminGetUserCommand,
   AdminSetUserPasswordCommand,
   CreateUserPoolClientCommand,
   CreateUserPoolCommand,
@@ -61,6 +63,9 @@ export interface SimCognitoSignedInOptions {
    * flow by default.
    */
   readonly explicitAuthFlows?: ExplicitAuthFlowsType[];
+
+  /** Anything else the pool is created with. */
+  readonly pool?: Partial<CreateUserPoolCommandInput>;
 }
 
 /**
@@ -77,6 +82,7 @@ export async function simCognitoSignedIn(
       ...(options.mfaConfiguration !== undefined && {
         MfaConfiguration: options.mfaConfiguration,
       }),
+      ...options.pool,
     }),
   );
 
@@ -135,4 +141,22 @@ export async function simCognitoSignedIn(
     clientId,
     accessToken: signedIn.AuthenticationResult.AccessToken,
   };
+}
+
+/**
+ * One attribute of the fixture's user, as an administrator reads it.
+ */
+export async function simCognitoAttribute(
+  { cognito, userPoolId }: SimCognitoSignedInSetUp,
+  name: string,
+): Promise<string | undefined> {
+  const read = await cognito.adminGetUser(
+    new AdminGetUserCommand({
+      UserPoolId: userPoolId,
+      Username: simCognitoUsername,
+    }),
+  );
+
+  return read.UserAttributes?.find((attribute) => attribute.Name === name)
+    ?.Value;
 }

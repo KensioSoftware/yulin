@@ -1,6 +1,7 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimCreateRouteCommandInput } from "../../command/route/route.command.js";
+import { simCfnHttpApiRouteScopes } from "./sim-cfn-http-api-route-scopes.js";
 import { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-property-parser.js";
 
 /**
@@ -62,6 +63,12 @@ export class SimCfnHttpApiRouteProperties {
    * with the reason it refuses them.
    */
   createRouteInput(): SimCreateRouteCommandInput {
+    const authorizationType = this.propertyParser.optionalString(
+      this.resource,
+      this.properties["AuthorizationType"],
+      "AuthorizationType",
+    );
+
     return {
       ApiId: this.apiId(),
       RouteKey: this.propertyParser.optionalString(
@@ -74,20 +81,20 @@ export class SimCfnHttpApiRouteProperties {
         this.properties["Target"],
         "Target",
       ),
-      AuthorizationType: this.propertyParser.optionalString(
-        this.resource,
-        this.properties["AuthorizationType"],
-        "AuthorizationType",
-      ),
+      AuthorizationType: authorizationType,
       AuthorizerId: this.propertyParser.optionalString(
         this.resource,
         this.properties["AuthorizerId"],
         "AuthorizerId",
       ),
-      AuthorizationScopes: this.propertyParser.optionalStringList(
+      AuthorizationScopes: simCfnHttpApiRouteScopes(
         this.resource,
-        this.properties["AuthorizationScopes"],
-        "AuthorizationScopes",
+        authorizationType,
+        this.propertyParser.optionalStringList(
+          this.resource,
+          this.properties["AuthorizationScopes"],
+          "AuthorizationScopes",
+        ),
       ),
     };
   }

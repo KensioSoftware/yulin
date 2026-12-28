@@ -73,7 +73,7 @@ export class SimHttpApiOpenApiIntegration {
     const declared = object.member("type");
 
     if (declared.requiredString() === "http_proxy") {
-      throw declared.refusal(
+      throw declared.unsimulated(
         "is an HTTP proxy integration, which forwards the request to another " +
           "endpoint. Only aws_proxy, a Lambda proxy integration, is simulated.",
       );

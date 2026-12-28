@@ -251,7 +251,9 @@ Yulin uses the clock for:
 
 Some AWS behaviour is unpredictable by design. An EventBridge Scheduler
 [flexible time window](https://yulinsim.dev/services/scheduler/#flexible-time-windows) invokes its
-target at a moment AWS chooses inside the window. Yulin draws those values from the `random` option
+target at a moment AWS chooses inside the window. A
+[weighted Lambda alias](https://yulinsim.dev/services/lambda/#weighted-aliases) picks a version for
+each invocation. Yulin draws those values from the `random` option
 of `SimAws`, which defaults to the host's `Math.random`.
 
 Pass a `SimSeededRandom` to draw the same values on every run:

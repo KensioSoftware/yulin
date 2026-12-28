@@ -132,8 +132,7 @@ export interface SimAdminSetUserPasswordCommandOutput {
 }
 
 /**
- * The AdminUpdateUserAttributes inputs this simulation reads, and the one it
- * refuses.
+ * The AdminUpdateUserAttributes inputs, which are all simulated.
  */
 export interface SimAdminUpdateUserAttributesCommandInput extends SimCognitoAdminUserCommandInput {
   readonly UserAttributes?: readonly SimCognitoAttributeType[] | undefined;
@@ -148,6 +147,21 @@ export interface SimAdminUpdateUserAttributesCommand {
 }
 
 export interface SimAdminUpdateUserAttributesCommandOutput {
+  readonly $metadata: SimResponseMetadata;
+}
+
+export interface SimAdminDeleteUserAttributesCommandInput extends SimCognitoAdminUserCommandInput {
+  readonly UserAttributeNames?: readonly string[] | undefined;
+}
+
+/**
+ * Minimal structural sim Cognito AdminDeleteUserAttributes command.
+ */
+export interface SimAdminDeleteUserAttributesCommand {
+  readonly input: SimAdminDeleteUserAttributesCommandInput;
+}
+
+export interface SimAdminDeleteUserAttributesCommandOutput {
   readonly $metadata: SimResponseMetadata;
 }
 

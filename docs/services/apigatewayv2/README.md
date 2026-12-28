@@ -1437,6 +1437,29 @@ request matched, carrying the route key's path template. `GET /orders/{orderId}`
 There is no `body` and no `isBase64Encoded`. AWS's published example of this event carries neither, and
 an authorizer cannot read the request body here or on AWS.
 
+With `AuthorizerPayloadFormatVersion: "1.0"` the event is `SimHttpApiPayload1AuthorizerEvent`:
+
+```json
+{
+  "version": "1.0",
+  "type": "REQUEST",
+  "methodArn": "arn:aws:execute-api:us-east-1:888888888888:a1b2c3d4e5/$default/GET/account",
+  "identitySource": "session=valid",
+  "authorizationToken": "session=valid",
+  "resource": "/account",
+  "path": "/account",
+  "httpMethod": "GET",
+  "headers": { "cookie": "session=valid" },
+  "queryStringParameters": {},
+  "pathParameters": {},
+  "stageVariables": {},
+  "requestContext": { "...": "as the integration receives it" }
+}
+```
+
+`identitySource` and `authorizationToken` both hold the identity source values, joined with commas. A
+1.0 authorizer always answers with a policy, for the ARN in `methodArn`.
+
 ### Answering with a policy
 
 With `EnableSimpleResponses` left off, the function answers a `principalId` and an IAM policy
@@ -1695,6 +1718,16 @@ API's own hostname, in place of the localhost one the request arrived at. `x-for
 
 The stage's variables, when it has any, reach the handler as `event.stageVariables`.
 
+### Payload format 1.0
+
+An integration with `PayloadFormatVersion: "1.0"` sends a `SimHttpApiPayload1Event`. It is close to the
+event a REST API sends. The path template is in `resource`, repeated headers and query parameters are
+in `multiValueHeaders` and `multiValueQueryStringParameters`, and an empty field is `null`.
+
+`requestContext.authorizer` holds the `claims` and `scopes` of a JWT, both `null` on an open route. A
+Lambda authorizer's `principalId` and the members of its context are in the same block. `path` keeps
+the base path of an API mapping.
+
 ### Making one without an API
 
 A test of the integration handler on its own, with no API in front of it, still has to pass it a
@@ -1764,6 +1797,9 @@ A result with `statusCode` becomes the HTTP response. `headers` are sent as resp
 A handler returning anything else produces a 200 whose body is that value as JSON. That includes an
 object with no `statusCode` in it. A handler returning `{ body: "hi" }` produces a 200 whose body is
 the JSON `{"body":"hi"}` with `content-type: application/json`. Real API Gateway does the same.
+
+A payload format 1.0 handler has to return a `statusCode`. Any other result is a 500. It sends a header
+more than once with `multiValueHeaders`.
 
 ## Reading an API back
 
@@ -2523,9 +2559,8 @@ work. The `AWS::Lambda::Permission` alongside it needs a `SourceArn` of
 writes, and what the authorizer is invoked under. A function used both as an integration and as an
 authorizer needs two permissions, as it does on AWS.
 
-CDK's `HttpLambdaAuthorizer` deploys when it is given `responseTypes: [HttpLambdaResponseType.SIMPLE]`.
-Its default is `IAM`, which sets `AuthorizerPayloadFormatVersion` to `1.0`, and that authorizer event
-is [not simulated](#limitations).
+CDK's `HttpLambdaAuthorizer` deploys. It takes payload format 1.0 by default, and 2.0 with
+`responseTypes: [HttpLambdaResponseType.SIMPLE]`:
 
 ```typescript
 const authorizer = new HttpLambdaAuthorizer("SessionAuthorizer", authorizerFn, {
@@ -2542,9 +2577,7 @@ httpApi.addRoutes({
 ```
 
 A `Route` with `AuthorizationType: "JWT"` or `"CUSTOM"` whose `AuthorizerId` resolves to something
-other than an authorizer of that API, or to one of the other kind, fails the stack, naming both. That
-covers a `Ref` to a Resource this simulation skipped. A skipped Resource resolves to its own logical
-ID, and no authorizer has that id.
+other than an authorizer of that API, or to one of the other kind, fails the stack, naming both.
 
 `Api.Body` carries an OpenAPI document as an inline JSON object. CloudFormation resolves `Ref` and
 `Fn::GetAtt` inside it as it does anywhere else, and an operation's integration URI can be an
@@ -2569,7 +2602,7 @@ Api:
 ```
 
 `Name` and `ProtocolType` are both optional alongside a `Body`, as AWS documents. A `ProtocolType`
-that is present has to be `HTTP`, and a `Name` that is present names the API in place of the
+of `WEBSOCKET` has the API skipped, and a `Name` that is present names the API in place of the
 document's `info.title`. `Description`, `DisableExecuteApiEndpoint` and `CorsConfiguration` are applied
 to the API once the document is imported.
 
@@ -2581,8 +2614,30 @@ An `Api` carrying a `Policy` property is refused with its own message, in place 
 AWS has no such property on this Resource type, because an HTTP API has no resource policy. A template
 carrying one was written for a REST API.
 
-`AWS::ApiGatewayV2::Deployment`, `VpcLink` and the WebSocket-only `Model`, `RouteResponse` and
-`IntegrationResponse` create no resource. A template carrying one has that resource skipped.
+### Resources a template deploys without
+
+A Resource asking for something this simulation lacks is skipped, and the rest of the stack deploys.
+`stack.skippedResources` lists each one with a `skippedReason`. These are skipped.
+
+- `AWS::ApiGatewayV2::Deployment`, `VpcLink` and the WebSocket-only `Model`, `RouteResponse` and
+  `IntegrationResponse`.
+- An `Api` with a `ProtocolType` of `WEBSOCKET`, or with a `Body` holding a member `ImportApi` does not
+  simulate.
+- An `Integration` of any type but `AWS_PROXY`, one with an `IntegrationSubtype`, and one whose
+  `IntegrationUri` names no Lambda function.
+- An `Authorizer` with an identity source that is not simulated.
+- A `Stage` with neither `AutoDeploy: true` nor a `DeploymentId`. AWS deploys nothing to such a stage.
+- Any Resource naming a skipped one as its API, integration, authorizer, stage or domain name.
+
+A route behind a skipped authorizer is skipped with it. A request to that route is answered with a 404
+here, and the route is never served without its authorizer.
+
+A `Stage` with a `DeploymentId` is created as if it had `AutoDeploy: true`, and the property is
+recorded on `stack.ignoredProperties`. The stage serves the API as it stands when a request arrives.
+On AWS it serves the snapshot its Deployment took. The two differ for a route the Deployment does not
+depend on.
+
+A Resource AWS would refuse as well, such as a route with a malformed `RouteKey`, fails the stack.
 
 ### A custom domain from a template
 
@@ -2684,7 +2739,8 @@ the simulation without being given one. See the
 
 Current documented limitations:
 
-- HTTP APIs only. `ProtocolType: "WEBSOCKET"` is refused.
+- HTTP APIs only. `ProtocolType: "WEBSOCKET"` is refused by `CreateApi`, and an
+  `AWS::ApiGatewayV2::Api` asking for it is skipped.
 - Two of the route selection rules, and the place of the method comparison in the order, are observed
   rather than published by AWS. See [Which route serves a request](#which-route-serves-a-request).
 - A route path naming the same parameter twice, such as `GET /pets/{id}/toys/{id}`, is refused. This
@@ -2692,7 +2748,8 @@ Current documented limitations:
   reach the handler, and not because real API Gateway was seen to refuse it.
 - Deployments are outside the simulation, so `CreateStage` requires `AutoDeploy: true`. A stage
   without it serves whichever Deployment it was given, which on real AWS is nothing until one is
-  created.
+  created. A template's stage with a `DeploymentId` is
+  [created as one that deploys itself](#resources-a-template-deploys-without).
 - Any option `CreateStage` takes and this one lacks is refused. `RouteSettings` and
   `DefaultRouteSettings` are taken, and only their throttling members are read.
   `DetailedMetricsEnabled`, `LoggingLevel` and `DataTraceEnabled` are refused by name. Those three
@@ -2718,11 +2775,16 @@ Current documented limitations:
   does. A version or alias qualifier on the end is kept and resolved at each request (see
   [Routing to a published version or an alias](#routing-to-a-published-version-or-an-alias)). HTTP
   proxy integrations and AWS service integrations are outside the simulation.
-- Payload format 1.0 is refused. A handler written for 1.0 reads event fields absent from a 2.0
-  event, so treating one as the other would pass here and fail on AWS.
+- AWS publishes one example of each payload format 1.0 event an HTTP API sends. Three parts are
+  inferred. A `$default` route's `resource` is `$default`. A Lambda authorizer's `principalId` and
+  context are in `requestContext.authorizer` directly, as a REST API has them. A handler result with
+  no `statusCode` is a 500.
+- A repeated request header reaches `multiValueHeaders` as one joined value, where real API Gateway
+  lists each one.
 - `AuthorizationScopes` on an `AWS_IAM` or `CUSTOM` route is refused. This is stricter than AWS, which
   documents route scopes as meaningful only for `JWT` and ignores them here. Accepting one would let a
-  test assert on a scope restriction no code applies.
+  test assert on a scope restriction no code applies. An `AWS::ApiGatewayV2::Route` carrying one is
+  created without it, and the property is recorded.
 - The method and path segments of the ARN an `AWS_IAM` route is authorized against are inferred
   rather than documented, and the two callers of that ARN builder fill them differently. This one
   names the request's own method and path, while the integration's invoke permission names the route
@@ -2746,12 +2808,8 @@ Current documented limitations:
 - HTTP API resource policies are outside the simulation, because AWS has none. A caller from another
   Account is therefore always refused, since a cross-Account request needs an Allow from the resource
   side. Assume a Role in the API's Account instead. That is the route through on AWS as well.
-- `AuthorizerPayloadFormatVersion: "2.0"` is required on a `REQUEST` authorizer, and omitting it is
-  refused too. AWS defaults it to `1.0`, which builds a different event and answers a policy
-  against a method ARN, and none of that is built here. CDK defaults `HttpLambdaAuthorizer` to
-  `responseTypes: [HttpLambdaResponseType.IAM]`, which sets the format to `1.0`, so a default
-  `new HttpLambdaAuthorizer(...)` fails the stack. Pass
-  `responseTypes: [HttpLambdaResponseType.SIMPLE]` to get an authorizer that deploys.
+- `AuthorizerPayloadFormatVersion` is required on a `REQUEST` authorizer, as AWS documents.
+  `EnableSimpleResponses` is refused with `1.0`, which AWS documents as answering with a policy.
 - A `REQUEST` authorizer's event carries no `body` and no `isBase64Encoded`. AWS's published example
   of that event carries neither, so an authorizer cannot read the request body.
 - An authorizer function that throws is a 500 rather than a 401. Real Lambda turns a thrown error
@@ -2768,8 +2826,8 @@ Current documented limitations:
   source is the documented way to separate routes.
 - An authorizer that could not answer at all, by throwing or by replying in neither format, is never
   held. There is no answer to hold, and the next request asks the function again.
-- A `REQUEST` authorizer requires at least one `IdentitySource`. An authorizer with none is invoked
-  for every request on AWS, including one carrying nothing, and that is outside the simulation.
+- A `REQUEST` authorizer with no `IdentitySource` is invoked for every request. The `identitySource`
+  its function is sent is empty, which is inferred.
 - A `REQUEST` authorizer's identity source is `$request.header.<name>`,
   `$request.querystring.<name>` or `$context.routeKey`. The rest of `$context` and all of
   `$stageVariables`, which a `REQUEST` authorizer may also name on AWS, are refused, with nowhere to

@@ -27,6 +27,7 @@ export interface SimCognitoUserPoolPoliciesType {
 }
 
 const minimumLengthRange = { least: 6, most: 99 };
+const defaultTemporaryPasswordValidityDays = 7;
 const temporaryPasswordValidityDaysRange = { least: 0, most: 365 };
 
 /**
@@ -56,11 +57,15 @@ export class SimCognitoPasswordPolicy {
     this.requiresLowercase = policy.RequireLowercase ?? true;
     this.requiresNumbers = policy.RequireNumbers ?? true;
     this.requiresSymbols = policy.RequireSymbols ?? true;
-    this.temporaryPasswordValidityDays = SimCognitoPasswordPolicy.wholeNumberIn(
+    // Real Cognito reads a zero as a request for the default.
+    const validityDays = SimCognitoPasswordPolicy.wholeNumberIn(
       "TemporaryPasswordValidityDays",
-      policy.TemporaryPasswordValidityDays ?? 7,
+      policy.TemporaryPasswordValidityDays ??
+        defaultTemporaryPasswordValidityDays,
       temporaryPasswordValidityDaysRange,
     );
+    this.temporaryPasswordValidityDays =
+      validityDays === 0 ? defaultTemporaryPasswordValidityDays : validityDays;
   }
 
   private static wholeNumberIn(

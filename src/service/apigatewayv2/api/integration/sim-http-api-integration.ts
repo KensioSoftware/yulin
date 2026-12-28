@@ -14,11 +14,19 @@ export type SimHttpApiIntegrationId = Brand<string, "SimHttpApiIntegrationId">;
 export type SimHttpApiIntegrationType = "AWS_PROXY";
 
 /**
- * The only payload format simulated. Format 1.0 is refused rather than quietly
- * treated as 2.0, because a handler written for 1.0 reads event fields a 2.0
- * event does not have.
+ * The two formats API Gateway sends a request to a function in. A handler or
+ * an authorizer written for one reads event fields the other does not have.
  */
-export type SimHttpApiPayloadFormatVersion = "2.0";
+export type SimHttpApiPayloadFormatVersion = "1.0" | "2.0";
+
+/**
+ * Whether a payload format version is one API Gateway has.
+ */
+export function isSimHttpApiPayloadFormatVersion(
+  version: string | undefined,
+): version is SimHttpApiPayloadFormatVersion {
+  return version === "1.0" || version === "2.0";
+}
 
 /**
  * Allocate an integration id.

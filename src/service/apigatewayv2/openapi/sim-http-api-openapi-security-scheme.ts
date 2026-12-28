@@ -71,7 +71,7 @@ export class SimHttpApiOpenApiSecurityScheme {
     const schemeType = declared.requiredString();
 
     if (schemeType === "openIdConnect") {
-      throw declared.refusal(openIdConnect);
+      throw declared.unsimulated(openIdConnect);
     }
 
     const authorizerType = authorizerTypes.get(schemeType);

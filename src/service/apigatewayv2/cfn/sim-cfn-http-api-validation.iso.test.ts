@@ -49,22 +49,6 @@ describe("API Gateway v2 CloudFormation validation", () => {
     );
   });
 
-  it("refuses a WebSocket API", async () => {
-    // Given an API asking for the WebSocket protocol
-    const simAws = simAwsInEuWest2();
-
-    // When the template is deployed
-    const error = await deployHttpApiFailure(
-      simAws,
-      simCfnHttpApiTemplateFactory.make({
-        apiProperties: { ProtocolType: "WEBSOCKET" },
-      }),
-    );
-
-    // Then CreateApi refuses it, with the reason it refuses it
-    assertStringIncludes(error.message, "WebSocket APIs are not simulated");
-  });
-
   it("creates an integration without a property outside the simulated set", async () => {
     // Given an integration asking for a request timeout
     const simAws = simAwsInEuWest2();
@@ -96,22 +80,22 @@ describe("API Gateway v2 CloudFormation validation", () => {
     );
   });
 
-  it("refuses payload format 1.0", async () => {
-    // Given an integration asking for the older payload format
+  it("refuses a payload format AWS does not have", async () => {
+    // Given an integration asking for a version nothing builds an event in
     const simAws = simAwsInEuWest2();
 
     // When the template is deployed
     const error = await deployHttpApiFailure(
       simAws,
       simCfnHttpApiTemplateFactory.make({
-        integrationProperties: { PayloadFormatVersion: "1.0" },
+        integrationProperties: { PayloadFormatVersion: "3.0" },
       }),
     );
 
     // Then CreateIntegration refuses it, with the reason it refuses it
     assertStringIncludes(
       error.message,
-      "payload format 1.0 builds a different event",
+      "PayloadFormatVersion '3.0' is not a payload format",
     );
   });
 
@@ -223,25 +207,6 @@ describe("API Gateway v2 CloudFormation validation", () => {
     assertStringIncludes(
       ignored.reason,
       "AWS::ApiGatewayV2::Stage route setting LoggingLevel is not simulated",
-    );
-  });
-
-  it("refuses a stage that does not deploy itself", async () => {
-    // Given a stage waiting for a Deployment, which is not simulated
-    const simAws = simAwsInEuWest2();
-
-    // When the template is deployed
-    const error = await deployHttpApiFailure(
-      simAws,
-      simCfnHttpApiTemplateFactory.make({
-        stageProperties: { AutoDeploy: false },
-      }),
-    );
-
-    // Then CreateStage refuses it, with the reason it refuses it
-    assertStringIncludes(
-      error.message,
-      "CreateStage requires AutoDeploy: true",
     );
   });
 

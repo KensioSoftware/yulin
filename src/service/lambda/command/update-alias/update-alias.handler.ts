@@ -91,6 +91,7 @@ export class UpdateAliasCommandHandler implements CommandHandler<
         input.FunctionVersion,
       ),
       description: input.Description,
+      routingConfig: input.RoutingConfig,
       revisionId: input.RevisionId,
     });
 

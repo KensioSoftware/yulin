@@ -51,13 +51,21 @@ export class SimLambdaFunctionVersionStore {
    * qualifier names neither a version nor an alias.
    *
    * A caller asking for no qualifier, or for `$LATEST`, gets the function
-   * itself. An alias resolves to the version it points at.
+   * itself. An alias resolves to the version it points at, whatever other
+   * version it sends part of its traffic to.
    */
   require(
     simFunction: SimLambdaFunction,
     qualifier: string | undefined,
   ): SimLambdaFunction {
-    return this.requireTarget(simFunction, qualifier).simFunction;
+    const target = this.requireTarget(simFunction, qualifier);
+    const versions = this.of(simFunction);
+    const alias =
+      qualifier === undefined ? undefined : versions.alias(qualifier);
+
+    return alias === undefined
+      ? target.simFunction
+      : (versions.version(alias.functionVersion) ?? target.simFunction);
   }
 
   /**

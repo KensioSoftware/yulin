@@ -1,10 +1,8 @@
-import {
-  SimHttpApiIntegration,
-  type SimHttpApiPayloadFormatVersion,
-} from "../../api/integration/sim-http-api-integration.js";
+import { SimHttpApiIntegration } from "../../api/integration/sim-http-api-integration.js";
 import { SimHttpApiLambdaUri } from "../../api/integration/sim-http-api-lambda-uri.js";
 import type { SimApiGatewayV2RequestOptions } from "../sim-api-gateway-v2-request-options.js";
 import { SimApiGatewayV2UnsimulatedInput } from "../sim-api-gateway-v2-unsimulated-input.js";
+import { simHttpApiPayloadFormatVersion } from "../sim-http-api-payload-format-version.js";
 import type { SimHttpApiAccess } from "../sim-http-api-access.js";
 import { SimApiGatewayV2NotFound } from "../../error/sim-api-gateway-v2.error.js";
 import type {
@@ -25,8 +23,6 @@ const acceptedCreateIntegrationOptions = [
   "PayloadFormatVersion",
   "Description",
 ];
-
-const simulatedPayloadFormatVersion: SimHttpApiPayloadFormatVersion = "2.0";
 
 interface SimHttpApiIntegrationCommandsProperties {
   readonly access: SimHttpApiAccess;
@@ -64,13 +60,9 @@ export class SimHttpApiIntegrationCommands {
     );
     // Real API Gateway requires the payload format on an HTTP API rather than
     // defaulting it, so an integration that does not say is refused here too.
-    unsimulated.require("PayloadFormatVersion", input.PayloadFormatVersion);
-    unsimulated.refuseUnless(
-      "PayloadFormatVersion",
-      input.PayloadFormatVersion,
-      simulatedPayloadFormatVersion,
-      "payload format 1.0 builds a different event, and shaping one is not " +
-        "simulated",
+    const payloadFormatVersion = simHttpApiPayloadFormatVersion(
+      "CreateIntegration PayloadFormatVersion",
+      unsimulated.require("PayloadFormatVersion", input.PayloadFormatVersion),
     );
     const integrationUri = unsimulated.require(
       "IntegrationUri",
@@ -88,7 +80,7 @@ export class SimHttpApiIntegrationCommands {
       integrationId: api.integrations.allocateId(),
       integrationType: "AWS_PROXY",
       lambdaUri: SimHttpApiLambdaUri.parse(integrationUri),
-      payloadFormatVersion: simulatedPayloadFormatVersion,
+      payloadFormatVersion,
       description: input.Description,
     });
     api.integrations.add(integration);

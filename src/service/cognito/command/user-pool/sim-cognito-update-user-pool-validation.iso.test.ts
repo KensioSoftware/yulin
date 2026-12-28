@@ -55,15 +55,6 @@ const refusedInputs: readonly RefusedInput[] = [
     says: "importing a user from an external directory on first sign-in",
   },
   {
-    label: "UserAttributeUpdateSettings",
-    input: {
-      UserAttributeUpdateSettings: {
-        AttributesRequireVerificationBeforeUpdate: ["email"],
-      },
-    },
-    says: "verification before an attribute changes",
-  },
-  {
     label: "DeviceConfiguration",
     input: { DeviceConfiguration: { ChallengeRequiredOnNewDevice: true } },
     says: "device remembering",

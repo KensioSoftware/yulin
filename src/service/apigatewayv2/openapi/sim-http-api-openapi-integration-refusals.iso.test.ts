@@ -85,14 +85,14 @@ describe("What a sim HTTP API import refuses in an integration", () => {
     );
   });
 
-  it("refuses payload format 1.0 with the reason CreateIntegration gives", async () => {
-    // Given an integration asking for the older event shape
+  it("refuses an unknown payload format with the reason CreateIntegration gives", async () => {
+    // Given an integration asking for a version nothing builds an event in
     const simAws = new SimAws();
 
     // When it is imported
     const importing = simAws.apiGatewayV2().importApi(
       new ImportApiCommand({
-        Body: documentWith({ ...integration, payloadFormatVersion: "1.0" }),
+        Body: documentWith({ ...integration, payloadFormatVersion: "3.0" }),
       }),
     );
 
@@ -100,8 +100,8 @@ describe("What a sim HTTP API import refuses in an integration", () => {
     // integration that produced it
     await expect(importing).rejects.toThrow(
       "ImportApi refused #/paths/~1orders/get/x-amazon-apigateway-" +
-        "integration: CreateIntegration PayloadFormatVersion '1.0' is not " +
-        "simulated",
+        "integration: CreateIntegration PayloadFormatVersion '3.0' is not " +
+        "a payload format",
     );
   });
 

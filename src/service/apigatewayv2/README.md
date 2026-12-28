@@ -331,7 +331,9 @@ fails the stack rather than deploying a template written two ways at once.
    stage's own segment.
 5. `src/serve/payload-2/` builds the payload format 2.0 event and turns the handler's result back
    into an HTTP response. That machinery is shared with Lambda Function URLs, which speak the same
-   format.
+   format. An integration taking payload format
+   1.0 goes through `payload-1/` instead, which adds what an HTTP API says about itself to the event
+   `src/serve/payload-1/` builds for a REST API.
 6. `sim-api-gateway-v2-error-response.ts` answers the cases where there is nothing to proxy to, and
    `sim-http-api-refusal-response.ts` maps a route authorization refusal onto one of them. The field
    is lower-case `message`, which is what an HTTP API uses; a Function URL uses `Message` for the
@@ -364,6 +366,7 @@ per area, each with a creator and a properties reader:
 ```text
 cfn/
 ├── sim-cfn-api-gateway-v2-resource-factory.ts   switches on the bare type name
+├── sim-cfn-api-gateway-v2-skipping-factory.ts   skips what is not simulated
 ├── sim-cfn-api-gateway-v2-property-parser.ts    the allow-list of properties
 ├── sim-cfn-api-gateway-v2-property-values.ts    the value shapes each may take
 ├── sim-cfn-http-api-template.factory.ts         the template tests deploy
@@ -382,12 +385,16 @@ of through `SimCfnHttpApiPartDeleter`, which finds an API from a Resource's `Api
 
 Every creator goes through the ordinary command, so a template is held to the same rules an SDK
 caller is, and the refusals above apply to a deployed Resource as well. Each properties reader states
-the properties its type simulates and refuses every other one by name, which is what keeps a template
-from deploying an API that looks configured to the template and unconfigured to every request.
+the properties its type simulates and records every other one against the Resource.
 
-A `Route` naming an `AuthorizerId` no authorizer of the API has is refused by `CreateRoute`, which is
-also what catches a `Ref` to a Resource this simulation skipped: a skipped Resource matches no value
-adapter, so the `Ref` resolves to its own logical ID, and no authorizer has that id.
+A command refuses with `SimApiGatewayV2Unsimulated` where AWS would have accepted the input, and with
+`SimApiGatewayV2BadRequest` where AWS refuses it too. An SDK caller sees a `BadRequestException` for
+both. `SimApiGatewayV2SkippingCfnResourceFactory` skips a Resource refused with the first, and the
+second fails the Stack. A new refusal has to pick the right one of the two.
+
+A `Ref` to a skipped Resource resolves to its logical ID. `requireNoSkippedReference` finds a Resource
+holding one before any command runs, and skips that Resource as well. A route whose authorizer was
+skipped is left out this way, and is never served open.
 
 The CloudFormation-facing `Ref` and `Fn::GetAtt` values live in
 `src/service/cloudformation/resource/cfn/apigatewayv2/` instead, beside the other services' adapters,
@@ -401,7 +408,6 @@ simulation exists to avoid:
 
 - a `WEBSOCKET` protocol type, and the `RouteKey`/`Target` quick-create shorthand
 - `Tags`, and a `CorsConfiguration` member AWS does not have
-- payload format `1.0`, which builds a different event
 - an integration type other than `AWS_PROXY`, and an integration URI that is not a Lambda function
   ARN, with or without a version or alias qualifier
 - a malformed route key, refused at `CreateRoute`, which is where real API Gateway refuses it
@@ -411,16 +417,13 @@ simulation exists to avoid:
   an HTTP API has no resource policy
 - an option belonging to the other kind of authorizer, such as an `AuthorizerUri` on a `JWT`
   authorizer or a `JwtConfiguration` on a `REQUEST` one
-- an `AuthorizerPayloadFormatVersion` that is not `2.0`, including an unstated one, which AWS reads
-  as `1.0`
+- an unstated `PayloadFormatVersion` or `AuthorizerPayloadFormatVersion`, and `EnableSimpleResponses`
+  on an authorizer taking payload format `1.0`
 - an `AuthorizerResultTtlInSeconds` outside the range AWS accepts, and one set on an authorizer
   with no `IdentitySource`, since there would be nothing to key the held decision on
 - an `AuthorizerCredentialsArn`, since the function's own resource policy is the whole decision
-- a `REQUEST` authorizer declared by `AWS::ApiGatewayV2::Authorizer` or by an OpenAPI security
-  scheme, which `CreateAuthorizer` does create
-- more than one `IdentitySource` on a `JWT` authorizer, no `IdentitySource` at all on a `REQUEST`
-  one, `$context.routeKey` on a `JWT` one, and an identity source naming none of the three forms
-  read here
+- more than one `IdentitySource` on a `JWT` authorizer, `$context.routeKey` on a `JWT` one, and an
+  identity source naming none of the three forms read here
 - a stage name that is neither `$default` nor something a URL path segment could hold, and a stage
   without `AutoDeploy: true`, since Deployments are not simulated and such a stage serves nothing on
   real AWS
