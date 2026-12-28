@@ -173,4 +173,31 @@ describe("EventBridge event pattern refusals", () => {
     assertInstanceOf(error, SimEventBridgeInvalidEventPatternException);
     assertStringIncludes(error.message, "compares against a string");
   });
+
+  it("refuses $or lists that make over 1000 combinations", async () => {
+    // Given $or lists of ten alternatives, each in an object of its own.
+    const alternatives = Array.from({ length: 10 }, (_, id) => ({ id: [id] }));
+    const three = {
+      a: { $or: alternatives },
+      b: { $or: alternatives },
+      c: { $or: alternatives },
+    };
+
+    // When three of them make 1000 combinations, the pattern is taken.
+    await new SimAws().eventBridge().putRule(
+      new PutRuleCommand({
+        Name: "watcher",
+        EventPattern: JSON.stringify(three),
+      }),
+    );
+
+    // Then a fourth is refused, with the number it came to.
+    const error = await refusedPattern({
+      ...three,
+      d: { $or: alternatives.slice(0, 2) },
+    });
+
+    assertInstanceOf(error, SimEventBridgeInvalidEventPatternException);
+    assertStringIncludes(error.message, "2000");
+  });
 });
