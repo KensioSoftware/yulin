@@ -1,4 +1,7 @@
-import { SimApiGatewayV2BadRequest } from "../../../error/sim-api-gateway-v2.error.js";
+import {
+  SimApiGatewayV2BadRequest,
+  SimApiGatewayV2Unsimulated,
+} from "../../../error/sim-api-gateway-v2.error.js";
 import {
   SimHttpApiHeaderIdentitySource,
   simHttpApiHeaderIdentityPrefix,
@@ -72,7 +75,7 @@ export class SimHttpApiIdentitySourceParser {
       );
     }
 
-    throw new SimApiGatewayV2BadRequest(
+    throw new SimApiGatewayV2Unsimulated(
       `IdentitySource '${expression}' is not simulated: an identity source ` +
         `is ${this.simulatedForms(alsoSimulated)}`,
     );

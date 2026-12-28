@@ -3,13 +3,14 @@ import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template
 import type { SimCreateStageCommandInput } from "../../command/stage/stage.command.js";
 import { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-property-parser.js";
 import { SimCfnHttpApiAccessLogSettingsProperties } from "./sim-cfn-http-api-access-log-settings-properties.js";
+import { SimCfnHttpApiStageDeployment } from "./sim-cfn-http-api-stage-deployment.js";
 import { SimCfnHttpApiRouteSettingsProperties } from "./sim-cfn-http-api-route-settings-properties.js";
 
 /**
  * The AWS::ApiGatewayV2::Stage properties this simulation deploys.
  *
- * `DeploymentId` and `Tags` are left out, so a template carrying one is
- * recorded and the stage is created without it. Neither is modelled.
+ * `Tags` is left out, so a template carrying it is recorded and the stage is
+ * created untagged. `DeploymentId` is recorded with a reason of its own.
  */
 const simulatedProperties = [
   "ApiId",
@@ -39,6 +40,7 @@ export class SimCfnHttpApiStageProperties {
     simulated: simulatedProperties,
   });
 
+  private readonly deployment: SimCfnHttpApiStageDeployment;
   private readonly routeSettingsParser: SimCfnHttpApiRouteSettingsProperties;
   private readonly accessLogSettingsParser: SimCfnHttpApiAccessLogSettingsProperties;
 
@@ -56,7 +58,11 @@ export class SimCfnHttpApiStageProperties {
       },
     );
 
-    this.propertyParser.ignoreUnsimulated(this.resource, this.properties);
+    this.deployment = new SimCfnHttpApiStageDeployment(this.resource);
+    this.propertyParser.ignoreUnsimulated(
+      this.resource,
+      this.deployment.recordDeploymentId(this.properties),
+    );
   }
 
   /**
@@ -85,19 +91,20 @@ export class SimCfnHttpApiStageProperties {
   /**
    * The CreateStage input this Resource asks for.
    *
-   * `AutoDeploy` is passed through as the template wrote it, so a stage that
-   * does not deploy itself is refused by CreateStage with the reason it is
-   * refused. The route settings arrive holding only their throttling members.
+   * A stage naming a Deployment is created as one that deploys itself. A stage
+   * with neither is refused by CreateStage, with the reason. The route settings arrive holding only their throttling members.
    * The ones CreateStage would refuse never reach it from a template.
    */
   createStageInput(): SimCreateStageCommandInput {
     return {
       ApiId: this.apiId(),
       StageName: this.stageName(),
-      AutoDeploy: this.propertyParser.optionalBoolean(
-        this.resource,
-        this.properties["AutoDeploy"],
-        "AutoDeploy",
+      AutoDeploy: this.deployment.autoDeploy(
+        this.propertyParser.optionalBoolean(
+          this.resource,
+          this.properties["AutoDeploy"],
+          "AutoDeploy",
+        ),
       ),
       StageVariables: this.propertyParser.optionalStringMap(
         this.resource,

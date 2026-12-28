@@ -2577,9 +2577,7 @@ httpApi.addRoutes({
 ```
 
 A `Route` with `AuthorizationType: "JWT"` or `"CUSTOM"` whose `AuthorizerId` resolves to something
-other than an authorizer of that API, or to one of the other kind, fails the stack, naming both. That
-covers a `Ref` to a Resource this simulation skipped. A skipped Resource resolves to its own logical
-ID, and no authorizer has that id.
+other than an authorizer of that API, or to one of the other kind, fails the stack, naming both.
 
 `Api.Body` carries an OpenAPI document as an inline JSON object. CloudFormation resolves `Ref` and
 `Fn::GetAtt` inside it as it does anywhere else, and an operation's integration URI can be an
@@ -2604,7 +2602,7 @@ Api:
 ```
 
 `Name` and `ProtocolType` are both optional alongside a `Body`, as AWS documents. A `ProtocolType`
-that is present has to be `HTTP`, and a `Name` that is present names the API in place of the
+of `WEBSOCKET` has the API skipped, and a `Name` that is present names the API in place of the
 document's `info.title`. `Description`, `DisableExecuteApiEndpoint` and `CorsConfiguration` are applied
 to the API once the document is imported.
 
@@ -2616,8 +2614,30 @@ An `Api` carrying a `Policy` property is refused with its own message, in place 
 AWS has no such property on this Resource type, because an HTTP API has no resource policy. A template
 carrying one was written for a REST API.
 
-`AWS::ApiGatewayV2::Deployment`, `VpcLink` and the WebSocket-only `Model`, `RouteResponse` and
-`IntegrationResponse` create no resource. A template carrying one has that resource skipped.
+### Resources a template deploys without
+
+A Resource asking for something this simulation lacks is skipped, and the rest of the stack deploys.
+`stack.skippedResources` lists each one with a `skippedReason`. These are skipped.
+
+- `AWS::ApiGatewayV2::Deployment`, `VpcLink` and the WebSocket-only `Model`, `RouteResponse` and
+  `IntegrationResponse`.
+- An `Api` with a `ProtocolType` of `WEBSOCKET`, or with a `Body` holding a member `ImportApi` does not
+  simulate.
+- An `Integration` of any type but `AWS_PROXY`, one with an `IntegrationSubtype`, and one whose
+  `IntegrationUri` names no Lambda function.
+- An `Authorizer` with an identity source that is not simulated.
+- A `Stage` with neither `AutoDeploy: true` nor a `DeploymentId`. AWS deploys nothing to such a stage.
+- Any Resource naming a skipped one as its API, integration, authorizer, stage or domain name.
+
+A route behind a skipped authorizer is skipped with it. A request to that route is answered with a 404
+here, and the route is never served without its authorizer.
+
+A `Stage` with a `DeploymentId` is created as if it had `AutoDeploy: true`, and the property is
+recorded on `stack.ignoredProperties`. The stage serves the API as it stands when a request arrives.
+On AWS it serves the snapshot its Deployment took. The two differ for a route the Deployment does not
+depend on.
+
+A Resource AWS would refuse as well, such as a route with a malformed `RouteKey`, fails the stack.
 
 ### A custom domain from a template
 
@@ -2719,7 +2739,8 @@ the simulation without being given one. See the
 
 Current documented limitations:
 
-- HTTP APIs only. `ProtocolType: "WEBSOCKET"` is refused.
+- HTTP APIs only. `ProtocolType: "WEBSOCKET"` is refused by `CreateApi`, and an
+  `AWS::ApiGatewayV2::Api` asking for it is skipped.
 - Two of the route selection rules, and the place of the method comparison in the order, are observed
   rather than published by AWS. See [Which route serves a request](#which-route-serves-a-request).
 - A route path naming the same parameter twice, such as `GET /pets/{id}/toys/{id}`, is refused. This
@@ -2727,7 +2748,8 @@ Current documented limitations:
   reach the handler, and not because real API Gateway was seen to refuse it.
 - Deployments are outside the simulation, so `CreateStage` requires `AutoDeploy: true`. A stage
   without it serves whichever Deployment it was given, which on real AWS is nothing until one is
-  created.
+  created. A template's stage with a `DeploymentId` is
+  [created as one that deploys itself](#resources-a-template-deploys-without).
 - Any option `CreateStage` takes and this one lacks is refused. `RouteSettings` and
   `DefaultRouteSettings` are taken, and only their throttling members are read.
   `DetailedMetricsEnabled`, `LoggingLevel` and `DataTraceEnabled` are refused by name. Those three
@@ -2761,7 +2783,8 @@ Current documented limitations:
   lists each one.
 - `AuthorizationScopes` on an `AWS_IAM` or `CUSTOM` route is refused. This is stricter than AWS, which
   documents route scopes as meaningful only for `JWT` and ignores them here. Accepting one would let a
-  test assert on a scope restriction no code applies.
+  test assert on a scope restriction no code applies. An `AWS::ApiGatewayV2::Route` carrying one is
+  created without it, and the property is recorded.
 - The method and path segments of the ARN an `AWS_IAM` route is authorized against are inferred
   rather than documented, and the two callers of that ARN builder fill them differently. This one
   names the request's own method and path, while the integration's invoke permission names the route
