@@ -22,6 +22,11 @@ export type {
   SimEncryptCommandOutput,
   SimGenerateDataKeyCommand,
   SimGenerateDataKeyCommandOutput,
+  SimGenerateDataKeyWithoutPlaintextCommandOutput,
+  SimGenerateRandomCommand,
+  SimGenerateRandomCommandOutput,
+  SimReEncryptCommand,
+  SimReEncryptCommandOutput,
 } from "./crypto/crypto.command.js";
 
 export type {
@@ -46,6 +51,13 @@ export type {
   SimUpdateKeyDescriptionCommand,
   SimUpdateKeyDescriptionCommandOutput,
 } from "./key/key.command.js";
+
+export type {
+  SimGenerateMacCommand,
+  SimGenerateMacCommandOutput,
+  SimVerifyMacCommand,
+  SimVerifyMacCommandOutput,
+} from "./mac/mac.command.js";
 
 export type {
   SimGetPublicKeyCommand,

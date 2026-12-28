@@ -8,6 +8,7 @@ import {
   assertIdentical,
   assertInstanceOf,
   assertNonNullable,
+  assertStringIncludes,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -34,15 +35,15 @@ describe("KMS CreateKey validation", () => {
     assertInstanceOf(error, SimKmsInvalidKeyUsageException);
   });
 
-  it("refuses an asymmetric key spec used for encryption", async () => {
-    // Given a simulation whose asymmetric keys only sign.
+  it("refuses an elliptic curve key spec used for encryption", async () => {
+    // Given a simulation.
     const simAws = new SimAws();
 
-    // When an RSA key is asked for to encrypt with, which real KMS allows.
+    // When a curve is asked for to encrypt with, which no KMS key can do.
     const error = await assertThrowsErrorAsync(async () =>
       simAws.kms().createKey(
         new CreateKeyCommand({
-          KeySpec: "RSA_2048",
+          KeySpec: "ECC_NIST_P256",
           KeyUsage: "ENCRYPT_DECRYPT",
         }),
       ),
@@ -82,18 +83,68 @@ describe("KMS CreateKey validation", () => {
   });
 
   it("refuses a key usage no simulated key spec has", async () => {
-    // Given a simulation with no HMAC keys.
+    // Given a simulation with no key agreement keys.
     const simAws = new SimAws();
 
-    // When an HMAC key is asked for.
+    // When a key agreement key is asked for.
     const error = await assertThrowsErrorAsync(async () =>
-      simAws
-        .kms()
-        .createKey(new CreateKeyCommand({ KeyUsage: "GENERATE_VERIFY_MAC" })),
+      simAws.kms().createKey(
+        new CreateKeyCommand({
+          KeySpec: "ECC_NIST_P256",
+          KeyUsage: "KEY_AGREEMENT",
+        }),
+      ),
     );
 
     // Then it is refused.
     assertInstanceOf(error, SimKmsInvalidKeyUsageException);
+  });
+
+  it("refuses an HMAC key spec with no key usage", async () => {
+    // Given a simulation where KeyUsage is only optional for a symmetric key.
+    const simAws = new SimAws();
+
+    // When an HMAC key is asked for without one.
+    const error = await assertThrowsErrorAsync(async () =>
+      simAws.kms().createKey(new CreateKeyCommand({ KeySpec: "HMAC_256" })),
+    );
+
+    // Then it is refused, as real KMS refuses it.
+    assertInstanceOf(error, SimKmsInvalidKeyUsageException);
+  });
+
+  it("reads the deprecated name for the key spec", async () => {
+    // Given a simulation.
+    const simAws = new SimAws();
+
+    // When a request names the spec by the parameter KeySpec replaced.
+    const created = await simAws.kms().createKey({
+      input: {
+        CustomerMasterKeySpec: "ECC_NIST_P384",
+        KeyUsage: "SIGN_VERIFY",
+      },
+    });
+
+    // Then the key is made to that spec.
+    assertIdentical(created.KeyMetadata?.KeySpec, "ECC_NIST_P384");
+  });
+
+  it.each([
+    ["MultiRegion", { MultiRegion: true }],
+    ["CustomKeyStoreId", { CustomKeyStoreId: "cks-1234567890abcdef0" }],
+    ["XksKeyId", { XksKeyId: "bb8562717f809024" }],
+  ])("refuses %s by name", async (name, input) => {
+    // Given a simulation that makes single-Region keys in KMS itself.
+    const simAws = new SimAws();
+
+    // When a key of another kind is asked for.
+    const error = await assertThrowsErrorAsync(async () =>
+      simAws.kms().createKey(new CreateKeyCommand(input)),
+    );
+
+    // Then the refusal names the parameter.
+    assertInstanceOf(error, SimKmsValidationException);
+    assertStringIncludes(error.message, `${name} is not simulated`);
   });
 
   it("refuses imported key material", async () => {
@@ -164,11 +215,11 @@ describe("KMS cryptographic operation validation", () => {
     assertInstanceOf(error, SimKmsInvalidKeyUsageException);
   });
 
-  it("refuses an unsupported encryption algorithm on Decrypt", async () => {
+  it("refuses an asymmetric algorithm on Decrypt with no KeyId", async () => {
     // Given a simulation.
     const simAws = new SimAws();
 
-    // When an asymmetric algorithm is named on Decrypt.
+    // When an asymmetric algorithm is named on Decrypt and no key is.
     const error = await assertThrowsErrorAsync(async () =>
       simAws.kms().decrypt(
         new DecryptCommand({
@@ -178,8 +229,10 @@ describe("KMS cryptographic operation validation", () => {
       ),
     );
 
-    // Then it is refused before the ciphertext is even read.
-    assertInstanceOf(error, SimKmsInvalidKeyUsageException);
+    // Then it is refused, because an RSA ciphertext does not say which key
+    // it was encrypted under.
+    assertInstanceOf(error, SimKmsValidationException);
+    assertStringIncludes(error.message, "KeyId is required");
   });
 
   it("refuses Encrypt with no plaintext", async () => {

@@ -1,4 +1,5 @@
 import type { SimLambdaFunctionConfiguration } from "./sim-lambda-function-configuration.js";
+import { simLambdaSettingsOutput } from "./settings/sim-lambda-function-settings.js";
 import type { SimLambdaFunction } from "./sim-lambda-function.js";
 
 /**
@@ -33,5 +34,9 @@ export function simLambdaFunctionConfigurationOf(
       deadLetterTargetArn === undefined
         ? undefined
         : { TargetArn: deadLetterTargetArn },
+    LastModified: simFunction.updates.lastModified
+      .toISOString()
+      .replace("Z", "+0000"),
+    ...simLambdaSettingsOutput(simFunction.settings),
   };
 }

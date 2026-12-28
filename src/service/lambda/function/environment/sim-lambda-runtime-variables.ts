@@ -1,3 +1,4 @@
+import type { SimLambdaLoggingConfig } from "../settings/sim-lambda-logging-config.js";
 import { simLambdaExecutionCredentials } from "./sim-lambda-execution-credentials.js";
 
 /**
@@ -8,6 +9,7 @@ export interface SimLambdaEnvironmentDetails {
   readonly functionName: string;
   readonly regionName: string;
   readonly memorySizeMb: number;
+  readonly logging?: SimLambdaLoggingConfig | undefined;
 }
 
 /**
@@ -20,7 +22,7 @@ export interface SimLambdaEnvironmentDetails {
 export function simLambdaRuntimeVariables(
   details: SimLambdaEnvironmentDetails,
 ): Record<string, string> {
-  const { functionName, regionName, memorySizeMb } = details;
+  const { functionName, regionName, memorySizeMb, logging } = details;
 
   // Built from entries rather than an object literal because AWS environment
   // variable names are not code identifier names, and the project's naming
@@ -31,6 +33,32 @@ export function simLambdaRuntimeVariables(
     ["AWS_LAMBDA_FUNCTION_NAME", functionName],
     ["AWS_LAMBDA_FUNCTION_MEMORY_SIZE", String(memorySizeMb)],
     ["AWS_LAMBDA_FUNCTION_VERSION", "$LATEST"],
+    ...loggingVariables(logging),
     ...simLambdaExecutionCredentials,
   ]);
+}
+
+/**
+ * The variables naming where a function's logs go. The format and level are
+ * set for a function logging JSON, and are what AWS Lambda Powertools and
+ * similar loggers take their own level from.
+ */
+function loggingVariables(
+  logging: SimLambdaLoggingConfig | undefined,
+): (readonly [string, string])[] {
+  if (logging === undefined) {
+    return [];
+  }
+
+  const { logGroupName, json } = logging;
+
+  return [
+    ["AWS_LAMBDA_LOG_GROUP_NAME", logGroupName],
+    ...(json === undefined
+      ? []
+      : ([
+          ["AWS_LAMBDA_LOG_FORMAT", "JSON"],
+          ["AWS_LAMBDA_LOG_LEVEL", json.applicationLogLevel],
+        ] as const)),
+  ];
 }

@@ -158,6 +158,20 @@ export class SimKmsInvalidSignatureException extends SimKmsError {
 }
 
 /**
+ * Simulated KMS KMSInvalidMacException error.
+ *
+ * VerifyMac reports a MAC that does not check out this way, the counterpart of
+ * the KMSInvalidSignatureException Verify fails with.
+ */
+export class SimKmsInvalidMacException extends SimKmsError {
+  public override readonly name = "KMSInvalidMacException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
  * Simulated KMS AccessDeniedException error.
  *
  * Real KMS refuses a request its key policy, IAM policies and grants do not

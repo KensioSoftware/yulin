@@ -6,6 +6,19 @@ import { simKmsSymmetricKeySpec } from "./spec/sim-kms-key-specs.js";
 export type { SimKmsKeyMetadata } from "./sim-kms-key-metadata.type.js";
 
 /**
+ * An algorithm list, or nothing at all where the key has none.
+ *
+ * Real KMS omits the list that does not apply rather than returning it empty,
+ * so an encryption key reports no SigningAlgorithms and a signing key reports
+ * no EncryptionAlgorithms.
+ */
+export function simKmsListedAlgorithms(
+  algorithms: readonly string[],
+): readonly string[] | undefined {
+  return algorithms.length === 0 ? undefined : algorithms;
+}
+
+/**
  * Builds the AWS-shaped view of a stored key.
  *
  * Kept apart from SimKmsKey so the stored key stays a model of what a key is
@@ -42,25 +55,15 @@ export class SimKmsKeyMetadataView {
       KeyManager: key.keyManager,
       KeySpec: keySpec.name,
       CustomerMasterKeySpec: keySpec.name,
-      EncryptionAlgorithms: this.listed(keySpec.encryptionAlgorithms),
-      SigningAlgorithms: this.listed(keySpec.signingAlgorithmNames()),
+      EncryptionAlgorithms: simKmsListedAlgorithms(
+        keySpec.encryptionAlgorithms,
+      ),
+      SigningAlgorithms: simKmsListedAlgorithms(
+        keySpec.signingAlgorithmNames(),
+      ),
+      MacAlgorithms: simKmsListedAlgorithms(keySpec.macAlgorithms),
       MultiRegion: false,
     };
-  }
-
-  /**
-   * An algorithm list, or nothing at all where the key has none.
-   *
-   * Real KMS omits the list that does not apply rather than returning it
-   * empty, so an encryption key reports no SigningAlgorithms and a signing key
-   * reports no EncryptionAlgorithms.
-   */
-  private listed(algorithms: readonly string[]): readonly string[] | undefined {
-    if (algorithms.length === 0) {
-      return undefined;
-    }
-
-    return algorithms;
   }
 
   /**

@@ -21,6 +21,7 @@ export {
   SimKmsIncorrectKeyException,
   SimKmsInvalidCiphertextException,
   SimKmsInvalidKeyUsageException,
+  SimKmsInvalidMacException,
   SimKmsInvalidMarkerException,
   SimKmsInvalidSignatureException,
   SimKmsInvalidStateException,

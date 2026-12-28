@@ -9,13 +9,6 @@
  * published build.
  */
 
-import type {
-  PreventUserExistenceErrorTypes,
-  SchemaAttributeType,
-  UsernameAttributeType,
-  UserPoolMfaType,
-  VerifiedAttributeType,
-} from "@aws-sdk/client-cognito-identity-provider";
 import {
   CreateIdentityProviderCommand,
   CreateUserPoolClientCommand,
@@ -31,8 +24,11 @@ export {
   type SimCognitoLocalUserOptions,
 } from "./federation-local-user-fixture.js";
 
+export type { SimCognitoHostedSetUpOptions } from "./federation-options.type.js";
+
 import { SimAws } from "../../src/service/aws/sim-aws.js";
-import type { SimLambdaHandler } from "../../src/service/lambda/function/sim-lambda-handler.type.js";
+import type { SimCognitoHostedSetUpOptions } from "./federation-options.type.js";
+import { makeResourceServers } from "./resource-server-fixture.js";
 import {
   makeTriggerFunction,
   permitCognitoTrigger,
@@ -75,65 +71,6 @@ export interface SimCognitoHostedSetUp {
   readonly domainHost: string;
 }
 
-export interface SimCognitoHostedSetUpOptions {
-  /** Whether the app client is given a secret, as a server-side one is. */
-  readonly generateSecret?: boolean;
-
-  /** The scopes the app client allows, `openid` and `email` by default. */
-  readonly scopes?: readonly string[];
-
-  /**
-   * The providers the app client supports, the pool's own users and `Google`
-   * by default.
-   */
-  readonly identityProviders?: readonly string[];
-
-  /** The domain the pool is created with, the prefix form by default. */
-  readonly domain?: string;
-
-  /** What the pool asks of a second factor, `OFF` by default. */
-  readonly mfaConfiguration?: UserPoolMfaType;
-
-  /** The pool's `Schema`, which is the standard attributes by default. */
-  readonly schema?: SchemaAttributeType[];
-
-  /** How the Google provider's claims map onto pool attributes. */
-  readonly attributeMapping?: Record<string, string>;
-
-  /**
-   * How a Sign in with Apple provider's claims map onto pool attributes. The
-   * pool gets that provider, before its app client, only when this is set.
-   */
-  readonly appleAttributeMapping?: Record<string, string>;
-
-  /**
-   * The attributes the pool verifies automatically, none by default. A pool
-   * with none has nowhere to send a password reset code.
-   */
-  readonly autoVerifiedAttributes?: readonly VerifiedAttributeType[];
-
-  /** What the app client does about a username the pool lacks. */
-  readonly preventUserExistenceErrors?: PreventUserExistenceErrorTypes;
-
-  /**
-   * What the pool signs its users in by, its own usernames by default. A pool
-   * given one of these generates a username for every user and signs it in by
-   * the attribute instead.
-   */
-  readonly usernameAttributes?: readonly UsernameAttributeType[];
-
-  /**
-   * The `LambdaConfig` the pool is created with, none by default.
-   *
-   * A pool given one gets the fixture's trigger function created first and
-   * permitted afterwards, in the order a real deployment needs.
-   */
-  readonly triggers?: Readonly<Record<string, string>>;
-
-  /** What that function does when a trigger invokes it. */
-  readonly handler?: SimLambdaHandler;
-}
-
 /**
  * A pool with a hosted domain, an app client that can complete an
  * authorization code grant, and a Google identity provider.
@@ -143,6 +80,7 @@ export async function simCognitoHosted(
 ): Promise<SimCognitoHostedSetUp> {
   const {
     generateSecret = false,
+    oauthFlows = ["code"],
     scopes = ["openid", "email"],
     identityProviders = ["COGNITO", "Google"],
     domain = simCognitoDomainPrefix,
@@ -207,6 +145,8 @@ export async function simCognitoHosted(
     );
   }
 
+  await makeResourceServers(cognito, userPoolId, options.resourceServers);
+
   const client = await cognito.createUserPoolClient(
     new CreateUserPoolClientCommand({
       UserPoolId: userPoolId,
@@ -216,7 +156,7 @@ export async function simCognitoHosted(
       // sign in with it, which is what real Cognito refuses too.
       ExplicitAuthFlows: ["ALLOW_ADMIN_USER_PASSWORD_AUTH"],
       AllowedOAuthFlowsUserPoolClient: true,
-      AllowedOAuthFlows: ["code"],
+      AllowedOAuthFlows: [...oauthFlows],
       AllowedOAuthScopes: [...scopes],
       CallbackURLs: [simCognitoCallbackUrl],
       LogoutURLs: [simCognitoLogoutUrl],

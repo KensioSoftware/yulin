@@ -1,6 +1,6 @@
 import type * as simKmsCommands from "./command/sim-kms-command.types.js";
 import type { SimKmsRequestOptions } from "./command/sim-kms-request-options.js";
-import { SimKmsCommands, type SimKmsProperties } from "./sim-kms-commands.js";
+import { SimKmsCryptography } from "./sim-kms-cryptography.js";
 
 /**
  * The commands that rotate a key, and those that change what it is called.
@@ -9,13 +9,7 @@ import { SimKmsCommands, type SimKmsProperties } from "./sim-kms-commands.js";
  * service object the way the real API presents them. They are split off
  * because the facade grows by one method for every operation added.
  */
-export abstract class SimKmsKeyManagement {
-  protected readonly commands: SimKmsCommands;
-
-  protected constructor(properties: SimKmsProperties) {
-    this.commands = new SimKmsCommands(properties);
-  }
-
+export abstract class SimKmsKeyManagement extends SimKmsCryptography {
   /**
    * Handle an EnableKeyRotation Command from the SDK.
    */

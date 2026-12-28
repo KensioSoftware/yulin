@@ -96,6 +96,15 @@ export class SimKmsKeyStore {
   }
 
   /**
+   * The alias a request's KeyId names its key by, if it does.
+   */
+  aliasNameIn(keyId: string | undefined): string | undefined {
+    return keyId === undefined
+      ? undefined
+      : this.identifiers.parse(keyId).aliasName;
+  }
+
+  /**
    * Point an alias at a key, refusing a name already in use.
    */
   addAlias(aliasName: string, targetKey: SimKmsKey): SimKmsAlias {

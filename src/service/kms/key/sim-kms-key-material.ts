@@ -8,8 +8,8 @@ import type {
 } from "./rotation/sim-kms-key-material-version.js";
 import type { SimKmsSigningAlgorithm } from "./spec/sim-kms-signing-algorithm.js";
 import type { SimKmsKeySpec } from "./spec/sim-kms-key-spec.js";
-import type { SimKmsCiphertextBlobParts } from "./sim-kms-ciphertext-blob.js";
 import type { SimKmsEncryptionContext } from "./sim-kms-encryption-context.js";
+import type { SimKmsMessage } from "./sim-kms-message.js";
 
 interface SimKmsKeyMaterialProperties {
   readonly keyArn: string;
@@ -45,7 +45,8 @@ export abstract class SimKmsKeyMaterial {
    */
   encrypt(
     _plaintext: Uint8Array,
-    _encryptionContext?: SimKmsEncryptionContext,
+    _encryptionContext: SimKmsEncryptionContext | undefined,
+    _algorithm: string,
   ): Uint8Array {
     throw this.notForThisUsage("Encrypt");
   }
@@ -54,16 +55,20 @@ export abstract class SimKmsKeyMaterial {
    * Decrypt a ciphertext produced under this key.
    */
   decrypt(
-    _parts: SimKmsCiphertextBlobParts,
-    _encryptionContext?: SimKmsEncryptionContext,
+    _ciphertext: Uint8Array,
+    _encryptionContext: SimKmsEncryptionContext | undefined,
+    _algorithm: string,
   ): Uint8Array {
     throw this.notForThisUsage("Decrypt");
   }
 
   /**
-   * Sign a message under this key.
+   * Sign a message, or a digest of one, under this key.
    */
-  sign(_message: Uint8Array, _algorithm: SimKmsSigningAlgorithm): Uint8Array {
+  sign(
+    _message: SimKmsMessage,
+    _algorithm: SimKmsSigningAlgorithm,
+  ): Uint8Array {
     throw this.notForThisUsage("Sign");
   }
 
@@ -71,11 +76,25 @@ export abstract class SimKmsKeyMaterial {
    * Check a signature made under this key.
    */
   verify(
-    _message: Uint8Array,
+    _message: SimKmsMessage,
     _signature: Uint8Array,
     _algorithm: SimKmsSigningAlgorithm,
   ): boolean {
     throw this.notForThisUsage("Verify");
+  }
+
+  /**
+   * Generate the MAC of a message under this key.
+   */
+  generateMac(_message: Uint8Array): Uint8Array {
+    throw this.notForThisUsage("GenerateMac");
+  }
+
+  /**
+   * Check a MAC made under this key.
+   */
+  verifyMac(_message: Uint8Array, _mac: Uint8Array): boolean {
+    throw this.notForThisUsage("VerifyMac");
   }
 
   /**

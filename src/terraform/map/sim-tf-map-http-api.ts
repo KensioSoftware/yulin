@@ -44,6 +44,9 @@ function cors(
     AllowOrigins: templateValue(field(configured, "allow_origins")),
     AllowMethods: templateValue(field(configured, "allow_methods")),
     AllowHeaders: templateValue(field(configured, "allow_headers")),
+    ExposeHeaders: templateValue(field(configured, "expose_headers")),
+    AllowCredentials: templateValue(field(configured, "allow_credentials")),
+    MaxAge: templateValue(field(configured, "max_age")),
   });
 }
 

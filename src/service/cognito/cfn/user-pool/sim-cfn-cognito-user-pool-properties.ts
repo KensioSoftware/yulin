@@ -9,6 +9,10 @@ import { simCognitoUnsimulatedPoolMessaging } from "../../command/user-pool/sim-
 import { SimCfnCognitoGeneratedName } from "../sim-cfn-cognito-generated-name.js";
 import { SimCfnCognitoPropertyParser } from "../sim-cfn-cognito-property-parser.js";
 import { SimCfnCognitoAccountRecovery } from "./sim-cfn-cognito-account-recovery.js";
+import {
+  SimCfnCognitoLambdaConfig,
+  simCfnCognitoRefusedTriggers,
+} from "./sim-cfn-cognito-lambda-config.js";
 import { SimCfnCognitoAdminCreateUserConfig } from "./sim-cfn-cognito-admin-create-user-config.js";
 import { SimCfnCognitoUserPoolMfa } from "./sim-cfn-cognito-user-pool-mfa.js";
 import { SimCfnCognitoUserPoolSchema } from "./sim-cfn-cognito-user-pool-schema.js";
@@ -50,9 +54,8 @@ import { SimCfnCognitoPolicies } from "./sim-cfn-cognito-policies.js";
  * attribute deploys and the sign-up it was built for works.
  *
  * `LambdaConfig` is here because the pool runs the triggers it names.
- * CreateUserPool reads it a key at a time, so a template asking for a trigger
- * this simulation fires deploys and one asking for a trigger it does not fails
- * the stack, rather than the two being decided together.
+ * A trigger this simulation does not fire is left off the pool and recorded, and
+ * the ones it does fire are kept.
  *
  * `AccountRecoverySetting` is here because the pool records the mechanisms it
  * names and reports them back. Nothing here starts a recovery, so a template
@@ -112,7 +115,10 @@ export class SimCfnCognitoUserPoolProperties {
   private readonly propertyParser = new SimCfnCognitoPropertyParser({
     resourceType: "AWS::Cognito::UserPool",
     simulated: simulatedProperties,
-    refused: simCognitoUnsimulatedPoolMessaging,
+    refused: {
+      ...simCognitoUnsimulatedPoolMessaging,
+      ...simCfnCognitoRefusedTriggers,
+    },
   });
 
   constructor(properties: SimCfnCognitoUserPoolPropertiesProperties) {
@@ -139,10 +145,10 @@ export class SimCfnCognitoUserPoolProperties {
         this.properties["DeletionProtection"],
         "DeletionProtection",
       ),
-      LambdaConfig: this.record(
-        this.properties["LambdaConfig"],
-        "LambdaConfig",
-      ),
+      LambdaConfig: new SimCfnCognitoLambdaConfig({
+        resource: this.resource,
+        propertyParser: this.propertyParser,
+      }).parse(this.properties["LambdaConfig"]),
       UserPoolTier: this.string(
         this.properties["UserPoolTier"],
         "UserPoolTier",

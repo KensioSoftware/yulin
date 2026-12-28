@@ -3,6 +3,7 @@ import type { SimIamPolicyDocument } from "../../../iam/policy/sim-iam-policy.js
 import type { SimKmsKeyMetadata } from "../../key/sim-kms-key-metadata.js";
 import type { SimKmsKeyState } from "../../key/sim-kms-key.js";
 import type { SimKmsTag } from "../../key/sim-kms-key-tags.js";
+import type { SimKmsUnsimulatedInput } from "../sim-kms-unsimulated-input.js";
 
 /**
  * Minimal structural sim KMS CreateKey command.
@@ -13,7 +14,7 @@ export interface SimCreateKeyCommand {
   readonly input: SimCreateKeyCommandInput;
 }
 
-export interface SimCreateKeyCommandInput {
+export interface SimCreateKeyCommandInput extends SimKmsUnsimulatedInput {
   readonly Description?: string | undefined;
 
   /**
@@ -25,6 +26,14 @@ export interface SimCreateKeyCommandInput {
 
   readonly KeyUsage?: string | undefined;
   readonly KeySpec?: string | undefined;
+
+  /**
+   * The deprecated name for KeySpec, which means the same thing.
+   */
+  readonly CustomerMasterKeySpec?: string | undefined;
+
+  readonly MultiRegion?: boolean | undefined;
+  readonly XksKeyId?: string | undefined;
   readonly Origin?: string | undefined;
   readonly Tags?: readonly SimKmsTag[] | undefined;
 }
@@ -43,7 +52,7 @@ export interface SimDescribeKeyCommand {
   readonly input: SimDescribeKeyCommandInput;
 }
 
-export interface SimDescribeKeyCommandInput {
+export interface SimDescribeKeyCommandInput extends SimKmsUnsimulatedInput {
   readonly KeyId?: string | undefined;
 }
 

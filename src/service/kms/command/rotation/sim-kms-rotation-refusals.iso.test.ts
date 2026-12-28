@@ -53,15 +53,13 @@ describe("KMS key rotation refusals", () => {
     },
   );
 
-  it("refuses to rotate a signing key", async () => {
-    // Given an asymmetric key, which KMS never rotates.
+  it.each([
+    { KeySpec: "ECC_NIST_P256", KeyUsage: "SIGN_VERIFY" },
+    { KeySpec: "HMAC_256", KeyUsage: "GENERATE_VERIFY_MAC" },
+  ] as const)("refuses to rotate a $KeySpec key", async (input) => {
+    // Given a key KMS never rotates.
     const simKms = new SimKms();
-    const created = await simKms.createKey(
-      new CreateKeyCommand({
-        KeySpec: "ECC_NIST_P256",
-        KeyUsage: "SIGN_VERIFY",
-      }),
-    );
+    const created = await simKms.createKey(new CreateKeyCommand(input));
     const KeyId = created.KeyMetadata?.KeyId;
 
     // When it is rotated or asked about its rotation.

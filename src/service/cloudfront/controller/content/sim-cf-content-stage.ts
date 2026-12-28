@@ -1,117 +1,101 @@
-import { simCfCacheableRequest } from "../../cache/sim-cf-cacheable-request.js";
-import { simCfCacheTtlSec } from "../../cache/sim-cf-cache-ttl.js";
-import { simCfErrorCacheTtlSec } from "../../cache/sim-cf-error-cache-ttl.js";
-import type { SimCloudFrontBehavior } from "../../behaviour/sim-cloud-front-behavior.js";
-import type { SimCloudFrontDistribution } from "../../distribution/sim-cloudfront-distribution.js";
-import type { SimCloudFront } from "../../sim-cloudfront.js";
-import type { SimCfCustomErrorResponder } from "../error/sim-cf-custom-error-responder.js";
-import type {
-  SimCfOriginStage,
-  SimCfOriginStageResult,
-} from "../origin/sim-cf-origin-stage.js";
-
-/**
- * One request, and everything the content stage needs to answer it.
- */
-export interface SimCfContentRequest {
-  readonly request: Request;
-  readonly cloudFront: SimCloudFront;
-  readonly distribution: SimCloudFrontDistribution;
-  readonly behaviour: SimCloudFrontBehavior;
-
-  /**
-   * The edge the request arrived at, whose cache answers it.
-   */
-  readonly edgeId: string;
-}
-
-/**
- * What the content stage produced, and which of the two produced it.
- */
-export interface SimCfContentStageResult extends SimCfOriginStageResult {
-  /**
-   * Whether the Distribution's cache answered, which the pipeline reports to
-   * the viewer in `X-Cache`.
-   */
-  readonly cacheHit: boolean;
-}
+import type { SimCfCacheEntry } from "../../cache/sim-cf-cache-entry.js";
+import {
+  simCfCacheableRequest,
+  type SimCfCacheableRequest,
+} from "../../cache/sim-cf-cacheable-request.js";
+import type { SimCfCacheFiller } from "./sim-cf-cache-filler.js";
+import {
+  simCfEntryContent,
+  type SimCfContentRequest,
+  type SimCfContentStageResult,
+} from "./sim-cf-content.js";
+import { simCfBackgroundRequest } from "./sim-cf-revalidation-request.js";
+import { simCfViewerConditionResponse } from "./sim-cf-viewer-condition.js";
 
 /**
  * Answers a request from the Distribution's cache, or from the Origin.
  *
- * This is CloudFront's cache lookup and everything behind it. A key the cache
- * holds unexpired is answered with the Origin left unread. A miss goes to the
- * Origin, has an error replaced with the Distribution's custom error page, and
- * is stored under the key it missed on for as long as the Origin's headers and
- * the cache policy between them allow.
- *
- * An error is stored for a TTL of its own. The `ErrorCachingMinTTL` of the
- * custom error response matching the status decides it, whether the Origin
- * answered with the error or an origin-response function made one of an
- * Origin's answer.
+ * This is CloudFront's cache lookup. A key the cache holds unexpired is
+ * answered with the Origin left unread, and so is one it may serve stale while
+ * it fetches a fresh answer in the background. Everything else goes to the
+ * Origin through `SimCfCacheFiller`.
  */
 export class SimCfContentStage {
-  constructor(
-    private readonly originStage: SimCfOriginStage,
-    private readonly customErrorResponder: SimCfCustomErrorResponder,
-  ) {}
+  constructor(private readonly cacheFiller: SimCfCacheFiller) {}
 
   /**
    * Answer one request, reading the Origin only where the cache cannot.
    */
   async serve(content: SimCfContentRequest): Promise<SimCfContentStageResult> {
-    const { request, distribution, behaviour } = content;
     const cacheable = simCfCacheableRequest(content);
-    const cached =
-      cacheable === undefined
-        ? undefined
-        : distribution.cache.read(cacheable.key);
-
-    // A hit is answered as the Origin answered it when it was stored, so the
-    // status the pipeline reads is the cached one and a viewer-response
-    // function runs on a hit as it ran on the miss that filled the cache.
-    if (cached !== undefined) {
-      return { response: cached, originStatus: cached.status, cacheHit: true };
-    }
-
-    const originResult = await this.originStage.fetch(
-      request,
-      distribution,
-      behaviour,
-    );
-    const response = await this.customErrorResponder.apply(
-      request,
-      distribution,
-      originResult.response,
-    );
 
     if (cacheable === undefined) {
-      return {
-        response,
-        originStatus: originResult.originStatus,
-        cacheHit: false,
-      };
+      return await this.cacheFiller.readOrigin(content, undefined);
     }
 
-    const errorTtlSec = simCfErrorCacheTtlSec({
-      originStatus: originResult.originStatus,
-      response,
-      customErrorResponses: distribution.customErrorResponses,
+    const entry = content.distribution.cache.entry(cacheable.key);
+
+    // The viewer's conditional headers travel to the Origin, which has compared
+    // its answer with the viewer's copy.
+    if (entry === undefined) {
+      return await this.cacheFiller.readOrigin(content, cacheable);
+    }
+
+    const answer = await this.answer(content, cacheable, entry);
+
+    // An answer from the entry has not been compared, and neither has one the
+    // Origin gave to a request carrying the entry's conditions.
+    return answer.originStatus >= 400
+      ? answer
+      : {
+          ...answer,
+          response: simCfViewerConditionResponse(
+            content.request,
+            answer.response,
+          ),
+        };
+  }
+
+  /**
+   * Answer a request the cache holds an entry for, expired or not.
+   */
+  private async answer(
+    content: SimCfContentRequest,
+    cacheable: SimCfCacheableRequest,
+    entry: SimCfCacheEntry,
+  ): Promise<SimCfContentStageResult> {
+    const { background } = content.distribution;
+    const now = background.now();
+
+    if (entry.servesAlone(now)) {
+      return simCfEntryContent(entry, now);
+    }
+
+    if (entry.servesWhileRevalidating(now)) {
+      this.refreshInBackground(content, cacheable, entry);
+
+      return simCfEntryContent(entry, now);
+    }
+
+    return await this.cacheFiller.readOrigin(content, cacheable, entry);
+  }
+
+  private refreshInBackground(
+    content: SimCfContentRequest,
+    cacheable: SimCfCacheableRequest,
+    entry: SimCfCacheEntry,
+  ): void {
+    const request = simCfBackgroundRequest(content.request);
+    const revalidation = entry.revalidation(async () => {
+      await this.cacheFiller.readOrigin(
+        { ...content, request },
+        cacheable,
+        entry,
+      );
     });
 
-    return {
-      response: await distribution.cache.store(
-        cacheable.key,
-        response,
-        errorTtlSec ??
-          simCfCacheTtlSec({
-            response,
-            policy: cacheable.policy,
-            now: distribution.clock.now(),
-          }),
-      ),
-      originStatus: originResult.originStatus,
-      cacheHit: false,
-    };
+    if (revalidation !== undefined) {
+      content.distribution.background.schedule(revalidation);
+    }
   }
 }

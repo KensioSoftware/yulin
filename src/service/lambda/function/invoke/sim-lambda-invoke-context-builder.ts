@@ -62,7 +62,7 @@ export class SimLambdaInvokeContextBuilder {
       awsRequestId = randomUUID(),
     } = this.properties;
     const startedAtMs = clock.now().getTime();
-    const request = simLambdaInvokeRequestContext.of(logGroupName);
+    const request = simLambdaInvokeRequestContext.of(functionName);
 
     return {
       ...(request?.clientContext !== undefined && {

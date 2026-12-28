@@ -23,7 +23,7 @@ export async function simLambdaUrlInvoked(
   const announced = Promise.withResolvers<SimLambdaResponseStream | null>();
   const invocation = simLambdaInvokeRequestContext.run(
     {
-      logGroupName: route.simFunction.logGroupName,
+      functionName: route.simFunction.name,
       onResponseStream: streaming ? announced.resolve : undefined,
     },
     async () => route.simFunction.invoke(event, route.resource.arn),

@@ -6,10 +6,8 @@
  * policy and the viewer-response event. A policy can take either off, and a
  * viewer-response function sees them.
  *
- * Real CloudFront writes several other values into `X-Cache` (`RefreshHit` and
- * `LambdaGeneratedResponse` among them). A hit and a miss are the two this
- * simulation reaches, and a response answered before the cache was consulted
- * carries no `X-Cache` at all.
+ * A response an edge function generated ahead of the cache says so too. One a
+ * web ACL blocked carries no `X-Cache` at all.
  *
  * https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/RequestAndResponseBehaviorCustomOrigin.html
  */
@@ -21,27 +19,33 @@ const xCacheHeaderName = "x-cache";
 export const simCfAgeHeaderName = "age";
 
 /**
- * What `X-Cache` reads when the Distribution's cache answered.
+ * What answered a request, by the name CloudFront gives it.
+ *
+ * `RefreshHit` is an expired object the Origin said had not changed. `Error`
+ * is an answer with an Origin error behind it, whether the cache held the
+ * error or the Origin has just given it. The last two are a response an edge
+ * function generated.
  */
-export const simCfCacheHit = "Hit from cloudfront";
+export type SimCfCacheStatus =
+  | "Hit"
+  | "Miss"
+  | "RefreshHit"
+  | "Error"
+  | "FunctionGeneratedResponse"
+  | "LambdaGeneratedResponse";
 
 /**
- * What `X-Cache` reads when the Origin answered.
- */
-export const simCfCacheMiss = "Miss from cloudfront";
-
-/**
- * The response with `X-Cache` saying which of the two answered it.
+ * The response with `X-Cache` saying what answered it.
  *
  * An `X-Cache` an Origin sent is replaced, the way CloudFront replaces one.
  */
 export function simCfCacheStatusResponse(
   response: Response,
-  hit: boolean,
+  status: SimCfCacheStatus,
 ): Response {
   const headers = new Headers(response.headers);
 
-  headers.set(xCacheHeaderName, hit ? simCfCacheHit : simCfCacheMiss);
+  headers.set(xCacheHeaderName, `${status} from cloudfront`);
 
   return new Response(response.body, {
     status: response.status,

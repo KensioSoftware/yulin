@@ -90,3 +90,31 @@ export interface SimDeleteMetricFilterCommandInput {
 export interface SimDeleteMetricFilterCommandOutput {
   readonly $metadata: SimResponseMetadata;
 }
+
+/**
+ * Minimal structural sim CloudWatch Logs TestMetricFilter command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/cloudwatch-logs/command/TestMetricFilterCommand/
+ */
+export interface SimTestMetricFilterCommand {
+  readonly input: SimTestMetricFilterCommandInput;
+}
+
+export interface SimTestMetricFilterCommandInput {
+  readonly filterPattern?: string | undefined;
+  readonly logEventMessages?: readonly string[] | undefined;
+}
+
+export interface SimTestMetricFilterCommandOutput {
+  readonly matches?: readonly SimLogsMetricFilterMatch[] | undefined;
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
+ * One sample message a filter pattern matched.
+ */
+export interface SimLogsMetricFilterMatch {
+  readonly eventNumber: number;
+  readonly eventMessage: string;
+  readonly extractedValues: Readonly<Record<string, string>>;
+}

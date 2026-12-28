@@ -30,5 +30,6 @@ export interface SimKmsKeyMetadata {
   readonly CustomerMasterKeySpec: string;
   readonly EncryptionAlgorithms?: readonly string[] | undefined;
   readonly SigningAlgorithms?: readonly string[] | undefined;
+  readonly MacAlgorithms?: readonly string[] | undefined;
   readonly MultiRegion: false;
 }
