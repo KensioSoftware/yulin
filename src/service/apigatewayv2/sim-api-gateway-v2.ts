@@ -1,5 +1,6 @@
 import type { SimSdkCommandRouter } from "../../sdk/router/sim-sdk-command-router.type.js";
-import { SimApiGatewayV2CfnResourceFactory } from "./cfn/sim-cfn-api-gateway-v2-resource-factory.js";
+import type { SimApiGatewayV2CfnResourceFactory } from "./cfn/sim-cfn-api-gateway-v2-resource-factory.js";
+import { SimApiGatewayV2SkippingCfnResourceFactory } from "./cfn/sim-cfn-api-gateway-v2-skipping-factory.js";
 import type { SimHttpApi } from "./api/sim-http-api.js";
 import type * as simApiGatewayV2Commands from "./command/sim-api-gateway-v2-command.types.js";
 import type { SimApiGatewayV2RequestOptions } from "./command/sim-api-gateway-v2-request-options.js";
@@ -28,7 +29,7 @@ import { SimApiGatewayV2CustomDomains } from "./sim-api-gateway-v2-custom-domain
  */
 export class SimApiGatewayV2 extends SimApiGatewayV2CustomDomains {
   private readonly sdkRouter = new SimApiGatewayV2SdkCommandRouter(this);
-  private readonly cfnFactory = new SimApiGatewayV2CfnResourceFactory({
+  private readonly cfnFactory = new SimApiGatewayV2SkippingCfnResourceFactory({
     apiGatewayV2: this,
   });
 

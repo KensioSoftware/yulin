@@ -1,5 +1,6 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
+import { SimApiGatewayV2Unsimulated } from "../../error/sim-api-gateway-v2.error.js";
 
 /**
  * The properties an imported API cannot also carry.
@@ -22,12 +23,11 @@ interface SimCfnHttpApiPropertyRulesProperties {
  * The AWS::ApiGatewayV2::Api rules about which properties may appear together.
  *
  * Each one says why that combination cannot be deployed as written, rather
- * than falling back on the generic "not simulated" wording. Which of them
- * refuses the Resource and which records it and carries on turns on what real
- * CloudFormation does with the same template: a property AWS has no such thing
- * as, or one asking for a WebSocket API, is a template AWS refuses too, and one
- * AWS quietly applies in a second step is one to create the API without and
- * report.
+ * than falling back on the generic "not simulated" wording. What happens to the
+ * Resource turns on what real CloudFormation does with the same template. A
+ * property AWS has no such thing as fails here too. A `Body` asking for a
+ * WebSocket API leaves the API undeployed, and a property AWS applies in a
+ * second step is recorded and the API created without it.
  */
 export class SimCfnHttpApiPropertyRules {
   private readonly resource: SimCfnResource;
@@ -95,10 +95,9 @@ export class SimCfnHttpApiPropertyRules {
       return;
     }
 
-    throw this.error(
-      "ProtocolType",
-      "an OpenAPI document declares an HTTP API, and WebSocket APIs are not " +
-        "simulated",
+    throw new SimApiGatewayV2Unsimulated(
+      "ProtocolType asks for a WebSocket API, and WebSocket APIs are not " +
+        "simulated. An OpenAPI document declares an HTTP API.",
     );
   }
 

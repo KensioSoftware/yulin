@@ -3,6 +3,7 @@ import type { SimHttpApi } from "../../api/sim-http-api.js";
 import {
   SimApiGatewayV2BadRequest,
   SimApiGatewayV2Conflict,
+  SimApiGatewayV2Unsimulated,
 } from "../../error/sim-api-gateway-v2.error.js";
 
 /**
@@ -46,7 +47,7 @@ export class SimHttpApiStageRules {
       return;
     }
 
-    throw new SimApiGatewayV2BadRequest(
+    throw new SimApiGatewayV2Unsimulated(
       "CreateStage requires AutoDeploy: true, because Deployments are not " +
         "simulated and a stage that does not deploy itself would serve " +
         "nothing on real AWS",

@@ -1,4 +1,7 @@
-import { SimApiGatewayV2BadRequest } from "../error/sim-api-gateway-v2.error.js";
+import {
+  SimApiGatewayV2BadRequest,
+  SimApiGatewayV2Unsimulated,
+} from "../error/sim-api-gateway-v2.error.js";
 
 /**
  * Refuses the request inputs this simulation does not model.
@@ -35,7 +38,7 @@ export class SimApiGatewayV2UnsimulatedInput {
         continue;
       }
 
-      throw new SimApiGatewayV2BadRequest(
+      throw new SimApiGatewayV2Unsimulated(
         `${this.operation} ${within}${option} is not simulated: it would be ` +
           `ignored here and applied on real AWS`,
       );
@@ -51,11 +54,16 @@ export class SimApiGatewayV2UnsimulatedInput {
     simulated: string,
     feature: string,
   ): void {
-    this.refuseUnlessOneOf(option, value, [simulated], feature);
+    if (value !== undefined && value !== simulated) {
+      throw new SimApiGatewayV2Unsimulated(
+        this.unsupportedValue(option, value, [simulated], feature),
+      );
+    }
   }
 
   /**
-   * Refuse an input set to anything but the values this simulation models.
+   * Refuse an input set to anything but the values AWS takes, every one of
+   * which this simulation models.
    */
   refuseUnlessOneOf(
     option: string,
@@ -63,16 +71,11 @@ export class SimApiGatewayV2UnsimulatedInput {
     simulated: readonly string[],
     feature: string,
   ): void {
-    if (value === undefined || simulated.includes(value)) {
-      return;
+    if (value !== undefined && !simulated.includes(value)) {
+      throw new SimApiGatewayV2BadRequest(
+        this.unsupportedValue(option, value, simulated, feature),
+      );
     }
-
-    const supported = this.supportedValues(simulated);
-
-    throw new SimApiGatewayV2BadRequest(
-      `${this.operation} ${option} '${value}' is not simulated: ` +
-        `${feature}. ${supported}`,
-    );
   }
 
   /**
@@ -86,7 +89,7 @@ export class SimApiGatewayV2UnsimulatedInput {
       return;
     }
 
-    throw new SimApiGatewayV2BadRequest(
+    throw new SimApiGatewayV2Unsimulated(
       `${this.operation} paging is not simulated: every result is returned ` +
         `in one page, so MaxResults and NextToken would be ignored here and ` +
         `applied on real AWS`,
@@ -104,6 +107,18 @@ export class SimApiGatewayV2UnsimulatedInput {
     }
 
     return value;
+  }
+
+  private unsupportedValue(
+    option: string,
+    value: string,
+    simulated: readonly string[],
+    feature: string,
+  ): string {
+    return (
+      `${this.operation} ${option} '${value}' is not simulated: ` +
+      `${feature}. ${this.supportedValues(simulated)}`
+    );
   }
 
   /**

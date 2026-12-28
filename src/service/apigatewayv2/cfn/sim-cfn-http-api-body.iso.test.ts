@@ -104,12 +104,12 @@ describe("Deploying a sim HTTP API from an AWS::ApiGatewayV2::Api Body", () => {
     ]);
   });
 
-  it("refuses a WebSocket protocol type alongside a Body", async () => {
+  it("skips an API with a WebSocket protocol type alongside a Body", async () => {
     // Given a template importing a document into a WebSocket API
     const simAws = simAwsInEuWest2();
 
     // When it is deployed
-    const error = await deployHttpApiFailure(
+    const stack = await deployHttpApi(
       simAws,
       simCfnImportedHttpApiTemplateFactory.make({
         paths: ordersPaths,
@@ -117,10 +117,9 @@ describe("Deploying a sim HTTP API from an AWS::ApiGatewayV2::Api Body", () => {
       }),
     );
 
-    // Then the stack fails, since an OpenAPI document declares an HTTP API
-    expect(error.message).toContain(
-      "property ProtocolType cannot be deployed: an OpenAPI document " +
-        "declares an HTTP API",
+    // Then the API is skipped, since an OpenAPI document declares an HTTP API
+    expect(stack.getResource("Api")?.skippedReason).toContain(
+      "ProtocolType asks for a WebSocket API",
     );
   });
 

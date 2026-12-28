@@ -1,6 +1,12 @@
-import { SimApiGatewayV2BadRequest } from "../error/sim-api-gateway-v2.error.js";
+import {
+  SimApiGatewayV2BadRequest,
+  SimApiGatewayV2Unsimulated,
+} from "../error/sim-api-gateway-v2.error.js";
 import type { SimHttpApiOpenApiPointer } from "./sim-http-api-openapi-pointer.js";
-import { simHttpApiOpenApiRefusal } from "./sim-http-api-openapi-refusal.js";
+import {
+  simHttpApiOpenApiRefusal,
+  simHttpApiOpenApiUnsimulated,
+} from "./sim-http-api-openapi-refusal.js";
 
 /**
  * Runs the ordinary commands an import creates its API's parts with, giving
@@ -20,6 +26,10 @@ export class SimHttpApiOpenApiCommand {
     try {
       return work();
     } catch (error) {
+      if (error instanceof SimApiGatewayV2Unsimulated) {
+        throw simHttpApiOpenApiUnsimulated(pointer, error.message);
+      }
+
       if (error instanceof SimApiGatewayV2BadRequest) {
         throw simHttpApiOpenApiRefusal(pointer, error.message);
       }

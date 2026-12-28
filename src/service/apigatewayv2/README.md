@@ -357,6 +357,7 @@ per area, each with a creator and a properties reader:
 ```text
 cfn/
 ├── sim-cfn-api-gateway-v2-resource-factory.ts   switches on the bare type name
+├── sim-cfn-api-gateway-v2-skipping-factory.ts   skips what is not simulated
 ├── sim-cfn-api-gateway-v2-property-parser.ts    the allow-list of properties
 ├── sim-cfn-api-gateway-v2-property-values.ts    the value shapes each may take
 ├── sim-cfn-http-api-template.factory.ts         the template tests deploy
@@ -375,12 +376,16 @@ of through `SimCfnHttpApiPartDeleter`, which finds an API from a Resource's `Api
 
 Every creator goes through the ordinary command, so a template is held to the same rules an SDK
 caller is, and the refusals above apply to a deployed Resource as well. Each properties reader states
-the properties its type simulates and refuses every other one by name, which is what keeps a template
-from deploying an API that looks configured to the template and unconfigured to every request.
+the properties its type simulates and records every other one against the Resource.
 
-A `Route` naming an `AuthorizerId` no authorizer of the API has is refused by `CreateRoute`, which is
-also what catches a `Ref` to a Resource this simulation skipped: a skipped Resource matches no value
-adapter, so the `Ref` resolves to its own logical ID, and no authorizer has that id.
+A command refuses with `SimApiGatewayV2Unsimulated` where AWS would have accepted the input, and with
+`SimApiGatewayV2BadRequest` where AWS refuses it too. An SDK caller sees a `BadRequestException` for
+both. `SimApiGatewayV2SkippingCfnResourceFactory` skips a Resource refused with the first, and the
+second fails the Stack. A new refusal has to pick the right one of the two.
+
+A `Ref` to a skipped Resource resolves to its logical ID. `requireNoSkippedReference` finds a Resource
+holding one before any command runs, and skips that Resource as well. A route whose authorizer was
+skipped is left out this way, and is never served open.
 
 The CloudFormation-facing `Ref` and `Fn::GetAtt` values live in
 `src/service/cloudformation/resource/cfn/apigatewayv2/` instead, beside the other services' adapters,
