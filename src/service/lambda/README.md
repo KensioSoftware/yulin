@@ -888,8 +888,8 @@ and are skipped by the CloudFormation engine with an "Unsupported" diagnostic.
 - `AWS::Lambda::*` CloudFormation resource types other than `AWS::Lambda::Function`,
   `AWS::Lambda::Url`, `AWS::Lambda::Permission`, `AWS::Lambda::Version`, `AWS::Lambda::Alias`,
   `AWS::Lambda::EventSourceMapping` and `AWS::Lambda::EventInvokeConfig`
-- event sources other than SQS queues, DynamoDB streams and Kinesis streams,
-  `UpdateEventSourceMapping`, and polling concurrency
+- event sources other than SQS queues, DynamoDB streams and Kinesis streams, tumbling windows, and
+  more than one batch in flight for a queue or a shard
 - `InvokeMode: RESPONSE_STREAM`, which is accepted and reported but always served buffered
 - ES module function code (`.mjs` / `export` syntax) in the vm runtime
 - running a container image: nothing reads one, so a function naming `Code.ImageUri` runs the real

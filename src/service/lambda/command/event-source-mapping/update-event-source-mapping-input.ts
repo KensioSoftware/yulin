@@ -1,4 +1,5 @@
 import { simLambdaStreamDestinationConfig } from "../../event-source/sim-lambda-stream-destination-config.js";
+import { simLambdaEventSourceConcurrency } from "../../event-source/sim-lambda-event-source-concurrency.js";
 import { SimLambdaFilterCriteria } from "../../event-source/filter/sim-lambda-filter-criteria.js";
 import { simLambdaEventSourceArnOf } from "../../event-source/sim-lambda-event-source-arn.js";
 import type { SimLambdaEventSourceMapping } from "../../event-source/sim-lambda-event-source-mapping.js";
@@ -64,6 +65,11 @@ export function simLambdaEventSourceMappingUpdateOf(
     destinationConfig: simLambdaStreamDestinationConfig(
       input.DestinationConfig,
       eventSourceArn.kind,
+    ),
+    concurrency: simLambdaEventSourceConcurrency(
+      input,
+      eventSourceArn.kind,
+      mapping.concurrency,
     ),
     retryLimits,
     updatedAt,
