@@ -35,16 +35,12 @@ import type {
   SimDescribeDeliveriesCommand,
 } from "../command/delivery/delivery.command.js";
 import type {
-  SimDeleteMetricFilterCommand,
-  SimDescribeMetricFiltersCommand,
-  SimPutMetricFilterCommand,
-} from "../command/metric/metric-filter.command.js";
-import type {
   SimDeleteSubscriptionFilterCommand,
   SimDescribeSubscriptionFiltersCommand,
   SimPutSubscriptionFilterCommand,
 } from "../command/subscription/subscription.command.js";
 import type { SimLogs } from "../sim-logs.js";
+import { simLogsSdkMetricRoutes } from "./sim-logs-sdk-metric-routes.js";
 import { simLogsSdkTagRoutes } from "./sim-logs-sdk-tag-routes.js";
 
 /**
@@ -152,30 +148,7 @@ export class SimLogsSdkCommandRouter implements SimSdkCommandRouter {
           ),
       ],
       ...simLogsSdkTagRoutes(simLogs),
-      [
-        "PutMetricFilterCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.putMetricFilter(
-            command as SimPutMetricFilterCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "DescribeMetricFiltersCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.describeMetricFilters(
-            command as SimDescribeMetricFiltersCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
-      [
-        "DeleteMetricFilterCommand",
-        async (command, context): Promise<unknown> =>
-          await simLogs.deleteMetricFilter(
-            command as SimDeleteMetricFilterCommand,
-            simSdkCallerOptions(context),
-          ),
-      ],
+      ...simLogsSdkMetricRoutes(simLogs),
       [
         "FilterLogEventsCommand",
         async (command, context): Promise<unknown> =>

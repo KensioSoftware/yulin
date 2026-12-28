@@ -6,6 +6,7 @@ import type {
 import type { SimCloudFrontBehavior } from "../../behaviour/sim-cloud-front-behavior.js";
 import { assertDefined } from "../../../../util/type-guard/defined.js";
 import type { SimCfBehaviorPolicies } from "./sim-cf-behavior-policies.js";
+import { SimCfLegacyCacheSettings } from "../../cache-policy/sim-cf-legacy-cache-settings.js";
 import { configureCffAssociations } from "./sim-cff-associations-configure.js";
 import { configureEdgeAssociations } from "../../edge/sim-cf-edge-associations-configure.js";
 import { assertConsistentQuantity } from "../../command/sim-cf-list-quantity.js";
@@ -25,11 +26,18 @@ export function simCfBehaviorProperties(
     ResponseHeadersPolicyId,
     CachePolicyId,
     OriginRequestPolicyId,
+    ForwardedValues,
   } = cacheBehavior;
 
   assertDefined(TargetOriginId, "CloudFront CacheBehavior TargetOriginId");
 
   policies.assertExists(cacheBehavior);
+
+  const cachedMethods = methodsSet(
+    "CachedMethods",
+    cacheBehavior.AllowedMethods?.CachedMethods,
+    ["GET", "HEAD"],
+  );
 
   return {
     targetOriginName: TargetOriginId,
@@ -37,11 +45,7 @@ export function simCfBehaviorProperties(
       "GET",
       "HEAD",
     ]),
-    cachedMethods: methodsSet(
-      "CachedMethods",
-      cacheBehavior.AllowedMethods?.CachedMethods,
-      ["GET", "HEAD"],
-    ),
+    cachedMethods,
     ...(cacheBehavior.ViewerProtocolPolicy !== undefined && {
       viewerProtocolPolicy: cacheBehavior.ViewerProtocolPolicy,
     }),
@@ -50,6 +54,13 @@ export function simCfBehaviorProperties(
     }),
     ...(CachePolicyId !== undefined && {
       cachePolicyId: CachePolicyId,
+    }),
+    ...(ForwardedValues !== undefined && {
+      legacyCacheSettings: new SimCfLegacyCacheSettings(
+        ForwardedValues,
+        cachedMethods,
+        cacheBehavior,
+      ),
     }),
     ...(OriginRequestPolicyId !== undefined && {
       originRequestPolicyId: OriginRequestPolicyId,

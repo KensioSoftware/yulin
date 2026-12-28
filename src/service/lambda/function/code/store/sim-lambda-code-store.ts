@@ -11,6 +11,7 @@ import { SimLambdaError } from "../../../error/sim-lambda.error.js";
 export interface SimLambdaCodeStoreRequest {
   readonly bucketName: string;
   readonly objectKey: string;
+  readonly objectVersion?: string | undefined;
   readonly caller?: SimAwsCaller | undefined;
 }
 

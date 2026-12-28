@@ -97,6 +97,28 @@ export class SimApiGatewayV2 extends SimApiGatewayV2CustomDomains {
   }
 
   /**
+   * Handle an UpdateApi Command from the SDK.
+   */
+  async updateApi(
+    command: simApiGatewayV2Commands.SimUpdateApiCommand,
+    options?: SimApiGatewayV2RequestOptions,
+  ): Promise<simApiGatewayV2Commands.SimUpdateApiCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.apiUpdates.updateApi(command, options);
+  }
+
+  /**
+   * Handle a DeleteCorsConfiguration Command from the SDK.
+   */
+  async deleteCorsConfiguration(
+    command: simApiGatewayV2Commands.SimDeleteCorsConfigurationCommand,
+    options?: SimApiGatewayV2RequestOptions,
+  ): Promise<simApiGatewayV2Commands.SimDeleteCorsConfigurationCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.apiUpdates.deleteCorsConfiguration(command, options);
+  }
+
+  /**
    * Handle a DeleteApi Command from the SDK.
    */
   async deleteApi(

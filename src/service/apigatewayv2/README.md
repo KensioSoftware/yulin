@@ -337,6 +337,13 @@ fails the stack rather than deploying a template written two ways at once.
    is lower-case `message`, which is what an HTTP API uses; a Function URL uses `Message` for the
    same thing.
 
+### Cross-origin requests
+
+`SimHttpApiCors` decides which CORS headers a request's origin gets. A preflight reaches it only when
+no route takes the request. The serving resolver looks for a route first, because a `$default` or
+`ANY` route takes `OPTIONS` along with everything else. The serve pipeline applies the headers to a
+response that came from an integration, and leaves a response of the endpoint's own alone.
+
 ## Invocation events without a request
 
 `factory/http-api-proxy-event.factory.ts` exports `httpApiProxyEventFactory`, which makes the same
@@ -398,7 +405,7 @@ configured to the request that configured it and unconfigured to everything else
 simulation exists to avoid:
 
 - a `WEBSOCKET` protocol type, and the `RouteKey`/`Target` quick-create shorthand
-- `CorsConfiguration` and `Tags`
+- `Tags`, and a `CorsConfiguration` member AWS does not have
 - payload format `1.0`, which builds a different event
 - an integration type other than `AWS_PROXY`, and an integration URI that is not a Lambda function
   ARN, with or without a version or alias qualifier

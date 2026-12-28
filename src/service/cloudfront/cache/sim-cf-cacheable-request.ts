@@ -22,15 +22,23 @@ export interface SimCfCacheableRequest {
    * answer is held.
    */
   readonly policy: SimCloudFrontCachePolicy;
+
+  /**
+   * Whether an expired entry may be revalidated with a conditional request.
+   * CloudFront makes none for a Behavior forwarding cookies.
+   *
+   * https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/RequestAndResponseBehaviorCustomOrigin.html
+   */
+  readonly isRevalidated: boolean;
 }
 
 /**
  * The key this request is cached under and the policy that decided it, or none
  * where the Behavior caches nothing.
  *
- * Three things stop a Behavior caching. Its cache policy may be one this
- * simulation does not hold, including the Behavior that names no policy at
- * all, and there is nothing to key on and no TTL that is not a guess. Its
+ * Three things stop a Behavior caching. It may have no cache settings here,
+ * neither a policy this simulation holds nor the legacy `ForwardedValues`, and
+ * there is nothing to key on and no TTL that is not a guess. Its
  * policy may cache nothing, which is what a `MaxTTL` of zero says and is how
  * `CachingDisabled` reaches the Origin every time. Or the request's method may
  * be outside the Behavior's `CachedMethods`, which is CloudFront's own rule
@@ -47,7 +55,7 @@ export function simCfCacheableRequest(
 
   const policy =
     behaviour.cachePolicyId === undefined
-      ? undefined
+      ? behaviour.legacyCacheSettings?.cachePolicy
       : cloudFront.getCachePolicyById(behaviour.cachePolicyId);
 
   if (policy === undefined || policy.maxTtlSec <= 0) {
@@ -61,5 +69,24 @@ export function simCfCacheableRequest(
   return {
     key: simCfCacheEntryKey({ request, cacheKey: policy.cacheKey, edgeId }),
     policy,
+    isRevalidated: !forwardsCookies(cloudFront, behaviour, policy),
   };
+}
+
+/**
+ * Whether the Behavior carries any of the viewer's cookies to the Origin.
+ */
+function forwardsCookies(
+  cloudFront: SimCloudFront,
+  behaviour: SimCloudFrontBehavior,
+  policy: SimCloudFrontCachePolicy,
+): boolean {
+  const originRequestPolicy = cloudFront.getOriginRequestPolicyById(
+    behaviour.originRequestPolicyId ?? "",
+  );
+
+  return (
+    policy.cacheKey.cookieBehavior !== "none" ||
+    (originRequestPolicy?.forwarding.cookieBehavior ?? "none") !== "none"
+  );
 }

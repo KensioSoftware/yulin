@@ -67,9 +67,10 @@ otherwise the logs would quietly never appear.
 
 ## Filter patterns
 
-The plain text filter pattern syntax is supported. Terms are matched as case sensitive substrings,
-every unprefixed term must appear, a `-` prefix excludes a term, a `?` prefix makes a term one of a
-set of alternatives, and a quoted phrase matches with its spaces intact.
+`FilterLogEvents`, metric filters and subscription filters read the same three pattern syntaxes. The
+first character decides which one a pattern is in.
+
+A plain text pattern matches terms as case sensitive substrings.
 
 | Pattern                | Matches                                          |
 | ---------------------- | ------------------------------------------------ |
@@ -78,12 +79,75 @@ set of alternatives, and a quoted phrase matches with its spaces intact.
 | `?ERROR ?WARN`         | messages containing either term                  |
 | `ERROR -Throttling`    | messages containing `ERROR` but not `Throttling` |
 | `"order has no items"` | messages containing that exact phrase            |
+| `%time.?out%`          | messages the regular expression matches          |
 
-An omitted or empty pattern matches everything.
+An omitted or empty pattern matches everything. CloudWatch Logs ignores the `?` terms of a pattern
+that has any other kind of term, and Yulin does the same. `?ERROR ?WARN orders` matches every
+message containing `orders`.
 
-Yulin refuses structured pattern syntaxes. A JSON property pattern (`{ $.level = "ERROR" }`), a
-space delimited field pattern (`[level=ERROR, message]`) and a regular expression term
-(`%ERROR|WARN%`) each raise `SimLogsUnsupportedOperationException`.
+### JSON patterns
+
+A pattern in curly brackets matches a log event whose whole message is a JSON object. A line with
+text before the JSON does not match.
+
+| Pattern                                           | Matches                                               |
+| ------------------------------------------------- | ----------------------------------------------------- |
+| `{ $.level = "ERROR" }`                           | a string, where `*` matches any run of characters     |
+| `{ $.latency > 500 }`                             | a number, with `=`, `!=`, `<`, `<=`, `>` and `>=`     |
+| `{ $.route = %^/orders/[0-9]+$% }`                | a regular expression                                  |
+| `{ $.items[0].sku = "A1" }`                       | one element of an array                               |
+| `{ $.items[*].sku = "A1" }`                       | any element of an array                               |
+| `{ $.['cluster.name'] = "orders" }`               | a property with a dot in its name                     |
+| `{ $.isRetry IS TRUE }`                           | `IS` takes `TRUE`, `FALSE` and `NULL`                 |
+| `{ $.error NOT EXISTS }`                          | an event without the property                         |
+| `{ ($.a = 1 \|\| $.b = 2) && $.level = "ERROR" }` | both sides of `&&`, with brackets grouping the `\|\|` |
+
+### Space-delimited patterns
+
+A pattern in square brackets names the fields of a line in order. Text between square brackets or
+double quotation marks in the line is one field.
+
+| Pattern                                      | Matches                                            |
+| -------------------------------------------- | -------------------------------------------------- |
+| `[level = ERROR, message]`                   | a line whose first word is `ERROR`                 |
+| `[level = ERROR \|\| level = WARN, message]` | a line whose first word is either                  |
+| `[ip, ..., status = 5*, bytes > 1000]`       | a condition on two fields, with `...` for the rest |
+
+The last field takes the rest of a line that has more words than the pattern has fields. A line with
+fewer words does not match.
+
+### Trying a pattern
+
+`TestMetricFilter` reports which of up to 50 sample messages a pattern matches, and the values it
+read out of each. It needs no log group.
+
+```typescript sim-logs-test-metric-filter
+/**
+ * Trying a space-delimited filter pattern against two access log lines.
+ */
+
+import { TestMetricFilterCommand } from "@aws-sdk/client-cloudwatch-logs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+
+const { matches } = await simAws.logs().testMetricFilter(
+  new TestMetricFilterCommand({
+    filterPattern: "[ip, request, status = 5*, bytes]",
+    logEventMessages: [
+      '127.0.0.1 "GET /orders HTTP/1.1" 200 512',
+      '127.0.0.1 "GET /orders HTTP/1.1" 503 48',
+    ],
+  }),
+);
+
+// 1, the position of the second message.
+console.log(matches?.[0]?.eventNumber);
+
+// { $ip: "127.0.0.1", $request: "GET /orders HTTP/1.1", $status: "503", $bytes: "48" }
+console.log(matches?.[0]?.extractedValues);
+```
 
 ## Reading one stream
 
@@ -600,6 +664,9 @@ The payload is the real one. An `awslogs.data` field holds the base64 of a gzipp
 with `messageType`, `owner`, `logGroup`, `logStream`, `subscriptionFilters` and `logEvents`. A
 handler written against a real subscription decodes it unchanged.
 
+Each entry of `logEvents` has an `id`, a `timestamp` and a `message`. A space-delimited pattern adds
+`extractedFields`, holding the fields it read by name without the `$`.
+
 The behaviour in detail:
 
 - **Delivery is asynchronous.** `PutLogEvents` is answered before anything is delivered. A test
@@ -800,9 +867,86 @@ A transformation carrying dimensions cannot also carry a `defaultValue`, and one
 
 `DescribeLogGroups` reports how many filters a group has as `metricFilterCount`. `DescribeMetricFilters` takes an optional `logGroupName`. A request naming none, and giving a `metricNamespace` and `metricName`, finds every filter in the Region writing to that metric.
 
-### Values a filter cannot read out of the event
+### Publishing a value from the log event
 
-A `metricValue` or a dimension value naming a field of the matched event (`$.bytes`, `$1`) raises `SimLogsUnsupportedOperationException` at `PutMetricFilter`. Reading one needs the pattern to have been parsed structurally, and the structured pattern syntaxes are absent. A literal value publishes.
+A `metricValue` may name a field of the matched event. A JSON pattern reads `$.latency`, and a
+space-delimited one reads `$bytes` by name. A column without a name is read by position, as `$4`. A dimension's value always names a
+field, and CloudWatch Logs takes dimensions with those two kinds of pattern only.
+
+```typescript sim-logs-metric-filter-field-value
+/**
+ * Publishing a latency out of a JSON log line, by route.
+ */
+
+import { GetMetricStatisticsCommand } from "@aws-sdk/client-cloudwatch";
+import {
+  CreateLogGroupCommand,
+  CreateLogStreamCommand,
+  PutLogEventsCommand,
+  PutMetricFilterCommand,
+} from "@aws-sdk/client-cloudwatch-logs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const logGroupName = "/orders/api";
+const logStreamName = "web-1";
+const startedAt = new Date("2026-08-30T09:00:00Z");
+
+await simAws.clock().setTo(startedAt);
+await simAws.logs().createLogGroup(new CreateLogGroupCommand({ logGroupName }));
+await simAws
+  .logs()
+  .createLogStream(new CreateLogStreamCommand({ logGroupName, logStreamName }));
+
+await simAws.logs().putMetricFilter(
+  new PutMetricFilterCommand({
+    logGroupName,
+    filterName: "latency",
+    filterPattern: "{ $.latency = * }",
+    metricTransformations: [
+      {
+        metricNamespace: "Orders",
+        metricName: "Latency",
+        metricValue: "$.latency",
+        dimensions: { Route: "$.route" },
+      },
+    ],
+  }),
+);
+
+await simAws.logs().putLogEvents(
+  new PutLogEventsCommand({
+    logGroupName,
+    logStreamName,
+    logEvents: [
+      {
+        timestamp: startedAt.getTime(),
+        message: JSON.stringify({ route: "/orders", latency: 120 }),
+      },
+    ],
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+const statistics = new GetMetricStatisticsCommand({
+  Namespace: "Orders",
+  MetricName: "Latency",
+  Dimensions: [{ Name: "Route", Value: "/orders" }],
+  StartTime: startedAt,
+  EndTime: new Date(startedAt.getTime() + 60_000),
+  Period: 60,
+  Statistics: ["Maximum"],
+});
+const measured = await simAws.cloudWatch().getMetricStatistics(statistics);
+
+console.log(measured.Datapoints?.[0]?.Maximum); // 120
+```
+
+A dimension the event has no value for is left off the datapoint. A matched event with no number at
+the `metricValue` publishes nothing, and `simAws.logs().metricPublicationFailures` records it.
+
+### A namespace CloudWatch refuses
 
 A filter whose namespace begins `AWS/` is taken, because CloudWatch Logs takes one. The publication is then refused by `PutMetricData`, which reserves those namespaces exactly as real CloudWatch does. The refusal lands on `simAws.logs().metricPublicationFailures` rather than failing the write that produced it, so a filter writing nowhere is something a test can assert on.
 
@@ -842,13 +986,13 @@ await simAws.cloudFormation().deployTemplate({
         Properties: {
           LogGroupName: { Ref: "OrdersLogs" },
           FilterName: "handler-errors",
-          FilterPattern: "ERROR",
+          FilterPattern: '{ $.level = "ERROR" }',
           MetricTransformations: [
             {
               MetricNamespace: "Orders",
               MetricName: "HandlerErrors",
               MetricValue: "1",
-              Dimensions: [{ Key: "service", Value: "orders" }],
+              Dimensions: [{ Key: "service", Value: "$.service" }],
             },
           ],
         },
@@ -883,7 +1027,7 @@ await simAws.logs().putLogEvents(
     logEvents: [
       {
         timestamp: simAws.clock().now().getTime(),
-        message: "ERROR order has no items",
+        message: JSON.stringify({ level: "ERROR", service: "orders" }),
       },
     ],
   }),
@@ -1229,9 +1373,11 @@ console.log(described.logGroups?.[0]?.logGroupArn);
 ## Limitations
 
 - **Events never expire.** Retention is stored and reported, never acted on.
-- **A metric filter reading a field of the log event.** A `metricValue` or a dimension value
-  beginning `$` is refused where the filter is put. Both need a structured filter pattern, and
-  both require a structured syntax, which Yulin refuses.
+- **Filter pattern cases AWS leaves undocumented.** `!=` on a JSON property the event lacks does not
+  match. A boolean is compared with `IS` only. `<` and `>` read a JSON number, and a string holding
+  digits is no number. The message after `Invalid filter pattern` is Yulin's own.
+- **A metric filter with too many dimension values.** CloudWatch Logs may disable one that generates
+  1,000 different name and value pairs. Yulin goes on publishing.
 - **How far back a `defaultValue` looks.** A filter remembers the most recent minute it matched
   something in. A later write into that same minute publishes no default over the top, and a write
   landing in an earlier minute a match was already seen in does publish one. Events

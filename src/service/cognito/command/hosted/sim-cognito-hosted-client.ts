@@ -121,6 +121,24 @@ export class SimCognitoHostedClient {
     });
   }
 
+  /**
+   * Refuse a client that cannot be handed tokens by the authorize endpoint.
+   */
+  requireImplicitGrant(client: SimCognitoUserPoolClient): void {
+    if (client.oauth.allowsImplicitGrant) {
+      return;
+    }
+
+    throw new SimCognitoOAuthError({
+      code: "unauthorized_client",
+      description:
+        `App client ${client.id} is not allowed the implicit grant: set ` +
+        `AllowedOAuthFlowsUserPoolClient and an AllowedOAuthFlows of ` +
+        `'implicit' on it`,
+      redirectable: true,
+    });
+  }
+
   private find(
     pool: SimCognitoUserPool,
     clientId: string | undefined,

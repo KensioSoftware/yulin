@@ -6,6 +6,9 @@ import { simKmsRequestTags } from "../tag/sim-kms-request-tags.js";
 import type { SimKmsKeyMetadataView } from "../../key/sim-kms-key-metadata.js";
 import type { SimKmsKeyStore } from "../../key/sim-kms-key-store.js";
 import type { SimKmsAuthorizer } from "../authorize/sim-kms-authorizer.js";
+import { SimKmsKeyAccess } from "../authorize/sim-kms-key-access.js";
+import { simKmsKeyTypeConditions } from "../authorize/sim-kms-request-conditions.js";
+import { simKmsRefuseUnsimulated } from "../sim-kms-unsimulated-input.js";
 import type {
   SimCreateKeyCommand,
   SimCreateKeyCommandOutput,
@@ -28,6 +31,7 @@ export class SimKmsKeyCommands {
   private readonly keyFactory: SimKmsKeyFactory;
   private readonly authorizer: SimKmsAuthorizer;
   private readonly metadata: SimKmsKeyMetadataView;
+  private readonly access: SimKmsKeyAccess;
   private readonly keyType = new SimKmsKeyType();
   private readonly policyDocument = new SimKmsPolicyDocument();
 
@@ -36,6 +40,7 @@ export class SimKmsKeyCommands {
     this.keyFactory = properties.keyFactory;
     this.authorizer = properties.authorizer;
     this.metadata = properties.metadata;
+    this.access = new SimKmsKeyAccess(properties);
   }
 
   /**
@@ -50,12 +55,19 @@ export class SimKmsKeyCommands {
     command: SimCreateKeyCommand,
     options?: SimKmsRequestOptions,
   ): SimCreateKeyCommandOutput {
+    simKmsRefuseUnsimulated(command.input);
     const keySpec = this.keyType.require(
       command.input.KeyUsage,
-      command.input.KeySpec,
+      command.input.KeySpec ?? command.input.CustomerMasterKeySpec,
       command.input.Origin,
     );
-    const request = simKmsRequestTags(command.input.Tags, options);
+    const request = simKmsRequestTags(command.input.Tags, {
+      ...options,
+      requestConditions: {
+        ...options?.requestConditions,
+        ...simKmsKeyTypeConditions(keySpec),
+      },
+    });
 
     this.authorizer.authorizeAccount("kms:CreateKey", request.options);
 
@@ -82,8 +94,12 @@ export class SimKmsKeyCommands {
     command: SimDescribeKeyCommand,
     options?: SimKmsRequestOptions,
   ): SimDescribeKeyCommandOutput {
-    const key = this.keys.require(command.input.KeyId);
-    this.authorizer.authorizeKey("kms:DescribeKey", key, options);
+    simKmsRefuseUnsimulated(command.input);
+    const key = this.access.named(
+      "kms:DescribeKey",
+      command.input.KeyId,
+      options,
+    );
 
     return { $metadata: {}, KeyMetadata: this.metadata.describe(key) };
   }
