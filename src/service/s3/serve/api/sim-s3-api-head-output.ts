@@ -34,6 +34,7 @@ export function simS3HeadObjectResponse(
       serverSideEncryption: output["ServerSideEncryption"] as
         | string
         | undefined,
+      versionId: output["VersionId"] as string | undefined,
     }),
   });
 }

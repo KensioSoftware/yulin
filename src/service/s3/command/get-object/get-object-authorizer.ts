@@ -16,9 +16,11 @@ interface GetObjectAuthorizerProperties {
 /**
  * Applies IAM authorization to an S3 GetObject request.
  *
- * A read is authorized against the target Object ARN. A read that finds
- * nothing is authorized a second time, against the Bucket ARN, because real S3
- * decides between AccessDenied and NoSuchKey on `s3:ListBucket`.
+ * A read is authorized against the target Object ARN. One naming a version is
+ * granted by `s3:GetObjectVersion`, and `s3:GetObject` has no say in it. A read
+ * that finds nothing is authorized a second time, against the Bucket ARN,
+ * because real S3 decides between AccessDenied and NoSuchKey on
+ * `s3:ListBucket`.
  */
 export class GetObjectAuthorizer {
   private readonly iam: SimIamInterServiceAuthZ;
@@ -35,6 +37,9 @@ export class GetObjectAuthorizer {
    * How it went is held until the caller is authorized. A denied caller cannot
    * learn whether the Object exists, and an allowed one is answered with the
    * Object the decision was made on.
+   *
+   * Answering `undefined` means the key holds nothing, and that the caller may
+   * be told so.
    */
   async read(
     bucket: SimS3Bucket,
@@ -48,14 +53,20 @@ export class GetObjectAuthorizer {
 
     simS3AuthorizeAction({
       iam: this.iam,
-      action: "s3:GetObject",
+      action: versionId === undefined ? "s3:GetObject" : "s3:GetObjectVersion",
       resource: `arn:aws:s3:::${bucket.bucketName}/${key}`,
       bucket,
       options,
       conditions: simS3StoredTagConditions(lookup.found?.object.tags),
     });
 
-    return lookup.reveal();
+    const read = lookup.reveal();
+
+    if (read === undefined) {
+      this.authorizeMissingKey(bucket, options);
+    }
+
+    return read;
   }
 
   /**
@@ -65,7 +76,7 @@ export class GetObjectAuthorizer {
    * absence only to a caller holding `s3:ListBucket` on the Bucket. Everyone
    * else gets the same AccessDenied whether the key is there or not.
    */
-  authorizeMissingKey(
+  private authorizeMissingKey(
     bucket: SimS3Bucket,
     options?: SimS3RequestOptions,
   ): void {

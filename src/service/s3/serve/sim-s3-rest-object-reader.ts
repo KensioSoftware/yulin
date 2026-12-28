@@ -1,5 +1,6 @@
 import { simS3ServedOptions } from "./sim-s3-served-options.js";
 import type { SimS3 } from "../sim-s3.js";
+import { simS3ServedReadInput } from "./sim-s3-served-object-input.js";
 import type { SimS3RestObjectRoute } from "./sim-s3-route.js";
 import type { SimAwsServiceRequest } from "../../../serve/controller/sim-service-controller.js";
 import {
@@ -35,11 +36,14 @@ export class SimS3RestObjectReader {
     const { request } = serviceRequest;
     const head = request.method === "HEAD";
 
+    const query = new URL(request.url).searchParams;
+
     const output = await simS3.getObject(
       {
         input: {
           Bucket: route.bucket.bucketName,
           Key: route.objectKey,
+          ...simS3ServedReadInput(query, request.headers),
           Range: head ? undefined : (request.headers.get("range") ?? undefined),
         },
       },
@@ -50,15 +54,14 @@ export class SimS3RestObjectReader {
     const headers = simS3ObjectResponseHeaders({
       metadata: simS3SystemMetadataHeadersFrom(output),
       userMetadata: output.Metadata,
-      overrides: simS3ResponseHeaderOverrides(
-        new URL(request.url).searchParams,
-      ),
+      overrides: simS3ResponseHeaderOverrides(query),
       bodyLength: body.length,
       etag: output.ETag,
       lastModified: output.LastModified,
       contentRange: output.ContentRange,
       storageClass: output.StorageClass,
       serverSideEncryption: output.ServerSideEncryption,
+      versionId: output.VersionId,
     });
 
     if (head) {

@@ -42,44 +42,47 @@ export class DeleteObjectsOutcome {
    * Sort one attempt into the deletions or the failures.
    */
   private record(attempt: DeleteObjectAttempt): void {
-    if (attempt.error === undefined) {
-      this.deleted.push({
-        Key: attempt.key,
-        // Reported per key, as real S3 does, so a caller can tell which keys
-        // of the batch were hidden behind a marker rather than removed.
-        ...(attempt.deleteMarker !== undefined && {
-          DeleteMarker: true,
-          DeleteMarkerVersionId: attempt.deleteMarker.versionId,
-        }),
-      });
+    const { object, output } = attempt;
+    const named = {
+      Key: object.key,
+      ...(object.versionId !== undefined && { VersionId: object.versionId }),
+    };
+
+    if (output === undefined) {
+      this.errors.push({ ...named, ...failure(attempt.error) });
       return;
     }
 
-    this.recordFailure(attempt.key, attempt.error);
+    this.deleted.push({
+      ...named,
+      // The marker a delete wrote, or the marker it was asked to remove. Both
+      // are reported under the same two fields.
+      ...(output.DeleteMarker === true && {
+        DeleteMarker: true,
+        DeleteMarkerVersionId: output.VersionId,
+      }),
+    });
+  }
+}
+
+/**
+ * Report why an Object was not removed.
+ *
+ * Only failures S3 itself has a code for are reported. Anything the simulator
+ * does not recognise is re-raised, and a bug in the simulation cannot arrive as
+ * a per-key AWS error the test then asserts on.
+ */
+function failure(error: unknown): {
+  readonly Code: string;
+  readonly Message: string;
+} {
+  if (error instanceof SimIamAccessDenied) {
+    return { Code: "AccessDenied", Message: error.message };
   }
 
-  /**
-   * Report why a key was not removed.
-   *
-   * Only failures S3 itself has a code for are reported. Anything the simulator
-   * does not recognise is re-raised, so a bug in the simulation cannot arrive
-   * as a per-key AWS error the test then asserts on.
-   */
-  private recordFailure(key: string, error: unknown): void {
-    if (error instanceof SimIamAccessDenied) {
-      this.errors.push({
-        Key: key,
-        Code: "AccessDenied",
-        Message: error.message,
-      });
-      return;
-    }
-
-    if (error instanceof SimS3Error) {
-      this.errors.push({ Key: key, Code: error.name, Message: error.message });
-      return;
-    }
-
-    throw error;
+  if (error instanceof SimS3Error) {
+    return { Code: error.name, Message: error.message };
   }
+
+  throw error;
 }

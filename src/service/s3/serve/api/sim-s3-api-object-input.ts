@@ -1,4 +1,8 @@
 import { simS3WriteMetadataHeaders } from "../../object/s3-write-metadata.js";
+import {
+  simS3ServedDeleteInput,
+  simS3ServedReadInput,
+} from "../sim-s3-served-object-input.js";
 import { optional, optionalDate, utf8 } from "./sim-s3-api-input.js";
 import type { SimS3ApiRequest } from "./sim-s3-api-request.js";
 import { readSimS3Tagging } from "./sim-s3-api-tagging-read.js";
@@ -48,11 +52,31 @@ export function putObjectTaggingInput(request: SimS3ApiRequest): object {
 }
 
 /**
+ * The input of a HEAD, which can name a version and state conditions.
+ */
+export function headObjectInput(request: SimS3ApiRequest): object {
+  return {
+    ...objectInput(request),
+    ...simS3ServedReadInput(request.query, request.headers),
+  };
+}
+
+/**
+ * The input of a delete, which can name the version to remove.
+ */
+export function deleteObjectInput(request: SimS3ApiRequest): object {
+  return {
+    ...objectInput(request),
+    ...simS3ServedDeleteInput(request.query, request.headers),
+  };
+}
+
+/**
  * The input of a read, which can ask for part of an Object.
  */
 export function getObjectInput(request: SimS3ApiRequest): object {
   return {
-    ...objectInput(request),
+    ...headObjectInput(request),
     ...optional("Range", request.headers.get("range")),
   };
 }
