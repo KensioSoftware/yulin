@@ -1,3 +1,4 @@
+import type { SimRandom } from "../../../../util/random/sim-random.js";
 import {
   SimLambdaInvalidParameterValueException,
   SimLambdaValidationException,
@@ -73,9 +74,16 @@ export function simLambdaAliasRoutingOutput(
 }
 
 /**
- * Whether one invocation goes to the second version. Each invocation is
- * decided on its own, as real Lambda decides it, so a weight is a probability.
+ * The version one invocation runs, given the alias's own version and the route
+ * it splits its traffic with. Each invocation is decided on its own, as real
+ * Lambda decides it, so a weight is a probability.
  */
-export function simLambdaAliasRouteTaken(route: SimLambdaAliasRoute): boolean {
-  return Math.random() < route.weight;
+export function simLambdaAliasInvokedVersion(
+  functionVersion: string,
+  route: SimLambdaAliasRoute | undefined,
+  random: SimRandom,
+): string {
+  return route !== undefined && random.next() < route.weight
+    ? route.functionVersion
+    : functionVersion;
 }

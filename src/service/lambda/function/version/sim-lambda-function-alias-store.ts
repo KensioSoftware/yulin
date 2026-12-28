@@ -1,3 +1,4 @@
+import type { SimRandom } from "../../../../util/random/sim-random.js";
 import { SimLambdaResourceNotFoundException } from "../../error/sim-lambda.error.js";
 import type { SimLambdaFunction } from "../sim-lambda-function.js";
 import { SimLambdaFunctionAlias } from "./sim-lambda-function-alias.js";
@@ -8,6 +9,7 @@ import { simLambdaQualifiedFunctionArn } from "./sim-lambda-function-versions.js
 
 interface SimLambdaFunctionAliasStoreProperties {
   readonly versions: SimLambdaFunctionVersionStore;
+  readonly random: SimRandom;
 }
 
 interface SimLambdaCreateAliasProperties {
@@ -37,9 +39,11 @@ interface SimLambdaUpdateAliasProperties {
  */
 export class SimLambdaFunctionAliasStore {
   private readonly versions: SimLambdaFunctionVersionStore;
+  private readonly random: SimRandom;
 
   constructor(properties: SimLambdaFunctionAliasStoreProperties) {
     this.versions = properties.versions;
+    this.random = properties.random;
   }
 
   /**
@@ -60,6 +64,7 @@ export class SimLambdaFunctionAliasStore {
       functionVersion,
       description,
       route,
+      random: this.random,
     });
     this.versions.of(simFunction).addAlias(alias);
 

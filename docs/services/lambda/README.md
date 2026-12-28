@@ -1574,7 +1574,8 @@ belongs to the name that was integrated against).
 A `RoutingConfig` on `CreateAliasCommand` or `UpdateAliasCommand` sends part of an alias's traffic
 to a second published version. The weight runs from `0` to `1`, and each invocation is decided on
 its own at that probability. `ExecutedVersion` and `context.functionVersion` report the version that
-ran. A weight of `1` or `0` makes the outcome certain in a test.
+ran. A weight of `1` or `0` makes the outcome certain in a test. The draws come from the `random`
+source the `SimAws` was built with. Pass a `SimSeededRandom` to draw the same versions on every run.
 
 ```typescript sim-lambda-weighted-alias
 /**
@@ -4547,9 +4548,10 @@ Supported `AWS::Lambda::Alias` properties:
 - `Name`
 - `FunctionVersion`
 - `Description`
-- `RoutingConfig`, with one `AdditionalVersionWeights` entry. One that an alias cannot take is
-  recorded among the Stack's ignored properties, and the alias sends everything to its
-  `FunctionVersion`
+- `RoutingConfig`, with one `AdditionalVersionWeights` entry. A malformed one (a second entry, the
+  alias's own version, or a weight outside `0` to `1`) is recorded among the Stack's ignored properties, and the alias sends
+  everything to its `FunctionVersion`. An entry naming a version that is absent, or one with a
+  different role or dead-letter target, fails the alias as it does on AWS
 
 An `AWS::Lambda::Permission` naming a version or an alias grants on it. See
 [permissions in templates](#permissions-in-templates).

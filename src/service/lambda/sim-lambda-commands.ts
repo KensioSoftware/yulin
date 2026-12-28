@@ -1,3 +1,4 @@
+import { SimHostRandom, type SimRandom } from "../../util/random/sim-random.js";
 import {
   type BackgroundScheduler,
   BackgroundTasks,
@@ -58,6 +59,8 @@ export interface SimLambdaProperties {
   readonly accountRegionScope?: SimAwsAccountRegionScope;
   readonly iam?: SimIamInterServiceAuthZ;
   readonly background?: BackgroundScheduler;
+  /** Where a weighted alias draws the version each invocation runs. */
+  readonly random?: SimRandom;
   readonly runAsOwner?: SimAwsRunAsOwner;
   readonly codeStore?: SimLambdaCodeStore;
   readonly containerImages?: SimLambdaContainerImages;
@@ -106,9 +109,7 @@ export class SimLambdaCommands {
 
   public readonly functionUrlStore: SimLambdaFunctionUrlStore;
   public readonly versionStore = new SimLambdaFunctionVersionStore();
-  public readonly aliasStore = new SimLambdaFunctionAliasStore({
-    versions: this.versionStore,
-  });
+  public readonly aliasStore: SimLambdaFunctionAliasStore;
   /**
    * Where this simulated Lambda's functions send what they print, besides
    * their own log groups.
@@ -136,6 +137,7 @@ export class SimLambdaCommands {
     const {
       accountRegionScope = simAwsAccountRegionScopeFactory.make(),
       background = new BackgroundTasks(),
+      random = new SimHostRandom(),
       codeStore,
       vmSdkModuleProvider,
       logs,
@@ -156,6 +158,10 @@ export class SimLambdaCommands {
       containerImages = new SimLambdaNoContainerImages(),
       destinations = new SimLambdaNoDestinationTargets(),
     } = properties;
+    this.aliasStore = new SimLambdaFunctionAliasStore({
+      versions: this.versionStore,
+      random,
+    });
 
     this.containerImages = containerImages;
     this.eventInvokeConfigStore = new SimLambdaEventInvokeConfigStore({

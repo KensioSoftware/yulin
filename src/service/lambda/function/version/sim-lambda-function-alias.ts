@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { SimLambdaPreconditionFailedException } from "../../error/sim-lambda.error.js";
+import type { SimRandom } from "../../../../util/random/sim-random.js";
 import { SimLambdaFunctionPolicy } from "../policy/sim-lambda-function-policy.js";
+import { assertLambdaAliasRevision } from "./sim-lambda-alias-revision.js";
 import {
   type SimLambdaAliasRoute,
-  simLambdaAliasRouteTaken,
+  simLambdaAliasInvokedVersion,
   type SimLambdaAliasRoutingConfig,
   simLambdaAliasRoutingOutput,
 } from "./sim-lambda-alias-routing.js";
@@ -29,6 +30,8 @@ interface SimLambdaFunctionAliasProperties {
   readonly functionVersion: string;
   readonly description?: string | undefined;
   readonly route?: SimLambdaAliasRoute | undefined;
+  /** Where each invocation's choice of version is drawn from. */
+  readonly random: SimRandom;
 }
 
 /**
@@ -52,6 +55,7 @@ export class SimLambdaFunctionAlias {
    */
   public readonly resourcePolicy = new SimLambdaFunctionPolicy();
 
+  readonly #random: SimRandom;
   #functionVersion: string;
   #description: string | undefined;
   #route: SimLambdaAliasRoute | undefined;
@@ -63,6 +67,7 @@ export class SimLambdaFunctionAlias {
     this.#functionVersion = properties.functionVersion;
     this.#description = properties.description;
     this.#route = properties.route;
+    this.#random = properties.random;
   }
 
   /**
@@ -92,9 +97,11 @@ export class SimLambdaFunctionAlias {
    * The version one invocation through this alias runs.
    */
   invokedVersion(): string {
-    return this.#route !== undefined && simLambdaAliasRouteTaken(this.#route)
-      ? this.#route.functionVersion
-      : this.#functionVersion;
+    return simLambdaAliasInvokedVersion(
+      this.#functionVersion,
+      this.#route,
+      this.#random,
+    );
   }
 
   /**
@@ -102,12 +109,7 @@ export class SimLambdaFunctionAlias {
    * real UpdateAlias refuses one.
    */
   assertRevision(revisionId: string | undefined): void {
-    if (revisionId !== undefined && revisionId !== this.#revisionId) {
-      throw new SimLambdaPreconditionFailedException(
-        "The Revision Id provided does not match the latest Revision Id. " +
-          "Call the GetFunction/GetAlias API to retrieve the latest Revision Id",
-      );
-    }
+    assertLambdaAliasRevision(this.#revisionId, revisionId);
   }
 
   /**
