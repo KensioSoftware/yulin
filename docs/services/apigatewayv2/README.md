@@ -1026,9 +1026,9 @@ it does on real API Gateway. An ID token's `aud` is the app client id, and match
 and recommends route scopes as the way to tell the two apart. A Cognito ID token has no `scope` claim
 at all, so any route scope refuses it.
 
-Sign-in through the user pool API issues one scope, `aws.cognito.signin.user.admin`, and that is the
-only scope a simulated flow can put in a token. Resource servers, custom scopes and the client
-credentials grant are outside the simulation. No other route scope is satisfiable.
+Sign-in through the user pool API issues one scope, `aws.cognito.signin.user.admin`. Custom scopes
+come from a resource server of the pool, on a token from the hosted domain or from [the client
+credentials grant](https://yulinsim.dev/services/cognito/#signing-in-an-application).
 
 ### The claims the handler receives
 
@@ -2713,9 +2713,6 @@ Current documented limitations:
 - `token_use` goes unchecked, as it does on real API Gateway. An ID token passes an authorizer that
   configures only an audience. See
   [Route scopes, and access tokens versus ID tokens](#route-scopes-and-access-tokens-versus-id-tokens).
-- `aws.cognito.signin.user.admin` is the only scope any simulated Cognito flow issues, and the only
-  satisfiable route scope. Resource servers, custom scopes and the client credentials grant are
-  outside the simulation.
 - A token invalidated by `GlobalSignOut` still passes. Real API Gateway knows nothing about the pool's
   issued tokens, so consulting them here would refuse a token AWS would accept.
 - The pool's JWKS is read in process rather than fetched. A pool's published OpenID configuration

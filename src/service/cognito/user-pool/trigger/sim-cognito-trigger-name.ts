@@ -28,12 +28,6 @@ export type SimCognitoTriggerName = (typeof simCognitoTriggerNames)[number];
  */
 export const simCognitoUnsimulatedTriggers: ReadonlyMap<string, string> =
   new Map([
-    [
-      "PreTokenGenerationConfig",
-      "the V2_0 and V3_0 token triggers, which customise access token claims " +
-        "and scopes. Name the function in PreTokenGeneration for the V1_0 " +
-        "trigger, which customises the id token",
-    ],
     ["DefineAuthChallenge", "the custom authentication challenge flow"],
     ["CreateAuthChallenge", "the custom authentication challenge flow"],
     ["VerifyAuthChallengeResponse", "the custom authentication challenge flow"],

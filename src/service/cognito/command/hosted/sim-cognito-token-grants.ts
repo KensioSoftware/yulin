@@ -112,6 +112,6 @@ export class SimCognitoTokenGrants {
       scopes: refreshToken.scopes,
     });
 
-    return this.granted.body(issued, refreshToken.scopes);
+    return this.granted.body(issued, refreshToken.scopes ?? []);
   }
 }

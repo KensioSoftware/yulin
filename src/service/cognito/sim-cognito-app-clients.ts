@@ -1,7 +1,7 @@
 import type { BackgroundScheduler } from "../../util/background/background.js";
 import type * as simCognitoCommands from "./command/sim-cognito-command.types.js";
 import type { SimCognitoCommands } from "./command/sim-cognito-commands.js";
-import { SimCognitoFederation } from "./sim-cognito-federation.js";
+import { SimCognitoResourceServers } from "./sim-cognito-resource-servers.js";
 import type { SimCognitoIdentityProviderRequestOptions } from "./sim-cognito-user-directory.js";
 
 export type { SimCognitoIdentityProviderRequestOptions } from "./sim-cognito-user-directory.js";
@@ -19,7 +19,7 @@ interface SimCognitoAppClientsProperties {
  * classes for the same reason the rest of the chain is: one class holding
  * every Cognito operation had outgrown reading in one sitting.
  */
-export abstract class SimCognitoAppClients extends SimCognitoFederation {
+export abstract class SimCognitoAppClients extends SimCognitoResourceServers {
   protected constructor(properties: SimCognitoAppClientsProperties) {
     super(properties);
   }

@@ -1,32 +1,15 @@
 import { SimCognitoInvalidLambdaResponseException } from "../../error/sim-cognito-trigger.error.js";
+import {
+  isSimCognitoReservedClaim,
+  type SimCognitoCustomisedToken,
+} from "./sim-cognito-reserved-claim-names.js";
 
 /**
- * The claims a `PreTokenGeneration` handler may not add, override or suppress.
- *
- * These are the ones real Cognito reserves: the JWT registered claims that say
- * when a token was issued and who by, and the Cognito claims that identify the
- * user and the token. A handler naming one of them changes nothing on real
- * Cognito, which drops the override without saying so.
+ * The id token claims naming the IAM roles of the user's groups. Real Cognito
+ * works them out from the groups, and a group override replaces them.
  */
-const reservedClaims: ReadonlySet<string> = new Set([
-  "acr",
-  "amr",
-  "at_hash",
-  "aud",
-  "auth_time",
-  "azp",
-  "cognito:username",
-  "exp",
-  "iat",
-  "identities",
-  "iss",
-  "jti",
-  "nbf",
-  "nonce",
-  "origin_jti",
-  "sub",
-  "token_use",
-]);
+export const simCognitoRolesClaim = "cognito:roles";
+export const simCognitoPreferredRoleClaim = "cognito:preferred_role";
 
 /**
  * The claim a group override is written against, which is the one `cognito:`
@@ -41,7 +24,10 @@ export const simCognitoGroupsClaim = "cognito:groups";
  * override of a reserved claim, so a handler that appears to work here and does
  * nothing in production is exactly the failure this simulation exists to catch.
  */
-export function requireSimCognitoOverridableClaim(claim: string): void {
+export function requireSimCognitoOverridableClaim(
+  claim: string,
+  token: SimCognitoCustomisedToken,
+): void {
   if (claim === simCognitoGroupsClaim) {
     throw new SimCognitoInvalidLambdaResponseException(
       `The PreTokenGeneration trigger returned claimsToAddOrOverride naming ` +
@@ -60,7 +46,7 @@ export function requireSimCognitoOverridableClaim(claim: string): void {
     );
   }
 
-  requireUnreservedClaim(claim, "claimsToAddOrOverride");
+  requireUnreservedClaim(claim, "claimsToAddOrOverride", token);
 }
 
 /**
@@ -71,7 +57,10 @@ export function requireSimCognitoOverridableClaim(claim: string): void {
  * role claims off a token, so a handler naming one of those directly is refused
  * and told which claim to name instead.
  */
-export function requireSimCognitoSuppressibleClaim(claim: string): void {
+export function requireSimCognitoSuppressibleClaim(
+  claim: string,
+  token: SimCognitoCustomisedToken,
+): void {
   if (claim !== simCognitoGroupsClaim && claim.startsWith("cognito:")) {
     throw new SimCognitoInvalidLambdaResponseException(
       `The PreTokenGeneration trigger returned claimsToSuppress naming ` +
@@ -81,11 +70,15 @@ export function requireSimCognitoSuppressibleClaim(claim: string): void {
     );
   }
 
-  requireUnreservedClaim(claim, "claimsToSuppress");
+  requireUnreservedClaim(claim, "claimsToSuppress", token);
 }
 
-function requireUnreservedClaim(claim: string, field: string): void {
-  if (!reservedClaims.has(claim)) {
+function requireUnreservedClaim(
+  claim: string,
+  field: string,
+  token: SimCognitoCustomisedToken,
+): void {
+  if (!isSimCognitoReservedClaim(claim, token)) {
     return;
   }
 

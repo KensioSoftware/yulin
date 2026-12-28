@@ -188,18 +188,18 @@ describe("Exchanging a code at a sim Cognito token endpoint", () => {
     // Given a pool with a domain.
     const setUp = await simCognitoHosted();
 
-    // When a client credentials grant is asked for.
+    // When a device code grant is asked for.
     const response = await postToken(setUp, {
-      grant_type: "client_credentials",
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
       client_id: setUp.clientId,
     });
 
-    // Then it is refused, saying that resource servers are what it would need.
+    // Then it is refused, naming the grants the endpoint does answer.
     const error = await errorIn(response);
     assertIdentical(error["error"], "unsupported_grant_type");
     assertStringIncludes(
       error["error_description"] ?? "",
-      "resource servers are not simulated",
+      "it answers 'authorization_code', 'refresh_token' and 'client_credentials'",
     );
   });
 

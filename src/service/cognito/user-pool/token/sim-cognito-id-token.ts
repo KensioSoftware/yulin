@@ -29,6 +29,7 @@ export class SimCognitoIdToken {
 
     return {
       ...this.shared.build(),
+      ...this.properties.groups.idTokenClaims(),
       ...this.attributeClaims(),
       ...this.identityClaims(),
       aud: client.id,

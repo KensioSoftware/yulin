@@ -1,7 +1,12 @@
-import type { SimCognitoClaimsOverride } from "../token/sim-cognito-claims-override.js";
+import { SimCognitoClaimsOverride } from "../token/sim-cognito-claims-override.js";
 import { SimCognitoClaimsOverrideReader } from "../token/sim-cognito-claims-override-reader.js";
 import { SimCognitoCustomMessage } from "./sim-cognito-custom-message.js";
 import { SimCognitoPreSignUpResponse } from "./sim-cognito-pre-sign-up-response.js";
+import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
+import {
+  simCognitoMachineTokenEvent,
+  type SimCognitoMachineTokenRequest,
+} from "./sim-cognito-machine-token-event.js";
 import type { SimCognitoTriggerContext } from "./sim-cognito-trigger-context.js";
 import type { SimCognitoTriggerFunctions } from "./sim-cognito-trigger-functions.js";
 import { SimCognitoTriggerInvocation } from "./sim-cognito-trigger-invocation.js";
@@ -122,10 +127,41 @@ export class SimCognitoUserPoolTriggers {
    */
   async preTokenGeneration(
     occasion: SimCognitoTriggerOccasion,
-    context: SimCognitoTriggerContext,
+    context: SimCognitoTriggerContext & {
+      readonly client: SimCognitoUserPoolClient;
+    },
   ): Promise<SimCognitoClaimsOverride> {
-    return this.claimsOverrides.read(
-      await this.invocation.run(occasion, context),
-    );
+    return this.claimsOverrides.read({
+      returned: await this.invocation.run(occasion, context),
+      version: context.pool.settings.lambdaConfig.tokenTriggerVersion,
+      clientId: context.client.id,
+    });
+  }
+
+  /**
+   * Run the `PreTokenGeneration` trigger for the access token an application is
+   * getting for itself.
+   *
+   * Only a `V3_0` function is invoked for one, as on real Cognito.
+   */
+  async machineTokenGeneration(
+    request: SimCognitoMachineTokenRequest,
+  ): Promise<SimCognitoClaimsOverride> {
+    const { pool, client } = request;
+    const version = pool.settings.lambdaConfig.tokenTriggerVersion;
+
+    if (version !== "V3_0") {
+      return new SimCognitoClaimsOverride();
+    }
+
+    return this.claimsOverrides.read({
+      returned: await this.invocation.send(
+        SimCognitoTriggerOccasion.clientCredentialsTokenGeneration,
+        pool,
+        () => simCognitoMachineTokenEvent(request),
+      ),
+      version,
+      clientId: client.id,
+    });
   }
 }

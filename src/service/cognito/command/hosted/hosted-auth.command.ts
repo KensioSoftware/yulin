@@ -115,6 +115,14 @@ export interface SimCognitoTokenInput {
   readonly redirect_uri?: string | undefined;
   readonly code_verifier?: string | undefined;
   readonly refresh_token?: string | undefined;
+
+  /** The custom scopes a client credentials grant asks for. */
+  readonly scope?: string | undefined;
+
+  /**
+   * A JSON object a client credentials grant passes to a `V3_0` token trigger.
+   */
+  readonly aws_client_metadata?: string | undefined;
 }
 
 /**

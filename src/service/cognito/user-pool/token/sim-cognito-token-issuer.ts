@@ -6,8 +6,11 @@ import type { SimCognitoUserPool } from "../sim-cognito-user-pool.js";
 import type { SimCognitoTriggerOccasion } from "../trigger/sim-cognito-trigger-occasion.js";
 import type { SimCognitoUserPoolTriggers } from "../trigger/sim-cognito-user-pool-triggers.js";
 import type { SimCognitoUser } from "../user/sim-cognito-user.js";
-import { SimCognitoAccessToken } from "./sim-cognito-access-token.js";
-import type { SimCognitoClaimsOverride } from "./sim-cognito-claims-override.js";
+import {
+  SimCognitoAccessToken,
+  simCognitoUserPoolAdminScope,
+} from "./sim-cognito-access-token.js";
+import { SimCognitoGroupConfiguration } from "./sim-cognito-group-configuration.js";
 import { SimCognitoIdToken } from "./sim-cognito-id-token.js";
 
 /**
@@ -149,12 +152,13 @@ export class SimCognitoTokenIssuer {
   }
 
   /**
-   * Sign a fresh id token and access token for a user that presented a refresh
-   * token.
+   * Sign an id token and an access token with no refresh token beside them,
+   * for a user that presented a refresh token.
    *
    * No new refresh token comes with them, as none does on real Cognito with
    * refresh token rotation off, so the caller keeps using the one it has until
-   * that expires.
+   * that expires. An implicit grant is issued this way too, because real
+   * Cognito hands a browser no refresh token.
    */
   async reissue(
     properties: SimCognitoIssueTokensProperties,
@@ -214,7 +218,15 @@ export class SimCognitoTokenIssuer {
     issuedAt: Date,
   ): Promise<SimCognitoIssuedTokens> {
     const { pool, client, user } = properties;
-    const claimsOverride = await this.claimsOverride(properties);
+    const granted = properties.scopes ?? [simCognitoUserPoolAdminScope];
+    const override = await this.triggers.preTokenGeneration(
+      properties.occasion,
+      { ...properties, scopes: granted },
+    );
+    const scopes = override.scopes.applyTo(granted);
+    const groups =
+      override.groups ??
+      SimCognitoGroupConfiguration.of(pool.groupsOf(user.username));
     const accessTokenSeconds = client.tokenValidity.accessToken.seconds;
     const accessTokenExpiresAt = SimCognitoTokenIssuer.expiryOf(
       issuedAt,
@@ -223,6 +235,8 @@ export class SimCognitoTokenIssuer {
 
     const idToken = new SimCognitoIdToken({
       ...properties,
+      groups,
+      scopes,
       issuedAt,
       expiresAt: SimCognitoTokenIssuer.expiryOf(
         issuedAt,
@@ -233,16 +247,15 @@ export class SimCognitoTokenIssuer {
 
     const accessToken = new SimCognitoAccessToken({
       ...properties,
+      groups,
+      scopes,
       issuedAt,
       expiresAt: accessTokenExpiresAt,
       tokenId: randomUUID(),
     });
 
-    // A V1_0 trigger customises the id token, and the one change it makes to an
-    // access token is the group override, which is why the access token is
-    // signed with that alone applied.
     const signedAccessToken = pool.signingKey.sign(
-      claimsOverride.applyGroupsTo(accessToken.claims()),
+      override.accessToken.applyTo(accessToken.claims()),
     );
 
     pool.auth.addAccessToken(
@@ -255,27 +268,14 @@ export class SimCognitoTokenIssuer {
         // The pool records what the token carries, because an operation a user
         // performs on itself is refused unless the scope allows it, and the
         // record is what the pool reads rather than the signed claims.
-        scopes: properties.scopes,
+        scopes,
       }),
     );
 
     return {
-      idToken: pool.signingKey.sign(claimsOverride.applyTo(idToken.claims())),
+      idToken: pool.signingKey.sign(override.idToken.applyTo(idToken.claims())),
       accessToken: signedAccessToken,
       expiresIn: accessTokenSeconds,
     };
-  }
-
-  private async claimsOverride(
-    properties: SimCognitoIssueTokensProperties,
-  ): Promise<SimCognitoClaimsOverride> {
-    const { pool, client, user, occasion, clientMetadata } = properties;
-
-    return await this.triggers.preTokenGeneration(occasion, {
-      pool,
-      client,
-      user,
-      clientMetadata,
-    });
   }
 }
