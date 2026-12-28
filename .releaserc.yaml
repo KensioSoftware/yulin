@@ -126,8 +126,8 @@ plugins:
   # Publishes to npm. No NPM_TOKEN anywhere: the npm CLI detects the OIDC
   # token the workflow requests and exchanges it for a credential that lasts
   # the length of this one publish, which is also what makes npm attach a
-  # provenance attestation. Needs npm >= 11.5.1, which the Node in .nvmrc
-  # carries.
+  # provenance attestation. Needs npm >= 11.5.1, which the Node the
+  # workflow's release job installs carries.
   - "@semantic-release/npm"
 
   # Creates the git tag and the GitHub Release.
