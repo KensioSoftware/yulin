@@ -952,6 +952,8 @@ console.log(
 ```
 
 A parameter with no supplied value takes the template default, when the template has one.
+A number or boolean default can be written unquoted. `Default: 5` and `Default: "5"` both give the
+parameter the string `5`, which is also what `parameters: { Name: "5" }` gives it.
 
 A `CommaDelimitedList` or `List<...>` parameter (`List<String>`, `List<Number>`,
 `List<AWS::EC2::Subnet::Id>` and the rest) is given one comma-separated string. A `Ref` to it

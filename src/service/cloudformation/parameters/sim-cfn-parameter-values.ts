@@ -1,4 +1,5 @@
 import type { SimCfnIgnoredProperty } from "../resource/ignore/sim-cfn-ignored-property.type.js";
+import { simCfnScalarString } from "../template/value/sim-cfn-scalar-string.js";
 import { isSimCfnParameterListType } from "./sim-cfn-parameter-list-type.js";
 import { SimCfnParameterStoreValues } from "./store/sim-cfn-parameter-store-values.js";
 import type { SimCfnParameterStoreReader } from "./store/sim-cfn-parameter-store.type.js";
@@ -53,16 +54,19 @@ export class SimCfnParameterValues {
   }
 
   /**
-   * Fill in each Parameter that was supplied no value and declares a string
+   * Fill in each Parameter that was supplied no value and declares a scalar
    * `Default`.
+   *
+   * A template can write a number or boolean `Default` unquoted. It is recorded
+   * as the string a command would supply for the same value.
    */
   private recordDefaults(
     definitions: ReadonlyMap<string, SimCfnParameterDefinition>,
   ): void {
     for (const [parameterName, definition] of definitions) {
-      const defaultValue = definition.Default;
+      const defaultValue = simCfnScalarString(definition.Default);
 
-      if (typeof defaultValue === "string" && !this.values.has(parameterName)) {
+      if (defaultValue !== undefined && !this.values.has(parameterName)) {
         this.values.set(parameterName, defaultValue);
       }
     }
