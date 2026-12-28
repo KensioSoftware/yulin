@@ -1,13 +1,20 @@
 import {
   constants,
+  createHash,
   type KeyObject,
   type SignKeyObjectInput,
 } from "node:crypto";
+import type { SimKmsDigestScheme } from "../digest/sim-kms-digest-scheme.js";
+import { SimKmsRsaPssDigestScheme } from "../digest/sim-kms-rsa-pss-digest-scheme.js";
 
 interface SimKmsSigningAlgorithmProperties {
   readonly name: string;
   readonly digest: string;
-  readonly probabilisticPadding?: boolean | undefined;
+
+  /**
+   * How this algorithm signs a digest the caller computed.
+   */
+  readonly digestScheme: SimKmsDigestScheme;
 }
 
 /**
@@ -21,13 +28,19 @@ interface SimKmsSigningAlgorithmProperties {
 export class SimKmsSigningAlgorithm {
   public readonly name: string;
   public readonly digest: string;
-
-  private readonly probabilisticPadding: boolean;
+  public readonly digestScheme: SimKmsDigestScheme;
 
   constructor(properties: SimKmsSigningAlgorithmProperties) {
     this.name = properties.name;
     this.digest = properties.digest;
-    this.probabilisticPadding = properties.probabilisticPadding ?? false;
+    this.digestScheme = properties.digestScheme;
+  }
+
+  /**
+   * How many bytes a digest signed under this algorithm holds.
+   */
+  get digestLength(): number {
+    return createHash(this.digest).digest().length;
   }
 
   /**
@@ -39,7 +52,7 @@ export class SimKmsSigningAlgorithm {
    * choose.
    */
   keyInput(key: KeyObject): KeyObject | SignKeyObjectInput {
-    if (!this.probabilisticPadding) {
+    if (!(this.digestScheme instanceof SimKmsRsaPssDigestScheme)) {
       return key;
     }
 

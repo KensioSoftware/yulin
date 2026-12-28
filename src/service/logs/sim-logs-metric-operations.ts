@@ -53,4 +53,13 @@ export abstract class SimLogsMetricOperations extends SimLogsDeliveryOperations 
     await this.commands.background.sequence();
     return this.commands.metricFilters.deleteMetricFilter(command, options);
   }
+
+  /** Handle a TestMetricFilter Command from the SDK. */
+  async testMetricFilter(
+    command: simLogsCommands.SimTestMetricFilterCommand,
+    options?: SimLogsRequestOptions,
+  ): Promise<simLogsCommands.SimTestMetricFilterCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.metricFilters.testMetricFilter(command, options);
+  }
 }

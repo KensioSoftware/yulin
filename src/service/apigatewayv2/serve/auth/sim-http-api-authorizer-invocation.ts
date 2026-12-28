@@ -7,8 +7,7 @@ import type { SimHttpApiRequestAuthorizer } from "../../api/authorizer/sim-http-
 import type { SimHttpApiLambdaUri } from "../../api/integration/sim-http-api-lambda-uri.js";
 import { SimHttpApiExecuteApiArn } from "../../api/sim-http-api-execute-api-arn.js";
 import type { SimHttpApiFunctionTarget } from "../sim-http-api-function-target.js";
-import { simHttpApiEndpoint } from "../sim-http-api-endpoint.js";
-import { SimHttpApiAuthorizerEventBuilder } from "./sim-http-api-authorizer-event.js";
+import { SimHttpApiAuthorizerPayload } from "./sim-http-api-authorizer-payload.js";
 import { SimHttpApiAuthorizerResponse } from "./sim-http-api-authorizer-response.js";
 import { simHttpApiMayNotInvokeAuthorizer } from "./sim-http-api-invoke-authorizer.js";
 import type { SimHttpApiRouteAuthorizeInput } from "./sim-http-api-route-authorize-input.js";
@@ -38,11 +37,11 @@ interface SimHttpApiAuthorizerInvocationProperties {
  */
 export class SimHttpApiAuthorizerInvocation {
   private readonly functions: SimHttpApiAuthorizerFunctions;
-  private readonly eventBuilder: SimHttpApiAuthorizerEventBuilder;
+  private readonly payload: SimHttpApiAuthorizerPayload;
 
   constructor(properties: SimHttpApiAuthorizerInvocationProperties) {
     this.functions = properties.functions;
-    this.eventBuilder = new SimHttpApiAuthorizerEventBuilder({
+    this.payload = new SimHttpApiAuthorizerPayload({
       clock: properties.clock,
     });
   }
@@ -72,12 +71,12 @@ export class SimHttpApiAuthorizerInvocation {
     ).toString();
 
     try {
-      const event = await this.eventBuilder.build({
-        request,
-        endpoint: simHttpApiEndpoint(input),
+      const event = await this.payload.event(
+        input,
+        authorizer,
         routeArn,
         identitySource,
-      });
+      );
 
       return new SimHttpApiAuthorizerResponse({ authorizer, routeArn }).read(
         await target.simFunction.invoke(event, target.resource.arn),

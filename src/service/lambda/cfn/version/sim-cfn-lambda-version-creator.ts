@@ -5,6 +5,7 @@ import type { SimLambdaFunction } from "../../function/sim-lambda-function.js";
 import type { SimLambda } from "../../sim-lambda.js";
 import { SimCfnLambdaPropertyParser } from "../function/sim-cfn-lambda-property-parser.js";
 import { simCfnLambdaTargetFunctionName } from "../function/sim-cfn-lambda-target-function.js";
+import { ignoreUnsimulatedVersionProperties } from "./sim-cfn-lambda-version-unsimulated-properties.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 interface SimCfnLambdaVersionCreatorProperties {
@@ -20,9 +21,8 @@ interface SimCfnLambdaVersionCreatorProperties {
  * publishes the function as it stands, exactly as a `PublishVersion` call
  * would, so the version carries the code the Stack deployed.
  *
- * `CodeSha256` and `RuntimePolicy` are not simulated. Neither changes what a
- * version is here, so a template carrying them publishes the same version as
- * one that does not.
+ * `CodeSha256`, `RuntimePolicy` and `ProvisionedConcurrencyConfig` are recorded
+ * as ignored.
  */
 export class SimCfnLambdaVersionCreator {
   private readonly lambda: SimLambda;
@@ -47,6 +47,8 @@ export class SimCfnLambdaVersionCreator {
         "FunctionName",
       ),
     );
+
+    ignoreUnsimulatedVersionProperties(resource, properties);
 
     const published = await this.lambda.publishVersion(
       {

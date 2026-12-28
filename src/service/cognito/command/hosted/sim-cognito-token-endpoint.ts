@@ -2,7 +2,9 @@ import type { SimCognitoPoolMetrics } from "../../metric/sim-cognito-pool-metric
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { SimCognitoOAuthError } from "../../error/sim-cognito-oauth.error.js";
 import type { SimCognitoUserPool } from "../../user-pool/sim-cognito-user-pool.js";
+import type { SimCognitoMachineTokenIssuer } from "../../user-pool/token/sim-cognito-machine-token-issuer.js";
 import type { SimCognitoTokenIssuer } from "../../user-pool/token/sim-cognito-token-issuer.js";
+import { SimCognitoClientCredentialsGrant } from "./sim-cognito-client-credentials-grant.js";
 import { SimCognitoHostedClient } from "./sim-cognito-hosted-client.js";
 import { SimCognitoTokenGrants } from "./sim-cognito-token-grants.js";
 import type {
@@ -20,6 +22,7 @@ const clientCredentialsGrant = "client_credentials";
 interface SimCognitoTokenEndpointProperties {
   readonly poolMetrics: SimCognitoPoolMetrics;
   readonly tokenIssuer: SimCognitoTokenIssuer;
+  readonly machineTokenIssuer: SimCognitoMachineTokenIssuer;
   readonly clock: SimClock;
 }
 
@@ -39,13 +42,16 @@ interface SimCognitoTokenEndpointProperties {
 export class SimCognitoTokenEndpoint {
   private readonly hostedClient = new SimCognitoHostedClient();
   private readonly grants: SimCognitoTokenGrants;
+  private readonly clientCredentials: SimCognitoClientCredentialsGrant;
 
   constructor(properties: SimCognitoTokenEndpointProperties) {
     this.grants = new SimCognitoTokenGrants(properties);
+    this.clientCredentials = new SimCognitoClientCredentialsGrant(properties);
   }
 
   /**
-   * Exchange an authorization code or a refresh token for tokens.
+   * Exchange an authorization code, a refresh token or an app client's own
+   * credentials for tokens.
    */
   async handle(
     pool: SimCognitoUserPool,
@@ -56,6 +62,10 @@ export class SimCognitoTokenEndpoint {
       input.client_id,
       input.client_secret,
     );
+
+    if (input.grant_type === clientCredentialsGrant) {
+      return await this.clientCredentials.grant(pool, client, input);
+    }
 
     this.hostedClient.requireCodeGrant(client, false);
 
@@ -69,24 +79,11 @@ export class SimCognitoTokenEndpoint {
 
     throw new SimCognitoOAuthError({
       code: "unsupported_grant_type",
-      description: this.unsupportedGrantDescription(input.grant_type),
+      description:
+        `grant_type '${String(input.grant_type)}' is not a grant this ` +
+        `endpoint answers: it answers '${authorizationCodeGrant}', ` +
+        `'${refreshTokenGrant}' and '${clientCredentialsGrant}'`,
       redirectable: false,
     });
-  }
-
-  private unsupportedGrantDescription(grantType: string | undefined): string {
-    if (grantType === clientCredentialsGrant) {
-      return (
-        "grant_type 'client_credentials' is not simulated: it issues a " +
-        "token for the custom scopes of a resource server, and resource " +
-        "servers are not simulated"
-      );
-    }
-
-    return (
-      `grant_type '${String(grantType)}' is not a grant this endpoint ` +
-      `answers: it answers '${authorizationCodeGrant}' and ` +
-      `'${refreshTokenGrant}'`
-    );
   }
 }

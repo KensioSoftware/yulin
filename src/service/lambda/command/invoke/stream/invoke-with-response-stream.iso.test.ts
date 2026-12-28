@@ -1,4 +1,5 @@
 import {
+  CreateAliasCommand,
   CreateFunctionCommand,
   InvokeWithResponseStreamCommand,
   PutFunctionConcurrencyCommand,
@@ -14,6 +15,7 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import { twoVersionFunctionFactory } from "../../../../../../test/lambda/two-version-function.factory.js";
 import { SimAws } from "../../../../aws/sim-aws.js";
 import { makeLambdaCodeZip } from "../../../function/code/make-lambda-code-zip.js";
 import type {
@@ -209,5 +211,35 @@ describe("InvokeWithResponseStream", () => {
     assertIdentical(event.name, "InvalidParameterValueException");
     assertStringIncludes(event.message, "InvocationType Event");
     assertIdentical(throttled.name, "TooManyRequestsException");
+  });
+
+  it("streams from the version the alias weights choose", async () => {
+    // Given an alias at version 1 sending all its traffic to version 2.
+    const simAws = new SimAws();
+    const { functionName } = await twoVersionFunctionFactory.make(
+      {},
+      { simAws },
+    );
+    await simAws.lambda().createAlias(
+      new CreateAliasCommand({
+        FunctionName: functionName,
+        Name: "live",
+        FunctionVersion: "1",
+        RoutingConfig: { AdditionalVersionWeights: { "2": 1 } },
+      }),
+    );
+
+    // When a response is streamed through the alias.
+    const output = await simAws.lambda().invokeWithResponseStream(
+      new InvokeWithResponseStreamCommand({
+        FunctionName: functionName,
+        Qualifier: "live",
+      }),
+    );
+    const [chunk] = await eventsOf(output);
+
+    // Then version 2 answered, and the output says so.
+    assertIdentical(output.ExecutedVersion, "2");
+    assertIdentical(textOf(chunk), JSON.stringify("2"));
   });
 });

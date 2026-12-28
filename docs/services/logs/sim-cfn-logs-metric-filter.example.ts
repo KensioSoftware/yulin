@@ -29,13 +29,13 @@ await simAws.cloudFormation().deployTemplate({
         Properties: {
           LogGroupName: { Ref: "OrdersLogs" },
           FilterName: "handler-errors",
-          FilterPattern: "ERROR",
+          FilterPattern: '{ $.level = "ERROR" }',
           MetricTransformations: [
             {
               MetricNamespace: "Orders",
               MetricName: "HandlerErrors",
               MetricValue: "1",
-              Dimensions: [{ Key: "service", Value: "orders" }],
+              Dimensions: [{ Key: "service", Value: "$.service" }],
             },
           ],
         },
@@ -70,7 +70,7 @@ await simAws.logs().putLogEvents(
     logEvents: [
       {
         timestamp: simAws.clock().now().getTime(),
-        message: "ERROR order has no items",
+        message: JSON.stringify({ level: "ERROR", service: "orders" }),
       },
     ],
   }),

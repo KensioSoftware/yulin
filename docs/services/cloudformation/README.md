@@ -3130,7 +3130,7 @@ nothing in front of it.
 An `HttpApi` event becomes an `AWS::ApiGatewayV2::Integration`, an `AWS::ApiGatewayV2::Route` and the
 `AWS::Lambda::Permission` the API invokes the function under. `Path` and `Method` become the route
 key (`GET /rates/{currency}`). An event stating no method gets `ANY`, and a `Path` of `$default`
-becomes the catch-all route.
+becomes the catch-all route. `PayloadFormatVersion` is `2.0` unless the event states `1.0`.
 
 Events naming no `ApiId` share one API under the logical ID SAM gives it, `ServerlessHttpApi`, with a
 `$default` stage. Two functions with events of their own answer on the same endpoint. An event naming
@@ -3498,6 +3498,9 @@ API by `ApiId`, with `Ref` on the SAM logical ID. That is how an `HttpApi` event
 reaches an API the template declared, and how an `AWS::ApiGatewayV2::Route` resource of its own
 does. An API naming a `DefinitionUri` is recorded as unsupported, because nothing here reads a
 document off disk or out of S3.
+
+`CorsConfiguration` takes SAM's shorthands as well as the object. `true` allows every origin, and a
+string or an intrinsic function gives the allowed origins alone.
 
 An `Auth` block becomes the authorizer resources it declares, covered under
 [API authorizers](#api-authorizers) below. A `Domain` is deployed by SAM as a custom domain name
@@ -4434,8 +4437,8 @@ Three things are still refused outright, and fail the Resource:
   accepts, covered under
   [Deploying a queue from CloudFormation](https://yulinsim.dev/services/sqs/#deploying-a-queue-from-cloudformation "Deploying a queue from CloudFormation").
 
-Properties nothing simulated could tell apart are left off the list. There is no simulated KMS and
-Object bytes are stored as they arrive. An `AWS::S3::Bucket` carrying `BucketEncryption` and `Tags`,
+Properties nothing simulated could tell apart are left off the list. Simulated S3
+stores Object bytes as they arrive. An `AWS::S3::Bucket` carrying `BucketEncryption` and `Tags`,
 as almost every Bucket CDK synthesizes does, therefore records nothing. A report of differences that
 make no difference is one nobody can read.
 

@@ -145,12 +145,12 @@ describe("AWS::Logs::MetricFilter", () => {
     // template holds as Key and Value pairs rather than as a map.
     const { simAws } = await deployMetricFilter({
       FilterName: "handler-errors",
-      FilterPattern: "ERROR",
+      FilterPattern: '{ $.level = "ERROR" }',
       MetricTransformations: [
         {
           ...countErrors,
           Unit: "Count",
-          Dimensions: [{ Key: "service", Value: "orders" }],
+          Dimensions: [{ Key: "service", Value: "$.service" }],
         },
       ],
     });
@@ -164,7 +164,7 @@ describe("AWS::Logs::MetricFilter", () => {
     const transformation = metricFilters?.at(0)?.metricTransformations.at(0);
 
     assertNonNullable(transformation);
-    assertIdentical(transformation.dimensions?.["service"], "orders");
+    assertIdentical(transformation.dimensions?.["service"], "$.service");
     assertIdentical(transformation.unit, "Count");
   });
 

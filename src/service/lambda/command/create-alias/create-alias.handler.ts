@@ -99,6 +99,7 @@ export class CreateAliasCommandHandler implements CommandHandler<
       name: input.Name,
       functionVersion,
       description: input.Description,
+      routingConfig: input.RoutingConfig,
     });
 
     return { $metadata: {}, ...alias.configuration() };

@@ -27,6 +27,17 @@ const authorizerSource =
   "event.identitySource[0] === 'session=valid', context: { tenant: 'acme' } });";
 
 /**
+ * An authorizer written for payload format 1.0, which CDK's
+ * `HttpLambdaAuthorizer` asks for unless told otherwise.
+ */
+const policyAuthorizerSource =
+  "exports.handler = async (event) => ({ principalId: 'customer', " +
+  "policyDocument: { Version: '2012-10-17', Statement: [{ " +
+  "Effect: event.authorizationToken === 'session=valid' ? 'Allow' : 'Deny', " +
+  "Action: 'execute-api:Invoke', Resource: event.methodArn }] }, " +
+  "context: { tenant: 'acme' } });";
+
+/**
  * The integration handler, reporting what the authorizer passed on to it.
  */
 const handlerSource =
@@ -54,6 +65,7 @@ const assumeRolePolicyDocument = {
  */
 function requestAuthorizerTemplate(
   authorizerProperties: SimCfnTemplateValueRecord = {},
+  source = authorizerSource,
 ): ReturnType<typeof simCfnHttpApiTemplateFactory.make> {
   return simCfnHttpApiTemplateFactory.make({
     routeKeys: ["GET /account"],
@@ -75,7 +87,7 @@ function requestAuthorizerTemplate(
         Properties: {
           FunctionName: "session-authorizer",
           Role: { "Fn::GetAtt": ["AuthorizerRole", "Arn"] },
-          Code: { ZipFile: authorizerSource },
+          Code: { ZipFile: source },
           Handler: "index.handler",
           Runtime: "nodejs20.x",
         },
@@ -163,6 +175,29 @@ describe("Deploying an AWS::ApiGatewayV2::Authorizer of type REQUEST", () => {
 
     // Then the deployed authorizer decided both, and the context it returned
     // reached the handler
+    assertResponseStatus(refused, 403, await describeResponse(refused));
+    assertResponseStatus(admitted, 200, await describeResponse(admitted));
+    assertIdentical(await admitted.text(), "acme");
+  });
+
+  it("protects a route with the authorizer CDK writes by default", async () => {
+    // Given a template whose authorizer takes payload format 1.0 and answers
+    // with a policy
+    const simAws = simAwsInEuWest2();
+    const stack = await deployHttpApi(
+      simAws,
+      requestAuthorizerTemplate(
+        { AuthorizerPayloadFormatVersion: "1.0", EnableSimpleResponses: false },
+        policyAuthorizerSource,
+      ),
+    );
+
+    // When the route is called with a cookie its policy denies, and then with
+    // one it allows
+    const refused = await get(simAws, stack, "session=expired");
+    const admitted = await get(simAws, stack, "session=valid");
+
+    // Then the policy decided both
     assertResponseStatus(refused, 403, await describeResponse(refused));
     assertResponseStatus(admitted, 200, await describeResponse(admitted));
     assertIdentical(await admitted.text(), "acme");

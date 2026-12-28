@@ -1,3 +1,4 @@
+import type { SimHttpApiPayloadFormatVersion } from "../integration/sim-http-api-integration.js";
 import type { SimHttpApiLambdaUri } from "../integration/sim-http-api-lambda-uri.js";
 import type { SimHttpApiIdentitySources } from "./identity/sim-http-api-identity-sources.js";
 import {
@@ -8,8 +9,8 @@ import {
 import { SimHttpApiAuthorizerResultCache } from "./sim-http-api-authorizer-result-cache.js";
 
 /**
- * The only authorizer payload format simulated, which is the one the rest of
- * this simulation builds events in.
+ * Payload format 2.0, kept for code that imports it. An authorizer reports the
+ * format it asked for as `payloadFormatVersion`.
  */
 export const simHttpApiAuthorizerPayloadFormatVersion = "2.0";
 
@@ -18,6 +19,7 @@ interface SimHttpApiRequestAuthorizerProperties {
   readonly name: string;
   readonly lambdaUri: SimHttpApiLambdaUri;
   readonly identitySources: SimHttpApiIdentitySources;
+  readonly payloadFormatVersion: SimHttpApiPayloadFormatVersion;
   readonly enableSimpleResponses: boolean;
   readonly resultTtlSeconds: number;
 }
@@ -43,6 +45,11 @@ export class SimHttpApiRequestAuthorizer extends SimHttpApiAuthorizer {
   public readonly identitySources: SimHttpApiIdentitySources;
 
   /**
+   * The format of the event the function is invoked with.
+   */
+  public readonly payloadFormatVersion: SimHttpApiPayloadFormatVersion;
+
+  /**
    * Whether the function answers `{ isAuthorized, context }` rather than a
    * principal and an IAM policy document.
    */
@@ -63,6 +70,7 @@ export class SimHttpApiRequestAuthorizer extends SimHttpApiAuthorizer {
     super(properties);
     this.lambdaUri = properties.lambdaUri;
     this.identitySources = properties.identitySources;
+    this.payloadFormatVersion = properties.payloadFormatVersion;
     this.enableSimpleResponses = properties.enableSimpleResponses;
     this.resultTtlSeconds = properties.resultTtlSeconds;
     this.results = new SimHttpApiAuthorizerResultCache(
@@ -80,7 +88,7 @@ export class SimHttpApiRequestAuthorizer extends SimHttpApiAuthorizer {
       AuthorizerType: this.authorizerType,
       IdentitySource: this.identitySources.expressions,
       AuthorizerUri: this.lambdaUri.uri,
-      AuthorizerPayloadFormatVersion: simHttpApiAuthorizerPayloadFormatVersion,
+      AuthorizerPayloadFormatVersion: this.payloadFormatVersion,
       EnableSimpleResponses: this.enableSimpleResponses,
       AuthorizerResultTtlInSeconds: this.resultTtlSeconds,
     };

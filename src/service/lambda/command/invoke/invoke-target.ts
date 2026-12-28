@@ -47,7 +47,8 @@ export interface SimLambdaInvokeTarget {
  * invoke it.
  *
  * The qualifier comes from the request's own `Qualifier` or from the function
- * name it was addressed to, and an alias resolves to the version it points at.
+ * name it was addressed to, and an alias resolves to the version it points at,
+ * or to one of two by weight.
  */
 export class SimLambdaInvokeTargets {
   private readonly accountRegionScope: SimAwsAccountRegionScope;
@@ -114,7 +115,8 @@ export class SimLambdaInvokeTargets {
     }
 
     return {
-      simFunction: this.versions.require(simFunction, qualifier),
+      simFunction: this.versions.requireTarget(simFunction, qualifier)
+        .simFunction,
       qualifier,
       invokedFunctionArn: simLambdaInvokedFunctionArn(functionArn, qualifier),
     };

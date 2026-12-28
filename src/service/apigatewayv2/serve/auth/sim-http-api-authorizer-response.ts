@@ -142,14 +142,13 @@ export class SimHttpApiAuthorizerResponse {
    * and a handler reading a member off it would find something else here.
    */
   private admitted(result: Record<string, unknown>): SimHttpApiAdmitted {
-    const context = result["context"];
-
-    if (!isRecord(context)) {
-      return new SimHttpApiAdmitted({ lambda: null });
-    }
+    const { context, principalId } = result;
 
     return new SimHttpApiAdmitted({
-      lambda: context as SimPayload2LambdaAuthorizer,
+      lambda: isRecord(context)
+        ? (context as SimPayload2LambdaAuthorizer)
+        : null,
+      principalId: typeof principalId === "string" ? principalId : undefined,
     });
   }
 }

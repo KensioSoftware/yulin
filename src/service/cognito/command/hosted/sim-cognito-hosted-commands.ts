@@ -1,18 +1,24 @@
 import type { SimCognitoPoolMetrics } from "../../metric/sim-cognito-pool-metrics.js";
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { SimCognitoFederatedSignIn } from "../../user-pool/idp/sim-cognito-federated-sign-in.js";
+import type { SimCognitoMachineTokenIssuer } from "../../user-pool/token/sim-cognito-machine-token-issuer.js";
 import type { SimCognitoTokenIssuer } from "../../user-pool/token/sim-cognito-token-issuer.js";
 import type { SimCognitoUserPoolTriggers } from "../../user-pool/trigger/sim-cognito-user-pool-triggers.js";
 import type { SimCognitoUserFactory } from "../../user-pool/user/sim-cognito-user-factory.js";
 import type { SimCognitoFirstFactorChallenge } from "../auth/sim-cognito-first-factor-challenge.js";
 import { SimCognitoAuthorizeEndpoint } from "./sim-cognito-authorize-endpoint.js";
 import { SimCognitoHostedSignIn } from "./sim-cognito-hosted-sign-in.js";
+import { SimCognitoAuthorizeGrants } from "./sim-cognito-authorize-grants.js";
+import { SimCognitoAuthorizeRequest } from "./sim-cognito-authorize-request.js";
+import { SimCognitoCodeGrant } from "./sim-cognito-code-grant.js";
+import { SimCognitoImplicitGrant } from "./sim-cognito-implicit-grant.js";
 import { SimCognitoLogoutEndpoint } from "./sim-cognito-logout-endpoint.js";
 import { SimCognitoTokenEndpoint } from "./sim-cognito-token-endpoint.js";
 
 interface SimCognitoHostedCommandsProperties {
   readonly poolMetrics: SimCognitoPoolMetrics;
   readonly tokenIssuer: SimCognitoTokenIssuer;
+  readonly machineTokenIssuer: SimCognitoMachineTokenIssuer;
   readonly userFactory: SimCognitoUserFactory;
 
   /**
@@ -56,11 +62,16 @@ export class SimCognitoHostedCommands {
         clock,
         triggers,
       }),
-      clock,
+      grants: new SimCognitoAuthorizeGrants({
+        code: new SimCognitoCodeGrant({ clock }),
+        implicit: new SimCognitoImplicitGrant(properties),
+        request: new SimCognitoAuthorizeRequest(),
+      }),
     });
     this.token = new SimCognitoTokenEndpoint({
       poolMetrics: properties.poolMetrics,
       tokenIssuer,
+      machineTokenIssuer: properties.machineTokenIssuer,
       clock,
     });
   }

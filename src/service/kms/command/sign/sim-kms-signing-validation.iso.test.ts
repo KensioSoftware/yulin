@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   CreateKeyCommand,
   EncryptCommand,
@@ -239,33 +240,57 @@ describe("KMS signing validation", () => {
         .sign({ input: { KeyId: signingKeyArn, Message: message("x") } }),
     );
 
-    // Then it is refused rather than defaulted.
-    assertInstanceOf(error, SimKmsInvalidKeyUsageException);
+    // Then the request is malformed rather than defaulted.
+    assertInstanceOf(error, SimKmsValidationException);
   });
 
-  it("refuses a digest message type", async () => {
-    // Given an ECC signing key.
+  it("refuses a digest of the wrong length for the algorithm", async () => {
+    // Given an ECC signing key, which signs with SHA-256.
     const simAws = new SimAws();
     const signingKeyArn = await keyArn(simAws, "ECC_NIST_P256");
 
-    // When a pre-hashed message is signed.
+    // When a SHA-512 digest is signed.
     const error = await assertThrowsErrorAsync(async () =>
       simAws.kms().sign(
         new SignCommand({
           KeyId: signingKeyArn,
-          Message: message("a digest"),
+          Message: createHash("sha512").update("zone apex").digest(),
           MessageType: "DIGEST",
           SigningAlgorithm: "ECDSA_SHA_256",
         }),
       ),
     );
 
-    // Then it is refused rather than signed as if it were the message, which
-    // would produce a signature nothing outside this simulation would accept.
+    // Then it is refused, because the digest was made with another hash.
     assertInstanceOf(error, SimKmsValidationException);
     assertStringIncludes(
       error.message,
-      "MessageType 'DIGEST' is not simulated",
+      "Digest is invalid length for algorithm ECDSA_SHA_256",
+    );
+  });
+
+  it("refuses a message type no simulated algorithm takes", async () => {
+    // Given an ECC signing key.
+    const simAws = new SimAws();
+    const signingKeyArn = await keyArn(simAws, "ECC_NIST_P256");
+
+    // When a message type belonging to ML-DSA keys is asked for.
+    const error = await assertThrowsErrorAsync(async () =>
+      simAws.kms().sign(
+        new SignCommand({
+          KeyId: signingKeyArn,
+          Message: message("zone apex"),
+          MessageType: "EXTERNAL_MU",
+          SigningAlgorithm: "ECDSA_SHA_256",
+        }),
+      ),
+    );
+
+    // Then it is refused by name.
+    assertInstanceOf(error, SimKmsValidationException);
+    assertStringIncludes(
+      error.message,
+      "MessageType 'EXTERNAL_MU' is not simulated",
     );
   });
 

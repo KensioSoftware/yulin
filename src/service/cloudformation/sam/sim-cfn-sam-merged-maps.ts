@@ -12,6 +12,7 @@ const mergedMapNames: readonly string[] = [
   "Tags",
   "EventInvokeConfig",
   "DeadLetterQueue",
+  "LoggingConfig",
 ];
 
 /**

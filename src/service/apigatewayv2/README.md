@@ -331,11 +331,20 @@ fails the stack rather than deploying a template written two ways at once.
    stage's own segment.
 5. `src/serve/payload-2/` builds the payload format 2.0 event and turns the handler's result back
    into an HTTP response. That machinery is shared with Lambda Function URLs, which speak the same
-   format.
+   format. An integration taking payload format
+   1.0 goes through `payload-1/` instead, which adds what an HTTP API says about itself to the event
+   `src/serve/payload-1/` builds for a REST API.
 6. `sim-api-gateway-v2-error-response.ts` answers the cases where there is nothing to proxy to, and
    `sim-http-api-refusal-response.ts` maps a route authorization refusal onto one of them. The field
    is lower-case `message`, which is what an HTTP API uses; a Function URL uses `Message` for the
    same thing.
+
+### Cross-origin requests
+
+`SimHttpApiCors` decides which CORS headers a request's origin gets. A preflight reaches it only when
+no route takes the request. The serving resolver looks for a route first, because a `$default` or
+`ANY` route takes `OPTIONS` along with everything else. The serve pipeline applies the headers to a
+response that came from an integration, and leaves a response of the endpoint's own alone.
 
 ## Invocation events without a request
 
@@ -393,8 +402,7 @@ configured to the request that configured it and unconfigured to everything else
 simulation exists to avoid:
 
 - a `WEBSOCKET` protocol type, and the `RouteKey`/`Target` quick-create shorthand
-- `CorsConfiguration` and `Tags`
-- payload format `1.0`, which builds a different event
+- `Tags`, and a `CorsConfiguration` member AWS does not have
 - an integration type other than `AWS_PROXY`, and an integration URI that is not a Lambda function
   ARN, with or without a version or alias qualifier
 - a malformed route key, refused at `CreateRoute`, which is where real API Gateway refuses it
@@ -404,16 +412,13 @@ simulation exists to avoid:
   an HTTP API has no resource policy
 - an option belonging to the other kind of authorizer, such as an `AuthorizerUri` on a `JWT`
   authorizer or a `JwtConfiguration` on a `REQUEST` one
-- an `AuthorizerPayloadFormatVersion` that is not `2.0`, including an unstated one, which AWS reads
-  as `1.0`
+- an unstated `PayloadFormatVersion` or `AuthorizerPayloadFormatVersion`, and `EnableSimpleResponses`
+  on an authorizer taking payload format `1.0`
 - an `AuthorizerResultTtlInSeconds` outside the range AWS accepts, and one set on an authorizer
   with no `IdentitySource`, since there would be nothing to key the held decision on
 - an `AuthorizerCredentialsArn`, since the function's own resource policy is the whole decision
-- a `REQUEST` authorizer declared by `AWS::ApiGatewayV2::Authorizer` or by an OpenAPI security
-  scheme, which `CreateAuthorizer` does create
-- more than one `IdentitySource` on a `JWT` authorizer, no `IdentitySource` at all on a `REQUEST`
-  one, `$context.routeKey` on a `JWT` one, and an identity source naming none of the three forms
-  read here
+- more than one `IdentitySource` on a `JWT` authorizer, `$context.routeKey` on a `JWT` one, and an
+  identity source naming none of the three forms read here
 - a stage name that is neither `$default` nor something a URL path segment could hold, and a stage
   without `AutoDeploy: true`, since Deployments are not simulated and such a stage serves nothing on
   real AWS

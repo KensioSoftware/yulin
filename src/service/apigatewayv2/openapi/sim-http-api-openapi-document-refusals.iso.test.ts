@@ -197,12 +197,12 @@ describe("What a sim HTTP API import refuses in a document", () => {
     );
   });
 
-  it("refuses a CORS configuration", async () => {
-    // Given a document configuring preflight responses
+  it("refuses a CORS member AWS does not have", async () => {
+    // Given a document misspelling one of the CORS members
     const simAws = new SimAws();
     const document = {
       ...simHttpApiOpenApiDocumentFactory.make(),
-      "x-amazon-apigateway-cors": { allowOrigins: ["https://example.com"] },
+      "x-amazon-apigateway-cors": { allowedOrigins: ["https://example.com"] },
     };
 
     // When it is imported
@@ -210,9 +210,9 @@ describe("What a sim HTTP API import refuses in a document", () => {
       .apiGatewayV2()
       .importApi(new ImportApiCommand({ Body: JSON.stringify(document) }));
 
-    // Then it is refused, as an AWS::ApiGatewayV2::Api CorsConfiguration is
+    // Then it is refused rather than imported allowing no origin
     await expect(importing).rejects.toThrow(
-      "ImportApi refused #/x-amazon-apigateway-cors: CORS request handling",
+      "ImportApi refused #/x-amazon-apigateway-cors/allowedOrigins: is not a",
     );
   });
 

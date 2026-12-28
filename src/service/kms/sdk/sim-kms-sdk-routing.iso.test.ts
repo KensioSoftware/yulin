@@ -3,10 +3,15 @@ import {
   CreateKeyCommand,
   DecryptCommand,
   EncryptCommand,
+  GenerateDataKeyWithoutPlaintextCommand,
+  GenerateMacCommand,
+  GenerateRandomCommand,
   GetPublicKeyCommand,
   KMSClient,
+  ReEncryptCommand,
   SignCommand,
   VerifyCommand,
+  VerifyMacCommand,
 } from "@aws-sdk/client-kms";
 import { CreateFunctionCommand, InvokeCommand } from "@aws-sdk/client-lambda";
 import {
@@ -60,6 +65,52 @@ describe("KMS SDK interception", () => {
     // Then all three reached the simulation.
     assertTrue(verified.SignatureValid);
     assertIdentical(publicKey.KeySpec, "ECC_NIST_P256");
+  });
+
+  it("routes the MAC, ReEncrypt and random byte Commands", async () => {
+    // Given an intercepted KMS SDK client, an HMAC key and an encryption key.
+    using simSdk = new SimSdk();
+    simSdk.intercept(KMSClient);
+
+    const kmsClient = new KMSClient({ region: "eu-west-2" });
+    const hmac = await kmsClient.send(
+      new CreateKeyCommand({
+        KeySpec: "HMAC_256",
+        KeyUsage: "GENERATE_VERIFY_MAC",
+      }),
+    );
+    const symmetric = await kmsClient.send(new CreateKeyCommand({}));
+
+    // When ordinary SDK code uses them.
+    const input = {
+      KeyId: hmac.KeyMetadata?.KeyId,
+      Message: plaintext,
+      MacAlgorithm: "HMAC_SHA_256",
+    } as const;
+    const { Mac } = await kmsClient.send(new GenerateMacCommand(input));
+    const verified = await kmsClient.send(
+      new VerifyMacCommand({ ...input, Mac }),
+    );
+    const dataKey = await kmsClient.send(
+      new GenerateDataKeyWithoutPlaintextCommand({
+        KeyId: symmetric.KeyMetadata?.KeyId,
+        NumberOfBytes: 24,
+      }),
+    );
+    const moved = await kmsClient.send(
+      new ReEncryptCommand({
+        CiphertextBlob: dataKey.CiphertextBlob,
+        DestinationKeyId: symmetric.KeyMetadata?.KeyId,
+      }),
+    );
+    const random = await kmsClient.send(
+      new GenerateRandomCommand({ NumberOfBytes: 8 }),
+    );
+
+    // Then each reached the simulation.
+    assertTrue(verified.MacValid);
+    assertIdentical(moved.SourceKeyId, symmetric.KeyMetadata?.Arn);
+    assertIdentical(random.Plaintext?.length, 8);
   });
 
   it("routes an intercepted KMSClient to simulated KMS", async () => {

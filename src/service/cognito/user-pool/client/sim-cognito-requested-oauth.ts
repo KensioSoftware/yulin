@@ -1,6 +1,7 @@
 import { SimCognitoInvalidParameterException } from "../../error/sim-cognito.error.js";
 import type { SimCognitoOAuthSettingsType } from "./sim-cognito-oauth-settings.js";
 import {
+  type SimCognitoOAuthHolder,
   simCognitoRequiredOAuthFlows,
   simCognitoRequiredOAuthScopes,
 } from "./sim-cognito-oauth-grants.js";
@@ -22,12 +23,21 @@ export class SimCognitoRequestedOAuth {
   public readonly defaultRedirectUri: string | undefined;
   public readonly identityProviders: readonly string[];
 
-  constructor(settings: SimCognitoOAuthSettingsType) {
+  constructor(
+    settings: SimCognitoOAuthSettingsType,
+    holder: SimCognitoOAuthHolder & { readonly allowsClientToken: boolean },
+  ) {
     this.enabled = settings.AllowedOAuthFlowsUserPoolClient ?? false;
-    this.requireEnabledFor(settings);
+    this.requireEnabledFor(settings, holder.allowsClientToken);
 
-    this.flows = simCognitoRequiredOAuthFlows(settings.AllowedOAuthFlows);
-    this.scopes = simCognitoRequiredOAuthScopes(settings.AllowedOAuthScopes);
+    this.flows = simCognitoRequiredOAuthFlows(
+      settings.AllowedOAuthFlows,
+      holder,
+    );
+    this.scopes = simCognitoRequiredOAuthScopes(
+      settings.AllowedOAuthScopes,
+      holder,
+    );
     this.callbackUrls = new SimCognitoRedirectUrls(
       "CallbackURLs",
       settings.CallbackURLs,
@@ -48,15 +58,24 @@ export class SimCognitoRequestedOAuth {
    * Real Cognito requires `AllowedOAuthFlowsUserPoolClient` to be true before
    * any of these can be set, so a client carrying them with it left false is
    * refused here as it is there.
+   *
+   * A client that gets its tokens from `GetClientToken` is allowed scopes
+   * without any of the rest, because that operation needs no domain.
    */
-  private requireEnabledFor(settings: SimCognitoOAuthSettingsType): void {
+  private requireEnabledFor(
+    settings: SimCognitoOAuthSettingsType,
+    allowsClientToken: boolean,
+  ): void {
     if (this.enabled) {
       return;
     }
 
     const gated = [
       ["AllowedOAuthFlows", settings.AllowedOAuthFlows],
-      ["AllowedOAuthScopes", settings.AllowedOAuthScopes],
+      [
+        "AllowedOAuthScopes",
+        allowsClientToken ? undefined : settings.AllowedOAuthScopes,
+      ],
       ["CallbackURLs", settings.CallbackURLs],
       ["LogoutURLs", settings.LogoutURLs],
     ] as const;

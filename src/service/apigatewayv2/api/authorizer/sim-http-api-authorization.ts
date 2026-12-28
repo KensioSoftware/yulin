@@ -26,6 +26,11 @@ interface SimHttpApiAdmittedProperties {
    * which is `null` when it allowed the request and returned no context.
    */
   readonly lambda?: SimPayload2LambdaAuthorizer | null | undefined;
+  /**
+   * The name a policy response gave the caller. Payload format 1.0 passes it
+   * on to the handler, and 2.0 leaves it out.
+   */
+  readonly principalId?: string | undefined;
 }
 
 /**
@@ -42,11 +47,13 @@ export class SimHttpApiAdmitted {
   public readonly jwt: SimPayload2JwtAuthorizer | undefined;
   public readonly caller: SimAwsRequestCaller | undefined;
   public readonly lambda: SimPayload2LambdaAuthorizer | null | undefined;
+  public readonly principalId: string | undefined;
 
   constructor(properties: SimHttpApiAdmittedProperties = {}) {
     this.jwt = properties.jwt;
     this.caller = properties.caller;
     this.lambda = properties.lambda;
+    this.principalId = properties.principalId;
   }
 }
 

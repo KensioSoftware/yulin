@@ -90,13 +90,11 @@ export class SimCfForwardedToOrigin {
     return (
       behaviorNames(
         this.cacheKey.cookieBehavior,
-        this.cacheKey.cookies,
-        name,
+        this.cacheKey.listsCookie(name),
       ) ||
       behaviorNames(
         this.forwarding.cookieBehavior,
-        this.forwarding.cookies,
-        name,
+        this.forwarding.cookies.includes(name),
       )
     );
   }
@@ -109,13 +107,11 @@ export class SimCfForwardedToOrigin {
     return (
       behaviorNames(
         this.cacheKey.queryStringBehavior,
-        this.cacheKey.queryStrings,
-        name,
+        this.cacheKey.queryStrings.includes(name),
       ) ||
       behaviorNames(
         this.forwarding.queryStringBehavior,
-        this.forwarding.queryStrings,
-        name,
+        this.forwarding.queryStrings.includes(name),
       )
     );
   }
@@ -159,18 +155,17 @@ function policyForwardsHeader(
  */
 function behaviorNames(
   behavior: SimCfForwardedCookieBehavior,
-  listed: readonly string[],
-  name: string,
+  isListed: boolean,
 ): boolean {
   switch (behavior) {
     case "all": {
       return true;
     }
     case "whitelist": {
-      return listed.includes(name);
+      return isListed;
     }
     case "allExcept": {
-      return !listed.includes(name);
+      return !isListed;
     }
     case "none": {
       return false;

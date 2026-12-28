@@ -35,7 +35,7 @@ export async function simLambdaStreamedResponse(
     SimLambdaResponseFollower | undefined
   >();
   const request = {
-    ...simLambdaInvokeRequestOf(input, simFunction.logGroupName),
+    ...simLambdaInvokeRequestOf(input, simFunction.name),
     onResponseStream: (stream: SimLambdaResponseStream): void => {
       announced.resolve(new SimLambdaResponseFollower(stream));
     },
