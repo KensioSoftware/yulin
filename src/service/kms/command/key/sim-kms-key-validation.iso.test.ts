@@ -113,6 +113,28 @@ describe("KMS CreateKey validation", () => {
     assertInstanceOf(error, SimKmsInvalidKeyUsageException);
   });
 
+  it("names both usages of an RSA key when refusing a third", async () => {
+    // Given a simulation where an RSA key signs or encrypts.
+    const simAws = new SimAws();
+
+    // When an RSA key is asked for to make MACs.
+    const error = await assertThrowsErrorAsync(async () =>
+      simAws.kms().createKey(
+        new CreateKeyCommand({
+          KeySpec: "RSA_2048",
+          KeyUsage: "GENERATE_VERIFY_MAC",
+        }),
+      ),
+    );
+
+    // Then the refusal names both things it can be made for.
+    assertInstanceOf(error, SimKmsInvalidKeyUsageException);
+    assertStringIncludes(
+      error.message,
+      "RSA_2048 keys for SIGN_VERIFY or ENCRYPT_DECRYPT",
+    );
+  });
+
   it("reads the deprecated name for the key spec", async () => {
     // Given a simulation.
     const simAws = new SimAws();

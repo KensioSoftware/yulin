@@ -1,7 +1,12 @@
 import { simIamTagKeyConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
 import type { SimKmsRequestOptions } from "../sim-kms-request-options.js";
 import { simKmsRequestTags } from "./sim-kms-request-tags.js";
-import { type SimKmsTagScope, simKmsTaggedKey } from "./sim-kms-tagged-key.js";
+import {
+  simKmsChangeableKey,
+  simKmsKeyById,
+  type SimKmsKeyScope,
+} from "../key/sim-kms-key-by-id.js";
+import { SimKmsPage } from "../sim-kms-page.js";
 import type {
   SimKmsTagResourceCommand,
   SimKmsTagResourceCommandOutput,
@@ -10,6 +15,11 @@ import type {
   SimListResourceTagsCommand,
   SimListResourceTagsCommandOutput,
 } from "./tag.command.js";
+
+/**
+ * A key holds at most 50 tags, and a page takes them all.
+ */
+const pageSize = { byDefault: 50, most: 50 };
 
 /**
  * The commands that tag a key, take tags off it and list them.
@@ -21,9 +31,9 @@ import type {
  * denied.
  */
 export class SimKmsTagCommands {
-  private readonly scope: SimKmsTagScope;
+  private readonly scope: SimKmsKeyScope;
 
-  constructor(scope: SimKmsTagScope) {
+  constructor(scope: SimKmsKeyScope) {
     this.scope = scope;
   }
 
@@ -36,12 +46,11 @@ export class SimKmsTagCommands {
   ): SimKmsTagResourceCommandOutput {
     const request = simKmsRequestTags(command.input.Tags, options);
 
-    simKmsTaggedKey(
+    simKmsChangeableKey(
       this.scope,
       "kms:TagResource",
       command.input.KeyId,
       request.options,
-      true,
     ).tags.apply(request.tags);
 
     return { $metadata: {} };
@@ -56,38 +65,37 @@ export class SimKmsTagCommands {
   ): SimKmsUntagResourceCommandOutput {
     const keys = command.input.TagKeys ?? [];
 
-    simKmsTaggedKey(
-      this.scope,
-      "kms:UntagResource",
-      command.input.KeyId,
-      { ...options, requestConditions: simIamTagKeyConditions(keys) },
-      true,
-    ).tags.remove(keys);
+    simKmsChangeableKey(this.scope, "kms:UntagResource", command.input.KeyId, {
+      ...options,
+      requestConditions: simIamTagKeyConditions(keys),
+    }).tags.remove(keys);
 
     return { $metadata: {} };
   }
 
   /**
-   * The tags a key holds, all on one page.
+   * The tags a key holds, a page at a time.
    */
   listResourceTags(
     command: SimListResourceTagsCommand,
     options?: SimKmsRequestOptions,
   ): SimListResourceTagsCommandOutput {
-    const key = simKmsTaggedKey(
+    const key = simKmsKeyById(
       this.scope,
       "kms:ListResourceTags",
       command.input.KeyId,
       options,
-      false,
     );
+
+    const page = new SimKmsPage(key.tags.list(), command.input, pageSize);
 
     return {
       $metadata: {},
-      Tags: key.tags
-        .list()
-        .map(({ Key, Value }) => ({ TagKey: Key, TagValue: Value })),
-      Truncated: false,
+      Tags: page.items.map(({ Key, Value }) => ({
+        TagKey: Key,
+        TagValue: Value,
+      })),
+      ...page.continuation,
     };
   }
 }

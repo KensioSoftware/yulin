@@ -45,6 +45,14 @@ An RSA name has two specs, one for signing and one for encryption, and `simKmsKe
 apart by usage. `SimKmsKeyType` resolves a requested spec and usage pair against that catalogue, and reports which
 of the ways it can fail applies.
 
+`key/rotation/` is what makes a symmetric key rotate. `SimKmsRotatingKeyMaterial` wraps one
+`SimKmsSymmetricKeyMaterial` per version, encrypts with the newest and tries each of them to decrypt.
+`SimKmsKeyRotation` holds the schedule and the limits on rotating by hand, and
+`SimKmsKeyRotationTimer` waits for the next date on the background scheduler. A timer turn acts only
+when the schedule it was started for is still the key's own. Disabling rotation or changing its
+period needs no cancellation for that reason. `SimKmsKeyExpiry` deletes a key at the end of its
+recovery window, with the same check on the deletion date.
+
 `key/digest/` signs a digest the caller already computed. Node has no call for that. `crypto.sign`
 hashes whatever it is given, even with no algorithm named. Each `SimKmsDigestScheme` builds the
 signature from a lower-level operation:
@@ -83,12 +91,13 @@ AWS SDK-style operations are implemented under `command/`, grouped by the collab
 rather than one class per command, so the `SimKms` facade stays a delegation:
 
 - `command/key/` — `CreateKey` and `DescribeKey`; `ListKeys`; the lifecycle commands; the key policy
-  commands
+  commands; `UpdateKeyDescription`
+- `command/rotation/` — the commands that change a key's rotation, and the two that report it
 - `command/crypto/` — `Encrypt`, `Decrypt` and `ReEncrypt`; the data key commands and
   `GenerateRandom`
 - `command/mac/` — `GenerateMac` and `VerifyMac`
 - `command/sign/` — `Sign`, `Verify` and `GetPublicKey`
-- `command/alias/` — `CreateAlias`, `ListAliases`
+- `command/alias/` — `CreateAlias`, `UpdateAlias` and `DeleteAlias`; `ListAliases`
 - `command/authorize/` — the shared IAM authorizer, the condition values a request supplies, and
   `SimKmsKeyAccess`, which resolves a `KeyId` and authorizes the caller on it in one step
 - `command/sim-kms-command.types.ts` — the command types gathered for the facade
@@ -99,6 +108,9 @@ for the deletion recovery window, `SimKmsDataKeySpec` for data key lengths, `Sim
 for the JSON policy both `CreateKey` and `PutKeyPolicy` take, `SimKmsCiphertextKey` for finding the
 key behind a ciphertext, `SimKmsSignedMessage` for the message `Sign` and `Verify` take, and
 `simKmsRefuseUnsimulated` for parameters such as `GrantTokens` that would change the answer.
+
+`simKmsKeyById` finds the key for the commands that take a key ID or ARN and refuse an alias.
+`SimKmsPage` pages every listing.
 
 `SimKmsRegistry` indexes the KMS facade of each account and region for one simulation, so a service
 holding only a key ARN can reach the key it names. Simulated Route53 uses it to check the customer
@@ -113,14 +125,13 @@ command instances.
 `cfn/` creates keys and aliases from `AWS::KMS::Key` and `AWS::KMS::Alias`. Both creators go
 through the ordinary `CreateKey` and `CreateAlias` commands rather than building the stored objects
 directly, so a template gets the same key material, the same policy handling and the same key-type
-and alias-name refusals an SDK caller gets. `Enabled: false` is the one thing the commands cannot
-express, since neither the real nor the simulated `CreateKey` takes it; the key is disabled after
-creation, as real CloudFormation does.
+and alias-name refusals an SDK caller gets. `CreateKey` has no input for rotation or for
+`Enabled: false`. `SimCfnKmsKeySettings` applies each one with its own command after creation, as real
+CloudFormation does.
 
 `SimCfnKmsUnsimulatedKeyProperties` is the counterweight to that reuse. Passing a property through
-to `CreateKey` only fails closed for the properties `CreateKey` knows about, and `AWS::KMS::Key` has
-several the API does not take at all: rotation and multi-Region. Each of those changes what the key
-is, and each is recorded against the Resource. `Tags` goes through to `CreateKey`, which takes it.
+to `CreateKey` only fails closed for the properties `CreateKey` knows about. `MultiRegion` changes
+what the key is, and it is recorded against the Resource. `Tags` goes through to `CreateKey`.
 
 `Ref` and `Fn::GetAtt` behaviour lives with the other CloudFormation value adapters, in
 `cloudformation/resource/cfn/kms/`. A key's `Ref` is its key ID rather than its ARN, and an alias

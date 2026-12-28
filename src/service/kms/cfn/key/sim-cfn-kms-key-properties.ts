@@ -97,6 +97,42 @@ export class SimCfnKmsKeyProperties {
     );
   }
 
+  /**
+   * Whether the key rotates by itself, which it does only if asked to.
+   */
+  rotates(): boolean {
+    return (
+      this.propertyParser.optionalBoolean(
+        this.resource,
+        this.properties["EnableKeyRotation"],
+        "EnableKeyRotation",
+      ) ?? false
+    );
+  }
+
+  /**
+   * The days between rotations. Without rotation turned on it says nothing,
+   * as on real CloudFormation.
+   */
+  rotationPeriodInDays(): number | undefined {
+    return this.propertyParser.optionalNumber(
+      this.resource,
+      this.properties["RotationPeriodInDays"],
+      "RotationPeriodInDays",
+    );
+  }
+
+  /**
+   * The recovery window the key waits out once it is scheduled for deletion.
+   */
+  pendingWindowInDays(): number | undefined {
+    return this.propertyParser.optionalNumber(
+      this.resource,
+      this.properties["PendingWindowInDays"],
+      "PendingWindowInDays",
+    );
+  }
+
   private string(
     value: SimCfnTemplateValue | undefined,
     name: string,

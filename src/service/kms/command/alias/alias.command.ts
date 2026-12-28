@@ -19,6 +19,24 @@ export interface SimCreateAliasCommandOutput {
 }
 
 /**
+ * Minimal structural sim KMS UpdateAlias command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/kms/command/UpdateAliasCommand/
+ */
+export interface SimUpdateAliasCommand {
+  readonly input: SimUpdateAliasCommandInput;
+}
+
+export interface SimUpdateAliasCommandInput {
+  readonly AliasName?: string | undefined;
+  readonly TargetKeyId?: string | undefined;
+}
+
+export interface SimUpdateAliasCommandOutput {
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
  * Minimal structural sim KMS DeleteAlias command.
  *
  * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/kms/command/DeleteAliasCommand/
@@ -52,6 +70,7 @@ export interface SimListAliasesCommandInput {
   readonly KeyId?: string | undefined;
 
   readonly Limit?: number | undefined;
+  readonly Marker?: string | undefined;
 }
 
 export interface SimListAliasesCommandEntry {
@@ -63,5 +82,6 @@ export interface SimListAliasesCommandEntry {
 export interface SimListAliasesCommandOutput {
   readonly Aliases?: readonly SimListAliasesCommandEntry[] | undefined;
   readonly Truncated?: boolean | undefined;
+  readonly NextMarker?: string | undefined;
   readonly $metadata: SimResponseMetadata;
 }

@@ -1,6 +1,7 @@
 import type { SimAwsAccountId } from "../../aws/sim-aws-account.js";
 import type { SimKmsKey } from "./sim-kms-key.js";
 import type { SimKmsKeyMetadata } from "./sim-kms-key-metadata.type.js";
+import { simKmsSymmetricKeySpec } from "./spec/sim-kms-key-specs.js";
 
 export type { SimKmsKeyMetadata } from "./sim-kms-key-metadata.type.js";
 
@@ -46,6 +47,10 @@ export class SimKmsKeyMetadataView {
       KeyUsage: keySpec.keyUsage,
       KeyState: key.keyState,
       DeletionDate: this.copied(key.deletionDate),
+      CurrentKeyMaterialId:
+        keySpec === simKmsSymmetricKeySpec
+          ? key.rotation.versions().at(-1)?.keyMaterialId
+          : undefined,
       Origin: "AWS_KMS",
       KeyManager: key.keyManager,
       KeySpec: keySpec.name,

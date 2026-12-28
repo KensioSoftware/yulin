@@ -25,6 +25,7 @@ import type {
   SimListResourceTagsCommand,
 } from "../command/tag/tag.command.js";
 import type { SimKms } from "../sim-kms.js";
+import { simKmsKeyManagementRoutes } from "./sim-kms-sdk-key-management-routes.js";
 import { simKmsCryptographyRoutes } from "./sim-kms-sdk-cryptography-routes.js";
 
 /**
@@ -35,6 +36,7 @@ export class SimKmsSdkCommandRouter implements SimSdkCommandRouter {
 
   constructor(simKms: SimKms) {
     this.routes = new Map<string, SimSdkCommandRoute>([
+      ...simKmsKeyManagementRoutes(simKms),
       [
         "CreateKeyCommand",
         async (command, context): Promise<unknown> =>

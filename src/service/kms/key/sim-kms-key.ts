@@ -1,6 +1,7 @@
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { SimKmsInvalidStateException } from "../error/sim-kms.error.js";
 import type { SimKmsEncryptionContext } from "./sim-kms-encryption-context.js";
+import { SimKmsKeyRotation } from "./rotation/sim-kms-key-rotation.js";
 import {
   SimKmsKeyLifecycle,
   type SimKmsKeyState,
@@ -52,8 +53,13 @@ export class SimKmsKey {
   public readonly creationDate: Date;
   public readonly keyManager: SimKmsKeyManager;
   public readonly policy: SimKmsKeyPolicy;
-  public readonly description: string;
   public readonly tags = simKmsKeyTags();
+  public readonly rotation: SimKmsKeyRotation;
+
+  /**
+   * What the key is for, which UpdateKeyDescription changes.
+   */
+  public description: string;
 
   private readonly material: SimKmsKeyMaterial;
   private readonly lifecycle: SimKmsKeyLifecycle;
@@ -64,6 +70,7 @@ export class SimKmsKey {
     this.keyId = properties.keyId;
     this.arn = `arn:aws:kms:${accountRegionScope.regionName}:${accountRegionScope.accountId}:key/${properties.keyId}`;
     this.material = properties.material;
+    this.rotation = new SimKmsKeyRotation(properties.material);
     this.policy = properties.policy;
     this.creationDate = properties.creationDate;
     this.description = properties.description ?? "";
@@ -138,6 +145,21 @@ export class SimKmsKey {
    */
   cancelDeletion(): void {
     this.lifecycle.cancelDeletion();
+  }
+
+  /**
+   * Refuse a request the key's current state does not allow.
+   */
+  requireUsable(): void {
+    this.lifecycle.requireUsable();
+  }
+
+  /**
+   * Refuse a request that a disabled key would take and one on its way out
+   * does not.
+   */
+  requireNotPendingDeletion(): void {
+    this.lifecycle.requireNotPendingDeletion();
   }
 
   /**

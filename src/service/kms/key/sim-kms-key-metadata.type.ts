@@ -17,6 +17,12 @@ export interface SimKmsKeyMetadata {
   readonly Description: string;
   readonly KeyUsage: SimKmsKeyUsage;
   readonly KeyState: SimKmsKeyState;
+  /**
+   * The material a symmetric key encrypts with now. A key that cannot rotate
+   * reports none.
+   */
+  readonly CurrentKeyMaterialId?: string | undefined;
+
   readonly DeletionDate?: Date | undefined;
   readonly Origin: "AWS_KMS";
   readonly KeyManager: SimKmsKeyManager;

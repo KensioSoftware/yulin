@@ -222,11 +222,38 @@ export class SimKmsTagException extends SimKmsError {
 /**
  * Simulated KMS LimitExceededException error.
  *
- * A key holds at most 50 tags, and a request that would leave it holding
- * more fails this way.
+ * A key holds at most 50 tags and can be rotated on demand 25 times. A request
+ * past either fails this way.
  */
 export class SimKmsLimitExceededException extends SimKmsError {
   public override readonly name = "LimitExceededException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated KMS InvalidMarkerException error.
+ *
+ * A listing was given a Marker that no earlier response handed out.
+ */
+export class SimKmsInvalidMarkerException extends SimKmsError {
+  public override readonly name = "InvalidMarkerException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated KMS ConflictException error.
+ *
+ * RotateKeyOnDemand fails this way where an automatic rotation is about to
+ * happen.
+ */
+export class SimKmsConflictException extends SimKmsError {
+  public override readonly name = "ConflictException";
 
   constructor(message: string) {
     super(message, { httpStatusCode: 400 });

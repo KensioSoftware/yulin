@@ -87,6 +87,28 @@ export class SimCfnKmsPropertyParser {
   }
 
   /**
+   * Parse a property value that must be a number when present, which a
+   * template can also carry as a string.
+   */
+  optionalNumber(
+    resource: SimCfnResource,
+    value: SimCfnTemplateValue | undefined,
+    label: string,
+  ): number | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+
+    const parsed = typeof value === "string" ? Number(value) : value;
+
+    if (typeof parsed !== "number" || !Number.isFinite(parsed)) {
+      throw this.invalidPropertyError(resource, label, "a number");
+    }
+
+    return parsed;
+  }
+
+  /**
    * Parse a policy document property, which CloudFormation carries as an
    * object but which the KMS API takes as a JSON string.
    *
