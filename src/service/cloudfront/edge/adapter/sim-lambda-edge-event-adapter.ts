@@ -21,6 +21,7 @@ export class SimLambdaEdgeEventAdapter {
     request: Request,
     includeBody: boolean,
     distribution: SimLambdaEdgeDistributionConfig,
+    viewerIp: string,
   ): Promise<LambdaAtEdge.RequestEvent> {
     return {
       Records: [
@@ -30,6 +31,7 @@ export class SimLambdaEdgeEventAdapter {
             request: await this.requestAdapter.toEdgeRequest(
               request,
               includeBody,
+              viewerIp,
             ),
           },
         },
@@ -48,13 +50,18 @@ export class SimLambdaEdgeEventAdapter {
     request: Request,
     response: Response,
     distribution: SimLambdaEdgeDistributionConfig,
+    viewerIp: string,
   ): Promise<LambdaAtEdge.ResponseEvent> {
     return {
       Records: [
         {
           cf: {
             config: edgeEventConfig(distribution, "viewer-response"),
-            request: await this.requestAdapter.toEdgeRequest(request, false),
+            request: await this.requestAdapter.toEdgeRequest(
+              request,
+              false,
+              viewerIp,
+            ),
             response: this.responseAdapter.toEdgeResponse(response),
           },
         },

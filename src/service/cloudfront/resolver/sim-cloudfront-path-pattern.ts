@@ -28,15 +28,6 @@ export class SimCloudFrontPathPattern {
     return this.regex().test(requestPath);
   }
 
-  /**
-   * Estimate how specific this pattern is for choosing between multiple matches.
-   */
-  specificity(): number {
-    return this.graphemes(this.pathPattern).filter((char) => {
-      return char !== "*" && char !== "?";
-    }).length;
-  }
-
   private regex(): RegExp {
     const safeRegexPattern = this.collapseStarRuns(
       this.graphemes(this.pathPattern),

@@ -3,6 +3,7 @@ import type {
   SimCloudFrontCachePolicyId,
 } from "./cache-policy/sim-cf-cache-policy.js";
 import { SimCloudFrontCachePolicyRegistry } from "./cache-policy/sim-cf-cache-policy-registry.js";
+import type { SimCfBehaviorPolicyRegistries } from "./origin-request-policy/sim-cf-behavior-forwarded.js";
 import type {
   SimCloudFrontOriginRequestPolicy,
   SimCloudFrontOriginRequestPolicyId,
@@ -30,6 +31,16 @@ export class SimCloudFrontPolicies {
   protected readonly cachePolicies = new SimCloudFrontCachePolicyRegistry();
   protected readonly originRequestPolicies =
     new SimCloudFrontOriginRequestPolicyRegistry();
+
+  /**
+   * The two policy registries a Behavior's forwarding is read from.
+   */
+  get behaviorPolicies(): SimCfBehaviorPolicyRegistries {
+    return {
+      cachePolicies: this.cachePolicies,
+      originRequestPolicies: this.originRequestPolicies,
+    };
+  }
 
   /**
    * Store a simulated response headers policy. A name another policy already

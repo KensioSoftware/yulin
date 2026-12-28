@@ -53,7 +53,6 @@ export interface SimCloudFrontBehavior {
  */
 export const simCloudFrontBehaviorFactory =
   new StaticFactory<SimCloudFrontBehavior>({
-    pathPattern: "*",
     targetOriginName: "foobar-origin",
     allowedMethods: new Set(["GET", "HEAD"]),
     cachedMethods: new Set(["GET", "HEAD"]),

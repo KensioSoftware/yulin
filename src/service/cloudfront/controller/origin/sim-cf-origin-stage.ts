@@ -51,6 +51,7 @@ export class SimCfOriginStage {
     request: Request,
     distribution: SimCloudFrontDistribution,
     behaviour: SimCloudFrontBehavior,
+    viewerIp: string,
   ): Promise<SimCfOriginStageResult> {
     const origin = distribution.getOrigin(behaviour.targetOriginName);
 
@@ -64,7 +65,7 @@ export class SimCfOriginStage {
     }
 
     const bound = await this.edgeOriginApplicator.applyOriginRequest(
-      { request, origin },
+      { request, origin, viewerIp },
       distribution,
       behaviour,
     );

@@ -3,6 +3,7 @@ import type { SimCfCacheEntry } from "../../cache/sim-cf-cache-entry.js";
 import type { SimCfCacheStatus } from "../../cache/sim-cf-cache-status.js";
 import type { SimCloudFrontDistribution } from "../../distribution/sim-cloudfront-distribution.js";
 import type { SimCloudFront } from "../../sim-cloudfront.js";
+import type { SimCfViewer } from "../edge-headers/sim-cf-viewer.js";
 import type { SimCfOriginStageResult } from "../origin/sim-cf-origin-stage.js";
 
 /**
@@ -18,6 +19,11 @@ export interface SimCfContentRequest {
    * The edge the request arrived at, whose cache answers it.
    */
   readonly edgeId: string;
+
+  /**
+   * The viewer, whose address an origin event reports as `clientIp`.
+   */
+  readonly viewer: SimCfViewer;
 }
 
 /**

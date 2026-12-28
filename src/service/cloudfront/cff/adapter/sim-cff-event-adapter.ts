@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { simAwsProxiedSourceIp } from "../../../../serve/http/sim-aws-proxied-connection.js";
 import type { CloudFrontFunction } from "../../typings/cloudfront-functions.namespace.js";
 import { SimCffRequestResponseAdapter } from "./sim-cff-request-response-adapter.js";
 
@@ -15,6 +16,7 @@ export class SimCffEventAdapter {
    */
   toViewerRequestEvent(
     request: Request,
+    viewerIp = simAwsProxiedSourceIp,
   ): CloudFrontFunction.ViewerRequestEvent {
     return {
       context: {
@@ -22,7 +24,7 @@ export class SimCffEventAdapter {
         requestId: randomUUID(),
       },
       viewer: {
-        ip: "127.0.0.1",
+        ip: viewerIp,
       },
       request: this.requestResponseAdapter.toCffRequest(request),
     };
@@ -34,6 +36,7 @@ export class SimCffEventAdapter {
   toViewerResponseEvent(
     request: Request,
     response: Response,
+    viewerIp = simAwsProxiedSourceIp,
   ): CloudFrontFunction.ViewerResponseEvent {
     return {
       context: {
@@ -41,7 +44,7 @@ export class SimCffEventAdapter {
         requestId: randomUUID(),
       },
       viewer: {
-        ip: "127.0.0.1",
+        ip: viewerIp,
       },
       request: this.requestResponseAdapter.toCffRequest(request),
       response: this.requestResponseAdapter.toCffResponse(response),

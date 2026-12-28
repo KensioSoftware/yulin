@@ -9,8 +9,14 @@ import { SimCloudFrontPathPattern } from "./sim-cloudfront-path-pattern.js";
  */
 export class SimCloudFrontBehaviorResolver {
   /**
-   * Resolve the Behavior in the selected Distribution which best matches this
+   * Resolve the Behavior in the selected Distribution which serves this
    * request.
+   *
+   * CloudFront compares the path with each path pattern in the order the
+   * Behaviors are listed, and the first match serves the request. The default
+   * Behavior serves a request no pattern matched.
+   *
+   * https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesCacheBehavior.html
    */
   resolve(
     request: Request,
@@ -19,13 +25,9 @@ export class SimCloudFrontBehaviorResolver {
     const url = new URL(request.url);
     const requestPath = url.pathname;
 
-    const explicitMatch = simDistribution.behaviors
-      .filter((behaviour) => this.behaviourMatchesPath(behaviour, requestPath))
-      .toSorted(
-        (a, b) =>
-          this.pathPatternSpecificity(b.pathPattern) -
-          this.pathPatternSpecificity(a.pathPattern),
-      )[0];
+    const explicitMatch = simDistribution.behaviors.find((behaviour) =>
+      this.behaviourMatchesPath(behaviour, requestPath),
+    );
 
     if (explicitMatch !== undefined) {
       return explicitMatch;
@@ -59,16 +61,6 @@ export class SimCloudFrontBehaviorResolver {
   }
 
   private isDefaultBehaviour(behaviour: SimCloudFrontBehavior): boolean {
-    return behaviour.pathPattern === undefined || behaviour.pathPattern === "*";
-  }
-
-  private pathPatternSpecificity(pathPattern: string | undefined): number {
-    /* v8 ignore if -- redundant fallback */
-    if (pathPattern === undefined || pathPattern === "*") {
-      return 0;
-    }
-
-    const cloudFrontPathPattern = new SimCloudFrontPathPattern({ pathPattern });
-    return cloudFrontPathPattern.specificity();
+    return behaviour.pathPattern === undefined;
   }
 }
