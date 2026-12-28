@@ -38,6 +38,11 @@ import { SimCognitoListUsers } from "./user/sim-cognito-list-users.js";
 import { SimCognitoPasswordResetCommands } from "./user/sim-cognito-password-reset-commands.js";
 import { SimCognitoConfirmSignUpCommands } from "./user/sim-cognito-confirm-sign-up-commands.js";
 import { SimCognitoSignUpCommands } from "./user/sim-cognito-sign-up-commands.js";
+import { SimCognitoAttributeCodes } from "./user/sim-cognito-attribute-codes.js";
+import { SimCognitoAttributeVerificationCommands } from "./user/sim-cognito-attribute-verification-commands.js";
+import { SimCognitoAttributeUpdate } from "./user/sim-cognito-attribute-update.js";
+import { SimCognitoSelfAccountCommands } from "./user/sim-cognito-self-account-commands.js";
+import { SimCognitoSelfAttributeCommands } from "./user/sim-cognito-self-attribute-commands.js";
 import { SimCognitoTokenUser } from "./user/sim-cognito-token-user.js";
 import { SimCognitoUserCommands } from "./user/sim-cognito-user-commands.js";
 import { SimCognitoUserMfaCommands } from "./user/sim-cognito-user-mfa-commands.js";
@@ -83,6 +88,9 @@ export class SimCognitoCommands {
   public readonly confirmSignUp: SimCognitoConfirmSignUpCommands;
   public readonly passwordReset: SimCognitoPasswordResetCommands;
   public readonly userUpdates: SimCognitoUserUpdateCommands;
+  public readonly selfAttributes: SimCognitoSelfAttributeCommands;
+  public readonly attributeVerification: SimCognitoAttributeVerificationCommands;
+  public readonly selfAccount: SimCognitoSelfAccountCommands;
   public readonly listUsers: SimCognitoListUsers;
   public readonly groups: SimCognitoGroupCommands;
   public readonly groupMembership: SimCognitoGroupMembershipCommands;
@@ -223,7 +231,22 @@ export class SimCognitoCommands {
       triggers,
       messenger,
     });
-    this.userUpdates = new SimCognitoUserUpdateCommands({ resolver });
+    const codes = new SimCognitoAttributeCodes({ messenger });
+    const attributeUpdate = new SimCognitoAttributeUpdate({ codes });
+
+    this.userUpdates = new SimCognitoUserUpdateCommands({
+      resolver,
+      attributeUpdate,
+    });
+    this.selfAttributes = new SimCognitoSelfAttributeCommands({
+      tokenUser,
+      attributeUpdate,
+    });
+    this.attributeVerification = new SimCognitoAttributeVerificationCommands({
+      tokenUser,
+      codes,
+    });
+    this.selfAccount = new SimCognitoSelfAccountCommands({ tokenUser });
     this.listUsers = new SimCognitoListUsers({ resolver });
     this.groups = new SimCognitoGroupCommands({
       resolver,

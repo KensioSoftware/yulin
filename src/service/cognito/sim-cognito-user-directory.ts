@@ -1,10 +1,8 @@
 import type { BackgroundScheduler } from "../../util/background/background.js";
 import type * as simCognitoCommands from "./command/sim-cognito-command.types.js";
 import type { SimCognitoCommands } from "./command/sim-cognito-commands.js";
-import {
-  SimCognitoUserFactors,
-  type SimCognitoIdentityProviderRequestOptions,
-} from "./sim-cognito-user-factors.js";
+import type { SimCognitoIdentityProviderRequestOptions } from "./sim-cognito-authentication.js";
+import { SimCognitoUserSelfService } from "./sim-cognito-user-self-service.js";
 
 export type { SimCognitoIdentityProviderRequestOptions } from "./sim-cognito-authentication.js";
 
@@ -18,13 +16,13 @@ interface SimCognitoUserDirectoryProperties {
  * groups they belong to.
  *
  * `SimCognitoIdentityProvider` extends this, which extends
- * `SimCognitoUserFactors`, so a caller reaches every operation on the one
+ * `SimCognitoUserSelfService`, so a caller reaches every operation on the one
  * service object the way the real API presents them. They are split up because
  * a pool's settings, a pool's contents, the factors a user registers and
  * signing in are separate concerns, and each is long enough to read on its
  * own.
  */
-export abstract class SimCognitoUserDirectory extends SimCognitoUserFactors {
+export abstract class SimCognitoUserDirectory extends SimCognitoUserSelfService {
   protected constructor(properties: SimCognitoUserDirectoryProperties) {
     super(properties);
   }
@@ -82,11 +80,8 @@ export abstract class SimCognitoUserDirectory extends SimCognitoUserFactors {
   }
 
   /**
-   * Handle a ForgotPassword Command from the SDK.
-   *
-   * No caller is read, because real Cognito authorizes this operation with no
-   * IAM policy at all: it is what an application calls for someone who cannot
-   * sign in and holds no AWS credentials.
+   * Handle a ForgotPassword Command from the SDK. No caller is read, because
+   * real Cognito authorizes this operation with no IAM policy at all.
    */
   async forgotPassword(
     command: simCognitoCommands.SimForgotPasswordCommand,
@@ -158,6 +153,17 @@ export abstract class SimCognitoUserDirectory extends SimCognitoUserFactors {
   ): Promise<simCognitoCommands.SimAdminUpdateUserAttributesCommandOutput> {
     await this.background.sequence();
     return this.commands.userUpdates.updateAttributes(command, options);
+  }
+
+  /**
+   * Handle an AdminDeleteUserAttributes Command from the SDK.
+   */
+  async adminDeleteUserAttributes(
+    command: simCognitoCommands.SimAdminDeleteUserAttributesCommand,
+    options?: SimCognitoIdentityProviderRequestOptions,
+  ): Promise<simCognitoCommands.SimAdminDeleteUserAttributesCommandOutput> {
+    await this.background.sequence();
+    return this.commands.userUpdates.deleteAttributes(command, options);
   }
 
   /**

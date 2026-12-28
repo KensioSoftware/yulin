@@ -58,15 +58,6 @@ const refusedInputs: readonly RefusedInput[] = [
     says: "case-insensitive usernames",
   },
   {
-    label: "UserAttributeUpdateSettings",
-    input: {
-      UserAttributeUpdateSettings: {
-        AttributesRequireVerificationBeforeUpdate: ["email"],
-      },
-    },
-    says: "verification before an attribute changes",
-  },
-  {
     label: "DeviceConfiguration",
     input: { DeviceConfiguration: { ChallengeRequiredOnNewDevice: true } },
     says: "device remembering",

@@ -8,6 +8,7 @@ import { simCognitoSdkDirectoryRoutes } from "./sim-cognito-sdk-directory-routes
 import { simCognitoSdkFederationRoutes } from "./sim-cognito-sdk-federation-routes.js";
 import { simCognitoSdkPoolRoutes } from "./sim-cognito-sdk-pool-routes.js";
 import { simCognitoSdkResourceServerRoutes } from "./sim-cognito-sdk-resource-server-routes.js";
+import { simCognitoSdkSelfServiceRoutes } from "./sim-cognito-sdk-self-service-routes.js";
 import { simCognitoSdkWebAuthnRoutes } from "./sim-cognito-sdk-web-authn-routes.js";
 
 /**
@@ -27,6 +28,7 @@ export class SimCognitoSdkCommandRouter implements SimSdkCommandRouter {
       ...simCognitoSdkDirectoryRoutes(simCognito),
       ...simCognitoSdkAuthRoutes(simCognito),
       ...simCognitoSdkFederationRoutes(simCognito),
+      ...simCognitoSdkSelfServiceRoutes(simCognito),
       ...simCognitoSdkResourceServerRoutes(simCognito),
       ...simCognitoSdkWebAuthnRoutes(simCognito),
     ]);

@@ -6,7 +6,10 @@ import { SimCognitoInvalidParameterException } from "../error/sim-cognito.error.
  * These are the two Cognito can send a confirmation code to, and the only two
  * with a `_verified` flag in the standard schema.
  */
-const verifiableAttributeNames: readonly string[] = ["email", "phone_number"];
+export const simCognitoVerifiableAttributeNames: readonly string[] = [
+  "email",
+  "phone_number",
+];
 
 /**
  * The attributes a pool verifies when a user confirms its sign-up.
@@ -30,10 +33,10 @@ export class SimCognitoAutoVerifiedAttributes {
   }
 
   private static requireVerifiable(name: string): string {
-    if (!verifiableAttributeNames.includes(name)) {
+    if (!simCognitoVerifiableAttributeNames.includes(name)) {
       throw new SimCognitoInvalidParameterException(
         `AutoVerifiedAttributes '${name}' is not an attribute Cognito can ` +
-          `verify. Only ${verifiableAttributeNames.join(" and ")} can be`,
+          `verify. Only ${simCognitoVerifiableAttributeNames.join(" and ")} can be`,
       );
     }
 

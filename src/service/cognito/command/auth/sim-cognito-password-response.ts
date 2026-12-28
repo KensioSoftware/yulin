@@ -42,7 +42,11 @@ export class SimCognitoPasswordResponse {
     session: SimCognitoAuthSession,
     user: SimCognitoUser,
   ): Promise<SimCognitoAuthenticationOutput> {
-    requireSimCognitoSignIn(user, request.parameters.require("PASSWORD"));
+    requireSimCognitoSignIn(
+      request.pool,
+      user,
+      request.parameters.require("PASSWORD"),
+    );
     requireSimCognitoConfirmed(user);
     requireSimCognitoPasswordSet(user);
 

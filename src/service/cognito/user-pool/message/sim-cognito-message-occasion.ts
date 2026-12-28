@@ -1,11 +1,10 @@
 /**
  * What made a simulated user pool send a message.
  *
- * These are the five occasions this simulation reaches: a user signing itself
- * up, that user asking for another code, an administrator creating a user, a
- * sign-in being challenged for a code sent by text message, and a password
- * being reset. Real Cognito sends on more of them, an attribute being verified
- * among them, which is not simulated here.
+ * A user signing itself up, that user asking for another code, an
+ * administrator creating a user, a sign-in being challenged for a code sent by
+ * text message, a password being reset, an email address or phone number being
+ * changed, and a signed-in user asking to verify one.
  *
  * `ForgotPassword` covers the reset an administrator starts as well as the one
  * the user asks for, because real Cognito sends both under the one
@@ -19,4 +18,6 @@ export type SimCognitoMessageOccasion =
   | "ResendCode"
   | "AdminCreateUser"
   | "Authentication"
-  | "ForgotPassword";
+  | "ForgotPassword"
+  | "UpdateUserAttribute"
+  | "VerifyUserAttribute";

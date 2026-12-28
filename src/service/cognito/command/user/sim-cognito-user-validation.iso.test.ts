@@ -1,7 +1,6 @@
 import {
   AdminCreateUserCommand,
   AdminDisableUserCommand,
-  AdminUpdateUserAttributesCommand,
   CreateUserPoolCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import {
@@ -188,31 +187,5 @@ describe("sim Cognito user validation", () => {
     // because it is the only one that changes nothing.
     assertInstanceOf(error, SimCognitoInvalidParameterException);
     assertStringIncludes(error.message, "MessageAction");
-  });
-
-  it("refuses passing metadata to a Lambda trigger", async () => {
-    // Given a pool with a user.
-    const { cognito, userPoolId } = await simCognitoWithPool();
-
-    await cognito.adminCreateUser(
-      new AdminCreateUserCommand({ UserPoolId: userPoolId, Username: "alice" }),
-    );
-
-    // When attributes are updated with client metadata.
-    const error = await assertThrowsErrorAsync(async () => {
-      await cognito.adminUpdateUserAttributes(
-        new AdminUpdateUserAttributesCommand({
-          UserPoolId: userPoolId,
-          Username: "alice",
-          UserAttributes: [{ Name: "nickname", Value: "ali" }],
-          ClientMetadata: { source: "test" },
-        }),
-      );
-    });
-
-    // Then it is refused: the trigger that would have read it is not one this
-    // simulation runs.
-    assertInstanceOf(error, SimCognitoInvalidParameterException);
-    assertStringIncludes(error.message, "ClientMetadata");
   });
 });

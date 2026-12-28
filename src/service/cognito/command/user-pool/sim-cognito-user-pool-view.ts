@@ -68,6 +68,7 @@ export class SimCognitoUserPoolView {
       MfaConfiguration: pool.settings.mfa.configuration.value,
       AdminCreateUserConfig: pool.settings.adminCreateUserConfig.toOutput(),
       AutoVerifiedAttributes: pool.settings.autoVerifiedAttributes.toOutput(),
+      UserAttributeUpdateSettings: pool.settings.attributeUpdates.toOutput(),
       UsernameAttributes: pool.settings.usernameAttributes.toOutput(),
       SchemaAttributes: pool.settings.schema.toOutput(),
       EmailConfiguration: pool.settings.emailConfiguration.toOutput(),
