@@ -1,3 +1,4 @@
+import { simLambdaPackageType } from "./create-function-package-type.js";
 import { assertDefined } from "../../../../util/type-guard/defined.js";
 import {
   requireLambdaCodeSource,
@@ -13,7 +14,6 @@ import {
   simLambdaDefaultSettings,
   type SimLambdaFunctionSettings,
 } from "../../function/settings/sim-lambda-function-settings.js";
-import { requireLambdaEnum } from "../../function/settings/sim-lambda-validated-member.js";
 import { requireLambdaFunctionBounds } from "../function/function-input-constraints.js";
 import { refuseUnsimulatedFunctionInput } from "../function/function-input-refusals.js";
 import type { SimCreateFunctionCommand } from "./create-function.command.js";
@@ -79,9 +79,7 @@ export function requireCreateFunctionInput(
         requireLambdaFunctionSettings(input),
       ),
       architecture: requireLambdaArchitecture(input.Architectures) ?? "x86_64",
-      packageType:
-        requireLambdaEnum("packageType", input.PackageType, ["Zip", "Image"]) ??
-        (codeSource.kind === "container-image" ? "Image" : "Zip"),
+      packageType: simLambdaPackageType(input.PackageType, codeSource),
     },
     publish: input.Publish ?? false,
   };

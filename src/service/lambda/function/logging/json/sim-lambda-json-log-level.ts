@@ -29,13 +29,15 @@ export function simLambdaLogLevelPasses(
 function simLambdaRawLineLevel(line: string): SimLambdaAppLogLevel {
   const record = jsonRecord(line);
 
-  if (record === undefined || !isTimestamp(record["timestamp"])) {
+  const level = record?.["level"];
+
+  if (typeof level !== "string" || !isTimestamp(record?.["timestamp"])) {
     return "INFO";
   }
 
-  const level = String(record["level"]).toUpperCase();
+  const named = level.toUpperCase();
 
-  return simLambdaAppLogLevels.find((known) => known === level) ?? "INFO";
+  return simLambdaAppLogLevels.find((known) => known === named) ?? "INFO";
 }
 
 function jsonRecord(line: string): Record<string, unknown> | undefined {

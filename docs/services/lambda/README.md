@@ -475,8 +475,9 @@ An error the handler never caught is recorded at `ERROR`, with `errorType`, `err
 `stackTrace` under `message`.
 
 The platform lines become `platform.start`, `platform.runtimeDone` and `platform.report` records.
-`SystemLogLevel` filters those, and its default of `INFO` leaves out `platform.runtimeDone`. Both
-levels belong to JSON logs, and naming either one for a function logging text is refused with
+`SystemLogLevel` filters those. Its default of `INFO` leaves out the `platform.runtimeDone` of an
+invocation that succeeded, recorded at `DEBUG`. A failed invocation records it at `WARN`. Both levels
+belong to JSON logs, and naming either one for a function logging text is refused with
 `InvalidParameterValueException`.
 
 Several functions can name the same `LogGroup`. Their stream names then include the function, as

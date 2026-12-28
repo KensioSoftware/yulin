@@ -44,8 +44,31 @@ export class SimCfnLambdaFunctionSettingsParser {
         ApplicationLogLevel: text(logging, "LoggingConfig.ApplicationLogLevel"),
         SystemLogLevel: text(logging, "LoggingConfig.SystemLogLevel"),
       },
-      TracingConfig: tracing && { Mode: text(tracing, "TracingConfig.Mode") },
+      TracingConfig: tracing && {
+        Mode: this.tracingMode(resource, text(tracing, "TracingConfig.Mode")),
+      },
     };
+  }
+
+  /**
+   * The tracing mode, leaving out the `Disabled` a SAM function's `Tracing` can
+   * take from a parameter. SAM reads that as stating no `TracingConfig`.
+   */
+  private tracingMode(
+    resource: SimCfnResource,
+    mode: string | undefined,
+  ): string | undefined {
+    if (mode !== "Disabled") {
+      return mode;
+    }
+
+    resource.ignoreProperty(
+      "TracingConfig.Mode",
+      "Disabled is a SAM Tracing value. The function has the default mode, " +
+        "PassThrough.",
+    );
+
+    return undefined;
   }
 
   private section(

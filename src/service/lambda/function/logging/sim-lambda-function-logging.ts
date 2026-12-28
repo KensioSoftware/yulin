@@ -140,7 +140,9 @@ export class SimLambdaFunctionLogging {
       });
       throw error;
     } finally {
-      writer?.flush();
+      simLambdaLoggedRequest.run(requestId, () => {
+        writer?.flush();
+      });
     }
   }
 

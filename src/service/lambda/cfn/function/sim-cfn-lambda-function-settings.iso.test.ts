@@ -145,6 +145,7 @@ describe("Lambda CloudFormation function settings", () => {
       stackName: `stack-${faker.string.alphanumeric(8)}`,
       template: {
         Transform: "AWS::Serverless-2016-10-31",
+        Parameters: { TraceMode: { Type: "String", Default: "Disabled" } },
         Globals: {
           Function: { Tracing: "Active", LoggingConfig: { LogFormat: "JSON" } },
         },
@@ -158,6 +159,17 @@ describe("Lambda CloudFormation function settings", () => {
               InlineCode: "exports.handler = async () => null;",
               Architectures: ["arm64"],
               Layers: ["arn:aws:lambda:eu-west-2:111111111111:layer:a:1"],
+              LoggingConfig: { ApplicationLogLevel: "ERROR" },
+            },
+          },
+          Untraced: {
+            Type: "AWS::Serverless::Function",
+            Properties: {
+              FunctionName: `${functionName}-untraced`,
+              Handler: "index.handler",
+              Runtime: "nodejs22.x",
+              InlineCode: "exports.handler = async () => null;",
+              Tracing: { Ref: "TraceMode" },
             },
           },
         },
@@ -165,7 +177,8 @@ describe("Lambda CloudFormation function settings", () => {
     });
     await stack.waitForDeployComplete();
 
-    // Then the Lambda function has them, and the layer is recorded.
+    // Then the Lambda function has them, its own log level beside the format
+    // every function shares, and what was left out is recorded.
     const read = await simAws
       .lambda()
       .getFunctionConfiguration(
@@ -174,9 +187,12 @@ describe("Lambda CloudFormation function settings", () => {
     assertArrayEquals(read.Architectures, ["arm64"]);
     assertIdentical(read.TracingConfig.Mode, "Active");
     assertIdentical(read.LoggingConfig.LogFormat, "JSON");
+    assertIdentical(read.LoggingConfig.ApplicationLogLevel, "ERROR");
     assertArrayEquals(
-      stack.ignoredProperties.map((ignored) => ignored.path),
-      ["Layers"],
+      stack.ignoredProperties
+        .map((ignored) => ignored.path)
+        .toSorted((a, b) => a.localeCompare(b)),
+      ["Layers", "TracingConfig.Mode"],
     );
   });
 });
