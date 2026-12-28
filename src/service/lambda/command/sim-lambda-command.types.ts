@@ -103,6 +103,10 @@ export type {
   SimInvokeCommandOutput,
 } from "./invoke/invoke.command.js";
 export type {
+  SimInvokeWithResponseStreamCommand,
+  SimInvokeWithResponseStreamCommandOutput,
+} from "./invoke/stream/invoke-with-response-stream.command.js";
+export type {
   SimListAliasesCommand,
   SimListAliasesCommandOutput,
 } from "./list-aliases/list-aliases.command.js";

@@ -69,6 +69,13 @@ export class SimLambdaUrlErrorResponse {
   }
 
   /**
+   * The request makes an event larger than a synchronous invocation takes.
+   */
+  requestTooLarge(): Response {
+    return this.jsonResponse(413, "Request Entity Too Large");
+  }
+
+  /**
    * The function failed to handle the invocation.
    */
   internalServerError(): Response {

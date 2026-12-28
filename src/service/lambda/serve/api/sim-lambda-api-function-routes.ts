@@ -6,6 +6,7 @@ import {
   updateFunctionConfigurationInput,
 } from "./sim-lambda-api-function-input.js";
 import { simLambdaInvokeResponse } from "./sim-lambda-api-invoke-output.js";
+import { simLambdaInvokeStreamResponse } from "./sim-lambda-api-invoke-stream-output.js";
 
 /**
  * The function operations this endpoint serves.
@@ -110,5 +111,12 @@ export const simLambdaFunctionApiRoutes: readonly SimRestJsonRoute[] = [
     commandName: "InvokeCommand",
     input: invokeInput,
     output: simLambdaInvokeResponse,
+  },
+  {
+    method: "POST",
+    path: "/2021-11-15/functions/{FunctionName}/response-streaming-invocations",
+    commandName: "InvokeWithResponseStreamCommand",
+    input: invokeInput,
+    output: simLambdaInvokeStreamResponse,
   },
 ];

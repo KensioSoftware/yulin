@@ -28,6 +28,7 @@ import type { SimGetFunctionCommand } from "../command/get-function/get-function
 import type { SimGetFunctionUrlConfigCommand } from "../command/get-function-url-config/get-function-url-config.command.js";
 import type { SimGetPolicyCommand } from "../command/get-policy/get-policy.command.js";
 import type { SimInvokeCommand } from "../command/invoke/invoke.command.js";
+import type { SimInvokeWithResponseStreamCommand } from "../command/invoke/stream/invoke-with-response-stream.command.js";
 import type { SimListFunctionUrlConfigsCommand } from "../command/list-function-url-configs/list-function-url-configs.command.js";
 import type { SimRemovePermissionCommand } from "../command/remove-permission/remove-permission.command.js";
 import type { SimUpdateFunctionUrlConfigCommand } from "../command/update-function-url-config/update-function-url-config.command.js";
@@ -88,6 +89,14 @@ export class SimLambdaSdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simLambda.invoke(
             command as SimInvokeCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "InvokeWithResponseStreamCommand",
+        async (command, context): Promise<unknown> =>
+          await simLambda.invokeWithResponseStream(
+            command as SimInvokeWithResponseStreamCommand,
             simSdkCallerOptions(context),
           ),
       ],

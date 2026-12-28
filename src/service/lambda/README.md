@@ -890,7 +890,6 @@ and are skipped by the CloudFormation engine with an "Unsupported" diagnostic.
   `AWS::Lambda::EventSourceMapping` and `AWS::Lambda::EventInvokeConfig`
 - event sources other than SQS queues, DynamoDB streams and Kinesis streams,
   `UpdateEventSourceMapping`, and polling concurrency
-- `InvokeMode: RESPONSE_STREAM`, which is accepted and reported but always served buffered
 - ES module function code (`.mjs` / `export` syntax) in the vm runtime
 - running a container image: nothing reads one, so a function naming `Code.ImageUri` runs the real
   in-process handler an executable binding or a simulated ECR repository stands in with, and is
