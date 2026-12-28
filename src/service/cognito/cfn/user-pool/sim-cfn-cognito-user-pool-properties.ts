@@ -83,6 +83,7 @@ const simulatedProperties = [
   "UserPoolTier",
   "AdminCreateUserConfig",
   "AutoVerifiedAttributes",
+  "UserAttributeUpdateSettings",
   "UsernameAttributes",
   "Schema",
   "AccountRecoverySetting",
@@ -159,6 +160,10 @@ export class SimCfnCognitoUserPoolProperties {
         this.resource,
         this.properties["AutoVerifiedAttributes"],
         "AutoVerifiedAttributes",
+      ),
+      UserAttributeUpdateSettings: this.record(
+        this.properties["UserAttributeUpdateSettings"],
+        "UserAttributeUpdateSettings",
       ),
       UsernameAttributes: this.propertyParser.optionalStringArray(
         this.resource,

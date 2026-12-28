@@ -34,11 +34,6 @@ export class SimCognitoUnsimulatedUserPoolFeatures {
    */
   refuseIn(input: SimCognitoUserPoolCommandInput): void {
     this.unsimulated.refuse(
-      "UserAttributeUpdateSettings",
-      input.UserAttributeUpdateSettings,
-      "verification before an attribute changes",
-    );
-    this.unsimulated.refuse(
       "DeviceConfiguration",
       input.DeviceConfiguration,
       "device remembering",

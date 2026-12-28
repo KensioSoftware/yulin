@@ -3,6 +3,7 @@ import type { SimCognitoFederatedIdentity } from "../idp/sim-cognito-federated-i
 import { SimCognitoUserIdentities } from "../idp/sim-cognito-user-identities.js";
 import { SimCognitoUserMfa } from "./mfa/sim-cognito-user-mfa.js";
 import { SimCognitoUserConfirmation } from "./sim-cognito-user-confirmation.js";
+import { SimCognitoUserAttributeVerification } from "./sim-cognito-user-attribute-verification.js";
 import { SimCognitoUserPasswordReset } from "./sim-cognito-user-password-reset.js";
 import { SimCognitoUserWebAuthn } from "./web-authn/sim-cognito-user-web-authn.js";
 import type {
@@ -17,7 +18,7 @@ interface SimCognitoUserProperties {
   readonly username: SimCognitoUsername;
   readonly sub: string;
   readonly attributes: SimCognitoUserAttributes;
-  readonly password?: SimCognitoUserPassword | undefined;
+  readonly password?: string | undefined;
 
   /**
    * Where the user starts. `AdminCreateUser` leaves one in
@@ -51,15 +52,35 @@ export class SimCognitoUser {
   public readonly sub: string;
   public readonly creationDate: Date;
 
+  /** The email address and phone number the user has still to verify. */
+  public readonly verification: SimCognitoUserAttributeVerification;
+
+  /**
+   * The external identities this user signs in with. A request cannot set
+   * them, so they live on the user rather than among its attributes.
+   */
+  public readonly identities: SimCognitoUserIdentities;
+
+  /** The second factors this user has registered. */
+  public readonly mfa: SimCognitoUserMfa;
+
+  /**
+   * The passkeys this user has registered. A passkey is a first factor rather
+   * than a second one, so it sits beside `mfa` rather than among it.
+   */
+  public readonly webAuthn: SimCognitoUserWebAuthn;
+
+  /**
+   * The password reset this user can go through, which is what a forgotten
+   * password is replaced by and what an administrator can force.
+   */
+  public readonly passwordReset: SimCognitoUserPasswordReset;
+
   private readonly clock: SimClock;
   private readonly userAttributes: SimCognitoUserAttributes;
   private readonly confirmation: SimCognitoUserConfirmation;
-  private readonly userMfa: SimCognitoUserMfa;
-  private readonly userWebAuthn: SimCognitoUserWebAuthn;
-  private readonly reset: SimCognitoUserPasswordReset;
-  private readonly userIdentities: SimCognitoUserIdentities;
   private userStatus: SimCognitoUserStatus;
-  private userPassword: SimCognitoUserPassword | undefined;
+  private userPassword: SimCognitoUserPassword;
   private isEnabled = true;
   private modifiedDate: Date;
 
@@ -67,12 +88,21 @@ export class SimCognitoUser {
     this.username = properties.username;
     this.sub = properties.sub;
     this.userAttributes = properties.attributes;
-    this.userPassword = properties.password;
     this.userStatus =
       properties.status ?? SimCognitoUserStatus.forceChangePassword;
-    this.confirmation = new SimCognitoUserConfirmation(this.userStatus);
     this.clock = properties.clock;
     this.creationDate = this.clock.now();
+    this.userPassword = new SimCognitoUserPassword({
+      value: properties.password,
+      setAt: this.creationDate,
+    });
+    this.confirmation = new SimCognitoUserConfirmation({
+      status: this.userStatus,
+      clock: this.clock,
+    });
+    this.verification = new SimCognitoUserAttributeVerification({
+      clock: this.clock,
+    });
     this.modifiedDate = this.creationDate;
     // Everything a user holds separately tells it when it has changed, so the
     // user's last modified date moves on wherever the change was made.
@@ -80,16 +110,16 @@ export class SimCognitoUser {
       this.touch();
     };
 
-    this.userMfa = new SimCognitoUserMfa({
+    this.mfa = new SimCognitoUserMfa({
       attributes: this.userAttributes.values,
       changed,
     });
-    this.userWebAuthn = new SimCognitoUserWebAuthn({ changed });
-    this.userIdentities = new SimCognitoUserIdentities({
+    this.webAuthn = new SimCognitoUserWebAuthn({ changed });
+    this.identities = new SimCognitoUserIdentities({
       primary: properties.identity,
       changed,
     });
-    this.reset = new SimCognitoUserPasswordReset({
+    this.passwordReset = new SimCognitoUserPasswordReset({
       confirmation: this.confirmation,
       status: (): SimCognitoUserStatus => this.userStatus,
       moved: (status): void => {
@@ -105,6 +135,16 @@ export class SimCognitoUser {
   /** When the user last changed. */
   get lastModifiedDate(): Date {
     return this.modifiedDate;
+  }
+
+  /** The password the user has, which can be compared with and not read. */
+  get password(): SimCognitoUserPassword {
+    return this.userPassword;
+  }
+
+  /** Whether the user's password was set more than some days ago. */
+  hasPasswordOlderThan(days: number): boolean {
+    return this.userPassword.isOlderThan(days, this.clock.now());
   }
 
   /** Where the user is in the status lifecycle. */
@@ -127,30 +167,19 @@ export class SimCognitoUser {
   /**
    * The user's attributes, with the `sub` Cognito allocated among them.
    *
-   * Real Cognito reports `sub` alongside the attributes a request set, which
-   * is where most code reads a user's identifier from.
+   * Most code reads a user's identifier from here.
    */
   get attributes(): readonly SimCognitoAttributeType[] {
     return [
       { Name: "sub", Value: this.sub },
-      ...this.userIdentities.attributes(),
+      ...this.identities.attributes(),
       ...this.userAttributes.entries,
     ];
   }
 
   /**
-   * The external identities this user signs in with. A request cannot set
-   * them, so they live on the user rather than among its attributes.
-   */
-  get identities(): SimCognitoUserIdentities {
-    return this.userIdentities;
-  }
-
-  /**
    * The user's attributes by name, without the `sub` Cognito allocated.
-   *
-   * This is what an id token's claims are built from: every attribute there
-   * has a value, and the sub is a claim of its own.
+   * An id token's claims are built from this.
    */
   get attributeValues(): ReadonlyMap<string, string> {
     return this.userAttributes.values;
@@ -159,39 +188,12 @@ export class SimCognitoUser {
   /**
    * The code this user has outstanding, if it has one.
    *
-   * Real Cognito sends the code to the user and never reports it back. Nothing
-   * here delivers a message, so a test reads the code from the pool instead,
-   * which is the divergence that makes a sign-up flow testable at all. A user
-   * with nothing outstanding has none: a code settles one sign-up or one
-   * password reset, and settling it spends it.
+   * Real Cognito sends the code to the user and never reports it back. A test
+   * reads it from the pool. A code settles one sign-up or one password reset,
+   * and settling it spends it.
    */
   get confirmationCode(): string | undefined {
     return this.confirmation.code;
-  }
-
-  /**
-   * The second factors this user has registered, which it registers and is
-   * challenged with itself. Changing them moves this user's
-   * `UserLastModifiedDate` on, as every other change to a user does.
-   */
-  get mfa(): SimCognitoUserMfa {
-    return this.userMfa;
-  }
-
-  /**
-   * The passkeys this user has registered. A passkey is a first factor rather
-   * than a second one, so it sits beside `mfa` rather than among it.
-   */
-  get webAuthn(): SimCognitoUserWebAuthn {
-    return this.userWebAuthn;
-  }
-
-  /**
-   * The password reset this user can go through, which is what a forgotten
-   * password is replaced by and what an administrator can force.
-   */
-  get passwordReset(): SimCognitoUserPasswordReset {
-    return this.reset;
   }
 
   /**
@@ -202,28 +204,27 @@ export class SimCognitoUser {
    * the `NEW_PASSWORD_REQUIRED` challenge before it can sign in normally.
    */
   setPassword(password: string, permanent: boolean | undefined): void {
-    this.userPassword = new SimCognitoUserPassword(password);
+    this.userPassword = new SimCognitoUserPassword({
+      value: password,
+      setAt: this.clock.now(),
+    });
     this.moveTo(SimCognitoUserStatus.afterPasswordSet(permanent));
   }
 
   /**
    * Issue a fresh confirmation code, forgetting the one this user had.
    *
-   * `ResendConfirmationCode` issues another one rather than sending the same
-   * one again, as real Cognito does, so a code read before the resend no
-   * longer confirms anything.
+   * As on real Cognito, a code read before the resend confirms nothing.
    */
   resendConfirmationCode(): void {
     this.userStatus.requireResendable();
-    this.confirmation.issue();
+    this.confirmation.issueForSignUp();
     this.touch();
   }
 
   /**
    * Confirm the sign-up this user made, given the code it was issued.
-   *
-   * A wrong code leaves the user where it was, still holding the code it was
-   * issued, so a caller can try again with the right one.
+   * A wrong code leaves the user where it was.
    */
   confirmSignUp(code: string | undefined): void {
     this.userStatus.requireConfirmable();
@@ -239,26 +240,26 @@ export class SimCognitoUser {
 
   /**
    * Mark the named attributes verified, where this user has them.
-   *
-   * This is what a pool's `AutoVerifiedAttributes` reaches when a user
-   * confirms its sign-up: the address the code was sent to has been shown to
-   * be the user's.
    */
   verifyAttributes(names: readonly string[]): void {
     this.userAttributes.verify(names);
     this.touch();
   }
 
-  /**
-   * Whether a candidate password is this user's.
-   *
-   * A user with no password at all matches nothing. `AdminCreateUser` leaves
-   * one that way when the request named no `TemporaryPassword`: real Cognito
-   * generates one and sends it to the user, and nothing here delivers a
-   * message for the user to read it from.
-   */
-  hasPassword(candidate: string | undefined): boolean {
-    return this.userPassword?.matches(candidate) ?? false;
+  /** Refuse attributes this user could not be given, before writing any. */
+  requireWritable(requested: readonly SimCognitoAttributeType[]): void {
+    this.userAttributes.requireWritable(requested);
+  }
+
+  /** Delete the named attributes from this user. */
+  deleteAttributes(names: readonly string[]): void {
+    this.userAttributes.delete(names);
+
+    for (const name of names) {
+      this.verification.forget(name);
+    }
+
+    this.touch();
   }
 
   /** Apply an attribute update to this user. */
@@ -285,8 +286,7 @@ export class SimCognitoUser {
    * Move the user to a status, and let the code it holds follow.
    *
    * A code settles one thing and no more, so it goes as soon as the user
-   * leaves the status that issued it, and a user an administrator has sent to
-   * `RESET_REQUIRED` is issued the one it resets with on the way in.
+   * leaves the status that issued it.
    */
   private moveTo(status: SimCognitoUserStatus): void {
     this.userStatus = status;

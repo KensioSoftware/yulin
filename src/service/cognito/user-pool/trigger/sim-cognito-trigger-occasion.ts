@@ -177,6 +177,24 @@ export class SimCognitoTriggerOccasion {
       "CustomMessage_Authentication",
     );
 
+  /**
+   * The code sent to an email address or phone number that has just changed.
+   */
+  public static readonly customMessageUpdateUserAttribute =
+    new SimCognitoTriggerOccasion(
+      "CustomMessage",
+      "CustomMessage_UpdateUserAttribute",
+    );
+
+  /**
+   * The code a signed-in user asked for to verify an attribute with.
+   */
+  public static readonly customMessageVerifyUserAttribute =
+    new SimCognitoTriggerOccasion(
+      "CustomMessage",
+      "CustomMessage_VerifyUserAttribute",
+    );
+
   public readonly trigger: SimCognitoTriggerName;
   public readonly source: string;
 
@@ -188,7 +206,7 @@ export class SimCognitoTriggerOccasion {
   /**
    * The `CustomMessage` occasion a message is being sent on.
    *
-   * One trigger covers all five, and the source is the only thing telling a
+   * One trigger covers them all, and the source is the only thing telling a
    * handler which it is firing for, so an application customising one message
    * and not another branches on it.
    */
@@ -216,4 +234,8 @@ const simCognitoMessageOccasions: Readonly<
   AdminCreateUser: SimCognitoTriggerOccasion.customMessageAdminCreateUser,
   Authentication: SimCognitoTriggerOccasion.customMessageAuthentication,
   ForgotPassword: SimCognitoTriggerOccasion.customMessageForgotPassword,
+  UpdateUserAttribute:
+    SimCognitoTriggerOccasion.customMessageUpdateUserAttribute,
+  VerifyUserAttribute:
+    SimCognitoTriggerOccasion.customMessageVerifyUserAttribute,
 };

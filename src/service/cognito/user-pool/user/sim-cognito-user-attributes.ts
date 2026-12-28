@@ -101,20 +101,57 @@ export class SimCognitoUserAttributes {
    *
    * An update names only the attributes it changes, as `AdminUpdateUserAttributes`
    * does on real Cognito: an attribute the request says nothing about keeps its
-   * value rather than being cleared.
+   * value rather than being cleared. A blank value deletes the attribute from a
+   * user that exists.
    */
   update(requested?: readonly SimCognitoAttributeType[]): void {
     if (requested === undefined) {
       return;
     }
 
-    for (const attribute of requested) {
-      this.write(attribute);
+    this.requireWritable(requested);
+
+    for (const { Name: name, Value: value } of requested) {
+      if (name === undefined || value === undefined) {
+        continue;
+      }
+
+      if (value === "" && this.created) {
+        this.forget(name);
+      } else {
+        this.byName.set(name, value);
+      }
     }
   }
 
   /**
-   * Write one attribute, holding it to everything the schema says about it.
+   * Refuse an update any part of which could not be written, so that a refused
+   * one changes nothing.
+   */
+  requireWritable(requested: readonly SimCognitoAttributeType[]): void {
+    for (const attribute of requested) {
+      this.requireAttribute(attribute);
+    }
+  }
+
+  /**
+   * Delete the named attributes.
+   *
+   * An attribute the pool requires, or one the schema fixed, stays. Deleting
+   * an attribute the user does not have changes nothing.
+   */
+  delete(names: readonly string[]): void {
+    for (const name of names) {
+      this.requireDeletable(name);
+    }
+
+    for (const name of names) {
+      this.forget(name);
+    }
+  }
+
+  /**
+   * Hold one attribute to everything the schema says about it.
    *
    * Every write after the user was created is held to the attribute's
    * mutability, whether or not the user has the attribute already. Real
@@ -122,19 +159,43 @@ export class SimCognitoUserAttributes {
    * or does without, and `AdminUpdateUserAttributes` cannot give it a first
    * value any more than a second one.
    */
-  private write(requested: SimCognitoAttributeType): void {
+  private requireAttribute(requested: SimCognitoAttributeType): void {
     const attribute = this.requireInSchema(requested.Name);
     const value = SimCognitoUserAttributes.requireValue(
       attribute.name,
       requested.Value,
     );
 
+    if (value === "" && this.created) {
+      this.requireDeletable(attribute.name);
+
+      return;
+    }
+
     if (this.created) {
       attribute.requireMutable();
     }
 
     attribute.requireValue(value);
-    this.byName.set(attribute.name, value);
+  }
+
+  private requireDeletable(name: string): void {
+    const attribute = this.requireInSchema(name);
+
+    attribute.requireMutable();
+
+    if (attribute.required) {
+      throw new SimCognitoInvalidParameterException(
+        `User attribute '${name}' cannot be deleted: the pool's schema ` +
+          `requires it`,
+      );
+    }
+  }
+
+  /** Drop an attribute, and the flag saying it was verified. */
+  private forget(name: string): void {
+    this.byName.delete(name);
+    this.byName.delete(`${name}_verified`);
   }
 
   /**

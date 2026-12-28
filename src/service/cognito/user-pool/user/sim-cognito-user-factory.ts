@@ -9,7 +9,6 @@ import {
   SimCognitoUserAttributes,
 } from "./sim-cognito-user-attributes.js";
 import { SimCognitoUser } from "./sim-cognito-user.js";
-import { SimCognitoUserPassword } from "./sim-cognito-user-password.js";
 import { SimCognitoUserStatus } from "./sim-cognito-user-status.js";
 import type { SimCognitoUsername } from "./sim-cognito-username.js";
 
@@ -77,14 +76,12 @@ export class SimCognitoUserFactory {
     field: string,
     given: string | undefined,
     policy: SimCognitoPasswordPolicy,
-  ): SimCognitoUserPassword | undefined {
+  ): string | undefined {
     if (given === undefined) {
       return undefined;
     }
 
-    return new SimCognitoUserPassword(
-      new SimCognitoPasswordCheck(policy).require(field, given),
-    );
+    return new SimCognitoPasswordCheck(policy).require(field, given);
   }
 
   /**
@@ -148,11 +145,9 @@ export class SimCognitoUserFactory {
       }),
       // The password a user chose is required, where the temporary one an
       // administrator gives is not.
-      password: new SimCognitoUserPassword(
-        new SimCognitoPasswordCheck(properties.passwordPolicy).require(
-          "Password",
-          properties.password,
-        ),
+      password: new SimCognitoPasswordCheck(properties.passwordPolicy).require(
+        "Password",
+        properties.password,
       ),
       status: SimCognitoUserStatus.unconfirmed,
       clock: this.clock,

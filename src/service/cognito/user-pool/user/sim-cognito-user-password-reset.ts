@@ -56,7 +56,7 @@ export class SimCognitoUserPasswordReset {
    */
   start(): void {
     this.status().requireSelfResettable();
-    this.confirmation.issue();
+    this.confirmation.issueForReset();
     this.changed();
   }
 

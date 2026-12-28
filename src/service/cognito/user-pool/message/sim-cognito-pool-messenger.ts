@@ -33,6 +33,12 @@ interface SimCognitoMessageRequest {
   readonly occasion: SimCognitoMessageOccasion;
 
   /**
+   * Where the message goes, for one verifying an address the user may not
+   * have yet. Without one it goes to the user's own address.
+   */
+  readonly delivery?: SimCognitoMessageDelivery | undefined;
+
+  /**
    * The confirmation code or temporary password the message carries, where
    * the pool has one to put in it.
    */
@@ -85,11 +91,13 @@ export class SimCognitoPoolMessenger {
   async send(
     request: SimCognitoMessageRequest,
   ): Promise<SimCognitoMessageDelivery | undefined> {
-    const delivery = SimCognitoMessageDelivery.forOccasion(
-      request.pool,
-      request.user,
-      request.occasion,
-    );
+    const delivery =
+      request.delivery ??
+      SimCognitoMessageDelivery.forOccasion(
+        request.pool,
+        request.user,
+        request.occasion,
+      );
 
     if (delivery === undefined) {
       return undefined;

@@ -3,7 +3,15 @@ import { SimCognitoInvalidParameterException } from "../../error/sim-cognito.err
 import type { SimCognitoUserPoolStore } from "../../user-pool/sim-cognito-user-pool-store.js";
 import { requireSimCognitoUsername } from "../../user-pool/user/sim-cognito-username.js";
 import { requireSimCognitoSelfService } from "./sim-cognito-self-service-scope.js";
+import type { SimCognitoUserPoolClient } from "../../user-pool/client/sim-cognito-user-pool-client.js";
 import type { SimCognitoUserInPool } from "../sim-cognito-request-resolver.js";
+
+/**
+ * A signed-in user, and the app client it signed in through.
+ */
+export interface SimCognitoSignedInUser extends SimCognitoUserInPool {
+  readonly client: SimCognitoUserPoolClient | undefined;
+}
 
 interface SimCognitoTokenUserProperties {
   readonly pools: SimCognitoUserPoolStore;
@@ -41,7 +49,7 @@ export class SimCognitoTokenUser {
   require(
     accessToken: string | undefined,
     operation: string,
-  ): SimCognitoUserInPool {
+  ): SimCognitoSignedInUser {
     if (accessToken === undefined || accessToken === "") {
       throw new SimCognitoInvalidParameterException(
         `${operation} needs an AccessToken: it acts on the user the token ` +
@@ -58,6 +66,7 @@ export class SimCognitoTokenUser {
 
     return {
       pool,
+      client: pool.findClient(token.clientId),
       user: pool.requireUser(requireSimCognitoUsername(token.username)),
     };
   }
