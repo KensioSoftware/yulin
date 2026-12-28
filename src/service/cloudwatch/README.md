@@ -110,6 +110,10 @@ The reason is the same each time. A dropped `MaxDatapoints` would hand back valu
 real AWS would have widened, and `SUM(errors)/SUM(calls)` quietly answered as `SUM(errors)` would
 make a test pass on a number nobody asked for.
 
+A template is treated differently. `cfn/alarm/sim-cfn-alarm-support.ts` skips an alarm this
+simulation cannot evaluate and leaves off an action it cannot carry out. Both are recorded, and the
+rest of the stack deploys.
+
 `SimCloudWatchInvalidParameterValueException` doing double duty, for both real refusals and
 unsimulated input, is deliberate: CloudWatch has no `UnsupportedOperationException` of its own, and
 inventing an error name the SDK has never seen would be a worse divergence than reusing this one.

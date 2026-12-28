@@ -22,9 +22,8 @@ const failingOrders: SimCfnTemplateValueRecord = {
  * Deploy one AWS::CloudWatch::Alarm and hand back whatever the deployment
  * failed with.
  *
- * A refusal has to fail the Resource rather than skip it. Sim CloudFormation
- * steps over a Resource whose error reads as unsupported, and stepping over an
- * alarm leaves a stack that looks deployed with nothing watching anything.
+ * These are templates a real deploy would refuse. The ones a real deploy takes
+ * and this simulation cannot evaluate are skipped instead.
  */
 async function refusalFor(
   properties: SimCfnTemplateValueRecord,
@@ -45,54 +44,9 @@ async function refusalFor(
 }
 
 describe("AWS::CloudWatch::Alarm validation", () => {
-  it("refuses the alarm forms it does not evaluate", async () => {
-    // Given templates asking for metric math, an anomaly band, a percentile
-    // and the sample-count rule that only a percentile alarm has.
-    const metrics = await refusalFor({
-      Metrics: [{ Id: "e1", Expression: "m1/m2" }],
-    });
-    const anomaly = await refusalFor({ ThresholdMetricId: "ad1" });
-    const percentile = await refusalFor({ ExtendedStatistic: "p99" });
-    const sampleCount = await refusalFor({
-      EvaluateLowSampleCountPercentile: "ignore",
-    });
-
-    // Then each is refused in the words PutMetricAlarm refuses it with, rather
-    // than deploying an alarm that watches something else entirely.
-    assertStringIncludes(
-      metrics.message,
-      "The parameter Metrics is not simulated",
-    );
-    assertStringIncludes(
-      anomaly.message,
-      "The parameter ThresholdMetricId is not simulated",
-    );
-    assertStringIncludes(
-      percentile.message,
-      "The parameter ExtendedStatistic is not simulated",
-    );
-    assertStringIncludes(
-      sampleCount.message,
-      "The parameter EvaluateLowSampleCountPercentile is not simulated",
-    );
-  });
-
-  it("refuses an action target that is not an SNS topic", async () => {
-    // Given a template asking the alarm to scale a group, as a real one can.
-    const error = await refusalFor({
-      AlarmActions: [
-        "arn:aws:autoscaling:eu-west-2:111111111111:scalingPolicy",
-      ],
-    });
-
-    // Then the deploy fails rather than leaving a test asserting its alarm
-    // fired while the thing the alarm exists to do never happened.
-    assertStringIncludes(error.message, "is not simulated: an alarm here");
-  });
-
   it("refuses a period real CloudWatch would refuse", async () => {
-    // Given a template asking for a period shorter than a minute.
-    const error = await refusalFor({ Period: 30 });
+    // Given a template asking for a period between two whole minutes.
+    const error = await refusalFor({ Period: 90 });
 
     // Then the deploy fails here rather than on a real one later.
     assertStringIncludes(error.message, "The parameter Period must be");

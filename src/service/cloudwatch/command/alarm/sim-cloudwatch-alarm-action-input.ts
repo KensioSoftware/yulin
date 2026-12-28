@@ -12,6 +12,13 @@ const maximumActions = 5;
 const snsArnPrefix = "arn:aws:sns:";
 
 /**
+ * Whether an alarm here carries out an action.
+ */
+export function isSimCloudWatchAlarmActionSimulated(action: string): boolean {
+  return action.startsWith(snsArnPrefix);
+}
+
+/**
  * Read one of an alarm's action lists.
  *
  * An action that is not an SNS topic is refused rather than stored and
@@ -35,7 +42,7 @@ export function simCloudWatchAlarmActions(
   }
 
   for (const action of actions) {
-    if (!action.startsWith(snsArnPrefix)) {
+    if (!isSimCloudWatchAlarmActionSimulated(action)) {
       throw new SimCloudWatchInvalidParameterValueException(
         `The action ${action} in ${field} is not simulated: an alarm here ` +
           `notifies an SNS topic, and nothing else. Auto Scaling, EC2, ` +
