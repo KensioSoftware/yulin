@@ -72,19 +72,25 @@ export function readSimCognitoAnswerCorrect(returned: unknown): boolean {
 /**
  * One of the two maps of strings a `CreateAuthChallenge` handler writes.
  *
- * A value of another type is refused, because AWS documents both maps as
- * strings and a number read back here would reach the application as one.
+ * A string, a list or a value of another type is refused, because AWS
+ * documents both maps as strings and a number read back here would reach the
+ * application as one. A handler that writes neither map is taken at its word.
  */
 function parameters(
   field: string,
   value: unknown,
 ): Readonly<Record<string, string>> {
-  const entries = Object.entries({ ...(value as object | null | undefined) });
+  const written = value ?? {};
+  const entries = Object.entries(written);
 
-  if (!entries.every(isTextEntry)) {
+  if (
+    typeof written !== "object" ||
+    Array.isArray(written) ||
+    !entries.every(isTextEntry)
+  ) {
     throw new SimCognitoInvalidLambdaResponseException(
-      `The CreateAuthChallenge trigger returned a ${field} holding a value ` +
-        `that is not a string`,
+      `The CreateAuthChallenge trigger returned a ${field} that is ` +
+        `not a map of strings`,
     );
   }
 

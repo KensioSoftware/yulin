@@ -36,7 +36,8 @@ export class SimCognitoCustomAuthTriggers {
    * Refuse a custom sign-in to a pool that is missing one of the triggers.
    *
    * All three are looked for before any of them runs. AWS documents that a
-   * missing one breaks the flow.
+   * missing one breaks the flow. They are looked for again at every step,
+   * because a pool can be updated while a user is holding a challenge.
    */
   requireConfigured(pool: SimCognitoUserPool): void {
     const missing = customAuthTriggers.filter(
@@ -58,10 +59,7 @@ export class SimCognitoCustomAuthTriggers {
     context: SimCognitoTriggerContext,
   ): Promise<SimCognitoDefinedChallenge> {
     return readSimCognitoDefinedChallenge(
-      await this.invocation.run(
-        SimCognitoTriggerOccasion.defineAuthChallenge,
-        context,
-      ),
+      await this.run(SimCognitoTriggerOccasion.defineAuthChallenge, context),
     );
   }
 
@@ -72,10 +70,7 @@ export class SimCognitoCustomAuthTriggers {
     context: SimCognitoTriggerContext,
   ): Promise<SimCognitoCreatedChallenge> {
     return readSimCognitoCreatedChallenge(
-      await this.invocation.run(
-        SimCognitoTriggerOccasion.createAuthChallenge,
-        context,
-      ),
+      await this.run(SimCognitoTriggerOccasion.createAuthChallenge, context),
     );
   }
 
@@ -84,10 +79,19 @@ export class SimCognitoCustomAuthTriggers {
    */
   async verify(context: SimCognitoTriggerContext): Promise<boolean> {
     return readSimCognitoAnswerCorrect(
-      await this.invocation.run(
+      await this.run(
         SimCognitoTriggerOccasion.verifyAuthChallengeResponse,
         context,
       ),
     );
+  }
+
+  private async run(
+    occasion: SimCognitoTriggerOccasion,
+    context: SimCognitoTriggerContext,
+  ): Promise<unknown> {
+    this.requireConfigured(context.pool);
+
+    return await this.invocation.run(occasion, context);
   }
 }

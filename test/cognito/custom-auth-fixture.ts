@@ -50,6 +50,9 @@ export interface SimCognitoCustomAuthInput {
 
   /** Stands in for the handler making the challenge. */
   readonly create?: CustomAuthAnswer;
+
+  /** Stands in for the handler judging an answer. */
+  readonly verify?: CustomAuthAnswer;
   readonly triggers?: Readonly<Record<string, string>>;
   readonly client?: Partial<CreateUserPoolClientCommandInput>;
 }
@@ -107,7 +110,7 @@ export async function makeCustomAuthPool(
           challengeMetadata: "EMAIL_CODE",
         })),
     ],
-    ["VerifyAuthChallengeResponse_Authentication", verify],
+    ["VerifyAuthChallengeResponse_Authentication", input.verify ?? verify],
   ]);
   const pool = await makeTriggerPool({
     triggers: input.triggers ?? customAuthTriggers,

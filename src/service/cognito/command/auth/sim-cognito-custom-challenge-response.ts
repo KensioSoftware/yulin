@@ -1,5 +1,6 @@
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import { simCognitoCustomChallenge } from "../../user-pool/auth/sim-cognito-custom-auth-progress.js";
+import { spendSimCognitoAuthSession } from "../../user-pool/auth/sim-cognito-spent-session.js";
 import type { SimCognitoCustomAuthTriggers } from "../../user-pool/trigger/sim-cognito-custom-auth-triggers.js";
 import type { SimCognitoAuthenticationOutput } from "./auth.command.js";
 import { requireSimCognitoAnsweringUser } from "./sim-cognito-answering-user.js";
@@ -48,7 +49,7 @@ export class SimCognitoCustomChallengeResponse {
       this.clock.now(),
     );
     const { results, challenge } = session.requireCustomAuth();
-    const correct = await this.triggers.verify({
+    const judged = {
       pool,
       client,
       user,
@@ -58,11 +59,12 @@ export class SimCognitoCustomChallengeResponse {
         privateParameters: challenge.privateParameters,
         answer: parameters.require("ANSWER"),
       },
-    });
-
-    // The answer has been judged, so this session is spent whatever the
-    // verdict was. The next challenge comes with a session of its own.
-    pool.auth.removeSession(session);
+    };
+    const correct = await spendSimCognitoAuthSession(
+      pool.auth,
+      session,
+      async () => await this.triggers.verify(judged),
+    );
 
     return await this.challenge.next({
       pool,

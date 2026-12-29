@@ -37,7 +37,9 @@ export function simCognitoCustomAuthRequest(
     };
   }
 
-  const session = [...(context?.results ?? [])];
+  // A handler gets copies, as it does on real Cognito. Writing to one leaves
+  // the pool's own record alone.
+  const session = (context?.results ?? []).map((result) => ({ ...result }));
 
   return trigger === "CreateAuthChallenge"
     ? { challengeName: simCognitoCustomChallenge, session }
