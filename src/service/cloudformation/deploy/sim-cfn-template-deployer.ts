@@ -31,7 +31,7 @@ import type {
 } from "../../../util/background/background.js";
 import type { SimCreateStackCommandOutput } from "../command/create-stack/create-stack.command.js";
 import { CreateStackCommandHandler } from "../command/create-stack/create-stack.handler.js";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import type { SimCfnExports } from "../export/sim-cfn-exports.js";
 import type { SimCfnResourceOrder } from "../stack/deploy/sim-cfn-resource-order.js";
 

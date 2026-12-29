@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import type { SimCognitoUserPoolId } from "../sim-cognito-user-pool-id.js";
 import type { SimCognitoCustomDomainConfig } from "./sim-cognito-custom-domain-config.js";
 import type { SimCognitoDomainName } from "./sim-cognito-domain-name.js";

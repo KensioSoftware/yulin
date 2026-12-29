@@ -1,12 +1,12 @@
 import type { SimDynamoDbItem } from "../item/sim-dynamodb-item.js";
-import { compareSimDynamoDbBytes } from "../item/sim-dynamodb-value-order.js";
-import { simDynamoDbPartitionKeyHash } from "./sim-dynamodb-partition-key-hash.js";
+import { compareSimDynamoDbTexts } from "../item/sim-dynamodb-value-order.js";
 import type { SimDynamoDbScanSegment } from "./sim-dynamodb-scan-segment.js";
 import type { SimDynamoDbSortKeyOrder } from "./sim-dynamodb-sort-key-order.js";
 
 interface SimDynamoDbScanPositionProperties {
   readonly item: SimDynamoDbItem;
   readonly partitionKey: string;
+  readonly hash: number;
   readonly sortKeyOrder: SimDynamoDbSortKeyOrder;
 }
 
@@ -37,7 +37,7 @@ export class SimDynamoDbScanPosition {
   constructor(properties: SimDynamoDbScanPositionProperties) {
     this.item = properties.item;
     this.partitionKey = properties.partitionKey;
-    this.hash = simDynamoDbPartitionKeyHash(properties.partitionKey);
+    this.hash = properties.hash;
     this.sortKeyOrder = properties.sortKeyOrder;
   }
 
@@ -69,9 +69,6 @@ export class SimDynamoDbScanPosition {
       return this.hash - other.hash;
     }
 
-    return compareSimDynamoDbBytes(
-      Buffer.from(this.partitionKey, "utf8"),
-      Buffer.from(other.partitionKey, "utf8"),
-    );
+    return compareSimDynamoDbTexts(this.partitionKey, other.partitionKey);
   }
 }

@@ -1,5 +1,7 @@
+import { Memo } from "../../../util/memo/memo.js";
 import type { SimDynamoDbItem } from "../item/sim-dynamodb-item.js";
 import type { SimDynamoDbItemKey } from "./sim-dynamodb-item-key.js";
+import { simDynamoDbPartitionKeyHash } from "./sim-dynamodb-partition-key-hash.js";
 import { SimDynamoDbScanPosition } from "./sim-dynamodb-scan-position.js";
 import type { SimDynamoDbScanSegment } from "./sim-dynamodb-scan-segment.js";
 import type { SimDynamoDbSortKeyOrder } from "./sim-dynamodb-sort-key-order.js";
@@ -26,6 +28,7 @@ interface SimDynamoDbTableScanWalk {
 export class SimDynamoDbTableScan {
   private readonly itemKey: SimDynamoDbItemKey;
   private readonly sortKeyOrder: SimDynamoDbSortKeyOrder;
+  private readonly hashes = new Memo<number>();
   private readonly positions: readonly SimDynamoDbScanPosition[];
 
   constructor(properties: SimDynamoDbTableScanProperties) {
@@ -40,9 +43,12 @@ export class SimDynamoDbTableScan {
    * Where an item or a request's Key sits in this table's scan order.
    */
   positionOf(item: SimDynamoDbItem): SimDynamoDbScanPosition {
+    const partitionKey = this.itemKey.partitionOf(item);
+
     return new SimDynamoDbScanPosition({
       item,
-      partitionKey: this.itemKey.partitionOf(item),
+      partitionKey,
+      hash: this.hashOf(partitionKey),
       sortKeyOrder: this.sortKeyOrder,
     });
   }
@@ -76,5 +82,14 @@ export class SimDynamoDbTableScan {
     const from = this.positionOf(after);
 
     return positions.filter((position) => position.compareTo(from) > 0);
+  }
+
+  /**
+   * The hash of a partition key, worked out once for the items sharing it.
+   */
+  private hashOf(partitionKey: string): number {
+    return this.hashes.getOrCreate(partitionKey, () =>
+      simDynamoDbPartitionKeyHash(partitionKey),
+    );
   }
 }

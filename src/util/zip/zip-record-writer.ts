@@ -1,11 +1,10 @@
-import { crc32 } from "./crc32.js";
-
 /**
  * One file entry being written into a zip archive.
  */
 export interface ZipFileEntry {
   readonly filePath: string;
-  readonly content: Buffer;
+  readonly checksum: number;
+  readonly size: number;
   readonly compressed: Buffer;
   readonly compressionMethod: number;
 }
@@ -20,9 +19,9 @@ export function writeLocalFileHeader(entry: ZipFileEntry): Buffer {
   header.writeUInt16LE(20, 4); // Version needed to extract.
   header.writeUInt16LE(0x08_00, 6); // General purpose flag: UTF-8 file name.
   header.writeUInt16LE(entry.compressionMethod, 8);
-  header.writeUInt32LE(crc32(entry.content), 14);
+  header.writeUInt32LE(entry.checksum, 14);
   header.writeUInt32LE(entry.compressed.length, 18);
-  header.writeUInt32LE(entry.content.length, 22);
+  header.writeUInt32LE(entry.size, 22);
   header.writeUInt16LE(namePath.length, 26);
   namePath.copy(header, 30);
   return header;
@@ -42,9 +41,9 @@ export function writeCentralDirectoryEntry(
   record.writeUInt16LE(20, 6); // Version needed to extract.
   record.writeUInt16LE(0x08_00, 8); // General purpose flag: UTF-8 file name.
   record.writeUInt16LE(entry.compressionMethod, 10);
-  record.writeUInt32LE(crc32(entry.content), 16);
+  record.writeUInt32LE(entry.checksum, 16);
   record.writeUInt32LE(entry.compressed.length, 20);
-  record.writeUInt32LE(entry.content.length, 24);
+  record.writeUInt32LE(entry.size, 24);
   record.writeUInt16LE(namePath.length, 28);
   record.writeUInt32LE(localOffset, 42);
   namePath.copy(record, 46);

@@ -12,7 +12,7 @@ import {
   assertThrowsErrorAsync,
   assertTrue,
 } from "@kensio/smartass";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { describe, it } from "vitest";
 
 import { makeSimAwsAccountId } from "../../../aws/sim-aws-account.js";

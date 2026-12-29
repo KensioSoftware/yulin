@@ -9,7 +9,7 @@ import {
   assertStringNotIncludes,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { describe, it } from "vitest";
 
 import { makeFirehoseDelivery } from "../../../../../test/firehose/firehose-delivery-fixture.js";

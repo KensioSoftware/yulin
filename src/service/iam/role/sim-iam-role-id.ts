@@ -1,5 +1,5 @@
 import type { Brand } from "../../../util/brand.type.js";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 
 export type SimIamRoleId = Brand<string, "SimIamRoleId">;
 

@@ -5,6 +5,7 @@ import {
   writeLocalFileHeader,
   type ZipFileEntry,
 } from "./zip-record-writer.js";
+import { crc32 } from "./crc32.js";
 
 export type ZipCompression = "deflate" | "store";
 
@@ -35,12 +36,28 @@ export class SimZipArchiveBuilder {
   ): this {
     const { compression = "deflate" } = options;
     const contentBuffer = this.toBuffer(content);
-    this.entries.push({
+    this.addEntry(
       filePath,
-      content: contentBuffer,
-      compressed: this.compress(contentBuffer, compression),
-      compressionMethod: this.compressionMethod(compression),
-    });
+      contentBuffer,
+      this.compress(contentBuffer, compression),
+      this.compressionMethod(compression),
+    );
+    return this;
+  }
+
+  /**
+   * Add a file whose content the caller has already compressed, as raw deflate
+   * data.
+   *
+   * `addFile` compresses on the main thread. A caller with many megabytes to
+   * archive can compress them on the thread pool and add the results here.
+   */
+  addDeflatedFile(
+    filePath: string,
+    content: Uint8Array,
+    deflated: Buffer,
+  ): this {
+    this.addEntry(filePath, content, deflated, deflateMethod);
     return this;
   }
 
@@ -69,6 +86,21 @@ export class SimZipArchiveBuilder {
       ),
     );
     return Buffer.concat(parts);
+  }
+
+  private addEntry(
+    filePath: string,
+    content: Uint8Array,
+    compressed: Buffer,
+    compressionMethod: number,
+  ): void {
+    this.entries.push({
+      filePath,
+      checksum: crc32(content),
+      size: content.length,
+      compressed,
+      compressionMethod,
+    });
   }
 
   private toBuffer(content: string | Uint8Array): Buffer {

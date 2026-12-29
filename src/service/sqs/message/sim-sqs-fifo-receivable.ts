@@ -32,7 +32,13 @@ export function simSqsFifoReceivable(
     if (!message.isVisibleAt(instant)) {
       blocked.add(group);
     } else if (!blocked.has(group)) {
-      groups.set(group, [...(groups.get(group) ?? []), message]);
+      const held = groups.get(group);
+
+      if (held === undefined) {
+        groups.set(group, [message]);
+      } else {
+        held.push(message);
+      }
     }
   }
 

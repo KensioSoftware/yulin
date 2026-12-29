@@ -12,7 +12,7 @@ import {
   assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { Readable } from "node:stream";
 import { describe, it } from "vitest";
 

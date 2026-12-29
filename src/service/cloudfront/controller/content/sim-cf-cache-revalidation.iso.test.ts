@@ -6,7 +6,7 @@ import {
   describeResponse,
 } from "@kensio/smartass";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { describe, it } from "vitest";
 
 import { SimAws } from "../../../aws/sim-aws.js";

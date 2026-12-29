@@ -5,7 +5,7 @@ import {
   assertStringNotIncludes,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { describe, it } from "vitest";
 
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";

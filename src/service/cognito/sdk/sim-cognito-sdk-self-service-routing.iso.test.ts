@@ -8,7 +8,7 @@ import {
   UpdateUserAttributesCommand,
   VerifyUserAttributeCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { assertArrayEmpty, assertIdentical } from "@kensio/smartass";
 import { describe, it } from "vitest";
 

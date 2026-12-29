@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { DynamicFactory, type ItemFactory } from "@kensio/part-factory";
 
 import { makeSimSqsReceiptHandle } from "../../sqs/message/sim-sqs-receipt-handle.js";

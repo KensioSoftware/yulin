@@ -1,4 +1,5 @@
 import { readCentralDirectoryEntry } from "./zip-entry-reader.js";
+import type { ZipEntryContent } from "./zip-entry-content.js";
 import { ZipFormatError } from "./zip-format-error.js";
 
 export { ZipFormatError } from "./zip-format-error.js";
@@ -15,7 +16,7 @@ const maxCommentSize = 0xff_ff;
  * supported.
  */
 export class SimZipArchive {
-  private constructor(private readonly files: Map<string, Buffer>) {}
+  private constructor(private readonly files: Map<string, ZipEntryContent>) {}
 
   /**
    * Parse a zip archive from bytes.
@@ -58,11 +59,11 @@ export class SimZipArchive {
           `archive contains: ${this.filePaths().join(", ")}`,
       );
     }
-    return content;
+    return content.bytes();
   }
 }
 
-function readZipFiles(buffer: Buffer): Map<string, Buffer> {
+function readZipFiles(buffer: Buffer): Map<string, ZipEntryContent> {
   const endRecordOffset = findEndOfCentralDirectory(buffer);
   const entryCount = buffer.readUInt16LE(endRecordOffset + 10);
   const centralDirectoryOffset = buffer.readUInt32LE(endRecordOffset + 16);
@@ -71,7 +72,7 @@ function readZipFiles(buffer: Buffer): Map<string, Buffer> {
     throw new ZipFormatError("Zip64 archives are not supported");
   }
 
-  const files = new Map<string, Buffer>();
+  const files = new Map<string, ZipEntryContent>();
   let offset = centralDirectoryOffset;
   for (let entry = 0; entry < entryCount; entry += 1) {
     offset = readCentralDirectoryEntry(buffer, offset, files);

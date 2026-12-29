@@ -54,8 +54,9 @@ export class SimDynamoDbScanSegment {
    */
   holds(partitionKey: string): boolean {
     return (
+      this.totalSegments === 1 ||
       simDynamoDbPartitionKeyHash(partitionKey) % this.totalSegments ===
-      this.index
+        this.index
     );
   }
 }

@@ -1,6 +1,6 @@
 import type { SimAwsAccountId } from "./sim-aws-account.js";
 import type { SimAwsAccountRegionContainer } from "./sim-aws-account-region-scope.js";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import type { SimS3 } from "../s3/sim-s3.js";
 import type { SimCloudFront } from "../cloudfront/sim-cloudfront.js";
 import type { SimCloudFrontKeyValueStoreApi } from "../cloudfront/sim-cloudfront-key-value-store.js";

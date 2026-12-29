@@ -19,7 +19,7 @@ export interface SimSqsMessageCounts {
  * of what has been issued can tell those two apart.
  */
 export class SimSqsMessageStore {
-  private messages: readonly SimSqsMessage[] = [];
+  private readonly messages = new Set<SimSqsMessage>();
   private readonly handles = new Map<string, SimSqsMessage>();
   private readonly fifo: boolean;
 
@@ -35,7 +35,7 @@ export class SimSqsMessageStore {
    * Take a newly sent message.
    */
   add(message: SimSqsMessage): void {
-    this.messages = [...this.messages, message];
+    this.messages.add(message);
   }
 
   /**
@@ -46,9 +46,11 @@ export class SimSqsMessageStore {
    * too rather than keeping it forever.
    */
   dropExpired(instant: Date, retentionSeconds: number): void {
-    this.messages = this.messages.filter(
-      (message) => !message.hasExpiredBy(instant, retentionSeconds),
-    );
+    for (const message of this.messages) {
+      if (message.hasExpiredBy(instant, retentionSeconds)) {
+        this.messages.delete(message);
+      }
+    }
   }
 
   /**
@@ -57,12 +59,14 @@ export class SimSqsMessageStore {
    */
   receivable(instant: Date, limit: number): readonly SimSqsMessage[] {
     if (this.fifo) {
-      return simSqsFifoReceivable(this.messages, instant).slice(0, limit);
+      return simSqsFifoReceivable([...this.messages], instant).slice(0, limit);
     }
 
     return this.messages
+      .values()
       .filter((message) => message.isVisibleAt(instant))
-      .slice(0, limit);
+      .take(limit)
+      .toArray();
   }
 
   /**
@@ -70,7 +74,7 @@ export class SimSqsMessageStore {
    * expired or moved.
    */
   holds(message: SimSqsMessage): boolean {
-    return this.messages.includes(message);
+    return this.messages.has(message);
   }
 
   /**
@@ -78,7 +82,7 @@ export class SimSqsMessageStore {
    * or nothing when every message here is receivable already.
    */
   nextAvailability(instant: Date): Date | undefined {
-    const pending = this.messages
+    const pending = [...this.messages]
       .filter((message) => !message.isVisibleAt(instant))
       .map((message) => message.availableFrom.getTime());
 
@@ -98,7 +102,7 @@ export class SimSqsMessageStore {
    * consumer holding it may still delete it.
    */
   exhausted(instant: Date, maxReceiveCount: number): readonly SimSqsMessage[] {
-    return this.messages.filter(
+    return [...this.messages].filter(
       (message) =>
         message.isVisibleAt(instant) && message.receiveCount >= maxReceiveCount,
     );
@@ -123,14 +127,14 @@ export class SimSqsMessageStore {
    * Forget a deleted message.
    */
   remove(message: SimSqsMessage): void {
-    this.messages = this.messages.filter((held) => held !== message);
+    this.messages.delete(message);
   }
 
   /**
    * Forget every message, as PurgeQueue does.
    */
   purge(): void {
-    this.messages = [];
+    this.messages.clear();
   }
 
   /**
@@ -145,6 +149,6 @@ export class SimSqsMessageStore {
   }
 
   private countWhere(matches: (message: SimSqsMessage) => boolean): number {
-    return this.messages.filter((message) => matches(message)).length;
+    return [...this.messages].filter((message) => matches(message)).length;
   }
 }

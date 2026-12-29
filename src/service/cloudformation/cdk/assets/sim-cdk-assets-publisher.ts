@@ -74,20 +74,25 @@ export class SimCdkAssetsPublisher {
       }),
     }).resolve(cdkOutContext.assetsManifest);
 
-    for (const publication of publications) {
-      // oxlint-disable-next-line no-await-in-loop -- published in manifest order, as cdk-assets publishes them
-      await this.publishAsset(publication);
+    const assets = await Promise.all(
+      publications.map(async (publication) => ({
+        publication,
+        assetBytes: await this.readAssetBytes(publication),
+      })),
+    );
+
+    for (const { publication, assetBytes } of assets) {
+      if (assetBytes !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- published in manifest order, as cdk-assets publishes them
+        await this.publishAsset(publication, assetBytes);
+      }
     }
   }
 
   private async publishAsset(
     publication: SimCdkAssetPublication,
+    assetBytes: Uint8Array,
   ): Promise<void> {
-    const assetBytes = await this.readAssetBytes(publication);
-    if (assetBytes === undefined) {
-      return;
-    }
-
     const s3 = this.stagingS3();
 
     this.ensureBucket(s3, publication.bucketName);

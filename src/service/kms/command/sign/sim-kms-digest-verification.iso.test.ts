@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { SignCommand, VerifyCommand } from "@aws-sdk/client-kms";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertInstanceOf,
   assertThrowsErrorAsync,

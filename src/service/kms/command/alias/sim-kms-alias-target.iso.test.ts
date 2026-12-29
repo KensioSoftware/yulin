@@ -3,7 +3,7 @@ import {
   CreateKeyCommand,
   UpdateAliasCommand,
 } from "@aws-sdk/client-kms";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertIdentical,
   assertInstanceOf,

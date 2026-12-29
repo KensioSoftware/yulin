@@ -1,6 +1,6 @@
 import { constants, createHash, verify } from "node:crypto";
 import { SignCommand } from "@aws-sdk/client-kms";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { assertNonNullable, assertTrue } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";

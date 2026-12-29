@@ -109,6 +109,65 @@ describe("SimCdkAssetsPublisher", () => {
     );
   });
 
+  it("publishes an asset directory rebuilt in place as it now stands", async () => {
+    // Given an asset directory that has already been published once.
+    const cdkOutDirectory = new TemporaryDirectory();
+    const manifest: SimCdkAssetsManifest = {
+      files: {
+        abc: {
+          source: { path: "asset.abc", packaging: "zip" },
+          destinations: {
+            one: { bucketName: "staging-bucket", objectKey: "abc.zip" },
+          },
+        },
+      },
+    };
+    await cdkOutDirectory.writeFile(["asset.abc", "index.js"], "// first");
+    await publish(new SimAws(), cdkOutDirectory.path(), manifest);
+
+    // When it is rebuilt at the same path and published again.
+    await cdkOutDirectory.writeFile(["asset.abc", "index.js"], "// other");
+    const simAws = new SimAws();
+    await publish(simAws, cdkOutDirectory.path(), manifest);
+
+    // Then the rebuilt code is what the staging Bucket holds.
+    const archive = SimZipArchive.fromBytes(
+      await publishedObjectBytes(simAws, "staging-bucket", "abc.zip"),
+    );
+    assertIdentical(archive.file("index.js").toString(), "// other");
+  });
+
+  it("publishes an unchanged asset directory into each simulation", async () => {
+    // Given one cloud assembly and two simulations.
+    const cdkOutDirectory = new TemporaryDirectory();
+    await cdkOutDirectory.writeFile(["asset.abc", "index.js"], "// code");
+    const manifest: SimCdkAssetsManifest = {
+      files: {
+        abc: {
+          source: { path: "asset.abc", packaging: "zip" },
+          destinations: {
+            one: { bucketName: "staging-bucket", objectKey: "abc.zip" },
+          },
+        },
+      },
+    };
+    const first = new SimAws();
+    const second = new SimAws();
+
+    // When it is published into both, and the first object is overwritten.
+    await publish(first, cdkOutDirectory.path(), manifest);
+    await publish(second, cdkOutDirectory.path(), manifest);
+    await first.s3().putObject({
+      input: { Bucket: "staging-bucket", Key: "abc.zip", Body: "gone" },
+    });
+
+    // Then the second simulation still holds its own copy of the archive.
+    const archive = SimZipArchive.fromBytes(
+      await publishedObjectBytes(second, "staging-bucket", "abc.zip"),
+    );
+    assertIdentical(archive.file("index.js").toString(), "// code");
+  });
+
   it("publishes a file-packaged asset byte for byte", async () => {
     // Given a cloud assembly with an already-zipped file asset.
     const simAws = new SimAws();

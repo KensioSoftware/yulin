@@ -19,10 +19,11 @@ const prime = 16_777_619;
  * collections move together, and segments come out uneven.
  */
 export function simDynamoDbPartitionKeyHash(partitionKey: string): number {
-  return (
-    Buffer.from(partitionKey, "utf8").reduce(
-      (hash, byte) => Math.imul(hash ^ byte, prime),
-      offsetBasis,
-    ) >>> 0
-  );
+  let hash = offsetBasis;
+
+  for (const byte of Buffer.from(partitionKey, "utf8")) {
+    hash = Math.imul(hash ^ byte, prime);
+  }
+
+  return hash >>> 0;
 }

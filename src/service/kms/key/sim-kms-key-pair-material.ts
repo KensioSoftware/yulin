@@ -14,12 +14,25 @@ interface SimKmsKeyPairMaterialProperties {
  * The private key never leaves, the same as the AES bytes of a symmetric key.
  */
 export abstract class SimKmsKeyPairMaterial extends SimKmsKeyMaterial {
-  protected readonly keyPair: SimKmsKeyPair;
+  private readonly spec: SimKmsKeySpec;
+  private heldKeyPair: SimKmsKeyPair | undefined;
 
   constructor(properties: SimKmsKeyPairMaterialProperties) {
     super(properties);
 
-    this.keyPair = generateSimKmsKeyPair(properties.keySpec);
+    this.spec = properties.keySpec;
+  }
+
+  /**
+   * The key pair, generated when something first needs it.
+   *
+   * A 4096-bit RSA pair takes hundreds of milliseconds, and a deployed stack
+   * can declare keys that a test never signs or encrypts with.
+   */
+  protected get keyPair(): SimKmsKeyPair {
+    this.heldKeyPair ??= generateSimKmsKeyPair(this.spec);
+
+    return this.heldKeyPair;
   }
 
   /**

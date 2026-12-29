@@ -5,7 +5,7 @@ import {
   ImportApiCommand,
   UpdateApiCommand,
 } from "@aws-sdk/client-apigatewayv2";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { assertIdentical, assertTrue, assertUndefined } from "@kensio/smartass";
 import { describe, expect, it } from "vitest";
 

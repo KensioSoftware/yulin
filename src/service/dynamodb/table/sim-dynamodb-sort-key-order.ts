@@ -1,9 +1,7 @@
 import type { SimDynamoDbItem } from "../item/sim-dynamodb-item.js";
 import type { SimDynamoDbItemKey } from "./sim-dynamodb-item-key.js";
-import {
-  compareSimDynamoDbItemIdentities,
-  compareSimDynamoDbSortKeys,
-} from "./sim-dynamodb-sort-key-compare.js";
+import { compareSimDynamoDbTexts } from "../item/sim-dynamodb-value-order.js";
+import { compareSimDynamoDbSortKeys } from "./sim-dynamodb-sort-key-compare.js";
 
 interface SimDynamoDbSortKeyOrderProperties {
   readonly attributeNames: readonly string[];
@@ -33,6 +31,8 @@ interface SimDynamoDbSortKeyOrderProperties {
 export class SimDynamoDbSortKeyOrder {
   private readonly attributeNames: readonly string[];
   private readonly identity: SimDynamoDbItemKey | undefined;
+
+  private readonly identities = new Map<SimDynamoDbItem, string>();
 
   constructor(properties: SimDynamoDbSortKeyOrderProperties) {
     this.attributeNames = properties.attributeNames;
@@ -113,7 +113,28 @@ export class SimDynamoDbSortKeyOrder {
       return 0;
     }
 
-    return compareSimDynamoDbItemIdentities(first, second, identity);
+    return compareSimDynamoDbTexts(
+      this.identityOf(first, identity),
+      this.identityOf(second, identity),
+    );
+  }
+
+  /**
+   * The marshalled key that identifies an item, worked out once per item since
+   * a sort asks for it on every tie.
+   */
+  private identityOf(
+    item: SimDynamoDbItem,
+    identity: SimDynamoDbItemKey,
+  ): string {
+    let text = this.identities.get(item);
+
+    if (text === undefined) {
+      text = identity.of(item);
+      this.identities.set(item, text);
+    }
+
+    return text;
   }
 
   /**
