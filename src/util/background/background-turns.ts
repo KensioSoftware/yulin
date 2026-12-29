@@ -17,12 +17,11 @@ import {
  *
  * Settling only asks for the work to be over. While anything is settling,
  * turns come from `setImmediate`, and a chain of tasks takes no timer for each
- * step. Settling then waits on the timer once, at the end.
+ * step.
  */
 export class BackgroundTurns {
   readonly #waiting = new Map<() => void, NodeJS.Timeout>();
   #settling = 0;
-  #untimedTurns = 0;
 
   /**
    * Wait for the next turn.
@@ -30,7 +29,7 @@ export class BackgroundTurns {
   async next(): Promise<void> {
     await new Promise<void>((resolve) => {
       if (this.#settling > 0) {
-        this.#takeUntimed(resolve);
+        setImmediate(resolve);
         return;
       }
 
@@ -47,65 +46,25 @@ export class BackgroundTurns {
    * Give out turns without the timer until a wait for the simulation is over.
    *
    * Tasks already waiting on the timer are moved across first, ahead of
-   * anything scheduled from here on. Settling repeats until it brings no more
-   * tasks.
+   * anything scheduled from here on.
    */
   async whileSettling(settle: () => Promise<void>): Promise<void> {
     this.#settling += 1;
+    this.#releaseWaiting();
 
-    try {
-      let turnsBefore: number;
-
-      do {
-        turnsBefore = this.#untimedTurns;
-        this.#releaseWaiting();
-
-        // oxlint-disable-next-line no-await-in-loop
-        await this.#settleAndCatchUp(settle, turnsBefore);
-      } while (this.#untimedTurns !== turnsBefore);
-    } finally {
-      this.#settling -= 1;
-    }
-  }
-
-  /**
-   * Settle, then let the host's timers catch up.
-   *
-   * A handler or a test can start something on a zero millisecond timer and
-   * hold no promise for it. Those timers fire in the order they were set, and
-   * one more set here fires after them. Settling that gave out no turns
-   * without the timer has nothing to catch up on.
-   */
-  async #settleAndCatchUp(
-    settle: () => Promise<void>,
-    turnsBefore: number,
-  ): Promise<void> {
     try {
       await settle();
     } finally {
-      if (this.#untimedTurns !== turnsBefore) {
-        await zeroMillisecondTimer();
-      }
+      this.#settling -= 1;
     }
   }
 
   #releaseWaiting(): void {
     for (const [resolve, timer] of this.#waiting) {
       clearTimeout(timer);
-      this.#takeUntimed(resolve);
+      setImmediate(resolve);
     }
 
     this.#waiting.clear();
   }
-
-  #takeUntimed(resolve: () => void): void {
-    this.#untimedTurns += 1;
-    setImmediate(resolve);
-  }
-}
-
-async function zeroMillisecondTimer(): Promise<void> {
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
 }

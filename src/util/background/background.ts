@@ -203,8 +203,7 @@ export class BackgroundTasks
    * simulated time runs, the instant arrives by itself and this waits for the
    * work to get through it.
    *
-   * Tasks take their turns without a host timer between them while this waits,
-   * and one host timer runs before it returns.
+   * Tasks take their turns without a host timer between them while this waits.
    */
   public async complete(): Promise<void> {
     await this.turns.whileSettling(async () => {

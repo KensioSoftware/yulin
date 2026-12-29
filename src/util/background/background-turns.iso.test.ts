@@ -92,27 +92,6 @@ describe("Turns taken by background tasks", () => {
     ]);
   });
 
-  it("waits for a zero millisecond timer nothing holds", async () => {
-    // Given a timer set by a test, which schedules a task when it fires.
-    const background = new BackgroundTasks();
-    const ran: string[] = [];
-
-    setTimeout(() => {
-      ran.push("timer");
-      scheduleChain(background, ["task from timer"], ran);
-    }, 0);
-    scheduleChain(background, ["first", "second"], ran);
-
-    // When the simulation settles.
-    await background.complete();
-
-    // Then the timer has fired, and so has what it scheduled.
-    assertArrayEquals(
-      ran.toSorted((a, b) => a.localeCompare(b)),
-      ["first", "second", "task from timer", "timer"],
-    );
-  });
-
   it("takes no timer for each step while settling", async () => {
     // Given a chain that would take a millisecond a step on a timer.
     const background = new BackgroundTasks();
