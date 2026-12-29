@@ -73,6 +73,13 @@ export class SimEventPatternCombination {
   }
 
   /**
+   * The paths of the fields this puts conditions on.
+   */
+  get fieldPaths(): readonly string[] {
+    return this.paths.map(({ path }) => path);
+  }
+
+  /**
    * Whether an event's fields satisfy every path.
    *
    * The walk keeps every choice of list members that satisfies the paths so

@@ -13,6 +13,24 @@ export function eventFieldPath(parent: string, key: string): string {
 }
 
 /**
+ * Some field paths, and the path of every object on the way to them.
+ *
+ * The root is always one of them, since an empty key directly inside it has
+ * the same path.
+ */
+export function eventPathsLeadingTo(
+  paths: readonly string[],
+): ReadonlySet<string> {
+  const leading = paths.flatMap((path) => {
+    const keys = path.split(".");
+
+    return keys.map((_key, index) => keys.slice(0, index + 1).join("."));
+  });
+
+  return new Set(["", ...leading]);
+}
+
+/**
  * One value an event carries, and the list members it was read from.
  */
 interface SimEventFieldValue {
@@ -26,12 +44,17 @@ interface SimEventFieldValue {
  * Objects are the way to a value and are not values themselves. A list gives
  * its field one value for each member. An empty list is kept as the value, so
  * that the field still exists.
+ *
+ * Only the paths a pattern leads to are read. An event can nest a field the
+ * pattern never mentions more deeply than the call stack goes.
  */
 export class SimEventFields {
   private readonly values = new Map<string, SimEventFieldValue[]>();
+  private readonly wantedPaths: ReadonlySet<string>;
   private listCount = 0;
 
-  constructor(event: object) {
+  constructor(event: object, wantedPaths: ReadonlySet<string>) {
+    this.wantedPaths = wantedPaths;
     this.readObject(event, "", SimEventListMembership.none);
   }
 
@@ -57,7 +80,7 @@ export class SimEventFields {
   }
 
   /**
-   * Read every field of an object.
+   * Read the wanted fields of an object.
    */
   private readObject(
     object: object,
@@ -65,7 +88,11 @@ export class SimEventFields {
     membership: SimEventListMembership,
   ): void {
     for (const [key, value] of Object.entries(object)) {
-      this.readValue(value, eventFieldPath(parent, key), membership);
+      const path = eventFieldPath(parent, key);
+
+      if (this.wantedPaths.has(path)) {
+        this.readValue(value, path, membership);
+      }
     }
   }
 

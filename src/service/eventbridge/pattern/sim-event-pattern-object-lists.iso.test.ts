@@ -186,6 +186,23 @@ describe("EventBridge event patterns over lists of objects", () => {
     assertTrue(await matches(detail, { ...lists, z: [0] }));
   });
 
+  it("passes over a field the pattern does not mention, however deep", async () => {
+    // Given an event with an unrelated field nested deeper than the call stack.
+    const depth = 20_000;
+    const deep = `${'{"a":'.repeat(depth)}1${"}".repeat(depth)}`;
+
+    // When a pattern asks about the field beside it.
+    const output = await new SimAws().eventBridge().testEventPattern(
+      new TestEventPatternCommand({
+        EventPattern: JSON.stringify({ detail: { id: [1] } }),
+        Event: `{"source":"orders.service","detail":{"id":1,"deep":${deep}}}`,
+      }),
+    );
+
+    // Then the event matches on that field.
+    assertTrue(output.Result === true);
+  });
+
   it("reads lists nested directly inside lists", async () => {
     const detail = { rows: [[{ sku: "a" }], [{ sku: "b" }]], grid: [[1], [2]] };
 

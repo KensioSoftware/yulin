@@ -95,7 +95,8 @@ threaded through every matcher to save a handful of comparisons.
 - `SimEventPatternCombination` is one way to satisfy the pattern, with an alternative picked from
   every `$or`. It holds the "every key matches" rule. `SimEventPatternExpansion`
   counts the combinations and builds them when the pattern is parsed.
-- `SimEventFields` holds the leaf values of an event by dotted path. Each value carries a
+- `SimEventFields` holds the leaf values of an event by dotted path, reading only the paths the
+  pattern leads to. Each value carries a
   `SimEventListMembership` naming the list members it was read from. A combination only puts values
   together when their memberships agree. One object of a list then has to satisfy a whole nested
   pattern.
