@@ -71,7 +71,8 @@ export class SimWebSocketAuthorizerResponse {
       return simWebSocketAuthorizerFailure;
     }
 
-    // Evaluation takes any Effect other than Deny for an Allow.
+    // Evaluation passes over a statement with no Resource, which would drop
+    // a Deny. Validating first refuses the whole document.
     policyValidator.validateRequired(jsonStringify(policyDocument));
 
     const decision = new SimHttpApiAuthorizerPolicy(policyDocument).decide(

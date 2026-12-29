@@ -1,6 +1,8 @@
 import type { SimPayload2LambdaAuthorizer } from "../../../../serve/payload-2/sim-payload-2-event.type.js";
+import { jsonStringify } from "../../../../util/type-guard/json.js";
 import { isRecord } from "../../../../util/type-guard/record.js";
 import type { SimIamPolicyDocument } from "../../../iam/policy/sim-iam-policy.js";
+import { SimIamPolicyDocumentValidator } from "../../../iam/validate/sim-iam-policy-document-validator.js";
 import {
   SimHttpApiAdmitted,
   type SimHttpApiAuthorization,
@@ -8,6 +10,9 @@ import {
 } from "../../api/authorizer/sim-http-api-authorization.js";
 import type { SimHttpApiRequestAuthorizer } from "../../api/authorizer/sim-http-api-request-authorizer.js";
 import { SimHttpApiAuthorizerPolicy } from "./sim-http-api-authorizer-policy.js";
+
+const policyValidator: SimIamPolicyDocumentValidator =
+  new SimIamPolicyDocumentValidator();
 
 /**
  * The one message a Lambda authorizer answers a 401 with.
@@ -111,6 +116,10 @@ export class SimHttpApiAuthorizerResponse {
     }
 
     try {
+      // Evaluation passes over a statement with no Resource, which would drop
+      // a Deny. Validating first refuses the whole document.
+      policyValidator.validateRequired(jsonStringify(policyDocument));
+
       return this.evaluated(policyDocument, result);
     } catch {
       // IAM refused to read the document, which is a malformed policy rather

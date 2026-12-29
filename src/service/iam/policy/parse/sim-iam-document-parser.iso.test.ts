@@ -87,4 +87,39 @@ describe("SimIamPolicyDocumentParser", () => {
         'strings, but holds {"Fn::GetAtt":["DoesNotExist","Arn"]}',
     );
   });
+
+  it.each([
+    ["is wrongly cased", { Effect: "deny" }, '"deny"'],
+    ["is unknown", { Effect: "Refuse" }, '"Refuse"'],
+    ["is missing", {}, "undefined"],
+  ])(
+    "reports a malformed policy when Effect %s",
+    (_case, effect, described) => {
+      // Given a policy document stored without validation, whose second
+      // statement has no usable Effect.
+      const parser = new SimIamPolicyDocumentParser();
+      const statement = { Action: "s3:GetObject", Resource: "*" };
+      const policy = {
+        Version: "2012-10-17",
+        Statement: [
+          { ...statement, Effect: "Allow" },
+          { ...statement, ...effect },
+        ],
+      } as unknown as SimIamPolicyDocument;
+
+      // When the policy document is parsed.
+      const error = assertThrowsError(() => {
+        parser.parse(policy);
+      });
+
+      // Then the malformed document is reported, naming the statement and the
+      // value it holds.
+      assertInstanceOf(error, SimIamMalformedPolicyDocument);
+      assertIdentical(
+        error.message,
+        'IAM policy statement 2: Effect must be either "Allow" or "Deny", ' +
+          `but holds ${described}`,
+      );
+    },
+  );
 });
