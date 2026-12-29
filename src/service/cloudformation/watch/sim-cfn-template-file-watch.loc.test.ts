@@ -1,5 +1,5 @@
+import { readFile } from "node:fs/promises";
 import {
-  assertArrayEquals,
   assertIdentical,
   assertNonNullable,
   assertStringIncludes,
@@ -14,6 +14,7 @@ import {
   sitePage,
   siteTemplate,
   templatePause,
+  untilAppliedContent,
   WatchedTemplate,
 } from "../../../../test/cloudformation/watched-template.js";
 
@@ -26,13 +27,13 @@ describe("a deployed template file that changes", () => {
     await templatePause(250);
 
     const applied: string[] = [];
+    const templatePath = directory.join("Site.template.json");
     const watch = new SimCfnTemplateFileWatch({
-      templatePath: directory.join("Site.template.json"),
+      templatePath,
       settleMs: 100,
       onChanged: async (): Promise<void> => {
-        applied.push("applied");
-
-        await Promise.resolve();
+        // oxlint-disable-next-line security/detect-non-literal-fs-filename
+        applied.push(await readFile(templatePath, "utf8"));
 
         throw new Error("the watch itself is broken");
       },
@@ -40,15 +41,14 @@ describe("a deployed template file that changes", () => {
     watch.start();
 
     try {
-      // When the file is written twice, the second time after the first throw
+      // When the file is written, applying it throws, and it is written again
       await directory.writeFile("Site.template.json", '{"Resources":{}}');
-      await templatePause(500);
+      await untilAppliedContent(applied, '{"Resources":{}}');
       await directory.writeFile("Site.template.json", '{"Description":"a"}');
-      await templatePause(500);
 
       // Then the second save is applied too, rather than being refused by a
       // queue the first one left rejected
-      assertArrayEquals(applied, ["applied", "applied"]);
+      await untilAppliedContent(applied, '{"Description":"a"}');
     } finally {
       watch.close();
     }

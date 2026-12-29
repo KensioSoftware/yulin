@@ -1,3 +1,4 @@
+import { rename } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { assertNonNullable } from "@kensio/smartass";
 import { SimAws } from "../../src/index.js";
@@ -64,7 +65,7 @@ export class WatchedTemplate {
    * Synthesize the template file again.
    */
   async write(template: object): Promise<void> {
-    await this.directory.writeFile(this.fileName, jsonStringify(template));
+    await saveTemplate(this.directory, this.fileName, jsonStringify(template));
   }
 
   /**
@@ -146,6 +147,46 @@ export class WatchedTemplate {
       ...watching,
     };
   }
+}
+
+/**
+ * Save a template file in one move, the way a synthesis does.
+ *
+ * The bytes go to a file beside it and are renamed over it. Writing in place
+ * empties the file and fills it a moment later. A loaded machine can leave
+ * those further apart than the settle window, and the watch then applies the
+ * empty file and the full one as two changes.
+ */
+export async function saveTemplate(
+  directory: TemporaryDirectory,
+  fileName: string,
+  content: string,
+): Promise<void> {
+  const pendingName = `${fileName}.pending`;
+
+  await directory.writeFile(pendingName, content);
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename
+  await rename(directory.join(pendingName), directory.join(fileName));
+}
+
+/**
+ * Wait for a watch to have applied a template file holding this content.
+ *
+ * For a test that asks whether a save was applied. One save written in place
+ * can be applied more than once, so counting would be asking the machine how
+ * fast it writes.
+ */
+export async function untilAppliedContent(
+  applied: readonly string[],
+  content: string,
+  withinMs = 5000,
+): Promise<void> {
+  await until(
+    () => applied.includes(content),
+    withinMs,
+    () =>
+      `Watched template never applied ${content}, only ${jsonStringify(applied)}`,
+  );
 }
 
 /**
