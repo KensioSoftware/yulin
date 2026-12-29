@@ -1,5 +1,7 @@
 import fs, { type FSWatcher } from "node:fs";
 import path from "node:path";
+import { SimWatchDirectoryPoll } from "../../../watch/sim-watch-directory-poll.js";
+import { simWatchConfig } from "../../../watch/sim-watch.config.js";
 
 interface SimS3MountDirectoryEventsProperties {
   readonly directoryPath: string;
@@ -12,17 +14,28 @@ interface SimS3MountDirectoryEventsProperties {
  * The watch is recursive, because a site generator writes into whatever nested
  * directories its output has and the Bucket serves all of them. Which file
  * changed does not matter here: any of them is the mounted content changing.
+ *
+ * Behind the events the directory is read on a timer. macOS can drop a write
+ * that lands just after a watch starts, or while another watch in the process
+ * starts or closes. Reading the directory finds that write. An event brings the
+ * next read forward, and both land in the same settle window.
  */
 export class SimS3MountDirectoryEvents {
   private readonly directoryPath: string;
   private readonly directoryName: string;
   private readonly onEvent: () => void;
+  private readonly poll: SimWatchDirectoryPoll;
   private watcher: FSWatcher | undefined;
 
   constructor(properties: SimS3MountDirectoryEventsProperties) {
     this.directoryPath = path.resolve(properties.directoryPath);
     this.directoryName = path.basename(this.directoryPath);
     this.onEvent = properties.onEvent;
+    this.poll = new SimWatchDirectoryPoll({
+      directoryPath: this.directoryPath,
+      intervalMs: simWatchConfig.directoryPollMs,
+      onChanged: this.onEvent,
+    });
   }
 
   /**
@@ -38,6 +51,7 @@ export class SimS3MountDirectoryEvents {
           return;
         }
 
+        this.poll.readSoon();
         this.onEvent();
       },
     );
@@ -53,12 +67,14 @@ export class SimS3MountDirectoryEvents {
     });
 
     this.watcher = watcher;
+    this.poll.start();
   }
 
   /**
    * Stop listening.
    */
   close(): void {
+    this.poll.close();
     this.watcher?.close();
     this.watcher = undefined;
   }

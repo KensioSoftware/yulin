@@ -4054,6 +4054,10 @@ simAws.s3().mountBucketFilesystem("site", path.join(process.cwd(), "dist"), {
 
 Anything with a `reload()` method will do, and a test can watch a mount without serving anything.
 
+The directory is also read every 100ms (less often for a very large one), comparing file sizes and
+modification times. macOS can drop a filesystem event while a watch is starting, and the read finds
+the write that event was for.
+
 The watch is recursive, and holds an open filesystem handle that keeps the process alive. A dev
 process wants exactly that. Anything with an end, such as a test, calls
 `simAws.s3().stopWatchingMountedDirectories()` when it is done.
