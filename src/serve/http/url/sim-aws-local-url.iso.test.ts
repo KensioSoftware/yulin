@@ -67,6 +67,22 @@ describe("Simulated AWS local URL", () => {
     );
   });
 
+  it.each([
+    "wss://a1b2c3d4e5.execute-api.eu-west-2.amazonaws.com/dev",
+    "wss://a1b2c3d4e5.execute-api.eu-west-2.sim-aws.localhost/dev",
+    "ws://a1b2c3d4e5.execute-api.eu-west-2.sim-aws.localhost:8787/dev",
+  ])("keeps a WebSocket URL one for a WebSocket client, from %s", (input) => {
+    // Given a stage URL of a WebSocket API
+    // When it is made local
+    const url = new SimAwsLocalUrl({ input, port: "12345" });
+
+    // Then it is a ws URL at the port of the local server
+    assertIdentical(
+      url.toString(),
+      "ws://a1b2c3d4e5.execute-api.eu-west-2.sim-aws.localhost:12345/dev",
+    );
+  });
+
   it("converts to a URL instance", () => {
     const simAwsLocalUrl = new SimAwsLocalUrl({
       input: new URL(

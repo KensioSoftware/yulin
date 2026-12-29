@@ -2641,6 +2641,72 @@ rejects with a `SimAwsWebSocketRefused` carrying the `statusCode` and `body` of 
 A client offering subprotocols expects one back. The `$connect` function accepts one by returning it
 in a `Sec-WebSocket-Protocol` header, and `socket.protocol` then has it.
 
+### Connecting from a browser or another process
+
+`serveSimAws` accepts WebSocket connections for the APIs in the simulation. A browser, the `WebSocket`
+in Node.js and `wscat` can all connect. The server needs the [`ws`](https://github.com/websockets/ws)
+package in your project (an optional peer dependency, loaded for the first client that connects).
+
+```bash
+npm install --save-dev ws
+```
+
+`srv.localUrl` turns the URL of a stage into the `ws://` URL to connect to.
+
+```typescript sim-apigatewayv2-web-socket-localhost
+/**
+ * Connecting to a simulated WebSocket API served on localhost.
+ */
+
+import {
+  CreateApiCommand,
+  CreateStageCommand,
+} from "@aws-sdk/client-apigatewayv2";
+
+import { SimAws } from "@kensio/yulin";
+import { serveSimAws } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+const apiGateway = simAws.apiGatewayV2();
+
+const { ApiId, ApiEndpoint } = await apiGateway.createApi(
+  new CreateApiCommand({
+    Name: "chat",
+    ProtocolType: "WEBSOCKET",
+    RouteSelectionExpression: "$request.body.action",
+  }),
+);
+await apiGateway.createStage(
+  new CreateStageCommand({ ApiId, StageName: "dev", AutoDeploy: true }),
+);
+
+const srv = await serveSimAws({ simAws, port: 8787 });
+const url = srv.localUrl(`${ApiEndpoint}/dev`);
+
+console.log(url.href);
+// ws://<api-id>.execute-api.us-east-1.sim-aws.localhost:8787/dev
+
+const socket = new WebSocket(url);
+socket.addEventListener("open", () => {
+  socket.send(JSON.stringify({ action: "sendMessage", text: "hello" }));
+});
+socket.addEventListener("message", ({ data }) => {
+  // This API has no route for the message, and the client is told so.
+  console.log(data); // {"message":"Forbidden", ...}
+  socket.close();
+});
+```
+
+These connections and the in-process ones run the same routes, with the same permissions and events. A
+message posted through `@connections` reaches either kind of client.
+
+A refused client gets an HTTP error in place of the upgrade, with the status and body described in
+[Accepting and refusing a connection](#accepting-and-refusing-a-connection). Browsers hide both from
+the page and report a failed connection. `wscat` prints the status.
+
+A client that sends a binary message is disconnected with code 1003, as it is on AWS. `srv.close()`
+closes every client with code 1001 and runs the `$disconnect` route for each.
+
 ### The permission for each route
 
 Each route needs its own permission to invoke its function. The source ARN is
@@ -3225,7 +3291,7 @@ const stage = new WebSocketStage(this, "Dev", {
 stage.grantManagementApiAccess(sendFn);
 ```
 
-Pass `stage.url` to `connectWebSocket`, and `stage.callbackUrl` to an `ApiGatewayManagementApiClient` as
+Pass `stage.url` to `connectWebSocket` or `srv.localUrl`, and `stage.callbackUrl` to an `ApiGatewayManagementApiClient` as
 its `endpoint`. Both use the local `sim-aws.localhost` hostname.
 
 If a `$connect` route is skipped, the API refuses every client with a 501 whose body gives the reason. An
@@ -3367,6 +3433,8 @@ the simulation without being given one. An intercepted `ApiGatewayManagementApiC
 - WebSocket APIs with `$connect`, `$disconnect`, `$default` and custom routes, each invoking a Lambda
   function with the event AWS sends it, and route selection expressions evaluated against each message
 - `SimAwsHttp.connectWebSocket`, connecting an in-process client to a WebSocket API
+- WebSocket connections to `serveSimAws` from a browser or any other client, with subprotocols
+  negotiated and binary messages answered with close code 1003
 - `PostToConnection`, `GetConnection` and `DeleteConnection` on the `@connections` management API,
   through the SDK or a signed HTTP request, authorized with `execute-api:ManageConnections`
 - SDK interception of an `ApiGatewayV2Client` and an `ApiGatewayManagementApiClient`
@@ -3386,8 +3454,12 @@ Current documented limitations:
 - `LastActiveAt` is when a message last went over the connection in either direction. That is inferred
   too.
 - A WebSocket API cannot be imported from an OpenAPI document through `Body`.
-- The local server does not accept WebSocket connections. `SimAwsHttp.connectWebSocket` is the way to
-  connect.
+- The local server speaks `ws://` only. A client that sends several messages has its functions started
+  in the order the messages arrived, and one can finish before an earlier one.
+- `srv.close()` waits up to a second for WebSocket clients to close and `$disconnect` functions to finish.
+  Any client still connected is then cut off.
+- The reason sent with close code 1003, `Binary messages are not supported`, is inferred. AWS documents
+  the code alone. A binary message is not routed, and no function sees it.
 - A WebSocket API takes `AWS_PROXY` integrations with a Lambda function. `AWS`, `HTTP`, `HTTP_PROXY` and
   `MOCK` integrations are refused by name. So are VPC links, mapping templates, models, API keys, custom
   domain names and access logs.
@@ -3404,7 +3476,7 @@ Current documented limitations:
 - A `$default` stage is refused on a WebSocket API, and a template's is skipped. The URL of a WebSocket
   API always names its stage. AWS documents no such refusal, and this one is inferred.
 - Deleting a WebSocket API or its stage leaves open connections open.
-- Binary messages, the message size limit, the idle timeout and the connection duration limit are not
+- The message size limit, the idle timeout and the connection duration limit are not
   simulated.
 - A client that closes with no status code is reported to `$disconnect` as 1005. A `$disconnect`
   function that fails has no effect on the client.
