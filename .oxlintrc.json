@@ -795,8 +795,7 @@
       // handles, each a doc comment and a line of delegation, so its length
       // tracks the size of that command surface rather than the complexity of
       // anything in it. The work behind the commands already sits in
-      // SimIamAccountParts and the handler classes it builds, and the FTA gate
-      // still holds the file to the same complexity score as every other.
+      // SimIamAccountParts and the handler classes it builds.
       "files": ["src/service/iam/sim-iam.ts"],
       "rules": {
         "eslint/max-lines": ["error", 400]

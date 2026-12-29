@@ -194,9 +194,8 @@ uploaded object reaches the function the plan named.
 
 A mapping is a function from one `TerraformResource` to one CloudFormation Resource, registered by
 Terraform type in `sim-tf-registry.ts`. The mappings live under `map/`, a file to a service. S3,
-Cognito and the HTTP API run to more than one file each, because FTA scores density and a file of
-mapping literals reaches the threshold of 50 at around 100 lines. Where that forced a split, the
-line drawn was between the flat renames and the sections CloudFormation holds as lists of rules.
+Cognito and the HTTP API run to more than one file each. Those splits fall between the
+flat renames and the sections CloudFormation holds as lists of rules.
 
 Most of a mapping is the rename table `renamed()` applies. What needs more than a rename is added to
 what that returns. `attribute()` reads one attribute, answering with the value the plan resolved or

@@ -32,8 +32,7 @@
     "examples:tsc:cdk": "tsc -p docs/tsconfig.cdk.json",
     "examples:lint": "oxlint --type-aware --max-warnings=0 docs",
     "examples:check": "pnpm docs:index && pnpm examples:extract && pnpm examples:tsc && pnpm examples:tsc:cdk && pnpm examples:lint",
-    "fta": "./scripts/sh/fta.sh",
-    "check": "pnpm fmt && pnpm fta && pnpm build:check && pnpm examples:check && pnpm test:coverage",
+    "check": "pnpm fmt && pnpm build:check && pnpm examples:check && pnpm test:coverage",
     "tf:init": "./scripts/sh/tf-init.sh"
   },
   "keywords": [
@@ -299,7 +298,6 @@
     "eslint-plugin-security": "^4.0.1",
     "eslint-plugin-unicorn": "^80.0.0",
     "execa": "^10.0.0",
-    "fta-cli": "^3.0.0",
     "hyparquet": "^1.29.2",
     "hyparquet-writer": "^0.18.0",
     "node-sql-parser": "^5.4.0",

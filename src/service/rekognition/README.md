@@ -91,9 +91,8 @@ returned. Keeping the label list and the version in one file is what stops that.
 
 `moderation/sim-rekognition-moderation-taxonomy.ts` is the behaviour over that list: a lookup, and
 the chain of labels above one. Levels are derived by walking up from a label rather than being
-stated per label, so a label cannot be numbered inconsistently with its own parent. The two are
-separate files because the label list is 52 names of dense vocabulary, and holding it beside the
-logic pushes the file over the FTA complexity threshold.
+stated per label, so a label cannot be numbered inconsistently with its own parent. The label
+list is a table of 52 names, and it sits in a separate file from the logic that reads it.
 
 `moderation/sim-rekognition-moderation-result.ts` turns a declaration into the labels a response
 carries. A declaration is resolved when the rule is registered rather than when a detection runs, so
@@ -154,10 +153,8 @@ owning the attributes it can check as a group:
 - `sim-rekognition-face-age-and-gender.ts`;
 - `sim-rekognition-face-eye-direction.ts`.
 
-The split is not decoration. One renderer covering the optional attributes, written to this repo's
-conventions, scores over the FTA threshold on its own. `sim-rekognition-face-feature-members.ts` is
-split out for the same reason the moderation label list is: it is a table of names, and holding it
-beside the code that reads it pushes that file over.
+`sim-rekognition-face-feature-members.ts` is a table of names, held apart from the code that
+reads it in the same way as the moderation label list.
 
 Each piece adds its members through `sim-rekognition-face-detail-builder.ts`, which carries a member
 only when the request asked for the attribute it belongs to and the face declared a value for it. A
