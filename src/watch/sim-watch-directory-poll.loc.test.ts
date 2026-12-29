@@ -35,21 +35,34 @@ describe("SimWatchDirectoryPoll", () => {
     }
   });
 
-  it("stays quiet about a change the watch reported", async () => {
-    // Given a directory being read
+  it("reports a change made after the watch reported another", async () => {
+    // Given a directory whose watch has just reported a change
     const polled = await PolledDirectory.of();
 
     try {
-      // When a file is written and the watch reports it
-      polled.poll.reported();
+      polled.poll.readSoon();
+
+      // When a file is written that the watch says nothing about
       await polled.write("index.html");
-      await polled.pause();
 
-      // Then the read leaves it as the change the watch made of it
-      assertIdentical(polled.changeCount(), 0);
+      // Then the write is reported, because the reload for the first change may
+      // already have happened
+      await polled.changes(1);
+    } finally {
+      polled.close();
+    }
+  });
 
-      // And the next write is reported, since the watch said nothing about it
-      await polled.write("next.html");
+  it("reports a directory that could not be listed at first", async () => {
+    // Given a directory that is missing when the read starts, as one deleted by
+    // a clean build is
+    const polled = await PolledDirectory.of({ missing: true });
+
+    try {
+      // When it is built
+      await polled.write("index.html");
+
+      // Then the build is reported
       await polled.changes(1);
     } finally {
       polled.close();

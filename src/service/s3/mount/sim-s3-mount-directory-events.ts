@@ -17,8 +17,8 @@ interface SimS3MountDirectoryEventsProperties {
  *
  * Behind the events the directory is read on a timer. macOS can drop a write
  * that lands just after a watch starts, or while another watch in the process
- * starts or closes. Reading the directory finds that write, and stays quiet
- * about the writes the events reported.
+ * starts or closes. Reading the directory finds that write. An event brings the
+ * next read forward, and both land in the same settle window.
  */
 export class SimS3MountDirectoryEvents {
   private readonly directoryPath: string;
@@ -51,7 +51,7 @@ export class SimS3MountDirectoryEvents {
           return;
         }
 
-        this.poll.reported();
+        this.poll.readSoon();
         this.onEvent();
       },
     );

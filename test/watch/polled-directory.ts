@@ -25,11 +25,15 @@ export class PolledDirectory {
   }
 
   /**
-   * Write a directory holding one nested file, and start reading it.
+   * Start reading a directory holding one nested file, or a missing one.
    */
-  static async of(): Promise<PolledDirectory> {
+  static async of({ missing = false } = {}): Promise<PolledDirectory> {
     const directory = new TemporaryDirectory();
-    await directory.writeFile([rootName, "about", "index.html"], "initial");
+    await directory.resolvePath();
+
+    if (!missing) {
+      await directory.writeFile([rootName, "about", "index.html"], "initial");
+    }
 
     return new PolledDirectory(directory);
   }

@@ -23,15 +23,17 @@ const restPerRead = 30;
  * The watch stays open and reports no error.
  *
  * Every entry's size, modification time and inode are compared with the
- * previous read. File contents are never opened.
+ * previous read. File contents are never opened. Every difference is reported,
+ * including one the watch has reported too, and the caller settles the two into
+ * one change.
  */
 export class SimWatchDirectoryPoll {
   private readonly directoryPath: string;
   private readonly intervalMs: number;
   private readonly onChanged: () => void;
   private state: DirectoryState = new Map();
-  private reports = 0;
-  private reportsRead = 0;
+  private wantedSoon = false;
+  private reading = false;
   private running = false;
   private timer: NodeJS.Timeout | undefined;
 
@@ -45,7 +47,9 @@ export class SimWatchDirectoryPoll {
    * Start reading the directory, and report it changing.
    *
    * The first read is synchronous. A write made as soon as this returns is
-   * therefore a change from it, and that is the write a new watch can lose.
+   * therefore a change from it, and that is the write a new watch can lose. A
+   * directory that cannot be listed yet starts out empty, and being able to
+   * list it later is a change.
    */
   start(): void {
     this.state = readStateSync(this.directoryPath);
@@ -54,13 +58,21 @@ export class SimWatchDirectoryPoll {
   }
 
   /**
-   * Say that the watch has reported a change, so the next read to find one
-   * takes it as the same change.
+   * Bring the next read forward, because the watch has reported a change.
    *
-   * This covers the next read only, whether or not that read finds anything.
+   * The read finds the same change and reports it while the burst it belongs to
+   * is still settling, which keeps it to one reload. A slow directory left to
+   * its usual rest would find it after the reload.
+   *
+   * Each call puts the read back to one interval from now, and a long build is
+   * read once it pauses.
    */
-  reported(): void {
-    this.reports++;
+  readSoon(): void {
+    this.wantedSoon = true;
+
+    if (this.running && !this.reading) {
+      this.schedule(this.intervalMs);
+    }
   }
 
   /**
@@ -72,6 +84,7 @@ export class SimWatchDirectoryPoll {
   }
 
   private schedule(waitMs: number): void {
+    clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       void this.poll();
     }, waitMs);
@@ -79,50 +92,53 @@ export class SimWatchDirectoryPoll {
 
   private async poll(): Promise<void> {
     const startedAt = performance.now();
-    // Taken before reading. An event arriving during the read may be for a file
-    // already passed over, which only the read after this one will find.
-    const { reports } = this;
-
+    this.wantedSoon = false;
+    this.reading = true;
     const state = await readState(this.directoryPath);
+    this.reading = false;
 
     if (!this.running) {
       return;
     }
 
-    if (state !== undefined) {
-      const reported = this.reports > this.reportsRead;
-      const changed = !sameState(this.state, state);
-      this.reportsRead = reports;
+    if (state !== undefined && !sameState(this.state, state)) {
       this.state = state;
-
-      if (changed && !reported) {
-        this.onChanged();
-      }
+      this.onChanged();
     }
 
-    const tookMs = performance.now() - startedAt;
-    this.schedule(Math.max(this.intervalMs, tookMs * restPerRead));
+    this.schedule(this.restMs(performance.now() - startedAt));
+  }
+
+  /**
+   * How long to wait before the next read. An event that arrived during the
+   * last one may be for a file it had already passed.
+   */
+  private restMs(tookMs: number): number {
+    return this.wantedSoon
+      ? this.intervalMs
+      : Math.max(this.intervalMs, tookMs * restPerRead);
   }
 }
 
 function readStateSync(directoryPath: string): DirectoryState {
-  // oxlint-disable-next-line security/detect-non-literal-fs-filename
-  const entries = readdirSync(directoryPath, {
-    recursive: true,
-    withFileTypes: true,
-  });
+  try {
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename
+    const entries = readdirSync(directoryPath, {
+      recursive: true,
+      withFileTypes: true,
+    });
 
-  return stateOf(
-    entries.map((entry) => {
-      const entryPath = pathOf(entry);
+    return stateOf(
+      entries.map((entry) => {
+        const entryPath = pathOf(entry);
 
-      return [
-        entryPath,
         // oxlint-disable-next-line security/detect-non-literal-fs-filename
-        lstatSync(entryPath, { throwIfNoEntry: false }),
-      ];
-    }),
-  );
+        return [entryPath, lstatSync(entryPath)];
+      }),
+    );
+  } catch {
+    return new Map();
+  }
 }
 
 /**
@@ -160,7 +176,7 @@ function pathOf(entry: Dirent): string {
 }
 
 function stateOf(
-  entries: readonly (readonly [string, Stats | undefined])[],
+  entries: readonly (readonly [string, Stats])[],
 ): DirectoryState {
   return new Map(
     entries.map(([entryPath, stats]) => [entryPath, signatureOf(stats)]),
@@ -171,8 +187,8 @@ function stateOf(
  * What an entry looks like on disk. A directory's own modification time is left
  * out, because the entries inside it already say what changed there.
  */
-function signatureOf(stats: Stats | undefined): string {
-  if (stats === undefined || stats.isDirectory()) {
+function signatureOf(stats: Stats): string {
+  if (stats.isDirectory()) {
     return "";
   }
 
