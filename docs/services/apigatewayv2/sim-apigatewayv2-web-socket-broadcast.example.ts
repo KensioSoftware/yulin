@@ -81,7 +81,6 @@ await simAws.dynamoDb().createTable(
   }),
 );
 
-// The function's role manages connections as well as the table.
 const { Role } = await simAws.iam().createRole(
   new CreateRoleCommand({
     RoleName: "ChatRole",
@@ -92,27 +91,6 @@ const { Role } = await simAws.iam().createRole(
           Effect: "Allow",
           Principal: { Service: "lambda.amazonaws.com" },
           Action: "sts:AssumeRole",
-        },
-      ],
-    }),
-  }),
-);
-await simAws.iam().putRolePolicy(
-  new PutRolePolicyCommand({
-    RoleName: "ChatRole",
-    PolicyName: "chat",
-    PolicyDocument: JSON.stringify({
-      Version: "2012-10-17",
-      Statement: [
-        {
-          Effect: "Allow",
-          Action: "execute-api:ManageConnections",
-          Resource: "arn:aws:execute-api:us-east-1:*:*/dev/*/@connections/*",
-        },
-        {
-          Effect: "Allow",
-          Action: ["dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:Scan"],
-          Resource: "arn:aws:dynamodb:us-east-1:*:table/connections",
         },
       ],
     }),
@@ -135,6 +113,31 @@ const { ApiId, ApiEndpoint } = await apiGateway.createApi(
     RouteSelectionExpression: "$request.body.action",
   }),
 );
+const apiArn = `arn:aws:execute-api:us-east-1:${simAws.defaultAccountId}:${ApiId}`;
+
+// The function's role can post to this API's connections and use the table.
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "ChatRole",
+    PolicyName: "chat",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Effect: "Allow",
+          Action: "execute-api:ManageConnections",
+          Resource: `${apiArn}/dev/POST/@connections/*`,
+        },
+        {
+          Effect: "Allow",
+          Action: ["dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:Scan"],
+          Resource: "arn:aws:dynamodb:us-east-1:*:table/connections",
+        },
+      ],
+    }),
+  }),
+);
+
 const { IntegrationId } = await apiGateway.createIntegration(
   new CreateIntegrationCommand({
     ApiId,
@@ -162,7 +165,7 @@ await simAws.lambda().addPermission(
     StatementId: "api-gateway-invoke",
     Action: "lambda:InvokeFunction",
     Principal: "apigateway.amazonaws.com",
-    SourceArn: `arn:aws:execute-api:us-east-1:888888888888:${ApiId}/*`,
+    SourceArn: `${apiArn}/*`,
   }),
 );
 
