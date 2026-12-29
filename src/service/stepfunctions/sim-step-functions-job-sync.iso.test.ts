@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import {
   assertArrayEquals,
   assertIdentical,
@@ -122,6 +124,26 @@ describe("A Task state waiting for a job", () => {
       assertIdentical(finished.status, "SUCCEEDED");
       assertIdentical(output["LastStatus"], "STOPPED");
       assertIdentical(output["StopCode"], "EssentialContainerExited");
+    });
+
+    it("waits for a container that does real work", async () => {
+      // Given a container that takes longer over its work than the simulator
+      // takes to look at the task a hundred times.
+      const simAws = aStoppedClock();
+
+      await givenAContainer(simAws, async () => {
+        await sleep(40);
+      });
+
+      // When the workflow runs it and waits.
+      const executionArn = await run(simAws, "ecs:runTask.sync", parameters);
+
+      await simAws.backgroundTasksComplete();
+
+      // Then the execution has finished, without the clock being moved.
+      const { status } = await described(simAws, executionArn);
+
+      assertIdentical(status, "SUCCEEDED");
     });
 
     it("fails where a container exits badly", async () => {
