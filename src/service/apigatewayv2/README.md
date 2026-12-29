@@ -248,7 +248,7 @@ SimHttpApiOpenApiDocument         the root, and the version check
 ```
 
 The decomposition is not decoration. The refusal surface is most of the work here, and a single
-document reader would not survive `max-lines`, `complexity` or `scripts/sh/fta.sh`.
+document reader would not survive the `max-lines` or `complexity` lint rules.
 
 Most of an OpenAPI document is ignored, which is what AWS does with it. `requestBody`, the content
 schemas under `responses` and `components.schemas` are valid OpenAPI that HTTP APIs do not support,

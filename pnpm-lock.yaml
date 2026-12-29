@@ -225,9 +225,6 @@ importers:
       execa:
         specifier: ^10.0.0
         version: 10.2.1
-      fta-cli:
-        specifier: ^3.0.0
-        version: 3.2.0
       hyparquet:
         specifier: ^1.29.2
         version: 1.35.3
@@ -2359,10 +2356,6 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
-
-  fta-cli@3.2.0:
-    resolution: {integrity: sha512-pk0UKW0bwGvUZsRubEdCJbfosbXNjgj5hyn0R7M60Y3UXuaNGi4rM9jUpUrjMykaQJIIi8NV0FH73cH052ek1Q==}
-    hasBin: true
 
   function-timeout@1.0.2:
     resolution: {integrity: sha512-939eZS4gJ3htTHAldmyyuzlrD58P03fHG49v2JfFXbV6OhvZKRC9j2yAtdHw/zrp2zXHuv05zMIy40F0ge7spA==}
@@ -6052,8 +6045,6 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
-
-  fta-cli@3.2.0: {}
 
   function-timeout@1.0.2: {}
 

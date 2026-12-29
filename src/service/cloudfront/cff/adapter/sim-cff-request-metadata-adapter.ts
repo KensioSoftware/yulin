@@ -24,9 +24,11 @@ export class SimCffRequestMetadataAdapter {
 
   /**
    * Convert CFF Headers to Node fetch Headers.
+   *
+   * A Function answering a request itself may leave the headers off.
    */
   fromCffHeaders(
-    headers: CloudFrontFunction.Headers,
+    headers: CloudFrontFunction.Headers = {},
     cookies: CloudFrontFunction.Cookies,
   ): Headers {
     const nativeHeaders = new Headers();

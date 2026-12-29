@@ -33,7 +33,7 @@ export class SimCfDescribeFunction {
 
     await this.access.background.sequence();
 
-    const cloudFrontFunction = this.access.authorizedByName(
+    const { cloudFrontFunction, version } = this.access.authorizedByName(
       SimCfDescribeFunction.action,
       command.input.Name,
       stage,
@@ -43,7 +43,7 @@ export class SimCfDescribeFunction {
     return {
       $metadata: {},
       FunctionSummary: simCfFunctionSummary(cloudFrontFunction, stage),
-      ETag: cloudFrontFunction.config.etag,
+      ETag: version.config.etag,
     };
   }
 }

@@ -91,6 +91,7 @@ export class GetDistributionCommandHandler implements CommandHandler<
 
     return {
       Distribution: simCloudFrontDistributionView(distribution),
+      ETag: distribution.etag,
       $metadata: {},
     };
   }

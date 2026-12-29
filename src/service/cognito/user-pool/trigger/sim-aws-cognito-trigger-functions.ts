@@ -1,3 +1,4 @@
+import { assertDefined } from "../../../../util/type-guard/defined.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { SimLambdaServiceInvokeAuthorizer } from "../../../lambda/command/authorize/sim-lambda-service-invoke-authorizer.js";
@@ -91,12 +92,10 @@ export class SimAwsCognitoTriggerFunctions implements SimCognitoTriggerFunctions
     const arn = parseSimLambdaFunctionArn(request.functionArn);
     const target = arn === undefined ? undefined : this.findTarget(arn);
 
-    // oxlint-disable-next-line yulin/assert-defined-guard -- `assertDefined` is denser per line, and this file is close enough to the FTA threshold that the guard costs less kept as it is
-    if (target === undefined) {
-      throw new Error(
-        `${request.functionArn} is not a simulated Lambda function.`,
-      );
-    }
+    assertDefined(
+      target,
+      `${request.functionArn} is not a simulated Lambda function.`,
+    );
 
     return await target.simFunction.invoke(event, target.resource.arn);
   }

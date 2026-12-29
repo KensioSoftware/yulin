@@ -79,7 +79,7 @@ app.synth();
     const distribution = distributionResource.simResource;
 
     assertNonNullable(distribution);
-    assertIdentical(distribution.status, "Deploying");
+    assertIdentical(distribution.status, "InProgress");
     assertTrue(distribution.hasAlternateDomainName("cdn.example.test"));
     assertNonNullable(distribution.getOrigin("SiteOrigin"));
     assertIdentical(

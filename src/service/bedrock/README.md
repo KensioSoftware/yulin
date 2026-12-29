@@ -96,7 +96,7 @@ the output object itself, so a stream reaches calling code intact without any fr
 `response/sim-bedrock-response-declaration.ts` holds the declared shape alone.
 `response/sim-bedrock-declared-content.ts` and `response/sim-bedrock-declared-usage.ts` are the
 checks over it, and `response/sim-bedrock-resolved-response.ts` is one resolved declaration. The
-checks sit apart from the class because holding all three in one file scores over the FTA threshold.
+checks sit apart from the class, one file for content blocks and one for token usage.
 
 A declaration is resolved when the rule is registered. A content block carrying both text and a tool
 use, a response carrying both `text` and `content`, and a negative token count are all refused where

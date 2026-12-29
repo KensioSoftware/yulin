@@ -16,6 +16,7 @@ import {
   makeEdgeFunctionVersionArn,
   type SimCfBehaviorAssociations,
 } from "../../../../test/cloudfront/edge-function-fixture.js";
+import { defaultDistributionETag } from "../../../../test/cloudfront/etag.js";
 import { simCfSiteBucket } from "../../../../test/cloudfront/site-fixture.js";
 
 /**
@@ -169,6 +170,7 @@ describe("Simulated CloudFront Lambda@Edge association refusals", () => {
         await simAws.cloudFront().updateDistribution(
           new UpdateDistributionCommand({
             Id: distributionId,
+            IfMatch: defaultDistributionETag(simAws, distributionId),
             DistributionConfig: {
               CallerReference: "updated",
               Enabled: true,

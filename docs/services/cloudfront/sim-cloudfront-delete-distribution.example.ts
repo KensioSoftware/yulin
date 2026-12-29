@@ -49,7 +49,10 @@ const distributionId = created.Distribution?.Id;
 
 try {
   await simCloudFront.deleteDistribution(
-    new DeleteDistributionCommand({ Id: distributionId }),
+    new DeleteDistributionCommand({
+      Id: distributionId,
+      IfMatch: created.ETag,
+    }),
   );
 } catch (error) {
   // DistributionNotDisabled: Sim CloudFront Distribution ... is enabled, so it
@@ -58,16 +61,20 @@ try {
 }
 
 // Disable the Distribution, then delete it.
-await simCloudFront.updateDistribution(
+const disabled = await simCloudFront.updateDistribution(
   new UpdateDistributionCommand({
     Id: distributionId,
+    IfMatch: created.ETag,
     DistributionConfig: { ...distributionConfig, Enabled: false },
   }),
 );
 await simAws.backgroundTasksComplete();
 
 await simCloudFront.deleteDistribution(
-  new DeleteDistributionCommand({ Id: distributionId }),
+  new DeleteDistributionCommand({
+    Id: distributionId,
+    IfMatch: disabled.ETag,
+  }),
 );
 
 try {

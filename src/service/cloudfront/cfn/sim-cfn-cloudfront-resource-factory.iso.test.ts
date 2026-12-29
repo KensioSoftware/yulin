@@ -61,7 +61,7 @@ describe("SimCloudFrontCloudFormationResourceFactory", () => {
     // Then a simulated Distribution is created and returned.
     assertInstanceOf(distribution, SimCloudFrontDistribution);
     assertTrue(distribution.hasAlternateDomainName("www.example.test"));
-    assertIdentical(distribution.status, "Deploying");
+    assertIdentical(distribution.status, "InProgress");
     assertIdentical(
       cloudFront.getSimDistributionById(distribution.distributionId),
       distribution,

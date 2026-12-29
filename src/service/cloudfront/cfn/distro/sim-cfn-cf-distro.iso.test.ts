@@ -75,7 +75,7 @@ describe("CloudFront CloudFormation Distribution", () => {
     const distribution = resource.simResource;
 
     assertNonNullable(distribution);
-    assertIdentical(distribution.status, "Deploying");
+    assertIdentical(distribution.status, "InProgress");
     assertTrue(distribution.hasAlternateDomainName("www.example.test"));
     assertNonNullable(distribution.getOrigin("SiteOrigin"));
   });

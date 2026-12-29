@@ -930,13 +930,18 @@ as well.
 
 ## Disabling and deleting a Distribution
 
-Disable a distribution with `UpdateDistributionCommand` before deleting it. Deleting an enabled
-distribution raises `DistributionNotDisabled`.
+Disable a distribution with `UpdateDistributionCommand` before deleting it, and wait for the update
+to deploy. Deleting a distribution that is enabled or still `InProgress` raises
+`DistributionNotDisabled`. `simAws.backgroundTasksComplete()` waits for `Deployed`.
 
 `UpdateDistributionCommand` takes a whole `DistributionConfig`, and applies the update as a
 replacement. Anything left out of the new config is dropped, including alternate domain names and
-the default root object. Read the Distribution first, change the field you want, and send the config
-back.
+the default root object. `GetDistributionConfigCommand` reads the config in the shape an update
+takes. Change the field you want and send the config back.
+
+An update and a deletion both carry the Distribution's current ETag as `IfMatch`. Every read and
+every update answers with it. A write with no `IfMatch` raises `InvalidIfMatchVersion`. One whose
+ETag has been replaced since raises `PreconditionFailed`.
 
 A disabled Distribution answers every request with a 403. Its custom error responses and edge
 functions have no part in that answer. Enabling the Distribution again brings it back into service.
@@ -996,7 +1001,10 @@ const distributionId = created.Distribution?.Id;
 
 try {
   await simCloudFront.deleteDistribution(
-    new DeleteDistributionCommand({ Id: distributionId }),
+    new DeleteDistributionCommand({
+      Id: distributionId,
+      IfMatch: created.ETag,
+    }),
   );
 } catch (error) {
   // DistributionNotDisabled: Sim CloudFront Distribution ... is enabled, so it
@@ -1005,16 +1013,20 @@ try {
 }
 
 // Disable the Distribution, then delete it.
-await simCloudFront.updateDistribution(
+const disabled = await simCloudFront.updateDistribution(
   new UpdateDistributionCommand({
     Id: distributionId,
+    IfMatch: created.ETag,
     DistributionConfig: { ...distributionConfig, Enabled: false },
   }),
 );
 await simAws.backgroundTasksComplete();
 
 await simCloudFront.deleteDistribution(
-  new DeleteDistributionCommand({ Id: distributionId }),
+  new DeleteDistributionCommand({
+    Id: distributionId,
+    IfMatch: disabled.ETag,
+  }),
 );
 
 try {
@@ -1028,8 +1040,12 @@ try {
 ```
 
 `DeleteFunctionCommand` removes a CloudFront Function by name, and answers `NoSuchFunctionExists`
-when the name matches nothing. A cache Behavior still pointing at a deleted Function runs no
-Function code.
+when the name matches nothing. It carries `IfMatch` too. A Function that a cache Behavior still runs
+is refused with `FunctionInUse`, and the Distribution has to drop the association first.
+
+`ListDistributionsCommand` lists the Account's Distributions, a hundred to a page. `MaxItems` asks
+for fewer, and `NextMarker` is the `Marker` of the next page. `ListInvalidationsCommand` and
+`ListFunctionsCommand` page the same way.
 
 ## Simulated CloudFront Functions
 
@@ -1289,10 +1305,76 @@ service does. A test that deploys the Stack reports the overrun where the rest o
 ahead of `cdk deploy`. A handler passed as a function reference carries no source to count, and the
 limit leaves it alone.
 
+### Updating a Function
+
+`UpdateFunctionCommand` replaces the `DEVELOPMENT` version of a Function. A Distribution goes on
+running the `LIVE` version until `PublishFunctionCommand` copies the update to it. Both carry the
+`DEVELOPMENT` version's ETag as `IfMatch`.
+
+```typescript sim-cloudfront-function-update
+/**
+ * Updating a CloudFront Function, and publishing the update.
+ */
+
+import {
+  CreateFunctionCommand,
+  DescribeFunctionCommand,
+  type FunctionConfig,
+  PublishFunctionCommand,
+  UpdateFunctionCommand,
+} from "@aws-sdk/client-cloudfront";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const simCloudFront = simAws.cloudFront();
+
+const functionConfig: FunctionConfig = {
+  Comment: "Answers 204",
+  Runtime: "cloudfront-js-2.0",
+};
+
+const created = await simCloudFront.createFunction(
+  new CreateFunctionCommand({
+    Name: "beacon",
+    FunctionConfig: functionConfig,
+    FunctionCode: Buffer.from(
+      "function handler(event) { return { statusCode: 204 }; }",
+    ),
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+const updated = await simCloudFront.updateFunction(
+  new UpdateFunctionCommand({
+    Name: "beacon",
+    IfMatch: created.ETag,
+    FunctionConfig: { ...functionConfig, Comment: "Answers 200" },
+    FunctionCode: Buffer.from(
+      "function handler(event) { return { statusCode: 200 }; }",
+    ),
+  }),
+);
+
+const live = new DescribeFunctionCommand({ Name: "beacon", Stage: "LIVE" });
+
+const before = await simCloudFront.describeFunction(live);
+console.log(before.FunctionSummary.FunctionConfig.Comment); // Answers 204
+
+await simCloudFront.publishFunction(
+  new PublishFunctionCommand({ Name: "beacon", IfMatch: updated.ETag }),
+);
+
+const after = await simCloudFront.describeFunction(live);
+console.log(after.FunctionSummary.FunctionConfig.Comment); // Answers 200
+```
+
+`UpdateFunction` takes the whole `FunctionConfig`, and a key value store association left out of it
+is dropped. A `CreateFunction` for a name the Account already holds raises `FunctionAlreadyExists`.
+
 ### Reading a Function back
 
-`ListFunctions` reports the Functions the Account holds. Each carries the `FunctionConfig` it was
-created with and the `FunctionMetadata` CloudFront gave it. `DescribeFunction` reports one by name,
+`ListFunctions` reports the Functions the Account holds. Each carries its `FunctionConfig` and the `FunctionMetadata` CloudFront gave it. `DescribeFunction` reports one by name,
 and `GetFunction` reports its code. A test that wants to know which Function a stack deployed, and
 on which runtime, asks one of these.
 
@@ -1363,9 +1445,7 @@ pins both to an instant the test picked (see
 A Function backed by a handler function reference was given no source to keep. `GetFunction` answers
 with that handler's own source text. That is the code the Function runs.
 
-The whole list comes back. `Marker` and `MaxItems` paging is left out, matching the paging left out
-of the other simulated listings. `UpdateFunction`, `PublishFunction` and `TestFunction` are not
-simulated.
+`TestFunction` is not simulated.
 
 ### Calling a Function handler without a Distribution
 
@@ -3072,7 +3152,7 @@ Distribution reaches `Deployed`. `GetDistribution` counts the running ones as
 `InProgressInvalidationBatches`.
 
 `GetInvalidation` answers with the batch of paths the invalidation was created from.
-`ListInvalidations` answers with the Distribution's whole list, most recently created first. An
+`ListInvalidations` answers with the most recently created first, a hundred to a page. An
 invalidation ID the Distribution has never held is `NoSuchInvalidation`.
 
 ### Repeating a batch
@@ -3883,8 +3963,7 @@ CloudFront. `await simAws.backgroundTasksComplete()` waits for that.
 
 ### ETags
 
-Key value store commands check `IfMatch`. Distribution and Function commands ignore it. Both key
-value store APIs require the current ETag for every write. A stale ETag raises
+Both key value store APIs require the current ETag for every write. A stale ETag raises
 `PreconditionFailed`, and each successful write returns the ETag for the next one.
 
 A store has two ETags and they are not interchangeable, as in AWS. Each `DescribeKeyValueStore`
@@ -4046,8 +4125,10 @@ succeeds and is decided against `*`. A policy granting one has to write the wild
 
 These are the actions the simulation asks about:
 
-- `CreateDistribution`, `GetDistribution`, `UpdateDistribution` and `DeleteDistribution`
-- `CreateFunction`, `ListFunctions`, `DescribeFunction`, `GetFunction` and `DeleteFunction`
+- `CreateDistribution`, `GetDistribution`, `GetDistributionConfig`, `ListDistributions`,
+  `UpdateDistribution` and `DeleteDistribution`
+- `CreateFunction`, `ListFunctions`, `DescribeFunction`, `GetFunction`, `UpdateFunction`,
+  `PublishFunction` and `DeleteFunction`
 - `CreateInvalidation`, `GetInvalidation` and `ListInvalidations`
 - `CreateKeyValueStore`, `ListKeyValueStores`, `DescribeKeyValueStore`, `UpdateKeyValueStore` and
   `DeleteKeyValueStore`, alongside the data API's own `cloudfront-keyvaluestore:` actions on the
@@ -4140,10 +4221,12 @@ try {
 
 Sim CloudFront currently supports:
 
-- `CreateDistributionCommand`, `GetDistributionCommand`, `UpdateDistributionCommand` and
-  `DeleteDistributionCommand`
-- `CreateFunctionCommand`, `ListFunctionsCommand`, `DescribeFunctionCommand`, `GetFunctionCommand`
-  and `DeleteFunctionCommand`
+- `CreateDistributionCommand`, `GetDistributionCommand`, `GetDistributionConfigCommand`,
+  `ListDistributionsCommand`, `UpdateDistributionCommand` and `DeleteDistributionCommand`
+- `CreateFunctionCommand`, `ListFunctionsCommand`, `DescribeFunctionCommand`, `GetFunctionCommand`,
+  `UpdateFunctionCommand`, `PublishFunctionCommand` and `DeleteFunctionCommand`
+- `IfMatch` ETags on every write to a Distribution or a Function
+- Paging through Distributions, Functions and invalidations with `Marker` and `MaxItems`
 - Refusing Function code over CloudFront's 10 KB size limit, with `FunctionSizeLimitExceeded`
 - Key value stores, through both the CloudFront client and the key value store data client
 - S3 Origins backed by sim S3 Buckets, reading them as the Bucket policy allows
@@ -4189,9 +4272,6 @@ Where sim CloudFront knowingly behaves differently from AWS:
 - **Some `X-Cache` values are inferred.** AWS documents the names as result types in its logs. A stale
   object served over an Origin error reads `Hit` here, and a response a web ACL blocked carries no
   `X-Cache`. `Redirect` is never written, because `ViewerProtocolPolicy` is accepted and ignored.
-- **An invalidation listing is never paged.** `ListInvalidations` echoes the `Marker` and `MaxItems`
-  it was sent and answers with every invalidation the Distribution holds. `IsTruncated` is always
-  false and no `NextMarker` comes back. Real CloudFront pages at 100.
 - **An Origin keeps its kind and its Bucket through an origin-request function.** Real CloudFront
   lets a handler hand back `origin.s3` where it was given `origin.custom`, or point an S3 Origin at
   another Bucket. Both need something a simulated Origin does not hold, the dispatcher that reaches
@@ -4270,18 +4350,13 @@ Where sim CloudFront knowingly behaves differently from AWS:
   exception and deploys without it, recording the property. Deleting a web ACL a Distribution still
   names leaves the Distribution answering `InvalidWebACLId` on every request, because real WAF
   refuses that deletion and nothing here tracks the association to refuse it.
-- **`IfMatch` ETags are ignored on a Distribution or a Function.** `UpdateDistributionCommand`,
-  `DeleteDistributionCommand` and `DeleteFunctionCommand` all accept `IfMatch` and ignore it,
-  leaving both `PreconditionFailed` and `InvalidIfMatchVersion` unused there. A stale ETag there
-  costs a retry. The key value store commands are the exception and do check it, because the data
-  API is built around it, and two writers racing on one store is the case it exists to catch.
 - **A key value store has no size quota.** CloudFront caps a store's total size and the length of a
   single key and value, and refuses a write that would exceed either. Nothing here counts against a
   quota, and `TotalSizeInBytes` is reported without being enforced. A test can find out nothing
   about whether its data would be too large for a real store.
-- **A key value store association is fixed once the Function is created.** There is no
-  `UpdateFunction` here, and the store a Function reads is the one it was created with. Delete the
-  Function and create it again to change it.
+- **A new Function publishes itself.** `CreateFunction` leaves a real Function in `DEVELOPMENT` until
+  `PublishFunction` is called. Here the background scheduler publishes it, unless a test has
+  published it first. An update waits for `PublishFunction`, as it does on AWS.
 - **A bound handler goes unmeasured.** Function code over CloudFront's 10 KB limit is refused with
   `FunctionSizeLimitExceeded`, counted on the source as uploaded. A handler passed as a function
   reference, through `makeCffFunctionCodeInput` or a CloudFormation binding, carries no source to
@@ -4294,15 +4369,11 @@ Where sim CloudFront knowingly behaves differently from AWS:
   while a new store is still `PROVISIONING`, so `Fn::GetAtt` on `Status` in an Output reads
   `PROVISIONING` even though the store goes on to become `READY`. Read the store itself for its
   current status.
+- **A `CallerReference` may be used twice on a Distribution.** CloudFront refuses a second
+  `CreateDistribution` that repeats one, and each creation here makes a new Distribution.
 - **Key listing is unpaginated.** `ListKeysCommand` and `ListKeyValueStoresCommand` answer with
   everything and never set a `NextToken` or `NextMarker`, leaving a test with no paging loop to
   exercise.
-- **A deletion goes ahead without waiting for the disable to deploy.** Real CloudFront needs the
-  disabled Distribution to reach `Deployed` before it accepts the deletion. Here, `Enabled: false`
-  is enough.
-- **`DeleteFunctionCommand` never answers `FunctionInUse`.** A CloudFront Function is never told
-  that a cache Behavior has taken it up, and every Function is deletable. A Behavior left pointing at a
-  deleted Function runs no Function code.
 - **A response headers policy name is unique, and that is the whole of the checking.** A second
   policy claiming a name is refused with `ResponseHeadersPolicyAlreadyExists`, as CloudFront refuses
   one. The header names and values themselves are stored as written.

@@ -96,8 +96,13 @@ export class SimCfnCffCreator {
     );
 
     await this.cloudFront.deleteFunction(
-      { input: { Name: cloudFrontFunction.name } },
-      options,
+      {
+        input: {
+          Name: cloudFrontFunction.name,
+          IfMatch: cloudFrontFunction.config.etag,
+        },
+      },
+      { ...options, evenInUse: true },
     );
   }
 }

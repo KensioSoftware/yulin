@@ -7,9 +7,8 @@
  * build, not collected as a suite, and not counted in coverage.
  *
  * Nearly every test here needs a group, some streams and a way to read names
- * back out of a response, and writing that out per file made the test files
- * dense enough to breach the FTA gate. Sharing it keeps each test to the part
- * that is actually about the behaviour under test.
+ * back out of a response. Sharing that here keeps each test to the part that
+ * is about the behaviour under test.
  */
 
 import {
