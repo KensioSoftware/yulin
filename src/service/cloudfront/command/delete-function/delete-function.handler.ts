@@ -11,7 +11,13 @@ import {
   type SimIamInterServiceAuthZ,
 } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimCloudFrontFunctionName } from "../../cff/sim-cloudfront-function.js";
-import { SimCloudFrontNoSuchFunctionExists } from "../../error/sim-cloudfront.error.js";
+import { assertSimCfFunctionNotInUse } from "../../distribution/sim-cf-distributions-using-function.js";
+import type {
+  SimCloudFrontDistribution,
+  SimCloudFrontDistributionId,
+} from "../../distribution/sim-cloudfront-distribution.js";
+import { simCfFunctionInStage } from "../function/sim-cf-function-lookup.js";
+import { assertSimCfIfMatch } from "../sim-cf-if-match.js";
 import type { SimCloudFrontFunctionMap } from "../create-function/create-function.handler.js";
 import { DeleteFunctionAuthorizer } from "./delete-function-authorizer.js";
 import type {
@@ -19,14 +25,27 @@ import type {
   SimDeleteFunctionCommandOutput,
 } from "./delete-function.command.js";
 
+type SimCfFunctionDistributions = ReadonlyMap<
+  SimCloudFrontDistributionId,
+  SimCloudFrontDistribution
+>;
+
 interface DeleteFunctionCommandHandlerProperties {
   readonly accountId: SimAwsAccountId;
   readonly cloudFrontFunctions: SimCloudFrontFunctionMap;
+  readonly distributions?: SimCfFunctionDistributions;
   readonly iam?: SimIamInterServiceAuthZ;
   readonly background?: BackgroundScheduler;
 }
 
-interface DeleteFunctionCommandHandlerOptions {
+export interface DeleteFunctionCommandHandlerOptions {
+  /**
+   * Delete a Function a Distribution still runs.
+   *
+   * A Stack update replaces a changed Function where CloudFormation changes it
+   * in place. The new one takes the ARN a Distribution elsewhere holds.
+   */
+  readonly evenInUse?: boolean;
   readonly caller?: SimAwsCaller;
 }
 
@@ -40,6 +59,7 @@ export class DeleteFunctionCommandHandler implements CommandHandler<
   SimDeleteFunctionCommandOutput
 > {
   private readonly cloudFrontFunctions: SimCloudFrontFunctionMap;
+  private readonly distributions: SimCfFunctionDistributions;
   private readonly authorizer: DeleteFunctionAuthorizer;
   private readonly background: BackgroundScheduler;
 
@@ -47,11 +67,13 @@ export class DeleteFunctionCommandHandler implements CommandHandler<
     const {
       accountId,
       cloudFrontFunctions,
+      distributions = new Map(),
       iam = new SimIamAllowAllAuth(),
       background = new BackgroundTasks(),
     } = properties;
 
     this.cloudFrontFunctions = cloudFrontFunctions;
+    this.distributions = distributions;
     this.authorizer = new DeleteFunctionAuthorizer({ accountId, iam });
     this.background = background;
   }
@@ -59,15 +81,8 @@ export class DeleteFunctionCommandHandler implements CommandHandler<
   /**
    * Handle deleting a CloudFront Function.
    *
-   * Real CloudFront refuses with FunctionInUse while the Function is
-   * associated with a Distribution, and only deletes an unassociated one. This
-   * simulation does not track association: a cache Behavior holds the Function
-   * ARN it runs, and nothing tells the Function it has been taken up, so every
-   * Function here is deletable. A Behavior still pointing at a deleted
-   * Function finds nothing and runs no Function code.
-   *
-   * The `IfMatch` ETag is accepted and not checked, for the same reason as
-   * DeleteDistribution: nothing else here versions a resource.
+   * CloudFront refuses one a cache Behavior still runs. The caller updates the
+   * Distribution to drop the association first.
    */
   async handle(
     command: SimDeleteFunctionCommand,
@@ -81,11 +96,23 @@ export class DeleteFunctionCommandHandler implements CommandHandler<
 
     this.authorizer.authorize(functionName, options?.caller);
 
-    if (!this.cloudFrontFunctions.delete(functionName)) {
-      throw new SimCloudFrontNoSuchFunctionExists(
-        `No sim CloudFront Function named ${functionName}`,
-      );
+    const { cloudFrontFunction, version } = simCfFunctionInStage(
+      this.cloudFrontFunctions,
+      functionName,
+      "DEVELOPMENT",
+    );
+
+    assertSimCfIfMatch(
+      `sim CloudFront Function ${functionName}`,
+      command.input.IfMatch,
+      version.config.etag,
+    );
+
+    if (options?.evenInUse !== true) {
+      assertSimCfFunctionNotInUse(this.distributions, cloudFrontFunction);
     }
+
+    this.cloudFrontFunctions.delete(functionName);
 
     return { $metadata: { httpStatusCode: 204 } };
   }

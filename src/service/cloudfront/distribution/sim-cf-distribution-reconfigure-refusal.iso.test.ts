@@ -14,6 +14,7 @@ import { describe, it } from "vitest";
 import { SimAws } from "../../aws/sim-aws.js";
 import { SimCloudFrontInvalidResponseHeadersPolicyId } from "../error/sim-cloudfront.error.js";
 import { SimCloudFrontResponseHeadersPolicy } from "../response-headers-policy/sim-cf-response-headers-policy.js";
+import { defaultDistributionETag } from "../../../../test/cloudfront/etag.js";
 import {
   simCfSiteBucket,
   simCfSiteDistributionConfig,
@@ -65,6 +66,7 @@ describe("Refusing a sim CloudFront Distribution update", () => {
       await simAws.cloudFront().updateDistribution(
         new UpdateDistributionCommand({
           Id: distributionId,
+          IfMatch: defaultDistributionETag(simAws, distributionId),
           DistributionConfig: simCfSiteDistributionConfig(
             "update-refusal-bucket",
             {
@@ -118,6 +120,7 @@ describe("Refusing a sim CloudFront Distribution update", () => {
       await simAws.cloudFront().updateDistribution(
         new UpdateDistributionCommand({
           Id: distributionId,
+          IfMatch: defaultDistributionETag(simAws, distributionId),
           DistributionConfig: simCfSiteDistributionConfig(
             "update-refusal-error-bucket",
             {

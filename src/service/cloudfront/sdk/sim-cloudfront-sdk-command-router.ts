@@ -12,6 +12,14 @@ import type {
   SimGetFunctionCommand,
   SimListFunctionsCommand,
 } from "../command/function/sim-cf-function-command.types.js";
+import type {
+  SimGetDistributionConfigCommand,
+  SimListDistributionsCommand,
+} from "../command/distribution/sim-cf-distribution-read.types.js";
+import type {
+  SimPublishFunctionCommand,
+  SimUpdateFunctionCommand,
+} from "../command/function/sim-cf-function-write.types.js";
 import type { SimGetDistributionCommand } from "../command/get-distribution/get-distribution.command.js";
 import type {
   SimCreateInvalidationCommand,
@@ -180,6 +188,38 @@ export class SimCloudFrontSdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simCloudFront.updateDistribution(
             command as SimUpdateDistributionCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "GetDistributionConfigCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudFront.getDistributionConfig(
+            command as SimGetDistributionConfigCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ListDistributionsCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudFront.listDistributions(
+            command as SimListDistributionsCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "UpdateFunctionCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudFront.updateFunction(
+            command as SimUpdateFunctionCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "PublishFunctionCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudFront.publishFunction(
+            command as SimPublishFunctionCommand,
             simSdkCallerOptions(context),
           ),
       ],

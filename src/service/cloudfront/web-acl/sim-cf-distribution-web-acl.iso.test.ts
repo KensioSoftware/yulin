@@ -20,6 +20,7 @@ import { simWafCloudFrontRegion } from "../../wafv2/scope/sim-waf-scope.js";
 import { createSimWafWebAcl } from "../../wafv2/sim-wafv2.fixture.js";
 import { SimCloudFrontInvalidWebAclId } from "../error/sim-cloudfront.error.js";
 import { SimCloudFront } from "../sim-cloudfront.js";
+import { defaultDistributionETag } from "../../../../test/cloudfront/etag.js";
 import {
   simCfSiteBucket,
   simCfSiteDistributionConfig,
@@ -198,6 +199,7 @@ describe("A sim CloudFront Distribution's web ACL", () => {
     await simAws.cloudFront().updateDistribution(
       new UpdateDistributionCommand({
         Id: distributionId,
+        IfMatch: defaultDistributionETag(simAws, distributionId),
         DistributionConfig: siteConfig(replacementArn),
       }),
     );
@@ -209,6 +211,7 @@ describe("A sim CloudFront Distribution's web ACL", () => {
     await simAws.cloudFront().updateDistribution(
       new UpdateDistributionCommand({
         Id: distributionId,
+        IfMatch: defaultDistributionETag(simAws, distributionId),
         DistributionConfig: siteConfig(),
       }),
     );
@@ -230,6 +233,7 @@ describe("A sim CloudFront Distribution's web ACL", () => {
       await simAws.cloudFront().updateDistribution(
         new UpdateDistributionCommand({
           Id: distributionId,
+          IfMatch: defaultDistributionETag(simAws, distributionId),
           DistributionConfig: siteConfig(missingWebAclArn),
         }),
       );
@@ -259,6 +263,7 @@ describe("A sim CloudFront Distribution's web ACL", () => {
       await simAws.cloudFront().updateDistribution(
         new UpdateDistributionCommand({
           Id: distributionId,
+          IfMatch: defaultDistributionETag(simAws, distributionId),
           DistributionConfig: siteConfig(regionalArn),
         }),
       );

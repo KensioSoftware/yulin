@@ -198,8 +198,8 @@ from that split.
 `managed/group/` holds the six groups, each an ordered list of rules. The order is AWS's own and
 it decides which of two matching rules blocks a request and whose label the request carries. The
 core rule set is split across two files (`sim-waf-core-request-rules.ts` and
-`sim-waf-core-payload-rules.ts`) because 22 rules in one file scores over the FTA threshold, and the
-join between them is where AWS's order goes from reading the request to looking inside it.
+`sim-waf-core-payload-rules.ts`). The join between them is where AWS's order goes from reading the
+request to looking inside it.
 
 Every rule declares a tier, in `managed/sim-waf-managed-rule.type.ts`.
 
@@ -319,7 +319,7 @@ a directory holding its creator and the config that reads its properties.
 
 ```text
 SimWafCfnResourceFactory        create, dispatching on the Resource type name
-├── SimCfnWafResourceDeleter    delete, held apart to keep the factory under the FTA threshold
+├── SimCfnWafResourceDeleter    delete, called by the factory
 ├── SimCfnWafResourceConfig     name, scope and description, shared by the three named types
 ├── web-acl/                    AWS::WAFv2::WebACL
 ├── association/                AWS::WAFv2::WebACLAssociation

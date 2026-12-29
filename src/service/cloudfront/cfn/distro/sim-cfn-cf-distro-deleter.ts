@@ -46,7 +46,12 @@ export class SimCfnCfDistroDeleter {
     await this.disable(distribution, options);
 
     await this.cloudFront.deleteDistribution(
-      { input: { Id: distribution.distributionId } },
+      {
+        input: {
+          Id: distribution.distributionId,
+          IfMatch: distribution.etag,
+        },
+      },
       options,
     );
   }
@@ -65,10 +70,14 @@ export class SimCfnCfDistroDeleter {
       {
         input: {
           Id: distribution.distributionId,
+          IfMatch: distribution.etag,
           DistributionConfig: { ...distributionConfig, Enabled: false },
         },
       },
       options,
     );
+
+    // CloudFormation waits for the disable to deploy before it deletes.
+    await distribution.completeDeployment();
   }
 }

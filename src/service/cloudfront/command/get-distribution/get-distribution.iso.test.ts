@@ -60,7 +60,7 @@ describe("CloudFront GetDistributionCommand", () => {
       new GetDistributionCommand({ Id: distributionId }),
     );
     assertOneOf(beforeDeployment.Distribution?.Status, [
-      "Deploying",
+      "InProgress",
       "Deployed",
     ]);
 

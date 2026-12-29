@@ -15,6 +15,7 @@ import {
 import { describe, it, vi } from "vitest";
 
 import { SimAws } from "../../aws/sim-aws.js";
+import { distributionETag } from "../../../../test/cloudfront/etag.js";
 import type { SimCloudFrontDistribution } from "../distribution/sim-cloudfront-distribution.js";
 
 describe("CloudFront redundant Origins", () => {
@@ -231,6 +232,7 @@ describe("CloudFront redundant Origins", () => {
     await simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: created.Distribution.Id,
+        IfMatch: distributionETag(simCloudFront, created.Distribution.Id),
         DistributionConfig: distributionConfig(eachOnce),
       }),
     );

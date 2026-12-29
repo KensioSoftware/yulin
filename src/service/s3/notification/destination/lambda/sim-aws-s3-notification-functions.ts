@@ -1,3 +1,4 @@
+import { assertDefined } from "../../../../../util/type-guard/defined.js";
 import type { SimAws } from "../../../../aws/sim-aws.js";
 import { SimLambdaServiceInvokeAuthorizer } from "../../../../lambda/command/authorize/sim-lambda-service-invoke-authorizer.js";
 import type { SimLambdaFunctionTarget } from "../../../../lambda/function/version/sim-lambda-function-target.js";
@@ -83,10 +84,7 @@ export class SimAwsS3NotificationFunctions implements SimS3NotificationFunctions
     const arn = SimS3NotificationFunctionArn.parse(request.destinationArn);
     const target = this.findTarget(arn);
 
-    // oxlint-disable-next-line yulin/assert-defined-guard -- `assertDefined` is denser per line, and this file is close enough to the FTA threshold that the guard costs less kept as it is
-    if (target === undefined) {
-      throw new Error(missingFunctionRefusal(arn, request.destinationArn));
-    }
+    assertDefined(target, missingFunctionRefusal(arn, request.destinationArn));
 
     await target.simFunction.invoke(event, target.resource.arn);
   }

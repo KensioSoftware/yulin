@@ -10,6 +10,7 @@
 
 import type { SimArn } from "../../../aws/arn.js";
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
+import type { SimCfPageRequest } from "../sim-cf-page.js";
 import type { SimCloudFrontFunctionRuntime } from "../../cff/sim-cff-configuration.js";
 import type { SimCloudFrontFunctionStage } from "../../cff/sim-cff-stage.js";
 
@@ -49,7 +50,7 @@ export interface SimCfFunctionSummary {
  * Minimal structural sim CloudFront ListFunctions command.
  */
 export interface SimListFunctionsCommand {
-  readonly input: {
+  readonly input: SimCfPageRequest & {
     readonly Stage?: string | undefined;
   };
 }
@@ -60,6 +61,8 @@ export interface SimListFunctionsCommand {
 export interface SimListFunctionsCommandOutput {
   readonly $metadata: SimResponseMetadata;
   FunctionList: {
+    NextMarker?: string;
+    MaxItems: number;
     Quantity: number;
     Items: SimCfFunctionSummary[];
   };
