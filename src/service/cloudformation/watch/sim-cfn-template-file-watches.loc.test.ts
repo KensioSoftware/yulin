@@ -1,11 +1,13 @@
 import { assertArrayEquals, assertArrayLength } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { TemporaryDirectory } from "../../../util/filesystem/temporary-directory.js";
+import { simWatchConfig } from "../../../watch/sim-watch.config.js";
 import type { SimCloudFormationDeployTemplateFileProperties } from "../deploy/sim-cfn-template-file-loader.js";
 import type { SimCfnTemplateFileUpdating } from "../deploy/sim-cfn-template-file-updater.js";
 import type { SimCfnStack } from "../stack/sim-cfn-stack.js";
 import { SimCfnTemplateFileWatches } from "./sim-cfn-template-file-watches.js";
 import {
+  saveTemplate,
   templatePause,
   untilApplied,
 } from "../../../../test/cloudformation/watched-template.js";
@@ -23,18 +25,21 @@ describe("SimCfnTemplateFileWatches", () => {
     // straight after the file was written still sees that write.
     await templatePause(250);
 
+    // The window a real save gets, since a second apply is what this counts and
+    // a loaded machine can report one save over more than a short window.
+    const { settleMs } = simWatchConfig;
     const watches = new SimCfnTemplateFileWatches({
       updater: records(applied),
     });
 
-    watches.add({ templatePath, stackName: "Site" }, { settleMs: 100 });
-    watches.add({ templatePath, stackName: "Site" }, { settleMs: 100 });
+    watches.add({ templatePath, stackName: "Site" }, { settleMs });
+    watches.add({ templatePath, stackName: "Site" }, { settleMs });
 
     try {
       // When it is synthesized again
-      await directory.writeFile("Site.template.json", '{"Resources":{}}');
+      await saveTemplate(directory, "Site.template.json", '{"Resources":{}}');
       await untilApplied(applied, 1);
-      await templatePause(300);
+      await templatePause(settleMs * 2);
 
       // Then it is applied once, by the deployment that is live
       assertArrayEquals([...watches.paths()], [templatePath]);
@@ -60,7 +65,7 @@ describe("SimCfnTemplateFileWatches", () => {
 
     try {
       // When it is synthesized again
-      await directory.writeFile("Site.template.json", '{"Resources":{}}');
+      await saveTemplate(directory, "Site.template.json", '{"Resources":{}}');
       await untilApplied(applied, 2);
 
       // Then both are updated, and the file is named once whoever is reading it
