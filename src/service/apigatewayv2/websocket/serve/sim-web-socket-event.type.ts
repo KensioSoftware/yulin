@@ -1,6 +1,29 @@
 export type SimWebSocketEventType = "CONNECT" | "MESSAGE" | "DISCONNECT";
 
 /**
+ * Who a connection's client is. The members naming an IAM caller are present
+ * when the `$connect` route has the authorization type `AWS_IAM`.
+ */
+export interface SimWebSocketIdentity {
+  sourceIp: string;
+  userAgent?: string;
+  accessKey?: string;
+  accountId?: string;
+  caller?: string;
+  principalOrgId?: string;
+  user?: string;
+  userArn?: string;
+}
+
+/**
+ * The `context` a Lambda authorizer returned, and its `principalId`.
+ */
+export interface SimWebSocketAuthorizerContext {
+  principalId: string;
+  [name: string]: string;
+}
+
+/**
  * What every event of a WebSocket connection says about it.
  */
 export interface SimWebSocketRequestContext {
@@ -13,7 +36,12 @@ export interface SimWebSocketRequestContext {
   /** When the connection was made, in epoch milliseconds. */
   connectedAt: number;
   requestTimeEpoch: number;
-  identity: { sourceIp: string; userAgent?: string };
+  identity: SimWebSocketIdentity;
+  /**
+   * What the `$connect` route's Lambda authorizer said about the client, with
+   * every value as a string. Absent when no Lambda authorizer decided.
+   */
+  authorizer?: SimWebSocketAuthorizerContext;
   requestId: string;
   domainName: string;
   connectionId: string;
@@ -40,6 +68,20 @@ export interface SimWebSocketConnectEvent extends SimWebSocketEventHeaders {
   stageVariables?: Record<string, string>;
   requestContext: SimWebSocketRequestContext;
   isBase64Encoded: boolean;
+}
+
+/**
+ * The event a WebSocket API's Lambda authorizer receives. The maps are empty
+ * where a `$connect` event leaves them out.
+ */
+export interface SimWebSocketAuthorizerEvent extends SimWebSocketEventHeaders {
+  type: "REQUEST";
+  /** The `$connect` route the returned policy has to allow. */
+  methodArn: string;
+  queryStringParameters: Record<string, string>;
+  multiValueQueryStringParameters: Record<string, string[]>;
+  stageVariables: Record<string, string>;
+  requestContext: SimWebSocketRequestContext;
 }
 
 /**

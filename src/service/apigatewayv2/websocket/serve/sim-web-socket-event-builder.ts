@@ -10,6 +10,7 @@ import {
   simWebSocketConnectRouteKey,
   simWebSocketDisconnectRouteKey,
 } from "../route/sim-web-socket-route.js";
+import { simWebSocketAdmittedContext } from "./auth/sim-web-socket-admitted-context.js";
 import {
   simWebSocketConnectHeaders,
   simWebSocketConnectQueryString,
@@ -42,12 +43,13 @@ export class SimWebSocketEventBuilder {
   }
 
   /**
-   * The event for a client asking to connect.
+   * The event for a client asking to connect, before anything authorized it.
    */
   connect(
     connection: SimWebSocketConnection,
     request: Request,
     headerNames: readonly string[],
+    requestId: string,
   ): SimWebSocketConnectEvent {
     const headers = simWebSocketConnectHeaders(request, headerNames, {
       domainName: connection.api.hostname,
@@ -63,7 +65,7 @@ export class SimWebSocketEventBuilder {
       requestContext: this.#context(connection, {
         routeKey: simWebSocketConnectRouteKey,
         eventType: "CONNECT",
-        requestId: makeSimWebSocketId(),
+        requestId,
       }),
       isBase64Encoded: false,
     };
@@ -137,7 +139,7 @@ export class SimWebSocketEventBuilder {
   ): SimWebSocketRequestContext {
     const now = this.#clock.now();
 
-    return {
+    return simWebSocketAdmittedContext(connection.admission, {
       routeKey: request.routeKey,
       eventType: request.eventType,
       extendedRequestId: request.requestId,
@@ -156,6 +158,6 @@ export class SimWebSocketEventBuilder {
       domainName: connection.api.hostname,
       connectionId: connection.connectionId,
       apiId: connection.api.apiId,
-    };
+    });
   }
 }

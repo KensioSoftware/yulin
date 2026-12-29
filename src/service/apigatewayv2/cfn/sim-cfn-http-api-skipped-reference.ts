@@ -17,10 +17,16 @@ const referringProperties = [
 const targetPrefix = "integrations/";
 
 /**
+ * The attributes whose value is the id the Resource's `Ref` gives.
+ */
+const idAttribute = /\.(?:ApiId|AuthorizerId|IntegrationId)$/u;
+
+/**
  * Refuse a Resource that names one the deployment skipped.
  *
  * A `Ref` to a skipped Resource resolves to its logical ID, and the command
- * creating this Resource would answer that nothing has that id. Skipping this
+ * creating this Resource would answer that nothing has that id. An `Fn::GetAtt`
+ * resolves to the logical ID and the attribute name. Skipping this
  * Resource as well leaves out what cannot work and names the cause. A route
  * whose authorizer was skipped goes this way too, and is never served open.
  */
@@ -36,7 +42,7 @@ export function requireNoSkippedReference(
     }
 
     const skipped =
-      resources.get(value.replace(targetPrefix, "")) ??
+      resources.get(value.replace(targetPrefix, "").replace(idAttribute, "")) ??
       (name === "Stage" ? stageNamed(value, resources) : undefined);
 
     if (skipped?.skipped === true) {

@@ -2,7 +2,7 @@ import type {
   SimHttpApiAuthorizerId,
   SimHttpApiAuthorizerType,
 } from "../../api/authorizer/sim-http-api-authorizer.js";
-import type { SimHttpApi } from "../../api/sim-http-api.js";
+import type { SimApiGatewayV2Api } from "../../api/sim-api-gateway-v2-api.js";
 import { SimApiGatewayV2BadRequest } from "../../error/sim-api-gateway-v2.error.js";
 
 interface SimHttpApiRouteAuthorizerInputProperties {
@@ -32,7 +32,7 @@ export class SimHttpApiRouteAuthorizerInput {
    * The id of the authorizer this route sends its requests through.
    */
   read(
-    api: SimHttpApi,
+    api: SimApiGatewayV2Api,
     authorizerType: SimHttpApiAuthorizerType,
   ): SimHttpApiAuthorizerId {
     const authorizerId = this.authorizerId;

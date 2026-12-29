@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import type { SimHttpApiStage } from "../../api/stage/sim-http-api-stage.js";
+import type { SimWebSocketAuthorizerContext } from "../serve/sim-web-socket-event.type.js";
 import type { SimWebSocketApi } from "../sim-web-socket-api.js";
 import type {
   SimWebSocketClient,
@@ -13,6 +14,16 @@ import type {
  */
 export function makeSimWebSocketId(): string {
   return `${randomBytes(11).toString("base64url")}=`;
+}
+
+/**
+ * What authorizing a client adds to every event of its connection.
+ */
+export interface SimWebSocketAdmission {
+  /** What a Lambda authorizer said about the client. */
+  readonly authorizer?: Readonly<SimWebSocketAuthorizerContext>;
+  /** The members of `requestContext.identity` that name an IAM caller. */
+  readonly identity?: Readonly<Record<string, string>>;
 }
 
 interface SimWebSocketConnectionProperties {
@@ -40,6 +51,7 @@ export class SimWebSocketConnection {
 
   readonly #client: SimWebSocketClient;
   #lastActiveAt: Date;
+  #admission: SimWebSocketAdmission = {};
 
   constructor(properties: SimWebSocketConnectionProperties) {
     this.api = properties.api;
@@ -71,6 +83,21 @@ export class SimWebSocketConnection {
    */
   active(at: Date): void {
     this.#lastActiveAt = at;
+  }
+
+  /**
+   * What the `$connect` route's authorization said about the client. AWS
+   * authorizes a connection once, and this lasts as long as the connection.
+   */
+  get admission(): SimWebSocketAdmission {
+    return this.#admission;
+  }
+
+  /**
+   * Record that the `$connect` route's authorization admitted the client.
+   */
+  admit(admission: SimWebSocketAdmission): void {
+    this.#admission = admission;
   }
 
   /**

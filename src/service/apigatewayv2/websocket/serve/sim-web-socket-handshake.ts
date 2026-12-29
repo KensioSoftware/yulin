@@ -1,5 +1,6 @@
 import { SimPayload1ResponseBuilder } from "../../../../serve/payload-1/sim-payload-1-response-builder.js";
 import type { SimWebSocketConnection } from "../connection/sim-web-socket-connection.js";
+import type { SimWebSocketAuthorizationRefusal } from "./auth/sim-web-socket-authorization.js";
 import type { SimWebSocketInvocation } from "./sim-web-socket-integration-invocation.js";
 
 const subprotocolHeader = "sec-websocket-protocol";
@@ -38,6 +39,21 @@ export function simWebSocketErrorBody(
     connectionId: connection.connectionId,
     requestId,
   });
+}
+
+/**
+ * Refuse a client by what its `$connect` route's authorization decided.
+ */
+export function simWebSocketUnauthorized(
+  connection: SimWebSocketConnection,
+  requestId: string,
+  refusal: SimWebSocketAuthorizationRefusal,
+): SimWebSocketHandshake {
+  return {
+    kind: "refused",
+    statusCode: refusal.statusCode,
+    body: simWebSocketErrorBody(refusal.message, connection, requestId),
+  };
 }
 
 /**

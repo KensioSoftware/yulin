@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import { escapeSigV4Uri } from "../sigv4-uri-escape.js";
@@ -219,5 +221,23 @@ describe("SigV4 payload hash", () => {
         new TextEncoder().encode("anything"),
       ),
     ).toBe("UNSIGNED-PAYLOAD");
+  });
+
+  it("takes a presigned URL's undeclared payload by its service", () => {
+    // Given a presigned URL that declares nothing about its payload
+    const url = new URL("https://example.com/?X-Amz-Signature=abc");
+
+    // When the hash is worked out for a request with no body
+    const hashFor = (service: string): string =>
+      SimIamSigV4PayloadDeclaration.fromPresignedQuery(url, service).hashFor(
+        undefined,
+      );
+
+    // Then S3 leaves the payload unsigned, and another service signs the
+    // SHA-256 of an empty string
+    expect(hashFor("s3")).toBe("UNSIGNED-PAYLOAD");
+    expect(hashFor("execute-api")).toBe(
+      createHash("sha256").update("").digest("hex"),
+    );
   });
 });

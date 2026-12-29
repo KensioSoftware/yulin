@@ -3,8 +3,10 @@ import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-re
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimHttpApiAuthorizer } from "../../api/authorizer/sim-http-api-authorizer.js";
 import type { SimApiGatewayV2 } from "../../sim-api-gateway-v2.js";
+import { simCfnFindApi, simCfnWebSocketApi } from "../sim-cfn-api-lookup.js";
 import type { SimCfnHttpApiImports } from "../sim-cfn-http-api-imports.js";
 import { SimCfnHttpApiAuthorizerProperties } from "./sim-cfn-http-api-authorizer-properties.js";
+import { withoutSimCfnHttpApiAuthorizerOptions } from "./sim-cfn-web-socket-authorizer-options.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 interface SimCfnHttpApiAuthorizerCreatorProperties {
@@ -39,7 +41,10 @@ export class SimCfnHttpApiAuthorizerCreator {
   ): Promise<SimHttpApiAuthorizer> {
     const authorizerProperties = new SimCfnHttpApiAuthorizerProperties({
       resource,
-      properties,
+      properties:
+        simCfnWebSocketApi(this.apiGatewayV2, properties) === undefined
+          ? properties
+          : withoutSimCfnHttpApiAuthorizerOptions(resource, properties),
     });
     const apiId = authorizerProperties.apiId();
     this.imports.requireNotImported(
@@ -53,13 +58,14 @@ export class SimCfnHttpApiAuthorizerCreator {
       options,
     );
 
-    const authorizer = this.apiGatewayV2
-      .findApi(apiId)
-      ?.authorizers.find(created.AuthorizerId);
+    const authorizer = simCfnFindApi(
+      this.apiGatewayV2,
+      apiId,
+    )?.authorizers.find(created.AuthorizerId);
     assertDefined(
       authorizer,
-      `sim HTTP API authorizer ${created.AuthorizerId} after CloudFormation ` +
-        `creation`,
+      `sim API Gateway v2 authorizer ${created.AuthorizerId} after ` +
+        `CloudFormation creation`,
     );
 
     return authorizer;
