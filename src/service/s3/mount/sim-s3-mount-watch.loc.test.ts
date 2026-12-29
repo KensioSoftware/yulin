@@ -24,6 +24,24 @@ describe("a directory mounted into a Bucket that changes", () => {
     }
   });
 
+  it("reloads for a change the filesystem events never mention", async () => {
+    // Given a mounted directory that is a link to the current build
+    const site = await MountedSite.of({ linked: true });
+
+    try {
+      // When the link is switched to another build. The watch stays on the
+      // directory the link named when it started, and no event arrives.
+      await site.switchBuild("index.html", "<h1>Rebuilt again</h1>");
+      await site.reloaded();
+      await mountPause(300);
+
+      // Then the browser is still told, once
+      assertIdentical(site.reloadCount(), 1);
+    } finally {
+      site.stop();
+    }
+  });
+
   it("makes one reload out of a build writing a whole tree", async () => {
     // Given a mounted directory the browser is reloaded for
     const site = await MountedSite.of();

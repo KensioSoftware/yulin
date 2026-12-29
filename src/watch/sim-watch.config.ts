@@ -40,6 +40,11 @@ export const simWatchConfig = {
   // finding a change the events already reported stays quiet about it, so this
   // is the delay on the saves the events lose and nothing else.
   filePollMs: 100,
+  // The least time between reads of a watched directory, behind the events for
+  // it and for the same reason. Shorter than `settleMs`, which puts a change
+  // the events lost in the same burst as the ones they reported. A directory
+  // that is slow to read is read less often than this.
+  directoryPollMs: 100,
   // How long the supervisor waits for a process to say it has told its browsers
   // a reload is coming. A process not running Yulin's runtime never answers, so
   // this is a short wait rather than a requirement.

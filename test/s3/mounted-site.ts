@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rename, symlink } from "node:fs/promises";
 import { SimAws } from "../../src/index.js";
 import { TemporaryDirectory } from "../../src/util/filesystem/temporary-directory.js";
 
@@ -6,6 +6,7 @@ interface MountedSiteProperties {
   readonly reload?: boolean;
   readonly settleMs?: number;
   readonly fresh?: boolean;
+  readonly linked?: boolean;
 }
 
 /**
@@ -21,6 +22,7 @@ export class MountedSite {
 
   private readonly directory = new TemporaryDirectory();
   private reloads = 0;
+  private builds = 0;
 
   /**
    * Mount a directory holding a built page into a Bucket.
@@ -28,9 +30,21 @@ export class MountedSite {
   static async of(
     properties: MountedSiteProperties = {},
   ): Promise<MountedSite> {
-    const { reload = true, settleMs = 200, fresh = false } = properties;
+    const {
+      reload = true,
+      settleMs = 200,
+      fresh = false,
+      linked = false,
+    } = properties;
     const site = new MountedSite();
-    await site.prepare(fresh);
+
+    if (linked) {
+      await site.switchBuild("index.html", "<h1>Hello</h1>");
+      await mountPause(250);
+    } else {
+      await site.prepare(fresh);
+    }
+
     await site.simAws.s3().createBucket({ input: { Bucket: "site" } });
     site.simAws.s3().mountBucketFilesystem("site", site.path(), {
       settleMs,
@@ -59,6 +73,21 @@ export class MountedSite {
    */
   async write(name: string, content: string): Promise<void> {
     await this.directory.writeFile(["public", ...name.split("/")], content);
+  }
+
+  /**
+   * Write a page into a new build directory, and make the served path a link to
+   * it in one move.
+   */
+  async switchBuild(name: string, content: string): Promise<void> {
+    this.builds += 1;
+    const build = `build-${String(this.builds)}`;
+    await this.directory.writeFile([build, name], content);
+    const pendingLink = this.directory.join("public.pending");
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename
+    await symlink(this.directory.join(build), pendingLink);
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename
+    await rename(pendingLink, this.path());
   }
 
   /**
