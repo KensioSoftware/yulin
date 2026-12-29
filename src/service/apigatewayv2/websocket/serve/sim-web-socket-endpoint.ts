@@ -59,7 +59,8 @@ export class SimWebSocketEndpoint {
    * Answer a client asking to connect.
    *
    * The `$connect` route runs first, and the connection opens only if it
-   * succeeds. An API with no `$connect` route accepts every client.
+   * succeeds. An API with no `$connect` route accepts every client, unless a
+   * template declared one that could not be deployed.
    */
   async connect(upgrade: SimWebSocketUpgrade): Promise<SimWebSocketHandshake> {
     const { serviceRequest, headerNames, client } = upgrade;
@@ -69,6 +70,12 @@ export class SimWebSocketEndpoint {
 
     if (api === undefined || stage === undefined) {
       return simWebSocketRefused(403, "Forbidden");
+    }
+
+    const route = api.routes.findByKey(simWebSocketConnectRouteKey);
+
+    if (route === undefined && api.clientRefusal !== undefined) {
+      return simWebSocketRefused(501, api.clientRefusal);
     }
 
     if (!stage.admits(simWebSocketConnectRouteKey)) {
@@ -83,7 +90,6 @@ export class SimWebSocketEndpoint {
       sourceIp,
       userAgent: request.headers.get("user-agent") ?? undefined,
     });
-    const route = api.routes.findByKey(simWebSocketConnectRouteKey);
     const handshake =
       route === undefined
         ? ({ kind: "accepted", connection } as const)

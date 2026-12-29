@@ -1,16 +1,17 @@
 import type { SimHttpApiRoute } from "../../../../apigatewayv2/api/route/sim-http-api-route.js";
+import type { SimWebSocketRoute } from "../../../../apigatewayv2/websocket/route/sim-web-socket-route.js";
 import type { SimCfnTemplateValue } from "../../../template/value/sim-cfn-template-value.js";
 import type { SimCfnResourceValueAdapter } from "../sim-cfn-resource-value-adapter.js";
 
 interface SimHttpApiRouteCfnProperties {
-  readonly route: SimHttpApiRoute;
+  readonly route: SimHttpApiRoute | SimWebSocketRoute;
 }
 
 /**
- * CloudFormation-facing values for a simulated HTTP API route.
+ * CloudFormation-facing values for a simulated HTTP or WebSocket API route.
  */
 export class SimHttpApiRouteCfn implements SimCfnResourceValueAdapter {
-  private readonly route: SimHttpApiRoute;
+  private readonly route: SimHttpApiRoute | SimWebSocketRoute;
 
   constructor(properties: SimHttpApiRouteCfnProperties) {
     this.route = properties.route;

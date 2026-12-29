@@ -60,9 +60,10 @@ export class SimHttpApiStageRules {
    * Refuse a stage a WebSocket API cannot have.
    *
    * A WebSocket client connects to `wss://<api>/<stage>`, and `$default` is
-   * the HTTP API stage served with no name in the path. An access log is
-   * written per request here, and a WebSocket stage writes one per connection
-   * event.
+   * the HTTP API stage served with no name in the path. AWS documents no
+   * refusal of a WebSocket `$default`, and a template declaring one has its
+   * stage skipped. An access log is written per request here, and a WebSocket
+   * stage writes one per connection event.
    */
   requireProtocolStage(
     api: SimApiGatewayV2Api,
@@ -73,7 +74,7 @@ export class SimHttpApiStageRules {
     }
 
     if (input.StageName === simHttpApiDefaultStageName) {
-      throw new SimApiGatewayV2BadRequest(
+      throw new SimApiGatewayV2Unsimulated(
         "A WebSocket API has no $default stage: its clients name the stage " +
           "in the URL they connect to",
       );

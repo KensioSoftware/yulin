@@ -43,6 +43,7 @@ describe("What a sim WebSocket API refuses", () => {
       { IntegrationType: "HTTP_PROXY" },
       "IntegrationType 'HTTP_PROXY' is not simulated",
     ],
+    [{ IntegrationMethod: "GET" }, "IntegrationMethod 'GET'"],
     [{ ConnectionType: "VPC_LINK" }, "ConnectionType 'VPC_LINK'"],
     [{ PayloadFormatVersion: "2.0" }, "PayloadFormatVersion '2.0'"],
     [

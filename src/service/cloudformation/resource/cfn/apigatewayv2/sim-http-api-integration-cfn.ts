@@ -7,7 +7,7 @@ interface SimHttpApiIntegrationCfnProperties {
 }
 
 /**
- * CloudFormation-facing values for a simulated HTTP API integration.
+ * CloudFormation-facing values for a simulated HTTP or WebSocket API integration.
  */
 export class SimHttpApiIntegrationCfn implements SimCfnResourceValueAdapter {
   private readonly integration: SimHttpApiIntegration;

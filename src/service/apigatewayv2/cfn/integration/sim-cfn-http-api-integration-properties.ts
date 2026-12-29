@@ -2,8 +2,8 @@ import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-re
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimCreateIntegrationCommandInput } from "../../command/integration/integration.command.js";
 import {
-  isSimCfnHttpProxyIntegration,
   simCfnHttpApiIntegrationPropertyNames,
+  simCfnIntegrationTakesMethod,
 } from "./sim-cfn-http-api-integration-property-names.js";
 import { refuseSimCfnIntegrationSubtype } from "./sim-cfn-http-api-integration-subtype.js";
 import { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-property-parser.js";
@@ -11,6 +11,8 @@ import { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-prop
 interface SimCfnHttpApiIntegrationPropertiesProperties {
   readonly resource: SimCfnResource;
   readonly properties: SimCfnTemplateValueRecord;
+  /** Whether the integration is on a WebSocket API. */
+  readonly webSocket: boolean;
 }
 
 /**
@@ -20,14 +22,19 @@ interface SimCfnHttpApiIntegrationPropertiesProperties {
 export class SimCfnHttpApiIntegrationProperties {
   private readonly resource: SimCfnResource;
   private readonly properties: SimCfnTemplateValueRecord;
+  private readonly takesMethod: boolean;
   private readonly propertyParser: SimCfnApiGatewayV2PropertyParser;
 
   constructor(properties: SimCfnHttpApiIntegrationPropertiesProperties) {
     this.resource = properties.resource;
     this.properties = properties.properties;
+    this.takesMethod = simCfnIntegrationTakesMethod(
+      this.properties,
+      properties.webSocket,
+    );
     this.propertyParser = new SimCfnApiGatewayV2PropertyParser({
       resourceType: "AWS::ApiGatewayV2::Integration",
-      simulated: simCfnHttpApiIntegrationPropertyNames(this.properties),
+      simulated: simCfnHttpApiIntegrationPropertyNames(this.takesMethod),
     });
 
     this.propertyParser.ignoreUnsimulated(this.resource, this.properties);
@@ -67,17 +74,16 @@ export class SimCfnHttpApiIntegrationProperties {
       IntegrationUri: this.optional("IntegrationUri"),
       PayloadFormatVersion: this.optional("PayloadFormatVersion"),
       Description: this.optional("Description"),
-      ...(isSimCfnHttpProxyIntegration(this.properties) &&
-        this.httpProxyInput()),
+      ...(this.takesMethod && this.methodInput()),
     };
   }
 
   /**
-   * The options only an `HTTP_PROXY` integration takes. A `ConnectionType` of
+   * The method and connection type to pass on. A `ConnectionType` of
    * `VPC_LINK` reaches CreateIntegration, which refuses it as unsimulated, and
    * the Resource is skipped.
    */
-  private httpProxyInput(): SimCreateIntegrationCommandInput {
+  private methodInput(): SimCreateIntegrationCommandInput {
     return {
       IntegrationMethod: this.optional("IntegrationMethod"),
       ConnectionType: this.optional("ConnectionType"),

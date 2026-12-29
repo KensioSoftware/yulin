@@ -2875,7 +2875,7 @@ requests.
 
 | Resource type | `Ref`              | `Fn::GetAtt`                                                  |
 | ------------- | ------------------ | ------------------------------------------------------------- |
-| `Api`         | the API id         | `ApiId`, `ApiEndpoint`                                        |
+| `Api`         | the API id         | `ApiId`, `ApiEndpoint`, `ExecuteApiArn`                       |
 | `Authorizer`  | the authorizer id  | `AuthorizerId`                                                |
 | `Integration` | the integration id | `IntegrationId`                                               |
 | `Route`       | the route id       | `RouteId`                                                     |
@@ -2886,6 +2886,8 @@ requests.
 `Fn::GetAtt: ["Api", "ApiEndpoint"]` is the generated endpoint with no trailing slash and no stage
 segment, on the real `amazonaws.com` hostname. CDK's `httpApi.url` is built from `AWS::URLSuffix`
 instead, which resolves to the local `sim-aws.localhost` form. Both reach the same served API.
+`ExecuteApiArn` is `arn:aws:execute-api:<region>:<account>:<api-id>`. AWS documents the attribute as an
+ARN and gives no example, and that form is inferred.
 
 An integration's `IntegrationUri` is accepted as the bare Lambda function ARN CDK emits, and as the
 `arn:aws:apigateway:<region>:lambda:path/2015-03-31/functions/<function-arn>/invocations` form. A
@@ -3021,15 +3023,15 @@ integration, route or stage is created either way. The stack deploys, and the re
 parts behaves differently to the template. The simulated properties are:
 
 - `Api`: `Name`, `ProtocolType`, `Description`, `DisableExecuteApiEndpoint`, `CorsConfiguration`,
-  `Body`, `FailOnWarnings`
+  `Body`, `FailOnWarnings`, and `RouteSelectionExpression` on a WebSocket API
 - `Authorizer`: `ApiId`, `Name`, `AuthorizerType`, `IdentitySource`, `JwtConfiguration`,
   `AuthorizerUri`, `AuthorizerPayloadFormatVersion`, `EnableSimpleResponses`,
   `AuthorizerResultTtlInSeconds`
 - `Integration`: `ApiId`, `IntegrationType`, `IntegrationUri`, `PayloadFormatVersion`, `Description`,
-  and `IntegrationMethod` and `ConnectionType` on an `HTTP_PROXY` integration
+  and `IntegrationMethod` and `ConnectionType` on an `HTTP_PROXY` integration or a WebSocket API
 - `Route`: `ApiId`, `RouteKey`, `Target`, `AuthorizationType`, `AuthorizerId`, `AuthorizationScopes`
 - `Stage`: `ApiId`, `StageName`, `AutoDeploy`, `StageVariables`, `Description`,
-  `DefaultRouteSettings`, `RouteSettings`, `AccessLogSettings`
+  `DefaultRouteSettings`, `RouteSettings`, and `AccessLogSettings` on an HTTP API
 
 CDK's `HttpIamAuthorizer` deploys too. It emits no `AWS::ApiGatewayV2::Authorizer` and no
 `AuthorizerId`, only `AuthorizationType: "AWS_IAM"` on the `Route`, and the deployed route then
@@ -3103,8 +3105,136 @@ Resource for that same API fails the stack, naming both logical IDs. The documen
 the API's parts, and which of the two AWS would keep is unestablished.
 
 An `Api` carrying a `Policy` property is refused with its own message, in place of the generic one.
-AWS has no such property on this Resource type, because an HTTP API has no resource policy. A template
+AWS has no such property on this Resource type, because these APIs have no resource policy. A template
 carrying one was written for a REST API.
+
+### A WebSocket API from a template
+
+An `Api` with a `ProtocolType` of `WEBSOCKET` deploys with its integrations, routes and stages. It needs
+a `RouteSelectionExpression`, and its `ApiEndpoint` is a `wss://` URL.
+
+```typescript sim-apigatewayv2-web-socket-cloudformation
+/**
+ * Deploying a simulated WebSocket API from a CloudFormation template.
+ */
+
+import { SimAws } from "@kensio/yulin";
+import type { SimWebSocketEvent } from "@kensio/yulin/apigatewayv2";
+import { SimAwsHttp } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+const ApiId = { Ref: "Chat" };
+const Target = { "Fn::Join": ["/", ["integrations", { Ref: "Integration" }]] };
+
+const stack = await simAws.cloudFormation().deployTemplate({
+  stackName: "chat-stack",
+  template: {
+    Resources: {
+      Handler: {
+        Type: "AWS::Lambda::Function",
+        Properties: { Role: "arn:aws:iam::111111111111:role/ChatRole" },
+      },
+      HandlerPermission: {
+        Type: "AWS::Lambda::Permission",
+        Properties: {
+          Action: "lambda:InvokeFunction",
+          FunctionName: { Ref: "Handler" },
+          Principal: "apigateway.amazonaws.com",
+          SourceArn: {
+            "Fn::Join": [
+              "",
+              [{ "Fn::GetAtt": ["Chat", "ExecuteApiArn"] }, "/*"],
+            ],
+          },
+        },
+      },
+      Chat: {
+        Type: "AWS::ApiGatewayV2::Api",
+        Properties: {
+          Name: "chat",
+          ProtocolType: "WEBSOCKET",
+          RouteSelectionExpression: "$request.body.action",
+        },
+      },
+      Integration: {
+        Type: "AWS::ApiGatewayV2::Integration",
+        Properties: {
+          ApiId,
+          IntegrationType: "AWS_PROXY",
+          IntegrationUri: { "Fn::GetAtt": ["Handler", "Arn"] },
+        },
+      },
+      ConnectRoute: {
+        Type: "AWS::ApiGatewayV2::Route",
+        Properties: { ApiId, RouteKey: "$connect", Target },
+      },
+      SendMessageRoute: {
+        Type: "AWS::ApiGatewayV2::Route",
+        Properties: { ApiId, RouteKey: "sendMessage", Target },
+      },
+      Stage: {
+        Type: "AWS::ApiGatewayV2::Stage",
+        Properties: { ApiId, StageName: "dev", AutoDeploy: true },
+      },
+    },
+    Outputs: {
+      Endpoint: { Value: { "Fn::GetAtt": ["Chat", "ApiEndpoint"] } },
+    },
+  },
+  bindings: [
+    {
+      logicalId: "Handler",
+      handler: (event: SimWebSocketEvent): { statusCode: number } => {
+        console.log(event.requestContext.routeKey);
+
+        return { statusCode: 200 };
+      },
+    },
+  ],
+});
+await stack.waitForDeployComplete();
+
+const endpoint = stack.outputs.get("Endpoint")?.value as string;
+const socket = await new SimAwsHttp({ simAws }).connectWebSocket(
+  `${endpoint}/dev`,
+);
+await socket.send(JSON.stringify({ action: "sendMessage" }));
+// "$connect"
+// "sendMessage"
+```
+
+CDK's `WebSocketApi` and `WebSocketStage` deploy, with `WebSocketLambdaIntegration` behind each route.
+The Lambda permissions CDK writes let API Gateway invoke the functions, and the policy
+`stage.grantManagementApiAccess(fn)` writes lets a function reply through `@connections`.
+
+```typescript
+const api = new WebSocketApi(this, "Chat", {
+  connectRouteOptions: {
+    integration: new WebSocketLambdaIntegration("Connect", connectFn),
+  },
+});
+api.addRoute("sendMessage", {
+  integration: new WebSocketLambdaIntegration("SendMessage", sendFn),
+});
+
+const stage = new WebSocketStage(this, "Dev", {
+  webSocketApi: api,
+  stageName: "dev",
+  autoDeploy: true,
+});
+stage.grantManagementApiAccess(sendFn);
+```
+
+Pass `stage.url` to `connectWebSocket`, and `stage.callbackUrl` to an `ApiGatewayManagementApiClient` as
+its `endpoint`. Both use the local `sim-aws.localhost` hostname.
+
+If a `$connect` route is skipped, the API refuses every client with a 501 whose body gives the reason. An
+API declared with no `$connect` route accepts everyone, and a skipped route may have been the one
+authorizing them. Calling `CreateRoute` with a `$connect` route after the deployment opens the API again.
+A message for any other skipped route goes to `$default`, if the API has one.
+
+A route with `returnResponse: true` is created without its response. `RouteResponseSelectionExpression`
+is recorded on `stack.ignoredProperties`, and so are the `AccessLogSettings` of a WebSocket stage.
 
 ### Resources a template deploys without
 
@@ -3113,14 +3243,18 @@ A Resource asking for something this simulation lacks is skipped, and the rest o
 
 - `AWS::ApiGatewayV2::Deployment`, `VpcLink` and the WebSocket-only `Model`, `RouteResponse` and
   `IntegrationResponse`.
-- An `Api` with a `ProtocolType` of `WEBSOCKET`, or with a `Body` holding a member `ImportApi` does not
-  simulate.
+- An `Api` with a `Body` and a `ProtocolType` of `WEBSOCKET`, or with a `Body` holding a member
+  `ImportApi` does not simulate.
 - An `Integration` of any type but `AWS_PROXY` and `HTTP_PROXY`, and one with an
   `IntegrationSubtype`.
 - An `AWS_PROXY` integration whose `IntegrationUri` names no Lambda function.
 - An `HTTP_PROXY` integration through a VPC link, or with a stage variable in its `IntegrationUri`.
 - An `Authorizer` with an identity source that is not simulated.
 - A `Stage` with neither `AutoDeploy: true` nor a `DeploymentId`. AWS deploys nothing to such a stage.
+- On a WebSocket API, every `Authorizer`, an `Integration` of any type but `AWS_PROXY`, a `Stage` named
+  `$default`, and an `ApiMapping` to the API.
+- On a WebSocket API, a `Route` with an `AuthorizationType` other than `NONE`, with
+  `ApiKeyRequired: true` or with no `Target`.
 - Any Resource naming a skipped one as its API, integration, authorizer, stage or domain name.
 
 A route behind a skipped authorizer is skipped with it. A request to that route is answered with a 404
@@ -3226,7 +3360,7 @@ the simulation without being given one. An intercepted `ApiGatewayManagementApiC
 - `ImportApi` for an OpenAPI 3.0 document, taking `x-amazon-apigateway-cors` and creating one route and one integration per operation and
   one JWT or Lambda `REQUEST` authorizer per security scheme an operation names
 - Deployment of `AWS::ApiGatewayV2::Api`, `Authorizer`, `Integration`, `Route`, `Stage`, `DomainName`
-  and `ApiMapping` from a CloudFormation template, including one synthesized by CDK from an `HttpApi`,
+  and `ApiMapping` from a CloudFormation template, including one synthesized by CDK from an `HttpApi` or a `WebSocketApi`,
   and an `Api` declared as an OpenAPI document through `Body`
 - Authorization of every command by simulated IAM, against the HTTP method and resource path real
   API Gateway uses
@@ -3251,14 +3385,14 @@ Current documented limitations:
   because AWS leaves them undocumented.
 - `LastActiveAt` is when a message last went over the connection in either direction. That is inferred
   too.
-- WebSocket APIs are not simulated in a CloudFormation template. An `AWS::ApiGatewayV2::Api` asking for
-  one is skipped along with the Resources on it.
+- A WebSocket API cannot be imported from an OpenAPI document through `Body`.
 - The local server does not accept WebSocket connections. `SimAwsHttp.connectWebSocket` is the way to
   connect.
 - A WebSocket API takes `AWS_PROXY` integrations with a Lambda function. `AWS`, `HTTP`, `HTTP_PROXY` and
   `MOCK` integrations are refused by name. So are VPC links, mapping templates, models, API keys, custom
   domain names and access logs.
-- `$connect` takes an `AuthorizationType` of `NONE` only.
+- `$connect` takes an `AuthorizationType` of `NONE` only. An API whose template declares any other
+  [refuses every client](#a-websocket-api-from-a-template).
 - A route selection expression reads members (`.name` and `['name']`) and array elements (`[0]`) of
   `$request.body`. Any other JSON path step is refused.
 - AWS does not document how a route selection expression writes an object. It is written as JSON here,
@@ -3267,7 +3401,8 @@ Current documented limitations:
   `{"message":"Forbidden","connectionId":"...","requestId":"..."}`, with `Internal server error` for a
   function that failed and `Too Many Requests` for a throttled route. The bodies are inferred. So are
   the statuses in [Accepting and refusing a connection](#accepting-and-refusing-a-connection).
-- A `$default` stage is refused on a WebSocket API. The URL of a WebSocket API always names its stage.
+- A `$default` stage is refused on a WebSocket API, and a template's is skipped. The URL of a WebSocket
+  API always names its stage. AWS documents no such refusal, and this one is inferred.
 - Deleting a WebSocket API or its stage leaves open connections open.
 - Binary messages, the message size limit, the idle timeout and the connection duration limit are not
   simulated.

@@ -3,6 +3,8 @@ import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-re
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimHttpApiView } from "../../api/sim-http-api-view.js";
 import type { SimHttpApi } from "../../api/sim-http-api.js";
+import type { SimWebSocketApi } from "../../websocket/sim-web-socket-api.js";
+import { simCfnFindApi } from "../sim-cfn-api-lookup.js";
 import type { SimApiGatewayV2 } from "../../sim-api-gateway-v2.js";
 import type { SimCfnHttpApiImports } from "../sim-cfn-http-api-imports.js";
 import { SimCfnHttpApiProperties } from "./sim-cfn-http-api-properties.js";
@@ -14,7 +16,7 @@ interface SimCfnHttpApiCreatorProperties {
 }
 
 /**
- * Creates simulated HTTP APIs from AWS::ApiGatewayV2::Api Resources.
+ * Creates simulated HTTP and WebSocket APIs from AWS::ApiGatewayV2::Api Resources.
  *
  * The API goes through the ordinary CreateApi command, so anything the command
  * refuses is refused here too, with the reason the command gives. An API
@@ -38,7 +40,7 @@ export class SimCfnHttpApiCreator {
     resource: SimCfnResource,
     properties: SimCfnTemplateValueRecord,
     options?: SimCfnResourceCallerOptions,
-  ): Promise<SimHttpApi> {
+  ): Promise<SimHttpApi | SimWebSocketApi> {
     const apiProperties = new SimCfnHttpApiProperties({
       resource,
       properties,
@@ -50,13 +52,13 @@ export class SimCfnHttpApiCreator {
       this.imports.record(created.ApiId, resource.logicalId);
     }
 
-    const httpApi = this.apiGatewayV2.findApi(created.ApiId);
+    const api = simCfnFindApi(this.apiGatewayV2, created.ApiId);
     assertDefined(
-      httpApi,
-      `sim HTTP API ${created.ApiId} after CloudFormation creation`,
+      api,
+      `sim API Gateway v2 API ${created.ApiId} after CloudFormation creation`,
     );
 
-    return httpApi;
+    return api;
   }
 
   /**

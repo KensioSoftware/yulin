@@ -1,5 +1,5 @@
 /**
- * The Resource types only a WebSocket API has. No template deploys one here.
+ * The Resource types only a WebSocket API has, none of which is simulated.
  */
 const webSocketResourceTypeNames = new Set([
   "Model",

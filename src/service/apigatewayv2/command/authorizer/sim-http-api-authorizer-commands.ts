@@ -54,6 +54,7 @@ export class SimHttpApiAuthorizerCommands {
     options?: SimApiGatewayV2RequestOptions,
   ): SimCreateAuthorizerCommandOutput {
     const { input } = command;
+    this.refuseWebSocketApi(input.ApiId, options);
     const unsimulated = new SimApiGatewayV2UnsimulatedInput("CreateAuthorizer");
     unsimulated.refuseUnaccepted(input, acceptedCreateAuthorizerOptions);
     const apiId = unsimulated.require("ApiId", input.ApiId);
@@ -153,5 +154,28 @@ export class SimHttpApiAuthorizerCommands {
     api.authorizers.remove(authorizer.authorizerId);
 
     return { $metadata: {} };
+  }
+
+  /**
+   * Refuse an authorizer on a WebSocket API before its input is read. AWS takes
+   * one with no payload format, and with identity sources an HTTP API lacks.
+   */
+  private refuseWebSocketApi(
+    apiId: string | undefined,
+    options?: SimApiGatewayV2RequestOptions,
+  ): void {
+    const webSocketApi = this.access.webSocketApi(apiId);
+
+    if (webSocketApi !== undefined) {
+      this.access.httpApi(
+        {
+          method: "POST",
+          apiId: webSocketApi.apiId,
+          childPath: authorizersPath,
+          caller: options?.caller,
+        },
+        "an authorizer",
+      );
+    }
   }
 }

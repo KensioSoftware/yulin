@@ -14,6 +14,7 @@ import { assertInstanceOf, assertThrowsErrorAsync } from "@kensio/smartass";
 import { SimAws } from "../../src/service/aws/sim-aws.js";
 import type { SimCfnDeployedStack } from "../../src/service/cloudformation/stack/sim-cfn-deployed-stack.type.js";
 import type { CfnTemplateBodyRecord } from "../../src/service/cloudformation/template/sim-cfn-template.js";
+import type { SimCfnBinding } from "../../src/service/cloudformation/bind/sim-cfn-binding.js";
 
 /**
  * A simulated AWS in the region the API Gateway CloudFormation tests deploy
@@ -25,15 +26,17 @@ export function simAwsInEuWest2(): SimAws {
 }
 
 /**
- * Deploy a template and wait for it to finish.
+ * Deploy a template and wait for it to finish, with any handlers bound to its
+ * functions.
  */
 export async function deployHttpApi(
   simAws: SimAws,
   template: CfnTemplateBodyRecord,
+  bindings: readonly SimCfnBinding[] = [],
 ): Promise<SimCfnDeployedStack> {
   const stack = await simAws
     .cloudFormation()
-    .deployTemplate({ stackName: "orders-stack", template });
+    .deployTemplate({ stackName: "orders-stack", template, bindings });
   await stack.waitForDeployComplete();
 
   return stack;
@@ -53,6 +56,17 @@ export async function deployHttpApiFailure(
   assertInstanceOf(error, Error);
 
   return error;
+}
+
+/**
+ * Why a deployed stack skipped a Resource, or an empty string for one it
+ * deployed.
+ */
+export function skippedReason(
+  stack: SimCfnDeployedStack,
+  logicalId: string,
+): string {
+  return stack.getResource(logicalId)?.skippedReason ?? "";
 }
 
 /**

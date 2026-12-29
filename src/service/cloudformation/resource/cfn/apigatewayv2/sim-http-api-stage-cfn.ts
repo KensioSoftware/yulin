@@ -7,7 +7,7 @@ interface SimHttpApiStageCfnProperties {
 }
 
 /**
- * CloudFormation-facing values for a simulated HTTP API stage.
+ * CloudFormation-facing values for a simulated HTTP or WebSocket API stage.
  */
 export class SimHttpApiStageCfn implements SimCfnResourceValueAdapter {
   private readonly stage: SimHttpApiStage;

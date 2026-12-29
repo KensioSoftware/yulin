@@ -17,6 +17,7 @@ export interface SimCreateRouteCommandInput {
   readonly AuthorizationType?: string | undefined;
   readonly AuthorizerId?: string | undefined;
   readonly AuthorizationScopes?: readonly string[] | undefined;
+  readonly ApiKeyRequired?: boolean | undefined;
 }
 
 export interface SimCreateRouteCommandOutput extends SimHttpApiRouteView {

@@ -16,9 +16,18 @@ const simulatedProperties = [
   "AuthorizationScopes",
 ];
 
+/**
+ * The properties read for a WebSocket API route as well. CreateRoute refuses a
+ * route that requires an API key, and the Resource is skipped. Serving it
+ * without the key would open it to every client.
+ */
+const simulatedWebSocketProperties = [...simulatedProperties, "ApiKeyRequired"];
+
 interface SimCfnHttpApiRoutePropertiesProperties {
   readonly resource: SimCfnResource;
   readonly properties: SimCfnTemplateValueRecord;
+  /** Whether the route is on a WebSocket API. */
+  readonly webSocket: boolean;
 }
 
 /**
@@ -28,14 +37,19 @@ interface SimCfnHttpApiRoutePropertiesProperties {
 export class SimCfnHttpApiRouteProperties {
   private readonly resource: SimCfnResource;
   private readonly properties: SimCfnTemplateValueRecord;
-  private readonly propertyParser = new SimCfnApiGatewayV2PropertyParser({
-    resourceType: "AWS::ApiGatewayV2::Route",
-    simulated: simulatedProperties,
-  });
+  private readonly webSocket: boolean;
+  private readonly propertyParser: SimCfnApiGatewayV2PropertyParser;
 
   constructor(properties: SimCfnHttpApiRoutePropertiesProperties) {
     this.resource = properties.resource;
     this.properties = properties.properties;
+    this.webSocket = properties.webSocket;
+    this.propertyParser = new SimCfnApiGatewayV2PropertyParser({
+      resourceType: "AWS::ApiGatewayV2::Route",
+      simulated: this.webSocket
+        ? simulatedWebSocketProperties
+        : simulatedProperties,
+    });
 
     this.propertyParser.ignoreUnsimulated(this.resource, this.properties);
   }
@@ -96,6 +110,18 @@ export class SimCfnHttpApiRouteProperties {
           "AuthorizationScopes",
         ),
       ),
+      ...(this.requiresApiKey() && { ApiKeyRequired: true }),
     };
+  }
+
+  private requiresApiKey(): boolean {
+    return (
+      this.webSocket &&
+      this.propertyParser.optionalBoolean(
+        this.resource,
+        this.properties["ApiKeyRequired"],
+        "ApiKeyRequired",
+      ) === true
+    );
   }
 }

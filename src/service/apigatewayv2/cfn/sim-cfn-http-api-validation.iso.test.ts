@@ -118,11 +118,11 @@ describe("API Gateway v2 CloudFormation validation", () => {
       }),
     );
 
-    // Then it is refused by name, saying an HTTP API has no such property
+    // Then it is refused by name, saying the API has no such property
     // rather than reporting a gap that will be filled later
     assertStringIncludes(
       error.message,
-      "an HTTP API has no resource policy, and AWS has no such property on " +
+      "this kind of API has no resource policy, and AWS has no such property on " +
         "this Resource type",
     );
   });

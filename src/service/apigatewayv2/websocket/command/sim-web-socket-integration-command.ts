@@ -57,10 +57,10 @@ export class SimWebSocketIntegrationCommand {
       "INTERNET",
       "a private integration through a VPC link is not simulated",
     );
-    unsimulated.refuseUnlessOneOf(
+    unsimulated.refuseUnless(
       "IntegrationMethod",
       input.IntegrationMethod,
-      ["POST"],
+      "POST",
       "a Lambda function is invoked with POST",
     );
     unsimulated.refuseUnless(
