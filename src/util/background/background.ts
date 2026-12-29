@@ -1,8 +1,6 @@
-/* oxlint-disable unicorn-js/prefer-await  */
-
-import { hostSetTimeout as setTimeout } from "../timer/host-timers.js";
 import { type SimClock, SimRealClock } from "../clock/sim-clock.js";
 import { BackgroundPendingTasks } from "./background-pending-tasks.js";
+import { BackgroundTurns } from "./background-turns.js";
 import {
   type BackgroundDueTask,
   BackgroundDueTasks,
@@ -120,6 +118,7 @@ export class BackgroundTasks
   implements BackgroundScheduler, BackgroundCompleter, BackgroundDueTaskSource
 {
   private readonly pending = new BackgroundPendingTasks();
+  private readonly turns = new BackgroundTurns();
   private readonly dueTasks = new BackgroundDueTasks();
   private readonly clock: SimClock;
 
@@ -146,9 +145,7 @@ export class BackgroundTasks
    */
   schedule(task: BackgroundTask): void {
     this.pending.hold(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
+      await this.turns.next();
 
       await task();
     });
@@ -205,9 +202,13 @@ export class BackgroundTasks
    * instant only a caller can bring, and this returns without it. Where
    * simulated time runs, the instant arrives by itself and this waits for the
    * work to get through it.
+   *
+   * Tasks take their turns without a host timer between them while this waits.
    */
   public async complete(): Promise<void> {
-    await this.pending.complete(this.clockIsRunning);
+    await this.turns.whileSettling(async () => {
+      await this.pending.complete(this.clockIsRunning);
+    });
   }
 
   /**

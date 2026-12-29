@@ -12,6 +12,7 @@ import timersPromises from "node:timers/promises";
  */
 export const hostSetTimeout = timers.setTimeout;
 export const hostClearTimeout = timers.clearTimeout;
+export const hostSetImmediate = timers.setImmediate;
 export const hostSetInterval = timers.setInterval;
 export const hostClearInterval = timers.clearInterval;
 export const hostSetTimeoutPromise = timersPromises.setTimeout;
