@@ -1,7 +1,7 @@
 import type { SimCfnResource } from "../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimApiGatewayV2 } from "../sim-api-gateway-v2.js";
-import type { SimHttpApi } from "../api/sim-http-api.js";
+import type { SimApiGatewayV2Api } from "../api/sim-api-gateway-v2-api.js";
 import type { SimApiMapping } from "../domain/sim-api-mapping.js";
 import type { SimHttpApiDomainName } from "../domain/sim-http-api-domain-name.js";
 import { SimCfnHttpApiPartDeleter } from "./sim-cfn-http-api-part-deleter.js";
@@ -41,7 +41,7 @@ export class SimCfnApiGatewayV2ResourceDeleter {
     options?: SimCfnResourceCallerOptions,
   ): Promise<void> {
     if (resourceTypeName === "Api") {
-      const api = this.deleted<SimHttpApi>(resource, "HTTP API");
+      const api = this.deleted<SimApiGatewayV2Api>(resource, "API");
 
       await this.apiGatewayV2.deleteApi(
         { input: { ApiId: api.apiId } },

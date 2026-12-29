@@ -60,8 +60,8 @@ export class SimApiGatewayV2CfnResourceFactory implements SimCfnServiceResourceF
   /**
    * Create a simulated API Gateway v2 resource from a CloudFormation Resource.
    *
-   * Deployments, VPC links and the WebSocket-only Resource types are not
-   * simulated, so their Resource types are reported as unsupported rather than
+   * Deployments, VPC links, models, route responses and integration responses
+   * are not simulated, so their Resource types are reported as unsupported rather than
    * quietly treated as deployed.
    */
   async create(

@@ -40,6 +40,7 @@ export class SimWebSocketApi extends SimApiGatewayV2Api {
   public readonly connections = new SimWebSocketConnectionStore();
 
   #routeSelectionExpression: SimWebSocketRouteSelectionExpression;
+  #clientRefusal: string | undefined;
 
   constructor(properties: SimWebSocketApiProperties) {
     super(properties);
@@ -62,6 +63,22 @@ export class SimWebSocketApi extends SimApiGatewayV2Api {
    */
   get apiEndpoint(): string {
     return `wss://${this.hostname}`;
+  }
+
+  /**
+   * Why this API refuses clients while it has no `$connect` route, or undefined
+   * for one that accepts them.
+   */
+  get clientRefusal(): string | undefined {
+    return this.#clientRefusal;
+  }
+
+  /**
+   * Refuse every client until this API has a `$connect` route. This is for an
+   * API that was meant to have one the simulation could not make.
+   */
+  refuseClients(reason: string): void {
+    this.#clientRefusal = reason;
   }
 
   /**

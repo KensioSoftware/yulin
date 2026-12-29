@@ -18,7 +18,6 @@ import { SimAwsHttp } from "../../../serve/http/sim-aws-http.js";
 import { SimAwsLocalUrl } from "../../../serve/http/url/sim-aws-local-url.js";
 import type { SimAws } from "../../aws/sim-aws.js";
 import type { SimCfnDeployedStack } from "../../cloudformation/stack/sim-cfn-deployed-stack.type.js";
-import { simWebSocketApiLambdaProxyFactory } from "../websocket/sim-web-socket-api-lambda-proxy.factory.js";
 import { simCfnHttpApiTemplateFactory } from "./sim-cfn-http-api-template.factory.js";
 import { simCfnImportedHttpApiTemplateFactory } from "./sim-cfn-imported-http-api-template.factory.js";
 
@@ -47,58 +46,6 @@ describe("Deploying a template with an HTTP API Resource that is not simulated",
       new SimAwsLocalUrl({ input: `${apiEndpoint}${path}` }).toString(),
     );
   }
-
-  it("skips a WebSocket API and everything on it", async () => {
-    // Given a template whose API asks for the WebSocket protocol
-    const simAws = simAwsInEuWest2();
-
-    // When the template is deployed
-    const stack = await deployHttpApi(
-      simAws,
-      simCfnHttpApiTemplateFactory.make({
-        apiProperties: { ProtocolType: "WEBSOCKET" },
-      }),
-    );
-
-    // Then the function deploys, and the API and its parts are recorded
-    assertTrue(stack.getResource("Handler")?.deployed);
-    expect(new Set(skippedIds(stack))).toStrictEqual(
-      new Set(["Api", "Integration", "Route1", "Stage"]),
-    );
-    assertStringIncludes(
-      skippedReason(stack, "Api"),
-      "WebSocket APIs are not simulated",
-    );
-    assertStringIncludes(
-      skippedReason(stack, "Stage"),
-      "its ApiId is Api, which was skipped",
-    );
-  });
-
-  it("skips a Resource on a WebSocket API that a command made", async () => {
-    // Given a WebSocket API made by CreateApi
-    const simAws = simAwsInEuWest2();
-    const api = await simWebSocketApiLambdaProxyFactory.make({}, simAws);
-
-    // When a template declares a stage on it
-    const stack = await deployHttpApi(simAws, {
-      Resources: {
-        Stage: {
-          Type: "AWS::ApiGatewayV2::Stage",
-          Properties: { ApiId: api.apiId, StageName: "live", AutoDeploy: true },
-        },
-      },
-    });
-
-    // Then the stage is recorded, and the API is left as it was
-    assertStringIncludes(
-      skippedReason(stack, "Stage"),
-      "WebSocket APIs are not simulated",
-    );
-    expect(api.stages.list().map((stage) => stage.stageName)).toStrictEqual([
-      "dev",
-    ]);
-  });
 
   it("skips an integration calling an AWS service, and its route", async () => {
     // Given one route to a function and one putting requests on a queue

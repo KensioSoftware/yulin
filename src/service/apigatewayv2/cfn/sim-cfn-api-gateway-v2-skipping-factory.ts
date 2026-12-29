@@ -2,10 +2,12 @@ import type {
   SimCfnResource,
   SimCloudFormationResourceCreateContext,
 } from "../../cloudformation/resource/sim-cfn-resource.js";
-import type { SimCfnTemplateValue } from "../../cloudformation/template/value/sim-cfn-template-value.js";
+import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
 import { SimApiGatewayV2Unsimulated } from "../error/sim-api-gateway-v2.error.js";
 import type { SimApiGatewayV2 } from "../sim-api-gateway-v2.js";
 import { SimApiGatewayV2CfnResourceFactory } from "./sim-cfn-api-gateway-v2-resource-factory.js";
+import { simWebSocketConnectRouteKey } from "../websocket/route/sim-web-socket-route.js";
+import { simCfnWebSocketApi } from "./sim-cfn-api-lookup.js";
 import { requireNoSkippedReference } from "./sim-cfn-http-api-skipped-reference.js";
 
 /**
@@ -33,13 +35,19 @@ export class SimApiGatewayV2SkippingCfnResourceFactory extends SimApiGatewayV2Cf
 
     try {
       requireNoSkippedReference(properties, context.resources);
-      this.#requireNoWebSocketApi(properties["ApiId"]);
 
       return await super.create(resourceTypeName, resource, context);
     } catch (error) {
       if (!(error instanceof SimApiGatewayV2Unsimulated)) {
         throw error;
       }
+
+      this.#refuseClients(
+        resourceTypeName,
+        resource,
+        properties,
+        error.message,
+      );
 
       throw new Error(
         `Unsupported sim API Gateway v2 CloudFormation Resource ` +
@@ -50,17 +58,23 @@ export class SimApiGatewayV2SkippingCfnResourceFactory extends SimApiGatewayV2Cf
   }
 
   /**
-   * Refuse a Resource on a WebSocket API that a command made. No template
-   * deploys a part of one here.
+   * Refuse every client of a WebSocket API whose `$connect` route was skipped.
+   *
+   * An API with no `$connect` route accepts every client. The skipped route may
+   * have been the one authorizing them.
    */
-  #requireNoWebSocketApi(apiId: SimCfnTemplateValue | undefined): void {
+  #refuseClients(
+    resourceTypeName: string,
+    resource: SimCfnResource,
+    properties: SimCfnTemplateValueRecord,
+    reason: string,
+  ): void {
     if (
-      typeof apiId === "string" &&
-      this.#apiGatewayV2.findWebSocketApi(apiId) !== undefined
+      resourceTypeName === "Route" &&
+      properties["RouteKey"] === simWebSocketConnectRouteKey
     ) {
-      throw new SimApiGatewayV2Unsimulated(
-        `its ApiId is ${apiId}, and WebSocket APIs are not simulated in a ` +
-          `CloudFormation template`,
+      simCfnWebSocketApi(this.#apiGatewayV2, properties)?.refuseClients(
+        `The $connect route ${resource.logicalId} was not deployed: ${reason}`,
       );
     }
   }

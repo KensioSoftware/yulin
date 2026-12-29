@@ -27,6 +27,15 @@ const simulatedProperties = [
   "FailOnWarnings",
 ];
 
+/**
+ * The properties a WebSocket API is created with as well. An HTTP API has one
+ * fixed route selection expression.
+ */
+const simulatedWebSocketProperties = [
+  ...simulatedProperties,
+  "RouteSelectionExpression",
+];
+
 interface SimCfnHttpApiPropertiesProperties {
   readonly resource: SimCfnResource;
   readonly properties: SimCfnTemplateValueRecord;
@@ -43,15 +52,18 @@ interface SimCfnHttpApiPropertiesProperties {
 export class SimCfnHttpApiProperties {
   private readonly resource: SimCfnResource;
   private readonly properties: SimCfnTemplateValueRecord;
-  private readonly propertyParser = new SimCfnApiGatewayV2PropertyParser({
-    resourceType: "AWS::ApiGatewayV2::Api",
-    simulated: simulatedProperties,
-  });
+  private readonly propertyParser: SimCfnApiGatewayV2PropertyParser;
   private readonly rules: SimCfnHttpApiPropertyRules;
 
   constructor(properties: SimCfnHttpApiPropertiesProperties) {
     this.resource = properties.resource;
     this.properties = properties.properties;
+    this.propertyParser = new SimCfnApiGatewayV2PropertyParser({
+      resourceType: "AWS::ApiGatewayV2::Api",
+      simulated: this.webSocket()
+        ? simulatedWebSocketProperties
+        : simulatedProperties,
+    });
     this.rules = new SimCfnHttpApiPropertyRules({
       resource: this.resource,
       properties: this.properties,
@@ -82,12 +94,8 @@ export class SimCfnHttpApiProperties {
 
   /**
    * The CreateApi input this Resource asks for.
-   *
-   * CreateApi makes a WebSocket API, and nothing here deploys the routes and
-   * stages of one. The Resource is refused before the command sees it.
    */
   createApiInput(): SimCreateApiCommandInput {
-    this.rules.refuseWebSocketApi();
     this.rules.ignoreFailOnWarningsWithoutBody();
 
     return {
@@ -101,6 +109,13 @@ export class SimCfnHttpApiProperties {
         this.properties["ProtocolType"],
         "ProtocolType",
       ),
+      ...(this.webSocket() && {
+        RouteSelectionExpression: this.propertyParser.optionalString(
+          this.resource,
+          this.properties["RouteSelectionExpression"],
+          "RouteSelectionExpression",
+        ),
+      }),
       ...this.settings(),
     };
   }
@@ -144,5 +159,12 @@ export class SimCfnHttpApiProperties {
         propertyParser: this.propertyParser,
       }),
     };
+  }
+
+  /**
+   * Whether this Resource declares a WebSocket API.
+   */
+  private webSocket(): boolean {
+    return this.properties["ProtocolType"] === "WEBSOCKET";
   }
 }

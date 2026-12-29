@@ -412,7 +412,9 @@ cfn/
 ├── sim-cfn-api-gateway-v2-skipping-factory.ts   skips what is not simulated
 ├── sim-cfn-api-gateway-v2-property-parser.ts    the allow-list of properties
 ├── sim-cfn-api-gateway-v2-property-values.ts    the value shapes each may take
-├── sim-cfn-http-api-template.factory.ts         the template tests deploy
+├── sim-cfn-api-lookup.ts                        finds an API of either protocol
+├── sim-cfn-http-api-template.factory.ts         the HTTP API template tests deploy
+├── sim-cfn-web-socket-api-template.factory.ts   the WebSocket API template tests deploy
 ├── sim-cfn-http-api-imports.ts                 which APIs a Body declared
 ├── api/         Api, and the Body an imported one carries
 ├── authorizer/  Authorizer
@@ -439,6 +441,14 @@ A `Ref` to a skipped Resource resolves to its logical ID. `requireNoSkippedRefer
 holding one before any command runs, and skips that Resource as well. A route whose authorizer was
 skipped is left out this way, and is never served open.
 
+The same creators deploy a WebSocket API, and the commands tell the protocols apart. The readers for a
+route, an integration and a stage ask `simCfnWebSocketApi` which protocol their `ApiId` has, because the
+two simulate different properties.
+
+An API with no `$connect` route accepts every client. When a `$connect` route is skipped, the skipping
+factory calls `SimWebSocketApi.refuseClients`, and `SimWebSocketEndpoint` refuses clients until the API
+has a `$connect` route.
+
 The CloudFormation-facing `Ref` and `Fn::GetAtt` values live in
 `src/service/cloudformation/resource/cfn/apigatewayv2/` instead, beside the other services' adapters,
 so the simulated API, route, integration and stage objects stay service-focused.
@@ -449,7 +459,8 @@ Each of these is refused by name rather than accepted and ignored, because an AP
 configured to the request that configured it and unconfigured to everything else is the failure this
 simulation exists to avoid:
 
-- a `WEBSOCKET` protocol type in a CloudFormation template, and the `RouteKey`/`Target` quick-create shorthand
+- a `WEBSOCKET` protocol type beside a `Body`, and the `RouteKey`/`Target` quick-create shorthand
+- a client of a WebSocket API whose `$connect` route a template could not deploy
 - `Tags`, and a `CorsConfiguration` member AWS does not have
 - an integration type other than `AWS_PROXY` and `HTTP_PROXY`, and an `AWS_PROXY` integration URI
   that is not a Lambda function ARN, with or without a version or alias qualifier

@@ -3,6 +3,7 @@ import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-re
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimHttpApiIntegration } from "../../api/integration/sim-http-api-integration.js";
 import type { SimApiGatewayV2 } from "../../sim-api-gateway-v2.js";
+import { simCfnFindApi, simCfnWebSocketApi } from "../sim-cfn-api-lookup.js";
 import type { SimCfnHttpApiImports } from "../sim-cfn-http-api-imports.js";
 import { SimCfnHttpApiIntegrationProperties } from "./sim-cfn-http-api-integration-properties.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
@@ -39,6 +40,8 @@ export class SimCfnHttpApiIntegrationCreator {
     const integrationProperties = new SimCfnHttpApiIntegrationProperties({
       resource,
       properties,
+      webSocket:
+        simCfnWebSocketApi(this.apiGatewayV2, properties) !== undefined,
     });
     const apiId = integrationProperties.apiId();
     this.imports.requireNotImported(
@@ -52,12 +55,13 @@ export class SimCfnHttpApiIntegrationCreator {
       options,
     );
 
-    const integration = this.apiGatewayV2
-      .findApi(apiId)
-      ?.integrations.find(created.IntegrationId);
+    const integration = simCfnFindApi(
+      this.apiGatewayV2,
+      apiId,
+    )?.integrations.find(created.IntegrationId);
     assertDefined(
       integration,
-      `sim HTTP API integration ${created.IntegrationId} after ` +
+      `sim API Gateway v2 integration ${created.IntegrationId} after ` +
         `CloudFormation creation`,
     );
 

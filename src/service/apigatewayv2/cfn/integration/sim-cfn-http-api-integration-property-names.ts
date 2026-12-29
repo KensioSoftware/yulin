@@ -16,33 +16,32 @@ const simulatedProperties = [
 ];
 
 /**
- * The properties an `HTTP_PROXY` integration is created with as well. A Lambda
- * proxy integration carrying one has it recorded.
+ * The properties an `HTTP_PROXY` integration, and any integration of a
+ * WebSocket API, is created with as well. A Lambda proxy integration of an HTTP
+ * API carrying one has it recorded.
  */
-const simulatedHttpProperties = [
+const simulatedMethodProperties = [
   ...simulatedProperties,
   "IntegrationMethod",
   "ConnectionType",
 ];
 
 /**
- * Whether a template declares an `HTTP_PROXY` integration.
+ * Whether an integration is created with the method and connection type its
+ * template declares.
  */
-export function isSimCfnHttpProxyIntegration(
+export function simCfnIntegrationTakesMethod(
   properties: SimCfnTemplateValueRecord,
+  webSocket: boolean,
 ): boolean {
-  return properties["IntegrationType"] === "HTTP_PROXY";
+  return webSocket || properties["IntegrationType"] === "HTTP_PROXY";
 }
 
 /**
- * The properties simulated for the type of integration a template declares.
+ * The properties simulated for an integration.
  */
 export function simCfnHttpApiIntegrationPropertyNames(
-  properties: SimCfnTemplateValueRecord,
+  takesMethod: boolean,
 ): readonly string[] {
-  if (isSimCfnHttpProxyIntegration(properties)) {
-    return simulatedHttpProperties;
-  }
-
-  return simulatedProperties;
+  return takesMethod ? simulatedMethodProperties : simulatedProperties;
 }

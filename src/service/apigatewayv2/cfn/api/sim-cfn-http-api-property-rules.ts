@@ -30,13 +30,13 @@ export class SimCfnHttpApiPropertyRules {
    *
    * The generic refusal reports a property as not simulated, which reads as a
    * gap that will be filled later. There is no such property on this Resource
-   * type: HTTP APIs have no resource policies at all, so the only template
+   * type. Neither protocol has resource policies, and the only template
    * carrying one was written for a REST API.
    */
   requireNoResourcePolicy(): void {
     this.refuse(
       "Policy",
-      "an HTTP API has no resource policy, and AWS has no such property on " +
+      "this kind of API has no resource policy, and AWS has no such property on " +
         "this Resource type. A resource policy is a REST API feature, " +
         "declared on AWS::ApiGateway::RestApi. Authorize the API's routes " +
         "with AuthorizationType AWS_IAM instead.",
@@ -55,21 +55,6 @@ export class SimCfnHttpApiPropertyRules {
       "FailOnWarnings",
       "it says what to do with the warnings an OpenAPI import finds, and " +
         "this Resource has no Body to import",
-    );
-  }
-
-  /**
-   * Refuse an API declared with the WebSocket protocol. The template deploys
-   * without it, and without everything that refers to it.
-   */
-  refuseWebSocketApi(): void {
-    if (this.properties["ProtocolType"] !== "WEBSOCKET") {
-      return;
-    }
-
-    throw new SimApiGatewayV2Unsimulated(
-      "WebSocket APIs are not simulated in a CloudFormation template. " +
-        "CreateApi makes one.",
     );
   }
 

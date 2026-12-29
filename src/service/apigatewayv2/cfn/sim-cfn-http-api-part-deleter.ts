@@ -4,6 +4,7 @@ import type { SimApiGatewayV2 } from "../sim-api-gateway-v2.js";
 import type { SimHttpApiAuthorizer } from "../api/authorizer/sim-http-api-authorizer.js";
 import type { SimHttpApiIntegration } from "../api/integration/sim-http-api-integration.js";
 import type { SimHttpApiRoute } from "../api/route/sim-http-api-route.js";
+import type { SimWebSocketRoute } from "../websocket/route/sim-web-socket-route.js";
 import type { SimHttpApiStage } from "../api/stage/sim-http-api-stage.js";
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
@@ -13,7 +14,7 @@ interface SimCfnHttpApiPartDeleterProperties {
 }
 
 /**
- * Deletes the parts of an HTTP API a CloudFormation Stack declared as their own
+ * Deletes the parts of an API a CloudFormation Stack declared as their own
  * Resources.
  *
  * Each is addressed by the API it belongs to and its own id. The API id comes
@@ -32,7 +33,7 @@ export class SimCfnHttpApiPartDeleter {
   }
 
   /**
-   * Delete one part of an HTTP API, or report a part type nothing deletes.
+   * Delete one part of an API, or report a part type nothing deletes.
    */
   async delete(
     resourceTypeName: string,
@@ -64,7 +65,9 @@ export class SimCfnHttpApiPartDeleter {
         return;
       }
       case "Route": {
-        const { routeId } = this.part<SimHttpApiRoute>(resource);
+        const { routeId } = this.part<SimHttpApiRoute | SimWebSocketRoute>(
+          resource,
+        );
 
         await this.apiGatewayV2.deleteRoute(
           { input: { ApiId: apiId, RouteId: routeId } },
@@ -95,7 +98,7 @@ export class SimCfnHttpApiPartDeleter {
     const part = resource.simResource as T | undefined;
     assertDefined(
       part,
-      `sim HTTP API part for CloudFormation Resource ${resource.logicalId}`,
+      `sim API Gateway v2 API part for CloudFormation Resource ${resource.logicalId}`,
     );
 
     return part;

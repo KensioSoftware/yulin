@@ -3,6 +3,8 @@ import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-re
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimHttpApiRoute } from "../../api/route/sim-http-api-route.js";
 import type { SimApiGatewayV2 } from "../../sim-api-gateway-v2.js";
+import type { SimWebSocketRoute } from "../../websocket/route/sim-web-socket-route.js";
+import { simCfnFindApi, simCfnWebSocketApi } from "../sim-cfn-api-lookup.js";
 import type { SimCfnHttpApiImports } from "../sim-cfn-http-api-imports.js";
 import { SimCfnHttpApiRouteProperties } from "./sim-cfn-http-api-route-properties.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
@@ -40,10 +42,12 @@ export class SimCfnHttpApiRouteCreator {
     resource: SimCfnResource,
     properties: SimCfnTemplateValueRecord,
     options?: SimCfnResourceCallerOptions,
-  ): Promise<SimHttpApiRoute> {
+  ): Promise<SimHttpApiRoute | SimWebSocketRoute> {
     const routeProperties = new SimCfnHttpApiRouteProperties({
       resource,
       properties,
+      webSocket:
+        simCfnWebSocketApi(this.apiGatewayV2, properties) !== undefined,
     });
     const apiId = routeProperties.apiId();
     this.imports.requireNotImported(
@@ -57,12 +61,12 @@ export class SimCfnHttpApiRouteCreator {
       options,
     );
 
-    const route = this.apiGatewayV2
-      .findApi(apiId)
-      ?.routes.find(created.RouteId);
+    const route = simCfnFindApi(this.apiGatewayV2, apiId)?.routes.find(
+      created.RouteId,
+    );
     assertDefined(
       route,
-      `sim HTTP API route ${created.RouteId} after CloudFormation creation`,
+      `sim API Gateway v2 route ${created.RouteId} after CloudFormation creation`,
     );
 
     return route;
