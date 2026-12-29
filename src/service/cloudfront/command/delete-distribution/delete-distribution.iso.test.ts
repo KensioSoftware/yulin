@@ -174,6 +174,54 @@ describe("CloudFront DeleteDistributionCommand", () => {
     );
   });
 
+  it("refuses a Distribution whose latest update is still deploying", async () => {
+    // Given a Distribution disabled by one update and then updated again, at a
+    // point where only the first update has finished deploying.
+    const distro = await givenDistribution();
+    const update = async (comment: string): Promise<unknown> =>
+      await distro.simCloudFront.updateDistribution(
+        new UpdateDistributionCommand({
+          Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
+          DistributionConfig: distributionConfig({
+            Enabled: false,
+            Comment: comment,
+          }),
+        }),
+      );
+    await update("Disabled");
+    const firstDeployed = new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    await update("Disabled again");
+    await firstDeployed;
+
+    // When the Distribution is deleted.
+    const error = await assertThrowsErrorAsync(async () =>
+      distro.simCloudFront.deleteDistribution(
+        new DeleteDistributionCommand({
+          Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
+        }),
+      ),
+    );
+
+    // Then CloudFront refuses until the second update has deployed too.
+    assertInstanceOf(error, SimCloudFrontDistributionNotDisabled);
+    await distro.simAws.backgroundTasksComplete();
+    assertIdentical(
+      distro.simCloudFront.getSimDistributionById(distro.distributionId)
+        ?.status,
+      "Deployed",
+    );
+  });
+
   it("stops a request to the Distribution domain resolving to it", async () => {
     // Given a disabled Distribution, which refuses a request to its domain.
     const distro = await givenDistribution();

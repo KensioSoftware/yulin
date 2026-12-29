@@ -145,10 +145,18 @@ export class UpdateDistributionCommandHandler implements CommandHandler<
       options?.caller,
     );
 
+    // Another update can have been accepted while the validation waited.
+    assertSimCfIfMatch(
+      `sim CloudFront Distribution ${distributionId}`,
+      command.input.IfMatch,
+      distribution.etag,
+    );
+
     this.reconfigurer.reconfigure(distribution, distributionConfig);
 
     // Schedule background task to complete deployment of the sim Distribution.
-    this.background.schedule(() => distribution.completeDeployment());
+    const { etag } = distribution;
+    this.background.schedule(() => distribution.completeDeployment(etag));
 
     return {
       Distribution: simCloudFrontDistributionView(distribution),

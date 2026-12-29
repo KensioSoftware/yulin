@@ -22,6 +22,7 @@ import {
   SimCloudFrontInvalidViewerCertificate,
   SimCloudFrontNoSuchDistribution,
 } from "../../error/sim-cloudfront.error.js";
+import { SimCloudFrontPreconditionFailed } from "../../error/sim-cf-key-value-store.error.js";
 import { distributionETag } from "../../../../../test/cloudfront/etag.js";
 import type { SimCloudFront } from "../../sim-cloudfront.js";
 
@@ -147,6 +148,39 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simAws.serviceFactory.cloudFrontRegistry.distributionIdForAlternateDomainName(
         "cdn.updatable.test",
       ),
+    );
+  });
+
+  it("accepts one of two concurrent updates carrying the same ETag", async () => {
+    // Given two updates of a Distribution, both holding its current ETag.
+    const distro = await givenDistribution();
+    const ifMatch = distributionETag(
+      distro.simCloudFront,
+      distro.distributionId,
+    );
+    const update = async (comment: string): Promise<unknown> =>
+      await distro.simCloudFront.updateDistribution(
+        new UpdateDistributionCommand({
+          Id: distro.distributionId,
+          IfMatch: ifMatch,
+          DistributionConfig: distributionConfig({ Comment: comment }),
+        }),
+      );
+
+    // When they are sent together.
+    const [first, second] = await Promise.allSettled([
+      update("First writer"),
+      update("Second writer"),
+    ]);
+
+    // Then the second is refused, and the first one's config is kept.
+    assertIdentical(first.status, "fulfilled");
+    assertIdentical(second.status, "rejected");
+    assertInstanceOf(second.reason, SimCloudFrontPreconditionFailed);
+    assertIdentical(
+      distro.simCloudFront.getSimDistributionById(distro.distributionId)
+        ?.distributionConfig?.Comment,
+      "First writer",
     );
   });
 

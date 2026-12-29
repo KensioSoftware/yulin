@@ -154,7 +154,8 @@ export class CreateDistributionCommandHandler implements CommandHandler<
     }
 
     // Schedule background task to complete deployment of the sim Distribution.
-    this.background.schedule(() => distribution.completeDeployment());
+    const { etag } = distribution;
+    this.background.schedule(() => distribution.completeDeployment(etag));
 
     return {
       Distribution: simCloudFrontDistributionView(distribution),

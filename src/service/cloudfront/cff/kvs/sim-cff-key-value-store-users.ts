@@ -15,13 +15,16 @@ export class SimCffKeyValueStoreUsers implements SimCfKeyValueStoreUsers {
 
   /**
    * The names of the Functions associated with a key value store.
+   *
+   * The running version is the created one until LIVE is published, and that
+   * version goes on holding its store when an update replaces DEVELOPMENT.
    */
   functionsUsing(storeId: SimCloudFrontKeyValueStoreId): readonly string[] {
     return this.cloudFrontFunctions
       .values()
       .filter((cff) =>
-        [cff.versions.development, cff.versions.live].some(
-          (version) => version?.keyValueStore?.id === storeId,
+        [cff.versions.development, cff.versions.running].some(
+          (version) => version.keyValueStore?.id === storeId,
         ),
       )
       .map((cff) => cff.name as string)

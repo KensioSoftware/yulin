@@ -126,6 +126,38 @@ describe("Changing a sim CloudFront Function", () => {
     assertResponseStatus(after, 202, await describeResponse(after));
   });
 
+  it("runs the created version while its publication is pending", async () => {
+    // Given a Function created and then updated, before either is published.
+    const simAws = new SimAws();
+    const simCloudFront = simAws.cloudFront();
+    const name = `cff-${faker.string.uuid()}`;
+    const created = await simCloudFront.createFunction(
+      new CreateFunctionCommand({
+        Name: name,
+        FunctionConfig: config,
+        FunctionCode: answering(201),
+      }),
+    );
+    await simCloudFront.updateFunction(
+      new UpdateFunctionCommand({
+        Name: name,
+        FunctionConfig: { ...config, Comment: "Waiting" },
+        FunctionCode: answering(202),
+        IfMatch: created.ETag,
+      }),
+    );
+
+    // When the version a Distribution would run is read.
+    const versions = simCloudFront.getCloudFrontFunctionByName(name)?.versions;
+    assertNonNullable(versions);
+    assertUndefined(versions.live);
+
+    // Then it is the created one, and stays so once that reaches LIVE.
+    assertIdentical(versions.running.config.etag, created.ETag);
+    await simAws.backgroundTasksComplete();
+    assertIdentical(versions.running.config.etag, created.ETag);
+  });
+
   it("reads each stage's own version", async () => {
     // Given a published Function with an update waiting.
     const simAws = new SimAws();

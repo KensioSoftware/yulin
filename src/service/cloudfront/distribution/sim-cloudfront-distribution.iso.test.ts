@@ -120,6 +120,23 @@ describe("SimCloudFrontDistribution", () => {
     assertIdentical(distribution.getOrigin("origin-a"), replacementOrigin);
   });
 
+  it("ignores the completion of a deployment an update replaced", async () => {
+    // Given a Distribution updated while its creation is still deploying.
+    const distribution = new SimCloudFrontDistribution({
+      status: "InProgress",
+    });
+    const createdETag = distribution.etag;
+    distribution.replaceConfiguration({ Enabled: false });
+
+    // When the creation finishes deploying.
+    await distribution.completeDeployment(createdETag);
+
+    // Then the update is still deploying, until its own completion.
+    assertIdentical(distribution.status, "InProgress");
+    await distribution.completeDeployment(distribution.etag);
+    assertIdentical(distribution.status, "Deployed");
+  });
+
   it("generates CloudFront-like Distribution IDs", () => {
     const distributionId = makeDistributionId();
 

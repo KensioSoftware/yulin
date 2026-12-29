@@ -79,7 +79,6 @@ export class SimCloudFrontDistribution {
   #webAclArn: string | undefined;
   #redundantOrigins: readonly SimCfRedundantOrigin[] = [];
   private readonly alternateDomainNames = new Set<string>();
-
   private readonly origins = new Map<string, SimCloudFrontOrigin>();
 
   constructor(properties: SimCloudFrontDistributionProperties = {}) {
@@ -188,10 +187,14 @@ export class SimCloudFrontDistribution {
   }
 
   /**
-   * Move the sim Distribution into Deployed status.
+   * Move the sim Distribution into Deployed status. The ETag names the
+   * configuration that finished deploying. A later update is still InProgress.
    */
-  completeDeployment(): Promise<void> {
-    this.#status = "Deployed";
+  completeDeployment(etag: string = this.#etag): Promise<void> {
+    if (etag === this.#etag) {
+      this.#status = "Deployed";
+    }
+
     return Promise.resolve();
   }
 

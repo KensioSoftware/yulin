@@ -3,6 +3,7 @@ import {
   CreateKeyValueStoreCommand,
   DeleteFunctionCommand,
   DeleteKeyValueStoreCommand,
+  UpdateFunctionCommand,
 } from "@aws-sdk/client-cloudfront";
 import {
   assertIdentical,
@@ -232,5 +233,62 @@ describe("Associating a key value store with a CloudFront Function", () => {
       );
 
     assertUndefined(simAws.cloudFront().keyValueStores().byName("redirects"));
+  });
+
+  it("refuses to delete a store the created version still needs to publish", async () => {
+    // Given a Function whose update drops its store before its created version
+    // reaches LIVE
+    const simAws = new SimAws();
+    const simCloudFront = simAws.cloudFront();
+    const stores = simCloudFront.keyValueStores();
+    const created = await stores.createKeyValueStore(
+      new CreateKeyValueStoreCommand({ Name: "redirects" }),
+    );
+    const config = {
+      Comment: "Drops the store",
+      Runtime: "cloudfront-js-2.0",
+    } as const;
+    await simCloudFront.createFunction(
+      new CreateFunctionCommand({
+        Name: "dropper",
+        FunctionConfig: {
+          ...config,
+          KeyValueStoreAssociations: {
+            Quantity: 1,
+            Items: [{ KeyValueStoreARN: created.KeyValueStore.ARN }],
+          },
+        },
+        FunctionCode: noopSource,
+      }),
+    );
+    await simCloudFront.updateFunction(
+      new UpdateFunctionCommand({
+        Name: "dropper",
+        FunctionConfig: config,
+        FunctionCode: noopSource,
+        IfMatch: functionETag(simCloudFront, "dropper"),
+      }),
+    );
+
+    // When the store is deleted
+    const error = await assertThrowsErrorAsync(
+      async () =>
+        await stores.deleteKeyValueStore(
+          new DeleteKeyValueStoreCommand({
+            Name: "redirects",
+            IfMatch: created.ETag,
+          }),
+        ),
+    );
+
+    // Then CloudFront refuses it, and LIVE is published with its store
+    assertIdentical(error.name, "CannotDeleteEntityWhileInUse");
+    await simAws.backgroundTasksComplete();
+    const cff = simCloudFront.getCloudFrontFunctionByName("dropper");
+    assertIdentical(
+      cff?.versions.live?.keyValueStore?.arn,
+      created.KeyValueStore.ARN,
+    );
+    assertNonNullable(stores.byName("redirects"));
   });
 });

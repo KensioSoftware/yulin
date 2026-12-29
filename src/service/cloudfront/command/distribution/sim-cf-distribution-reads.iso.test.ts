@@ -4,6 +4,7 @@ import {
   ListDistributionsCommand,
   UpdateDistributionCommand,
 } from "@aws-sdk/client-cloudfront";
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
 import { faker } from "@faker-js/faker";
 import {
   assertArrayEquals,
@@ -119,6 +120,103 @@ describe("Reading sim CloudFront Distributions", () => {
     assertTrue(summary.Enabled);
     assertArrayEquals([...(summary.Aliases?.Items ?? [])], ["www.example.com"]);
   });
+
+  it("lists empty containers for the lists a config left out", async () => {
+    // Given a Distribution whose config names no cache behaviors, custom error
+    // responses or aliases.
+    const simAws = new SimAws();
+    await givenDistributions(simAws, 1);
+
+    // When the Account's Distributions are listed.
+    const { DistributionList: list } = await simAws
+      .cloudFront()
+      .listDistributions(new ListDistributionsCommand({}));
+
+    // Then each list is there, and says it is empty.
+    const [summary] = list.Items;
+    assertIdentical(summary?.CacheBehaviors?.Quantity, 0);
+    assertIdentical(summary.CustomErrorResponses?.Quantity, 0);
+    assertIdentical(summary.Aliases?.Quantity, 0);
+  });
+
+  it("lists the custom error responses a config names", async () => {
+    // Given a Distribution with one custom error response.
+    const simAws = new SimAws();
+    const bucketName = `site-${faker.string.uuid()}`;
+    await simCfSiteBucket(simAws, bucketName, {});
+    await simCfSiteDistributionId(
+      simAws,
+      simCfSiteDistributionConfig(bucketName, {
+        CustomErrorResponses: { Quantity: 1, Items: [{ ErrorCode: 404 }] },
+      }),
+    );
+
+    // When the Account's Distributions are listed.
+    const { DistributionList: list } = await simAws
+      .cloudFront()
+      .listDistributions(new ListDistributionsCommand({}));
+
+    // Then the summary carries it.
+    const responses = list.Items[0]?.CustomErrorResponses;
+    assertIdentical(responses?.Quantity, 1);
+    assertIdentical(responses.Items?.[0]?.ErrorCode, 404);
+  });
+
+  it.each([
+    { scope: "every resource", resource: "*", allowed: true },
+    {
+      scope: "the Distribution wildcard",
+      resource: "arn:aws:cloudfront::*:distribution/*",
+      allowed: false,
+    },
+  ])(
+    "answers a listing granted on $scope with allowed: $allowed",
+    async ({ resource, allowed }) => {
+      // Given a Role granted ListDistributions on one resource.
+      const simAws = new SimAws();
+      await givenDistributions(simAws, 1);
+      const roleName = `lister-${faker.string.uuid()}`;
+      const { Role: role } = await simAws.iam().createRole(
+        new CreateRoleCommand({
+          RoleName: roleName,
+          AssumeRolePolicyDocument: JSON.stringify({
+            Version: "2012-10-17",
+            Statement: [],
+          }),
+        }),
+      );
+      await simAws.iam().putRolePolicy(
+        new PutRolePolicyCommand({
+          RoleName: roleName,
+          PolicyName: "ListDistributions",
+          PolicyDocument: JSON.stringify({
+            Version: "2012-10-17",
+            Statement: {
+              Effect: "Allow",
+              Action: "cloudfront:ListDistributions",
+              Resource: resource,
+            },
+          }),
+        }),
+      );
+      const caller = { kind: "arn", arn: role.Arn } as const;
+
+      // When the Role lists the Account's Distributions.
+      const listing = simAws
+        .cloudFront()
+        .listDistributions(new ListDistributionsCommand({}), { caller });
+
+      // Then only the grant on every resource allows it, since the action has
+      // no resource-level permissions.
+      if (allowed) {
+        const { DistributionList: list } = await listing;
+        assertIdentical(list.Quantity, 1);
+      } else {
+        const error = await assertThrowsErrorAsync(async () => await listing);
+        assertInstanceOf(error, SimIamAccessDenied);
+      }
+    },
+  );
 
   it("pages through the Distributions", async () => {
     // Given more Distributions than a page holds.

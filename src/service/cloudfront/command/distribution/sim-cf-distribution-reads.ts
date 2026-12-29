@@ -52,7 +52,11 @@ export class SimCfDistributionReads {
 
     await this.state.background.sequence();
 
-    this.authorize("GetDistributionConfig", distributionId, options);
+    this.authorize(
+      "GetDistributionConfig",
+      `arn:aws:cloudfront::${this.state.accountId}:distribution/${distributionId}`,
+      options,
+    );
 
     const distribution = this.state.distributions.get(
       distributionId as SimCloudFrontDistributionId,
@@ -82,6 +86,8 @@ export class SimCfDistributionReads {
   ): Promise<SimListDistributionsCommandOutput> {
     await this.state.background.sequence();
 
+    // ListDistributions has no resource-level permissions, and only a policy
+    // granting it on every resource allows it.
     this.authorize("ListDistributions", "*", options);
 
     const page = simCfPage(
@@ -101,13 +107,13 @@ export class SimCfDistributionReads {
 
   private authorize(
     operation: string,
-    distributionId: string,
+    resource: string,
     options?: DistributionReadOptions,
   ): void {
     simCfAuthorize({
       iam: this.state.iam,
       action: `cloudfront:${operation}`,
-      resource: `arn:aws:cloudfront::${this.state.accountId}:distribution/${distributionId}`,
+      resource,
       caller: options?.caller,
     });
   }

@@ -14,9 +14,10 @@ export function simCfDistributionSummary(
   const {
     CallerReference: _callerReference,
     DefaultRootObject: _defaultRootObject,
+    CacheBehaviors: cacheBehaviors,
+    CustomErrorResponses: customErrorResponses,
     ...config
   } = distribution.distributionConfig ?? {};
-  const aliases = [...distribution.getAlternateDomainNames()];
 
   return {
     ...config,
@@ -26,6 +27,18 @@ export function simCfDistributionSummary(
     Status: distribution.status,
     LastModifiedTime: distribution.lastModifiedTime,
     DomainName: distribution.domainName,
-    Aliases: { Quantity: aliases.length, Items: aliases },
+    Aliases: countedList([...distribution.getAlternateDomainNames()]),
+    CacheBehaviors: countedList(cacheBehaviors?.Items),
+    CustomErrorResponses: countedList(customErrorResponses?.Items),
   };
+}
+
+/**
+ * Write a list with its length beside it, as CloudFront reports one.
+ */
+function countedList<T>(items: readonly T[] = []): {
+  readonly Quantity: number;
+  readonly Items: readonly T[];
+} {
+  return { Quantity: items.length, Items: items };
 }

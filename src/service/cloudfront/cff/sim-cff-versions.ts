@@ -11,11 +11,13 @@ export type CloudFrontFunctionStatus =
  * DEVELOPMENT, and publishing copies it to LIVE.
  */
 export class SimCffVersions {
+  readonly #created: SimCffVersion;
   #development: SimCffVersion;
   #live: SimCffVersion | undefined;
   #status: CloudFrontFunctionStatus;
 
   constructor(created: SimCffVersion, status: CloudFrontFunctionStatus) {
+    this.#created = created;
     this.#development = created;
     this.#live = status === "UNPUBLISHED" ? undefined : created;
     this.#status = status;
@@ -47,7 +49,7 @@ export class SimCffVersions {
    * it has been published runs the version it was created with.
    */
   get running(): SimCffVersion {
-    return this.#live ?? this.#development;
+    return this.#live ?? this.#created;
   }
 
   /**
