@@ -7,6 +7,9 @@ interface SimAwsLocalUrlProperties {
 
 /**
  * Local URL for a simulated AWS service.
+ *
+ * The local server has no TLS. A `wss:` URL becomes a `ws:` one, and every
+ * other URL becomes an `http:` one.
  */
 export class SimAwsLocalUrl {
   public static readonly localhostSuffix = `.${simAwsLocalConfig.hostname}`;
@@ -15,7 +18,7 @@ export class SimAwsLocalUrl {
 
   constructor(properties: SimAwsLocalUrlProperties) {
     this.url = new URL(properties.input);
-    this.url.protocol = "http:";
+    this.url.protocol = /^wss?:$/u.test(this.url.protocol) ? "ws:" : "http:";
     this.url.hostname = this.localHostname(this.url.hostname);
     if (properties.port !== undefined) {
       this.url.port = properties.port;

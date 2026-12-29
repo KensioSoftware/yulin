@@ -2,14 +2,8 @@ import { randomBytes } from "node:crypto";
 
 import { SimWebSocketEndpoint } from "../../../service/apigatewayv2/websocket/serve/sim-web-socket-endpoint.js";
 import type { SimAws } from "../../../service/aws/sim-aws.js";
-import { isSimAwsRequestAuthFailure } from "../../../service/iam/request/error/sim-aws-request-auth.error.js";
-import type {
-  SimAwsServiceRequest,
-  SimAwsServiceTarget,
-} from "../../controller/sim-service-controller.js";
 import type { SimAwsRequestAuthenticator } from "../request/sim-aws-request-authenticator.js";
-import { SimAwsAuthFailureResponse } from "../response/sim-aws-auth-failure-response.js";
-import { SimAwsLocalUrl } from "../url/sim-aws-local-url.js";
+import { SimAwsWebSocketRequestRouter } from "./sim-aws-web-socket-request-router.js";
 import { SimAwsWebSocketRefused } from "./sim-aws-web-socket.error.js";
 import { SimAwsWebSocket, SimAwsWebSocketInbox } from "./sim-aws-web-socket.js";
 
@@ -32,13 +26,11 @@ interface SimAwsWebSocketConnectorProperties {
  * Opens in-process WebSocket connections into a simulated AWS environment.
  */
 export class SimAwsWebSocketConnector {
-  readonly #simAws: SimAws;
-  readonly #authenticator: SimAwsRequestAuthenticator;
+  readonly #router: SimAwsWebSocketRequestRouter;
   readonly #endpoint: SimWebSocketEndpoint;
 
   constructor(properties: SimAwsWebSocketConnectorProperties) {
-    this.#simAws = properties.simAws;
-    this.#authenticator = properties.authenticator;
+    this.#router = new SimAwsWebSocketRequestRouter(properties);
     this.#endpoint = new SimWebSocketEndpoint(properties);
   }
 
@@ -58,9 +50,11 @@ export class SimAwsWebSocketConnector {
         "Sec-WebSocket-Protocol": protocols.join(", "),
       }),
     };
+    // The Fetch API takes HTTP URLs. The two ports are the same ones.
+    const url = new URL(input).href.replace(/^ws/u, "http");
     const inbox = new SimAwsWebSocketInbox();
     const handshake = await this.#endpoint.connect({
-      serviceRequest: await this.#serviceRequest(new URL(input), headers),
+      serviceRequest: await this.#router.route(new Request(url, { headers })),
       headerNames: Object.keys(headers),
       client: inbox,
     });
@@ -102,48 +96,5 @@ export class SimAwsWebSocketConnector {
     return subprotocol === undefined
       ? protocols.length === 0
       : protocols.includes(subprotocol);
-  }
-
-  /**
-   * Route and authenticate the upgrade request, as any request to simulated
-   * AWS is.
-   */
-  async #serviceRequest(
-    url: URL,
-    headers: Record<string, string>,
-  ): Promise<SimAwsServiceRequest> {
-    const target = this.#target(url);
-
-    // The Fetch API takes HTTP URLs. The two ports are the same ones.
-    const request = new Request(url.href.replace(/^ws/u, "http"), { headers });
-
-    try {
-      return await this.#authenticator.authenticate(target, request);
-    } catch (error) {
-      /* v8 ignore if -- only a fault in the simulator reaches this */
-      if (!isSimAwsRequestAuthFailure(error)) {
-        throw error;
-      }
-
-      const response = new SimAwsAuthFailureResponse().build(error);
-
-      throw new SimAwsWebSocketRefused(response.status, await response.text());
-    }
-  }
-
-  #target(url: URL): SimAwsServiceTarget {
-    const { hostname } = new SimAwsLocalUrl({
-      input: url.href.replace(/^ws/u, "http"),
-    }).toURL();
-    const target = this.#simAws.route53().resolveHttpHost(hostname);
-
-    if (target?.service !== "executeApi") {
-      throw new SimAwsWebSocketRefused(
-        501,
-        `No simulated WebSocket API at ${url.hostname}`,
-      );
-    }
-
-    return target;
   }
 }

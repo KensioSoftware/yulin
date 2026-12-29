@@ -14,4 +14,8 @@ export const simAwsLocalConfig = {
   // this is not going to let go.
   portWaitMs: 2000,
   portWaitIntervalMs: 25,
+  // How long closing the server waits for WebSocket clients to answer the
+  // close and for their $disconnect functions to finish. A client that has
+  // stopped answering would otherwise keep the process alive.
+  webSocketCloseWaitMs: 1000,
 };

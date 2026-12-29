@@ -7,6 +7,10 @@ import { NodeServerPortBinder } from "./node-server-port-binder.js";
 import { nodeServerPort } from "./node-server-port.js";
 import { SimAwsLocalLocation } from "./sim-aws-local-location.js";
 import { SimAwsLocalRequestHandler } from "./sim-aws-local-request-handler.js";
+import {
+  isWebSocketUpgrade,
+  SimLocalWebSockets,
+} from "./web-socket/sim-local-web-sockets.js";
 import { SimAwsDnsServer } from "../../dns/sim-aws-dns-server.js";
 import { SimLocalLiveReload } from "../live-reload/sim-local-live-reload.js";
 import { SimLocalMessageLogging } from "../../message/sim-local-message-logging.js";
@@ -37,12 +41,13 @@ interface SimAwsLocalServerProperties {
 }
 
 /**
- * Local HTTP server for a simulated AWS environment.
+ * Local HTTP and WebSocket server for a simulated AWS environment.
  * Useful for local integration testing and local development.
  */
 export class SimAwsLocalServer {
   private readonly simAws: SimAws;
   private readonly requestHandler: SimAwsLocalRequestHandler;
+  private readonly webSockets: SimLocalWebSockets;
   private readonly server: Server;
   private readonly portBinder: NodeServerPortBinder;
   private readonly dnsServer: SimAwsDnsServer;
@@ -68,8 +73,15 @@ export class SimAwsLocalServer {
       ...(channel !== undefined && { liveReload: channel }),
     });
     this.dnsServer = new SimAwsDnsServer({ simAws });
-    this.server = http.createServer((request, response) => {
-      this.requestHandler.handle(request, response);
+    this.webSockets = new SimLocalWebSockets({ simAws });
+    this.server = http.createServer(
+      { shouldUpgradeCallback: isWebSocketUpgrade },
+      (request, response) => {
+        this.requestHandler.handle(request, response);
+      },
+    );
+    this.server.on("upgrade", (request, socket, head) => {
+      this.webSockets.handle(request, socket, head);
     });
     this.portBinder = new NodeServerPortBinder({ server: this.server });
   }
@@ -147,8 +159,9 @@ export class SimAwsLocalServer {
    * environment, so a watch cannot answer a change while the server it would
    * reload is going. Then the live reload streams are told a reload is coming
    * and seen out, because a socket destroyed with bytes still in flight is
-   * reset, and a reset costs the browser the event it was just sent. Only what
-   * is left after that is destroyed.
+   * reset, and a reset costs the browser the event it was just sent. WebSocket
+   * clients are closed alongside, with code 1001, and their `$disconnect`
+   * routes run. Only what is left after that is destroyed.
    *
    * Await it to know the last event has gone before leaving the process.
    */
@@ -159,7 +172,7 @@ export class SimAwsLocalServer {
     this.messageLogging.stopping();
 
     await this.simAws.close();
-    await this.liveReload.stopping();
+    await Promise.all([this.liveReload.stopping(), this.webSockets.stopping()]);
 
     this.server.closeAllConnections();
   }

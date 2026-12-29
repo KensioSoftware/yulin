@@ -75,8 +75,17 @@ WebSocket API.
 
 `websocket/serve/sim-web-socket-endpoint.ts` answers a client connecting, sending a message and
 closing. It knows nothing of the transport. A transport passes in the upgrade request and gives a
-`SimWebSocketClient`, the two callbacks a connection sends to and closes. The in-process transport is
-`src/serve/http/web-socket/`.
+`SimWebSocketClient`, the two callbacks a connection sends to and closes. There are two transports, and
+`SimAwsWebSocketRequestRouter` routes and authenticates the upgrade request for both:
+
+- `src/serve/http/web-socket/` is the in-process one, behind `SimAwsHttp.connectWebSocket`.
+- `src/serve/http/local-server/web-socket/` is the local server's. The `ws` package checks the
+  handshake and speaks the protocol. `SimLocalWebSocketSession` runs `$connect` from its `verifyClient`
+  hook, after the handshake is checked and before the upgrade is answered. A post can reach a
+  connection before `ws` has a socket for it, and `SimLocalWebSocketClient` holds it until then.
+
+`ws` is an optional peer dependency. `sim-ws-module.ts` loads it for the first upgrade request, and
+describes the parts of it used here in types of its own. The published types never mention `ws`.
 
 `websocket/management/` is the `@connections` management API. `SimWebSocketManagement` finds the API
 from the endpoint a request addressed, authorizes `execute-api:ManageConnections` in the Account that

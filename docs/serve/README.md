@@ -1,6 +1,6 @@
 # Serve Yulin on localhost
 
-Yulin can handle HTTP and DNS requests either in process or through local network ports.
+Yulin can handle HTTP, WebSocket and DNS requests either in process or through local network ports.
 
 ## Start a local server
 
@@ -38,6 +38,11 @@ const localUrl = server.localUrl(
 console.log(localUrl.toString());
 // http://my-site.s3-website.eu-west-2.sim-aws.localhost:8787/index.html
 ```
+
+A `wss://` URL becomes a `ws://` one. The server accepts WebSocket connections to a simulated
+[WebSocket API](https://yulinsim.dev/services/apigatewayv2/#connecting-from-a-browser-or-another-process)
+when the project has the `ws` package installed. Without it, the server answers every WebSocket
+connection with a 501 naming the package, and prints the same message. HTTP needs no extra package.
 
 The server also rewrites an absolute `Location` response header when it points to a hostname in the
 simulation. Relative redirects and redirects to unknown hosts are left unchanged.
@@ -228,8 +233,9 @@ The DNS server uses UDP only. `server.close()` releases both the HTTP and DNS po
 
 ## Stop the server
 
-Always await `server.close()` when a script or test finishes. It closes active connections and any
-file watchers owned by the `SimAws` instance. The simulated resources remain available in memory.
+Always await `server.close()` when a script or test finishes. It closes active connections, WebSocket
+clients included, and any file watchers owned by the `SimAws` instance. The simulated resources
+remain available in memory.
 
 Yulin does not install process signal handlers automatically. A development script can ask the
 server to close on `SIGINT` and `SIGTERM`:
@@ -392,6 +398,7 @@ history remains available through its inspection methods.
 ## Available functionality
 
 - `serveSimAws` exposes simulated service hosts and supported AWS APIs over local HTTP.
+- The same server accepts WebSocket connections to simulated API Gateway WebSocket APIs.
 - `SimAwsHttp` handles Fetch API requests in process.
 - `SimAwsDns` handles DNS datagrams in process, and `SimAwsDnsServer` serves them over UDP.
 - `server.localUrl(...)` converts simulated service URLs to the server's local port.
@@ -410,7 +417,8 @@ service guide lists its supported commands.
 
 ## Limitations
 
-- The local server speaks HTTP only. `localUrl(...)` changes an HTTPS service URL to HTTP.
+- The local server has no TLS. `localUrl(...)` changes an HTTPS service URL to HTTP, and a `wss://` URL
+  to `ws://`.
 - Only the `Location` header is rewritten for local browsing. URLs in response bodies and cookie
   domains remain unchanged.
 - Live reload changes eligible HTML responses and is disabled by default. It decodes HTML as UTF-8.
