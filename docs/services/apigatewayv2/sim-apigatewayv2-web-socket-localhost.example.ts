@@ -39,3 +39,6 @@ socket.addEventListener("message", ({ data }) => {
   console.log(data); // {"message":"Forbidden", ...}
   socket.close();
 });
+socket.addEventListener("close", () => {
+  void srv.close();
+});

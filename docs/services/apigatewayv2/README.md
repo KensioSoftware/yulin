@@ -2695,6 +2695,9 @@ socket.addEventListener("message", ({ data }) => {
   console.log(data); // {"message":"Forbidden", ...}
   socket.close();
 });
+socket.addEventListener("close", () => {
+  void srv.close();
+});
 ```
 
 These connections and the in-process ones run the same routes, with the same permissions and events. A

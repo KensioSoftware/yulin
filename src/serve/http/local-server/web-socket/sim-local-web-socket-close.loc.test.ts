@@ -6,6 +6,7 @@ import {
   assertIdentical,
   assertResponseStatus,
   assertStringIncludes,
+  assertTrue,
   describeResponse,
 } from "@kensio/smartass";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -59,6 +60,45 @@ describe("Closing a local server with WebSocket clients", () => {
       await Promise.all(clients.map(async ({ closed }) => closed)),
     ).toStrictEqual([goingAway, goingAway]);
     assertArrayLength(events, 2);
+  });
+
+  it.each([
+    [
+      "closed",
+      ({ socket }: LocalWebSocket): void => {
+        socket.close();
+      },
+    ],
+    [
+      "sent a binary message",
+      ({ socket }: LocalWebSocket): void => {
+        socket.send(new Uint8Array([1]));
+      },
+    ],
+  ])("waits for the $disconnect of a client that %s", async (_name, leave) => {
+    // Given a client that has gone, with its $disconnect function still running
+    let finished = false;
+    const { srv, url, events } = await servedWebSocketApi({
+      routeKeys: ["$disconnect"],
+      handler: async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 300);
+        });
+        finished = true;
+      },
+    });
+    const client = await LocalWebSocket.open(url);
+    leave(client);
+    await client.closed;
+    await vi.waitFor(() => {
+      assertArrayLength(events, 1);
+    });
+
+    // When the server is closed
+    await srv.close();
+
+    // Then the function had finished
+    assertTrue(finished);
   });
 
   it("drops a client that never answers the close", async () => {
@@ -158,6 +198,30 @@ console.log("closed");
       assertResponseStatus(response, 501, await describeResponse(response));
       assertStringIncludes(await response.text(), "Add ws to your project");
       assertStringIncludes(warnings.join("\n"), "Add ws to your project");
+    });
+
+    it("runs no function for a client whose upgrade it had not begun", async () => {
+      // Given a server that stops as soon as it is handed an upgrade
+      const { simAws, url, events } = await servedWebSocketApi();
+      const webSockets = new SimLocalWebSockets({ simAws });
+      const server = await listenOnFreePort();
+      server.on("upgrade", (request, socket, head) => {
+        webSockets.handle(request, socket, head);
+        void webSockets.stopping();
+      });
+      onTestFinished(() => {
+        server.close();
+      });
+
+      // When a client asks to connect
+      const local = new URL(url);
+      local.port = String(serverPort(server));
+      const client = new LocalWebSocket(local);
+      const { code } = await client.closed;
+
+      // Then it is dropped before its $connect function runs
+      assertIdentical(code, 1006);
+      expect(events).toStrictEqual([]);
     });
 
     it("takes no more clients once it is stopping", async () => {

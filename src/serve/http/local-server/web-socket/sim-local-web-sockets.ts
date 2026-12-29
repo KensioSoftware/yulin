@@ -33,8 +33,9 @@ interface SimLocalWebSocketsProperties {
 /**
  * The WebSocket side of the local server.
  *
- * It answers upgrade requests, and holds each client's socket until it closes.
- * Node stops tracking a socket that has been upgraded.
+ * It answers upgrade requests, and holds each client until its socket has
+ * closed and its `$disconnect` route has finished. Node stops tracking a socket
+ * that has been upgraded.
  */
 export class SimLocalWebSockets {
   readonly #simAws: SimAws;
@@ -69,6 +70,9 @@ export class SimLocalWebSockets {
       socket.destroy();
     });
 
+    const finished = (): void => {
+      this.#sessions.delete(socket);
+    };
     const refuse = (error: unknown): void => {
       this.#refuse(socket, error);
     };
@@ -78,11 +82,14 @@ export class SimLocalWebSockets {
       request,
       socket,
       refuse,
+      finished,
     });
 
     this.#sessions.set(socket, session);
     socket.once("close", () => {
-      this.#sessions.delete(socket);
+      if (!session.hasOpened) {
+        finished();
+      }
     });
 
     void this.#answer(session, head, refuse);
@@ -111,6 +118,10 @@ export class SimLocalWebSockets {
         ...sockets.map(
           async (socket) =>
             new Promise((resolve) => {
+              if (socket.closed) {
+                resolve(undefined);
+              }
+
               socket.once("close", resolve);
             }),
         ),
@@ -130,7 +141,12 @@ export class SimLocalWebSockets {
     refuse: (error: unknown) => void,
   ): Promise<void> {
     try {
-      session.answer(await simWsModule(this.#packageName), head);
+      const wsModule = await simWsModule(this.#packageName);
+
+      // Stopping while the package loaded has dropped the client.
+      if (!this.#isStopping) {
+        session.answer(wsModule, head);
+      }
     } catch (error) {
       refuse(error);
     }

@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 
+import type { SimWebSocketClose } from "../../../../service/apigatewayv2/websocket/connection/sim-web-socket-client.type.js";
 import type { SimWebSocketConnection } from "../../../../service/apigatewayv2/websocket/connection/sim-web-socket-connection.js";
 import type { SimWebSocketEndpoint } from "../../../../service/apigatewayv2/websocket/serve/sim-web-socket-endpoint.js";
 import { assertDefined } from "../../../../util/type-guard/defined.js";
@@ -17,6 +18,8 @@ interface SimLocalWebSocketSessionProperties {
   readonly socket: Duplex;
   /** Answer the upgrade request with an HTTP error. */
   readonly refuse: (error: unknown) => void;
+  /** Told once an open connection has closed and `$disconnect` has run. */
+  readonly finished: () => void;
 }
 
 /**
@@ -32,8 +35,10 @@ export class SimLocalWebSocketSession {
   readonly #request: IncomingMessage;
   readonly #socket: Duplex;
   readonly #refuse: (error: unknown) => void;
+  readonly #finished: () => void;
   readonly #client = new SimLocalWebSocketClient();
   #connection: SimWebSocketConnection | undefined;
+  #closing: Promise<void> | undefined;
 
   constructor(properties: SimLocalWebSocketSessionProperties) {
     this.#endpoint = properties.endpoint;
@@ -41,6 +46,12 @@ export class SimLocalWebSocketSession {
     this.#request = properties.request;
     this.#socket = properties.socket;
     this.#refuse = properties.refuse;
+    this.#finished = properties.finished;
+  }
+
+  /** Whether the client was connected. `finished` is called if it was. */
+  get hasOpened(): boolean {
+    return this.#client.isAttached;
   }
 
   /**
@@ -80,7 +91,7 @@ export class SimLocalWebSocketSession {
       return;
     }
 
-    await this.#endpoint.close(this.#connection, {
+    await this.#close(this.#connection, {
       code: 1001,
       reason: "Going away",
     });
@@ -134,7 +145,7 @@ export class SimLocalWebSocketSession {
       void this.#receive(connection, data, isBinary);
     });
     socket.on("close", (code, reason) => {
-      void this.#endpoint.close(connection, {
+      void this.#finish(connection, {
         code,
         reason:
           code === 1005
@@ -143,6 +154,26 @@ export class SimLocalWebSocketSession {
       });
     });
     this.#client.attach(socket);
+  }
+
+  /**
+   * Close the connection, or join the close already under way. It ends when
+   * the `$disconnect` route has.
+   */
+  async #close(
+    connection: SimWebSocketConnection,
+    close: SimWebSocketClose,
+  ): Promise<void> {
+    this.#closing ??= this.#endpoint.close(connection, close);
+    await this.#closing;
+  }
+
+  async #finish(
+    connection: SimWebSocketConnection,
+    close: SimWebSocketClose,
+  ): Promise<void> {
+    await this.#close(connection, close);
+    this.#finished();
   }
 
   async #receive(
@@ -156,7 +187,7 @@ export class SimLocalWebSocketSession {
     }
 
     if (isBinary) {
-      await this.#endpoint.close(connection, {
+      await this.#close(connection, {
         code: 1003,
         reason: "Binary messages are not supported",
       });
