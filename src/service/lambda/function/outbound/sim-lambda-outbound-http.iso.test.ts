@@ -12,6 +12,8 @@ import {
 import { describe, it } from "vitest";
 
 import { simCognitoHosted } from "../../../../../test/cognito/federation-fixture.js";
+import { simHttpApiLambdaProxyFactory } from "../../../apigatewayv2/api/sim-http-api-lambda-proxy.factory.js";
+import { simWebSocketApiLambdaProxyFactory } from "../../../apigatewayv2/websocket/sim-web-socket-api-lambda-proxy.factory.js";
 import { SimAws } from "../../../aws/sim-aws.js";
 import type { SimElbV2Result } from "../../../elbv2/serve/sim-elbv2-event.type.js";
 import { simElbV2LambdaTargetFactory } from "../../../elbv2/serve/sim-elbv2-lambda-target.factory.js";
@@ -187,5 +189,46 @@ describe("What a simulated environment answers its functions for", () => {
     // the more specific answer to what serves it.
     assertResponseStatus(response, 200, await describeResponse(response));
     assertIdentical(await response.text(), '{"ordered":true}');
+  });
+
+  it("serves the endpoint of an API it holds, and no other API's", async () => {
+    // Given a simulation with an HTTP API
+    const simAws = new SimAws();
+    const greeting = faker.lorem.sentence();
+    const api = await simHttpApiLambdaProxyFactory.make(
+      { routeKeys: ["GET /greeting"], handler: (): string => greeting },
+      simAws,
+    );
+    const outbound = makeSimLambdaOutboundHttp({ simAws });
+
+    // Then the endpoint AWS would issue the API is the simulation's to answer.
+    assertTrue(outbound.serves(api.hostname));
+
+    // And the endpoint of an API it does not hold is left to the network.
+    assertFalse(
+      outbound.serves("abcdefghij.execute-api.us-east-1.amazonaws.com"),
+    );
+
+    // And when a request arrives for the API, its route answers.
+    const response = await outbound.fetch(
+      new Request(`${api.apiEndpoint}/greeting`),
+    );
+    assertResponseStatus(response, 200, await describeResponse(response));
+    assertIdentical(await response.json(), greeting);
+  });
+
+  it("leaves an unsigned request to manage a connection unauthorized", async () => {
+    // Given a simulation with a WebSocket API
+    const simAws = new SimAws();
+    const api = await simWebSocketApiLambdaProxyFactory.make({}, simAws);
+    const outbound = makeSimLambdaOutboundHttp({ simAws });
+
+    // When a request nothing signed asks for a connection
+    const response = await outbound.fetch(
+      new Request(`https://${api.hostname}/dev/@connections/abc%3D`),
+    );
+
+    // Then it is refused, because only an SDK call runs as the function's Role
+    assertResponseStatus(response, 403, await describeResponse(response));
   });
 });

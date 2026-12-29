@@ -39,6 +39,7 @@ export class SimWebSocketConnection {
   public readonly userAgent: string | undefined;
 
   readonly #client: SimWebSocketClient;
+  #lastActiveAt: Date;
 
   constructor(properties: SimWebSocketConnectionProperties) {
     this.api = properties.api;
@@ -47,6 +48,7 @@ export class SimWebSocketConnection {
     this.sourceIp = properties.sourceIp;
     this.userAgent = properties.userAgent;
     this.#client = properties.client;
+    this.#lastActiveAt = properties.connectedAt;
   }
 
   /**
@@ -54,6 +56,21 @@ export class SimWebSocketConnection {
    */
   get isOpen(): boolean {
     return this.api.connections.find(this.connectionId) === this;
+  }
+
+  /**
+   * When a message last went over the connection, in either direction. A
+   * connection that has carried none was last active when it opened.
+   */
+  get lastActiveAt(): Date {
+    return this.#lastActiveAt;
+  }
+
+  /**
+   * Record that a message went over the connection.
+   */
+  active(at: Date): void {
+    this.#lastActiveAt = at;
   }
 
   /**

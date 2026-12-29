@@ -4,6 +4,10 @@ export { SimHttpApi } from "./api/sim-http-api.js";
 export { SimWebSocketApi } from "./websocket/sim-web-socket-api.js";
 export { SimWebSocketRoute } from "./websocket/route/sim-web-socket-route.js";
 export { SimWebSocketRouteSelectionExpression } from "./websocket/route/sim-web-socket-route-selection-expression.js";
+export {
+  SimWebSocketForbidden,
+  SimWebSocketGone,
+} from "./websocket/management/sim-web-socket-management.error.js";
 export { SimWebSocketConnection } from "./websocket/connection/sim-web-socket-connection.js";
 export type {
   SimWebSocketClient,

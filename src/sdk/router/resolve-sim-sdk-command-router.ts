@@ -1,3 +1,4 @@
+import { SimWebSocketManagementSdkCommandRouter } from "../../service/apigatewayv2/websocket/management/sim-web-socket-management-sdk-command-router.js";
 import type { SimAwsAccountId } from "../../service/aws/sim-aws-account.js";
 import type { SimAwsAccountRegionContainer } from "../../service/aws/sim-aws-account-region-scope.js";
 import type { AwsRegionName } from "../../service/aws/sim-aws-region.js";
@@ -151,7 +152,33 @@ const scopedRouters: ReadonlyMap<string, SimSdkScopedRouter> = new Map<
 ]);
 
 /**
- * Every AWS service SDK interception can reach a simulation of.
+ * How a service identity reaches a simulated service that belongs to no one
+ * Account and Region.
+ */
+type SimSdkEnvironmentRouter = (simAws: SimAws) => SimSdkCommandRouter;
+
+/**
+ * The services whose Commands name what they address by the endpoint of the
+ * client that sent them.
+ *
+ * The API Gateway management API is served by each WebSocket API at its own
+ * endpoint. The API that endpoint names decides the Account and Region, and
+ * the client's own Region and caller have no say in it.
+ */
+const environmentRouters: ReadonlyMap<string, SimSdkEnvironmentRouter> =
+  new Map<string, SimSdkEnvironmentRouter>([
+    [
+      "ApiGatewayManagementApi",
+      (simAws): SimSdkCommandRouter =>
+        new SimWebSocketManagementSdkCommandRouter({ simAws }),
+    ],
+  ]);
+
+/**
+ * Every AWS service whose simulation an Account and a Region identify.
+ *
+ * A service addressed by the endpoint of an SDK client is left out, because a
+ * caller with no client has no endpoint to give.
  *
  * Read by anything that resolves a service from something other than an SDK
  * client, such as a Step Functions `Task` state whose `Resource` names a
@@ -177,6 +204,12 @@ export function resolveSimSdkCommandRouter(
   accountId: SimAwsAccountId | string,
   regionName: AwsRegionName,
 ): SimSdkCommandRouter {
+  const environmentRouter = environmentRouters.get(serviceId);
+
+  if (environmentRouter !== undefined) {
+    return environmentRouter(simAws);
+  }
+
   const scopedRouter = scopedRouters.get(serviceId);
 
   if (scopedRouter === undefined) {

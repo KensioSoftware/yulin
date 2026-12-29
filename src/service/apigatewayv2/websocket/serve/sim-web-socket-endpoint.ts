@@ -1,6 +1,5 @@
 import type { SimAwsServiceRequest } from "../../../../serve/controller/sim-service-controller.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
-import { simRoute53LogicalHostname } from "../../../route53/local-name/sim-route53-local-name.js";
 import { simHttpApiPathSegments } from "../../api/route/path/sim-http-api-path-segments.js";
 import type { SimHttpApiStage } from "../../api/stage/sim-http-api-stage.js";
 import { SimApiGatewayV2Router } from "../../serve/sim-api-gateway-v2-router.js";
@@ -115,6 +114,8 @@ export class SimWebSocketEndpoint {
     connection: SimWebSocketConnection,
     body: string,
   ): Promise<void> {
+    connection.active(this.#simAws.now());
+
     const { api, stage } = connection;
     const requestId = makeSimWebSocketId();
     const refuse = (message: string): void => {
@@ -180,23 +181,12 @@ export class SimWebSocketEndpoint {
     api: SimWebSocketApi | undefined,
     url: URL,
   ): SimHttpApiStage | undefined {
-    const hostname = simRoute53LogicalHostname(url.hostname);
     const [stageName, ...rest] = simHttpApiPathSegments(url.pathname);
 
-    if (
-      api === undefined ||
-      stageName === undefined ||
-      rest.length > 0 ||
-      api.disableExecuteApiEndpoint
-    ) {
+    if (stageName === undefined || rest.length > 0) {
       return undefined;
     }
 
-    // Another hostname can resolve to the API, and it answers on its own.
-    if (hostname !== api.logicalHostname && hostname !== api.hostname) {
-      return undefined;
-    }
-
-    return api.stages.find(stageName);
+    return api?.stageAt(url.hostname, stageName);
   }
 }

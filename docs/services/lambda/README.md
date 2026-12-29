@@ -979,6 +979,10 @@ two streaming operations as it reads a real event stream. A model id given as an
 ARN works too. The execution Role authorizes each call, and a denial reaches the handler as
 `AccessDeniedException`.
 
+The API Gateway management API is served at the endpoint of each WebSocket API. A bundled
+`ApiGatewayManagementApiClient` pointed at `https://<domainName>/<stage>` from the event sends to the
+clients of that API, and the execution Role authorizes each call.
+
 A bundled call to any other simulated service, such as SNS, SES or Lambda itself, fails with an
 error naming the service. Leaving the SDK out of that archive puts it back
 on the module interception path above, which every simulated service is reachable through.
@@ -990,7 +994,9 @@ snapshot of the `@aws-sdk/*` client packages (`pnpm run sdk:wire-shapes` refresh
 
 Only service API endpoints are answered as Commands. The endpoint of one resource, such as a Lambda
 Function URL or an API Gateway HTTP API, carries an ordinary HTTP request. Those are routed by
-hostname, along with everything else a handler asks for over HTTP.
+hostname, along with everything else a handler asks for over HTTP. An API's own
+`<api-id>.execute-api.<region>.amazonaws.com` hostname is answered while the simulation holds that
+API. The hostname of any other API goes to the network.
 
 ## The HTTP requests function code makes
 
