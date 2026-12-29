@@ -20,6 +20,13 @@ const routeMethods = new Set([
   simHttpApiAnyMethod,
 ]);
 
+/**
+ * Whether a token is one a route key or an `IntegrationMethod` may name.
+ */
+export function isSimHttpApiMethodToken(token: string): boolean {
+  return routeMethods.has(token);
+}
+
 export const exactMethodRank = 0;
 export const anyMethodRank = 1;
 
@@ -42,7 +49,7 @@ export class SimHttpApiRouteMethod {
    * matched a request, which is worse than being told about it early.
    */
   static parse(token: string, routeKey: string): SimHttpApiRouteMethod {
-    if (!routeMethods.has(token)) {
+    if (!isSimHttpApiMethodToken(token)) {
       throw new SimApiGatewayV2BadRequest(
         `Route key '${routeKey}' does not name an HTTP method: a route key is ` +
           `either $default or an upper-case method and a path, such as ` +

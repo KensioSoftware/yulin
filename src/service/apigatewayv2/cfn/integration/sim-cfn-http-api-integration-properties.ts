@@ -1,23 +1,12 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
-import { SimApiGatewayV2Unsimulated } from "../../error/sim-api-gateway-v2.error.js";
 import type { SimCreateIntegrationCommandInput } from "../../command/integration/integration.command.js";
+import {
+  isSimCfnHttpProxyIntegration,
+  simCfnHttpApiIntegrationPropertyNames,
+} from "./sim-cfn-http-api-integration-property-names.js";
+import { refuseSimCfnIntegrationSubtype } from "./sim-cfn-http-api-integration-subtype.js";
 import { SimCfnApiGatewayV2PropertyParser } from "../sim-cfn-api-gateway-v2-property-parser.js";
-
-/**
- * The AWS::ApiGatewayV2::Integration properties this simulation deploys.
- *
- * `IntegrationMethod`, `ParameterMapping`, `TimeoutInMillis`, `CredentialsArn`
- * and the rest are left out. A template carrying one has it recorded, and the
- * integration is created without it.
- */
-const simulatedProperties = [
-  "ApiId",
-  "IntegrationType",
-  "IntegrationUri",
-  "PayloadFormatVersion",
-  "Description",
-];
 
 interface SimCfnHttpApiIntegrationPropertiesProperties {
   readonly resource: SimCfnResource;
@@ -31,14 +20,15 @@ interface SimCfnHttpApiIntegrationPropertiesProperties {
 export class SimCfnHttpApiIntegrationProperties {
   private readonly resource: SimCfnResource;
   private readonly properties: SimCfnTemplateValueRecord;
-  private readonly propertyParser = new SimCfnApiGatewayV2PropertyParser({
-    resourceType: "AWS::ApiGatewayV2::Integration",
-    simulated: simulatedProperties,
-  });
+  private readonly propertyParser: SimCfnApiGatewayV2PropertyParser;
 
   constructor(properties: SimCfnHttpApiIntegrationPropertiesProperties) {
     this.resource = properties.resource;
     this.properties = properties.properties;
+    this.propertyParser = new SimCfnApiGatewayV2PropertyParser({
+      resourceType: "AWS::ApiGatewayV2::Integration",
+      simulated: simCfnHttpApiIntegrationPropertyNames(this.properties),
+    });
 
     this.propertyParser.ignoreUnsimulated(this.resource, this.properties);
   }
@@ -69,45 +59,36 @@ export class SimCfnHttpApiIntegrationProperties {
    * Lambda one naming no function.
    */
   createIntegrationInput(): SimCreateIntegrationCommandInput {
-    this.requireNoSubtype();
+    refuseSimCfnIntegrationSubtype(this.optional("IntegrationSubtype"));
 
     return {
       ApiId: this.apiId(),
-      IntegrationType: this.propertyParser.optionalString(
-        this.resource,
-        this.properties["IntegrationType"],
-        "IntegrationType",
-      ),
-      IntegrationUri: this.propertyParser.optionalString(
-        this.resource,
-        this.properties["IntegrationUri"],
-        "IntegrationUri",
-      ),
-      PayloadFormatVersion: this.propertyParser.optionalString(
-        this.resource,
-        this.properties["PayloadFormatVersion"],
-        "PayloadFormatVersion",
-      ),
-      Description: this.propertyParser.optionalString(
-        this.resource,
-        this.properties["Description"],
-        "Description",
-      ),
+      IntegrationType: this.optional("IntegrationType"),
+      IntegrationUri: this.optional("IntegrationUri"),
+      PayloadFormatVersion: this.optional("PayloadFormatVersion"),
+      Description: this.optional("Description"),
+      ...(isSimCfnHttpProxyIntegration(this.properties) &&
+        this.httpProxyInput()),
     };
   }
 
-  private requireNoSubtype(): void {
-    const subtype = this.propertyParser.optionalString(
-      this.resource,
-      this.properties["IntegrationSubtype"],
-      "IntegrationSubtype",
-    );
+  /**
+   * The options only an `HTTP_PROXY` integration takes. A `ConnectionType` of
+   * `VPC_LINK` reaches CreateIntegration, which refuses it as unsimulated, and
+   * the Resource is skipped.
+   */
+  private httpProxyInput(): SimCreateIntegrationCommandInput {
+    return {
+      IntegrationMethod: this.optional("IntegrationMethod"),
+      ConnectionType: this.optional("ConnectionType"),
+    };
+  }
 
-    if (subtype !== undefined) {
-      throw new SimApiGatewayV2Unsimulated(
-        `IntegrationSubtype ${subtype} calls an AWS service, and only a ` +
-          `Lambda proxy integration is simulated`,
-      );
-    }
+  private optional(name: string): string | undefined {
+    return this.propertyParser.optionalString(
+      this.resource,
+      new Map(Object.entries(this.properties)).get(name),
+      name,
+    );
   }
 }

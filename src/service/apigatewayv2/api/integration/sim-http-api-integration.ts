@@ -1,6 +1,7 @@
 import { faker } from "@faker-js/faker";
 
 import type { Brand } from "../../../../util/brand.type.js";
+import { SimHttpApiHttpTarget } from "./sim-http-api-http-target.js";
 import type { SimHttpApiLambdaUri } from "./sim-http-api-lambda-uri.js";
 
 /**
@@ -9,9 +10,17 @@ import type { SimHttpApiLambdaUri } from "./sim-http-api-lambda-uri.js";
 export type SimHttpApiIntegrationId = Brand<string, "SimHttpApiIntegrationId">;
 
 /**
- * The only integration type simulated: a Lambda proxy integration.
+ * The integration types simulated: a Lambda proxy and an HTTP proxy.
  */
-export type SimHttpApiIntegrationType = "AWS_PROXY";
+export type SimHttpApiIntegrationType = "AWS_PROXY" | "HTTP_PROXY";
+
+/**
+ * Where an integration sends a request. An `AWS_PROXY` integration has a
+ * Lambda function, and an `HTTP_PROXY` one has an HTTP endpoint.
+ */
+export type SimHttpApiIntegrationTarget =
+  | SimHttpApiHttpTarget
+  | SimHttpApiLambdaUri;
 
 /**
  * The two formats API Gateway sends a request to a function in. A handler or
@@ -40,8 +49,7 @@ export function makeSimHttpApiIntegrationId(): SimHttpApiIntegrationId {
 
 interface SimHttpApiIntegrationProperties {
   readonly integrationId: SimHttpApiIntegrationId;
-  readonly integrationType: SimHttpApiIntegrationType;
-  readonly lambdaUri: SimHttpApiLambdaUri;
+  readonly target: SimHttpApiIntegrationTarget;
   readonly payloadFormatVersion: SimHttpApiPayloadFormatVersion;
   readonly description?: string | undefined;
 }
@@ -52,6 +60,7 @@ interface SimHttpApiIntegrationProperties {
 export interface SimHttpApiIntegrationView {
   IntegrationId: string;
   IntegrationType: SimHttpApiIntegrationType;
+  IntegrationMethod?: string;
   IntegrationUri: string;
   PayloadFormatVersion: SimHttpApiPayloadFormatVersion;
   Description?: string;
@@ -61,30 +70,39 @@ export interface SimHttpApiIntegrationView {
  * A simulated HTTP API integration: what the API does with a request one of
  * its routes matched.
  *
- * Only `AWS_PROXY` is modelled, so an integration is a Lambda function and the
- * payload format that function is invoked with.
+ * The target settles the integration type. The payload format is the one a
+ * Lambda function is invoked with, and is always `1.0` for an HTTP endpoint.
  */
 export class SimHttpApiIntegration {
   public readonly integrationId: SimHttpApiIntegrationId;
-  public readonly integrationType: SimHttpApiIntegrationType;
-  public readonly lambdaUri: SimHttpApiLambdaUri;
+  public readonly target: SimHttpApiIntegrationTarget;
   public readonly payloadFormatVersion: SimHttpApiPayloadFormatVersion;
   public readonly description?: string | undefined;
 
   constructor(properties: SimHttpApiIntegrationProperties) {
     this.integrationId = properties.integrationId;
-    this.integrationType = properties.integrationType;
-    this.lambdaUri = properties.lambdaUri;
+    this.target = properties.target;
     this.payloadFormatVersion = properties.payloadFormatVersion;
     this.description = properties.description;
   }
 
   /**
-   * The ARN of the Lambda function this integration invokes, as the request
-   * gave it and the API hands it back.
+   * The type of this integration, as its target settles it.
+   */
+  get integrationType(): SimHttpApiIntegrationType {
+    if (this.target instanceof SimHttpApiHttpTarget) {
+      return "HTTP_PROXY";
+    }
+
+    return "AWS_PROXY";
+  }
+
+  /**
+   * The function ARN or the endpoint URL this integration sends requests to,
+   * as the request gave it and the API hands it back.
    */
   get integrationUri(): string {
-    return this.lambdaUri.uri;
+    return this.target.uri;
   }
 
   /**
@@ -94,6 +112,9 @@ export class SimHttpApiIntegration {
     const view: SimHttpApiIntegrationView = {
       IntegrationId: this.integrationId,
       IntegrationType: this.integrationType,
+      ...(this.target instanceof SimHttpApiHttpTarget && {
+        IntegrationMethod: this.target.method,
+      }),
       IntegrationUri: this.integrationUri,
       PayloadFormatVersion: this.payloadFormatVersion,
       ...(this.description !== undefined && {

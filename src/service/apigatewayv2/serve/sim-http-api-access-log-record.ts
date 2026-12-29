@@ -16,6 +16,7 @@ const refusalMessages = new Map<number, string>([
   [403, "Forbidden"],
   [429, "Too Many Requests"],
   [500, "Internal Server Error"],
+  [503, "Service Unavailable"],
 ]);
 
 interface SimHttpApiAccessLogRecordInput {

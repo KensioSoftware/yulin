@@ -1,7 +1,10 @@
 import type { SimClock } from "../../../util/clock/sim-clock.js";
+import { SimHttpApiHttpTarget } from "../api/integration/sim-http-api-http-target.js";
+import type { SimHttpApiLambdaUri } from "../api/integration/sim-http-api-lambda-uri.js";
 import { SimApiGatewayV2ErrorResponse } from "./sim-api-gateway-v2-error-response.js";
 import type { SimApiGatewayV2Router } from "./sim-api-gateway-v2-router.js";
 import { simHttpApiMayNotInvoke } from "./sim-http-api-may-invoke.js";
+import { SimHttpApiHttpProxy } from "./sim-http-api-http-proxy.js";
 import type { SimHttpApiIntegrationInvocationInput } from "./sim-http-api-integration-input.js";
 import { SimHttpApiIntegrationPayload } from "./sim-http-api-integration-payload.js";
 import {
@@ -16,8 +19,11 @@ interface SimHttpApiIntegrationInvocationProperties {
 }
 
 /**
- * Invokes the Lambda function behind the matched route's integration, and
- * turns what it returns into the HTTP response.
+ * Sends a request to whatever is behind the matched route's integration, and
+ * turns what comes back into the HTTP response.
+ *
+ * An HTTP proxy integration is forwarded by `SimHttpApiHttpProxy`. A Lambda
+ * proxy integration is invoked here.
  *
  * Whether the API may invoke the function is asked first, and is the API's own
  * question rather than the client's: the client's was already answered by the
@@ -27,6 +33,7 @@ interface SimHttpApiIntegrationInvocationProperties {
 export class SimHttpApiIntegrationInvocation {
   private readonly router: SimApiGatewayV2Router;
   private readonly payload: SimHttpApiIntegrationPayload;
+  private readonly httpProxy: SimHttpApiHttpProxy;
   private readonly errorResponse = new SimApiGatewayV2ErrorResponse();
 
   constructor(properties: SimHttpApiIntegrationInvocationProperties) {
@@ -34,6 +41,7 @@ export class SimHttpApiIntegrationInvocation {
     this.payload = new SimHttpApiIntegrationPayload({
       clock: properties.clock,
     });
+    this.httpProxy = new SimHttpApiHttpProxy(properties.router.simAws);
   }
 
   /**
@@ -42,8 +50,20 @@ export class SimHttpApiIntegrationInvocation {
   async invoke(
     input: SimHttpApiIntegrationInvocationInput,
   ): Promise<SimHttpApiIntegrationOutcome> {
-    const { match } = input;
-    const target = this.router.targetFor(match.integration);
+    const { target } = input.match.integration;
+
+    if (target instanceof SimHttpApiHttpTarget) {
+      return await this.httpProxy.forward(target, input);
+    }
+
+    return await this.invokeFunction(target, input);
+  }
+
+  private async invokeFunction(
+    lambdaUri: SimHttpApiLambdaUri,
+    input: SimHttpApiIntegrationInvocationInput,
+  ): Promise<SimHttpApiIntegrationOutcome> {
+    const target = this.router.functionFor(lambdaUri);
 
     if (target === undefined || simHttpApiMayNotInvoke(input, target)) {
       // The integration names a function that is not there, or one that

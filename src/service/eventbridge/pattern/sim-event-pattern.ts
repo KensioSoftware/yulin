@@ -1,6 +1,9 @@
 import { isRecord } from "../../../util/type-guard/record.js";
 import type { JSONValue } from "../../../util/type-guard/json.js";
 import type { SimEventBridgeEnvelope } from "../event/sim-event-bridge-event.js";
+import { SimEventFields } from "./sim-event-fields.js";
+import type { SimEventPatternCombination } from "./sim-event-pattern-combination.js";
+import type { SimEventPatternExpansion } from "./sim-event-pattern-expansion.js";
 import { SimEventPatternNode } from "./sim-event-pattern-node.js";
 import { eventPatternRefusal } from "./sim-event-pattern-refusals.js";
 
@@ -8,6 +11,11 @@ import { eventPatternRefusal } from "./sim-event-pattern-refusals.js";
  * The longest event pattern real EventBridge takes.
  */
 const maximumPatternLength = 4096;
+
+/**
+ * The most combinations real EventBridge lets a pattern's `$or` lists make.
+ */
+const maximumCombinations = 1000;
 
 /**
  * One rule's event pattern.
@@ -24,11 +32,11 @@ const maximumPatternLength = 4096;
 export class SimEventPattern {
   public readonly source: string;
 
-  private readonly root: SimEventPatternNode;
+  private readonly combinations: readonly SimEventPatternCombination[];
 
-  private constructor(source: string, root: SimEventPatternNode) {
+  private constructor(source: string, expansion: SimEventPatternExpansion) {
     this.source = source;
-    this.root = root;
+    this.combinations = expansion.combinations();
   }
 
   /**
@@ -42,7 +50,15 @@ export class SimEventPattern {
       );
     }
 
-    return new this(source, SimEventPatternNode.of(this.parse(source)));
+    const expansion = SimEventPatternNode.of(this.parse(source)).expansion();
+
+    if (expansion.count > maximumCombinations) {
+      throw eventPatternRefusal(
+        `the $or lists of an event pattern make at most ${String(maximumCombinations)} combinations, and these make ${String(expansion.count)}`,
+      );
+    }
+
+    return new this(source, expansion);
   }
 
   /**
@@ -71,9 +87,11 @@ export class SimEventPattern {
    *
    * An event a bus received arrives as its envelope, and one a caller handed
    * to TestEventPattern arrives as the object their JSON parsed to. Both are
-   * read the same way: by key, from the top down.
+   * read the same way.
    */
   matches(event: SimEventBridgeEnvelope | Record<string, unknown>): boolean {
-    return this.root.matches(event);
+    const fields = new SimEventFields(event);
+
+    return this.combinations.some((combination) => combination.matches(fields));
   }
 }

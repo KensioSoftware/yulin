@@ -46,17 +46,19 @@ export class SimApiGatewayV2UnsimulatedInput {
   }
 
   /**
-   * Refuse an input set to anything but the one value this simulation models.
+   * Refuse an input set to anything but the values this simulation models.
    */
   refuseUnless(
     option: string,
     value: string | undefined,
-    simulated: string,
+    simulated: string | readonly string[],
     feature: string,
   ): void {
-    if (value !== undefined && value !== simulated) {
+    const values = [simulated].flat();
+
+    if (value !== undefined && !values.includes(value)) {
       throw new SimApiGatewayV2Unsimulated(
-        this.unsupportedValue(option, value, [simulated], feature),
+        this.unsupportedValue(option, value, values, feature),
       );
     }
   }

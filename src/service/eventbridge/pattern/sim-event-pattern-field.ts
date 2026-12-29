@@ -2,6 +2,7 @@ import { isRecord } from "../../../util/type-guard/record.js";
 import type { JSONValue } from "../../../util/type-guard/json.js";
 import type { SimEventPatternMatch } from "./match/sim-event-pattern-match.js";
 import { SimEventExactMatch } from "./match/sim-event-exact-match.js";
+import { SimEventPatternExpansion } from "./sim-event-pattern-expansion.js";
 import { eventPatternRefusal } from "./sim-event-pattern-refusals.js";
 import { readPatternCondition } from "./sim-event-pattern-operators.js";
 
@@ -55,28 +56,31 @@ export class SimEventPatternField {
   }
 
   /**
-   * Whether one condition holds for the value the event carries.
+   * Whether one condition holds for a value the event carries.
    *
-   * A field the event carries a list for matches a value condition when the
-   * two lists overlap: any member satisfying it is enough. That is how a
-   * pattern naming one ARN matches an event whose `resources` names several.
-   *
-   * A presence condition is asked about the list itself rather than its
-   * members, so a field carrying an empty list still exists.
+   * An empty list is the one list that arrives here, since any other is read
+   * member by member. The field exists, and there is no value to compare.
    */
   private static holds(
     condition: SimEventPatternMatch,
     value: unknown,
   ): boolean {
     if (!condition.isAboutPresence && Array.isArray(value)) {
-      return value.some((member: unknown) => condition.matchesValue(member));
+      return false;
     }
 
     return condition.matchesValue(value);
   }
 
   /**
-   * Whether the value an event carries for this field satisfies any condition.
+   * The one way to satisfy this field, at the path it is written at.
+   */
+  expansion(path: string): SimEventPatternExpansion {
+    return SimEventPatternExpansion.ofPath({ path, field: this });
+  }
+
+  /**
+   * Whether one value an event carries for this field satisfies any condition.
    */
   matches(value: unknown): boolean {
     return this.conditions.some((condition) =>

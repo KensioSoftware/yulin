@@ -262,7 +262,7 @@ fails the stack rather than deploying a template written two ways at once.
 
 ## Serving
 
-`serve/` turns a localhost HTTP request into a Lambda invocation:
+`serve/` turns a localhost HTTP request into a Lambda invocation or a request to an HTTP endpoint:
 
 1. `sim-http-api-serving.ts` settles what serves the request, and the service target says which of
    the two ways in it came by. An `executeApi` target is the endpoint API Gateway generated. The
@@ -328,7 +328,12 @@ fails the stack rather than deploying a template written two ways at once.
    `SimPayload2Endpoint`, including what the route captured from the path. `requestPath` on that
    endpoint is what the event reports as `rawPath`, and it is where an API mapping's base path has
    already come off: AWS documents `rawPath` as not carrying the mapping value, unlike a named
-   stage's own segment.
+   stage's own segment. An integration whose target is a `SimHttpApiHttpTarget` goes to
+   `sim-http-api-http-proxy.ts` instead. `sim-http-api-http-proxy-request.ts` builds the outgoing
+   request, and `SimAwsHttp` serves it in process, the way sim CloudFront reaches a custom Origin. A
+   host simulated Route53 does not resolve is a 503. So is a request that has been through 10
+   integrations, counted in `sim-http-api-http-proxy-depth.ts`, because an integration can name its
+   own API. Steps 3 and 5 are for a Lambda function.
 5. `src/serve/payload-2/` builds the payload format 2.0 event and turns the handler's result back
    into an HTTP response. That machinery is shared with Lambda Function URLs, which speak the same
    format. An integration taking payload format
@@ -408,8 +413,9 @@ simulation exists to avoid:
 
 - a `WEBSOCKET` protocol type, and the `RouteKey`/`Target` quick-create shorthand
 - `Tags`, and a `CorsConfiguration` member AWS does not have
-- an integration type other than `AWS_PROXY`, and an integration URI that is not a Lambda function
-  ARN, with or without a version or alias qualifier
+- an integration type other than `AWS_PROXY` and `HTTP_PROXY`, and an `AWS_PROXY` integration URI
+  that is not a Lambda function ARN, with or without a version or alias qualifier
+- a VPC link or a stage variable in an `HTTP_PROXY` integration, and payload format `2.0` on one
 - a malformed route key, refused at `CreateRoute`, which is where real API Gateway refuses it
 - an `AuthorizerId` or `AuthorizationScopes` on a route that has no use for either, and an
   `AuthorizerId` naming an authorizer of the kind the route's authorization type does not take
