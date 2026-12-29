@@ -1,7 +1,7 @@
 import { isRecord } from "../../../util/type-guard/record.js";
 import type { JSONValue } from "../../../util/type-guard/json.js";
 import type { SimEventBridgeEnvelope } from "../event/sim-event-bridge-event.js";
-import { SimEventFields } from "./sim-event-fields.js";
+import { eventPathsLeadingTo, SimEventFields } from "./sim-event-fields.js";
 import type { SimEventPatternCombination } from "./sim-event-pattern-combination.js";
 import type { SimEventPatternExpansion } from "./sim-event-pattern-expansion.js";
 import { SimEventPatternNode } from "./sim-event-pattern-node.js";
@@ -33,10 +33,14 @@ export class SimEventPattern {
   public readonly source: string;
 
   private readonly combinations: readonly SimEventPatternCombination[];
+  private readonly wantedPaths: ReadonlySet<string>;
 
   private constructor(source: string, expansion: SimEventPatternExpansion) {
     this.source = source;
     this.combinations = expansion.combinations();
+    this.wantedPaths = eventPathsLeadingTo(
+      this.combinations.flatMap(({ fieldPaths }) => fieldPaths),
+    );
   }
 
   /**
@@ -90,7 +94,7 @@ export class SimEventPattern {
    * read the same way.
    */
   matches(event: SimEventBridgeEnvelope | Record<string, unknown>): boolean {
-    const fields = new SimEventFields(event);
+    const fields = new SimEventFields(event, this.wantedPaths);
 
     return this.combinations.some((combination) => combination.matches(fields));
   }
