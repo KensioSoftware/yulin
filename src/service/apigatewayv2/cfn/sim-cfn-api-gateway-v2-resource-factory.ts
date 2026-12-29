@@ -10,6 +10,7 @@ import { SimCfnApiMappingCreator } from "./domain/sim-cfn-api-mapping-creator.js
 import { SimCfnHttpApiDomainCreator } from "./domain/sim-cfn-http-api-domain-creator.js";
 import { SimCfnHttpApiIntegrationCreator } from "./integration/sim-cfn-http-api-integration-creator.js";
 import { SimCfnHttpApiRouteCreator } from "./route/sim-cfn-http-api-route-creator.js";
+import { SimCfnWebSocketRouteResponseCreator } from "./route/sim-cfn-web-socket-route-response-creator.js";
 import { SimCfnHttpApiImports } from "./sim-cfn-http-api-imports.js";
 import { SimCfnHttpApiStageCreator } from "./stage/sim-cfn-http-api-stage-creator.js";
 import { SimCfnApiGatewayV2ResourceDeleter } from "./sim-cfn-api-gateway-v2-resource-deleter.js";
@@ -29,6 +30,7 @@ export class SimApiGatewayV2CfnResourceFactory implements SimCfnServiceResourceF
   private readonly authorizerCreator: SimCfnHttpApiAuthorizerCreator;
   private readonly integrationCreator: SimCfnHttpApiIntegrationCreator;
   private readonly routeCreator: SimCfnHttpApiRouteCreator;
+  private readonly routeResponseCreator: SimCfnWebSocketRouteResponseCreator;
   private readonly stageCreator: SimCfnHttpApiStageCreator;
   private readonly domainCreator: SimCfnHttpApiDomainCreator;
   private readonly mappingCreator: SimCfnApiMappingCreator;
@@ -51,6 +53,9 @@ export class SimApiGatewayV2CfnResourceFactory implements SimCfnServiceResourceF
       apiGatewayV2,
       imports,
     });
+    this.routeResponseCreator = new SimCfnWebSocketRouteResponseCreator({
+      apiGatewayV2,
+    });
     this.stageCreator = new SimCfnHttpApiStageCreator({ apiGatewayV2 });
     this.domainCreator = new SimCfnHttpApiDomainCreator({ apiGatewayV2 });
     this.mappingCreator = new SimCfnApiMappingCreator({ apiGatewayV2 });
@@ -60,9 +65,8 @@ export class SimApiGatewayV2CfnResourceFactory implements SimCfnServiceResourceF
   /**
    * Create a simulated API Gateway v2 resource from a CloudFormation Resource.
    *
-   * Deployments, VPC links, models, route responses and integration responses
-   * are not simulated, so their Resource types are reported as unsupported rather than
-   * quietly treated as deployed.
+   * Deployments, VPC links, models and integration responses are not simulated.
+   * Their Resource types are reported as unsupported.
    */
   async create(
     resourceTypeName: string,
@@ -84,6 +88,13 @@ export class SimApiGatewayV2CfnResourceFactory implements SimCfnServiceResourceF
       }
       case "Route": {
         return await this.routeCreator.create(resource, values, options);
+      }
+      case "RouteResponse": {
+        return await this.routeResponseCreator.create(
+          resource,
+          values,
+          options,
+        );
       }
       case "Stage": {
         return await this.stageCreator.create(resource, values, options);

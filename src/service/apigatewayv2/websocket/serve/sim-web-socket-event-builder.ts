@@ -25,8 +25,8 @@ import type {
 } from "./sim-web-socket-event.type.js";
 
 interface SimWebSocketMessageInput {
+  /** Empty for a message no route takes. */
   readonly routeKey: string;
-  readonly requestId: string;
   readonly body: string;
 }
 
@@ -49,10 +49,9 @@ export class SimWebSocketEventBuilder {
     connection: SimWebSocketConnection,
     request: Request,
     headerNames: readonly string[],
-    requestId: string,
   ): SimWebSocketConnectEvent {
     const headers = simWebSocketConnectHeaders(request, headerNames, {
-      domainName: connection.api.hostname,
+      domainName: connection.domainName,
       sourceIp: connection.sourceIp,
       traceId: simAwsProxiedTraceId(connection.connectedAt),
     });
@@ -65,7 +64,6 @@ export class SimWebSocketEventBuilder {
       requestContext: this.#context(connection, {
         routeKey: simWebSocketConnectRouteKey,
         eventType: "CONNECT",
-        requestId,
       }),
       isBase64Encoded: false,
     };
@@ -84,7 +82,6 @@ export class SimWebSocketEventBuilder {
         ...this.#context(connection, {
           routeKey: input.routeKey,
           eventType: "MESSAGE",
-          requestId: input.requestId,
         }),
         messageId: makeSimWebSocketId(),
       },
@@ -100,7 +97,7 @@ export class SimWebSocketEventBuilder {
     connection: SimWebSocketConnection,
     close: SimWebSocketClose,
   ): SimWebSocketDisconnectEvent {
-    const headers = simWebSocketDisconnectHeaders(connection.api.hostname);
+    const headers = simWebSocketDisconnectHeaders(connection.domainName);
 
     return {
       headers: headers.single,
@@ -110,7 +107,6 @@ export class SimWebSocketEventBuilder {
         ...this.#context(connection, {
           routeKey: simWebSocketDisconnectRouteKey,
           eventType: "DISCONNECT",
-          requestId: makeSimWebSocketId(),
         }),
         disconnectStatusCode: close.code,
         disconnectReason: close.reason,
@@ -134,15 +130,15 @@ export class SimWebSocketEventBuilder {
     request: {
       readonly routeKey: string;
       readonly eventType: SimWebSocketEventType;
-      readonly requestId: string;
     },
   ): SimWebSocketRequestContext {
     const now = this.#clock.now();
+    const requestId = makeSimWebSocketId();
 
     return simWebSocketAdmittedContext(connection.admission, {
       routeKey: request.routeKey,
       eventType: request.eventType,
-      extendedRequestId: request.requestId,
+      extendedRequestId: requestId,
       requestTime: simProxyEventTime(now),
       messageDirection: "IN",
       stage: connection.stage.stageName,
@@ -154,8 +150,8 @@ export class SimWebSocketEventBuilder {
           userAgent: connection.userAgent,
         }),
       },
-      requestId: request.requestId,
-      domainName: connection.api.hostname,
+      requestId,
+      domainName: connection.domainName,
       connectionId: connection.connectionId,
       apiId: connection.api.apiId,
     });

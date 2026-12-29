@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 
+import type { BackgroundTask } from "../../../../util/background/background.js";
 import type { SimHttpApiStage } from "../../api/stage/sim-http-api-stage.js";
 import type { SimWebSocketAuthorizerContext } from "../serve/sim-web-socket-event.type.js";
 import type { SimWebSocketApi } from "../sim-web-socket-api.js";
@@ -7,6 +8,7 @@ import type {
   SimWebSocketClient,
   SimWebSocketClose,
 } from "./sim-web-socket-client.type.js";
+import { SimWebSocketConnectionLimits } from "./sim-web-socket-connection-limits.js";
 
 /**
  * Make an id in the shape AWS gives connections, messages and extended
@@ -29,6 +31,8 @@ export interface SimWebSocketAdmission {
 interface SimWebSocketConnectionProperties {
   readonly api: SimWebSocketApi;
   readonly stage: SimHttpApiStage;
+  /** The hostname the client connected to. */
+  readonly domainName: string;
   readonly client: SimWebSocketClient;
   readonly connectedAt: Date;
   readonly sourceIp: string;
@@ -45,6 +49,7 @@ export class SimWebSocketConnection {
   public readonly connectionId = makeSimWebSocketId();
   public readonly api: SimWebSocketApi;
   public readonly stage: SimHttpApiStage;
+  public readonly domainName: string;
   public readonly connectedAt: Date;
   public readonly sourceIp: string;
   public readonly userAgent: string | undefined;
@@ -52,10 +57,12 @@ export class SimWebSocketConnection {
   readonly #client: SimWebSocketClient;
   #lastActiveAt: Date;
   #admission: SimWebSocketAdmission = {};
+  #limits: SimWebSocketConnectionLimits | undefined;
 
   constructor(properties: SimWebSocketConnectionProperties) {
     this.api = properties.api;
     this.stage = properties.stage;
+    this.domainName = properties.domainName;
     this.connectedAt = properties.connectedAt;
     this.sourceIp = properties.sourceIp;
     this.userAgent = properties.userAgent;
@@ -81,8 +88,8 @@ export class SimWebSocketConnection {
   /**
    * Record that a message went over the connection.
    */
-  active(at: Date): void {
-    this.#lastActiveAt = at;
+  active(): void {
+    this.#lastActiveAt = this.api.scheduler.now();
   }
 
   /**
@@ -101,19 +108,29 @@ export class SimWebSocketConnection {
   }
 
   /**
-   * Accept the connection.
+   * Accept the connection, and have it expire at the limits API Gateway puts
+   * on one.
    */
-  open(): void {
+  open(expire: BackgroundTask): void {
     this.api.connections.add(this);
+    this.#limits = new SimWebSocketConnectionLimits({
+      connection: this,
+      scheduler: this.api.scheduler,
+      expire,
+    });
+    this.#limits.start();
   }
 
   /**
    * Send a message to the client. A client that has gone receives nothing.
    */
   post(message: string): void {
-    if (this.isOpen) {
-      this.#client.receive(message);
+    if (!this.isOpen) {
+      return;
     }
+
+    this.active();
+    this.#client.receive(message);
   }
 
   /**
@@ -125,6 +142,7 @@ export class SimWebSocketConnection {
       return false;
     }
 
+    this.#limits?.stop();
     this.#client.closed(close);
 
     return true;

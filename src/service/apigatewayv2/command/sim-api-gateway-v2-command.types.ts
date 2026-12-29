@@ -87,6 +87,17 @@ export type {
   SimGetRoutesCommandOutput,
 } from "./route/route.command.js";
 export type {
+  SimCreateRouteResponseCommand,
+  SimCreateRouteResponseCommandInput,
+  SimCreateRouteResponseCommandOutput,
+  SimDeleteRouteResponseCommand,
+  SimDeleteRouteResponseCommandInput,
+  SimDeleteRouteResponseCommandOutput,
+  SimGetRouteResponsesCommand,
+  SimGetRouteResponsesCommandInput,
+  SimGetRouteResponsesCommandOutput,
+} from "./route/route-response.command.js";
+export type {
   SimCreateStageCommand,
   SimCreateStageCommandInput,
   SimCreateStageCommandOutput,

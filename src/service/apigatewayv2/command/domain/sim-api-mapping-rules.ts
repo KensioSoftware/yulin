@@ -1,3 +1,4 @@
+import type { SimApiGatewayV2Api } from "../../api/sim-api-gateway-v2-api.js";
 import type { SimHttpApiStore } from "../../api/sim-http-api-store.js";
 import type { SimApiMappingKey } from "../../domain/sim-api-mapping-key.js";
 import type { SimApiMapping } from "../../domain/sim-api-mapping.js";
@@ -6,7 +7,6 @@ import {
   SimApiGatewayV2BadRequest,
   SimApiGatewayV2Conflict,
   SimApiGatewayV2NotFound,
-  SimApiGatewayV2Unsimulated,
 } from "../../error/sim-api-gateway-v2.error.js";
 
 /**
@@ -28,25 +28,54 @@ export class SimApiMappingRules {
   /**
    * Require the API and the stage a mapping is about to point at.
    */
-  requireStage(apiId: string, stage: string): void {
-    if (this.apis.findWebSocketApi(apiId) !== undefined) {
-      throw new SimApiGatewayV2Unsimulated(
-        `API ${apiId} is a WebSocket API, and mapping one to a custom domain ` +
-          `name is not simulated`,
-      );
-    }
+  requireStage(apiId: string, stage: string): SimApiGatewayV2Api {
+    const found = this.apis.findAny(apiId);
 
-    const httpApi = this.apis.find(apiId);
-
-    if (httpApi === undefined) {
+    if (found === undefined) {
       throw new SimApiGatewayV2NotFound(
         `No API with id ${apiId} in this Account and Region`,
       );
     }
 
-    if (httpApi.stages.find(stage) === undefined) {
+    if (found.stages.find(stage) === undefined) {
       throw new SimApiGatewayV2BadRequest(
         `No stage named ${stage} on API ${apiId}`,
+      );
+    }
+
+    return found;
+  }
+
+  /**
+   * Require a mapping the API's protocol allows.
+   *
+   * A domain serving a WebSocket API serves no API of another kind, and a
+   * WebSocket API takes a base path of one segment. AWS documents both rules
+   * and leaves out the error. Refusing the mapping is inferred.
+   */
+  requireProtocol(
+    domain: SimHttpApiDomainName,
+    api: SimApiGatewayV2Api,
+    apiMappingKey: SimApiMappingKey,
+  ): void {
+    if (api.protocolType === "WEBSOCKET" && apiMappingKey.depth > 1) {
+      throw new SimApiGatewayV2BadRequest(
+        `ApiMappingKey '${apiMappingKey.value}' has more than one path ` +
+          `segment, and API ${api.apiId} is a WebSocket API`,
+      );
+    }
+
+    const mixed = domain.apiMappings
+      .list()
+      .some(
+        ({ apiId }) =>
+          this.apis.findAny(apiId)?.protocolType !== api.protocolType,
+      );
+
+    if (mixed) {
+      throw new SimApiGatewayV2BadRequest(
+        `Domain name ${domain.domainName} cannot map API ${api.apiId}: a ` +
+          `WebSocket API shares a custom domain name with no HTTP or REST API`,
       );
     }
   }

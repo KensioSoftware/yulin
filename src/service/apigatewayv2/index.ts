@@ -4,10 +4,16 @@ export { SimHttpApi } from "./api/sim-http-api.js";
 export { SimWebSocketApi } from "./websocket/sim-web-socket-api.js";
 export { SimWebSocketAuthorizer } from "./websocket/authorizer/sim-web-socket-authorizer.js";
 export { SimWebSocketRoute } from "./websocket/route/sim-web-socket-route.js";
+export {
+  SimWebSocketRouteResponse,
+  type SimWebSocketRouteResponseId,
+  type SimWebSocketRouteResponseView,
+} from "./websocket/route/response/sim-web-socket-route-response.js";
 export { SimWebSocketRouteSelectionExpression } from "./websocket/route/sim-web-socket-route-selection-expression.js";
 export {
   SimWebSocketForbidden,
   SimWebSocketGone,
+  SimWebSocketPayloadTooLarge,
 } from "./websocket/management/sim-web-socket-management.error.js";
 export { SimWebSocketConnection } from "./websocket/connection/sim-web-socket-connection.js";
 export type {
@@ -52,6 +58,7 @@ export {
   type SimHttpApiPayloadFormatVersion,
 } from "./api/integration/sim-http-api-integration.js";
 export { SimHttpApiHttpTarget } from "./api/integration/sim-http-api-http-target.js";
+export { SimWebSocketMockTarget } from "./api/integration/sim-web-socket-mock-target.js";
 export { SimHttpApiLambdaUri } from "./api/integration/sim-http-api-lambda-uri.js";
 export {
   SimHttpApiAuthorizer,

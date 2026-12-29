@@ -146,7 +146,10 @@ export class SimWebSocketManagementSdkCommandRouter implements SimSdkCommandRout
     }).toURL();
     const target = this.#simAws.route53().resolveHttpHost(hostname);
 
-    if (target?.service !== "executeApi") {
+    if (
+      target?.service !== "executeApi" &&
+      target?.service !== "apiGatewayDomain"
+    ) {
       throw new SimSdkInvalidClientError(
         `No simulated WebSocket API at ${endpoint.hostname}, the endpoint of ` +
           `an ApiGatewayManagementApiClient`,
@@ -156,7 +159,7 @@ export class SimWebSocketManagementSdkCommandRouter implements SimSdkCommandRout
     return {
       target,
       hostname,
-      stageName: simHttpApiPathSegments(pathname).join("/"),
+      segments: simHttpApiPathSegments(pathname),
       connectionId,
       caller,
     };

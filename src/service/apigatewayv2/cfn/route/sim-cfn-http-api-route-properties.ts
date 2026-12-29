@@ -21,7 +21,11 @@ const simulatedProperties = [
  * route that requires an API key, and the Resource is skipped. Serving it
  * without the key would open it to every client.
  */
-const simulatedWebSocketProperties = [...simulatedProperties, "ApiKeyRequired"];
+const simulatedWebSocketProperties = [
+  ...simulatedProperties,
+  "ApiKeyRequired",
+  "RouteResponseSelectionExpression",
+];
 
 interface SimCfnHttpApiRoutePropertiesProperties {
   readonly resource: SimCfnResource;
@@ -111,6 +115,13 @@ export class SimCfnHttpApiRouteProperties {
         ),
       ),
       ...(this.requiresApiKey() && { ApiKeyRequired: true }),
+      ...(this.webSocket && {
+        RouteResponseSelectionExpression: this.propertyParser.optionalString(
+          this.resource,
+          this.properties["RouteResponseSelectionExpression"],
+          "RouteResponseSelectionExpression",
+        ),
+      }),
     };
   }
 

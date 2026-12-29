@@ -1,5 +1,5 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
-import type { SimClock } from "../../../../util/clock/sim-clock.js";
+import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimHttpApiJwtIssuerKeys } from "../../api/authorizer/sim-http-api-jwt-issuer-keys.js";
 import { SimHttpApi } from "../../api/sim-http-api.js";
 import type { SimHttpApiStore } from "../../api/sim-http-api-store.js";
@@ -35,7 +35,7 @@ interface SimHttpApiCommandsProperties {
   readonly registry: SimHttpApiRegistry;
   readonly access: SimHttpApiAccess;
   readonly accountRegionScope: SimAwsAccountRegionScope;
-  readonly clock: SimClock;
+  readonly background: BackgroundScheduler;
   readonly jwtIssuerKeys: SimHttpApiJwtIssuerKeys;
 }
 
@@ -48,7 +48,7 @@ export class SimHttpApiCommands {
   private readonly registry: SimHttpApiRegistry;
   private readonly access: SimHttpApiAccess;
   private readonly accountRegionScope: SimAwsAccountRegionScope;
-  private readonly clock: SimClock;
+  private readonly background: BackgroundScheduler;
   private readonly jwtIssuerKeys: SimHttpApiJwtIssuerKeys;
   private readonly webSocketApis: SimWebSocketApiCommands;
 
@@ -58,7 +58,7 @@ export class SimHttpApiCommands {
     this.registry = properties.registry;
     this.access = properties.access;
     this.accountRegionScope = properties.accountRegionScope;
-    this.clock = properties.clock;
+    this.background = properties.background;
     this.jwtIssuerKeys = properties.jwtIssuerKeys;
     this.webSocketApis = new SimWebSocketApiCommands(properties);
   }
@@ -95,7 +95,7 @@ export class SimHttpApiCommands {
       apiId: this.registry.allocateApiId(this.accountRegionScope.accountId),
       name,
       accountRegionScope: this.accountRegionScope,
-      createdDate: this.clock.now(),
+      createdDate: this.background.now(),
       jwtIssuerKeys: this.jwtIssuerKeys,
       description: input.Description,
       disableExecuteApiEndpoint: input.DisableExecuteApiEndpoint,

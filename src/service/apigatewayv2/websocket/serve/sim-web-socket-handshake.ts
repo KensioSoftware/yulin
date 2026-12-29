@@ -21,6 +21,8 @@ export type SimWebSocketHandshake =
       readonly kind: "refused";
       readonly statusCode: number;
       readonly body: string;
+      /** The error API Gateway refused with. A function's refusal has none. */
+      readonly message?: string;
     };
 
 /**
@@ -53,6 +55,7 @@ export function simWebSocketUnauthorized(
     kind: "refused",
     statusCode: refusal.statusCode,
     body: simWebSocketErrorBody(refusal.message, connection, requestId),
+    message: refusal.message,
   };
 }
 
@@ -67,6 +70,7 @@ export function simWebSocketRefused(
     kind: "refused",
     statusCode,
     body: JSON.stringify({ message }),
+    message,
   };
 }
 

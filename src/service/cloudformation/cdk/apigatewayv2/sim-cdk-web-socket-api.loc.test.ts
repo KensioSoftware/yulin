@@ -2,6 +2,7 @@ import {
   ApiGatewayManagementApiClient,
   PostToConnectionCommand,
 } from "@aws-sdk/client-apigatewaymanagementapi";
+import { FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import {
   assertArrayLength,
   assertNonNullable,
@@ -28,7 +29,9 @@ import { TestCdkProject } from "../../../../util/filesystem/test-cdk-project.js"
 
 const cdkApp = `
 import * as cdk from "aws-cdk-lib/core";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
 
@@ -55,11 +58,34 @@ const api = new apigwv2.WebSocketApi(stack, "Chat", {
   disconnectRouteOptions: { integration: integration("Disconnect", lifecycle) },
 });
 api.addRoute("sendMessage", { integration: integration("SendMessage", send) });
+api.addRoute("status", {
+  integration: integration("Status", lifecycle),
+  returnResponse: true,
+});
+api.addRoute("ping", {
+  integration: new integrations.WebSocketMockIntegration("Ping"),
+});
 
 const stage = new apigwv2.WebSocketStage(stack, "Dev", {
   webSocketApi: api,
   stageName: "dev",
   autoDeploy: true,
+  domainMapping: {
+    domainName: new apigwv2.DomainName(stack, "Domain", {
+      domainName: "chat.example.com",
+      certificate: acm.Certificate.fromCertificateArn(
+        stack,
+        "Certificate",
+        "arn:aws:acm:eu-west-2:111111111111:certificate/chat",
+      ),
+    }),
+    mappingKey: "live",
+  },
+  accessLogSettings: {
+    destination: new apigwv2.LogGroupLogDestination(
+      new logs.LogGroup(stack, "Access", { logGroupName: "chat-access" }),
+    ),
+  },
 });
 stage.grantManagementApiAccess(send);
 
@@ -120,7 +146,7 @@ describe("Sim CDK WebSocket API deployment local integration", () => {
           handler: (event: SimWebSocketEvent) => {
             events.push(event);
 
-            return { statusCode: 200 };
+            return { statusCode: 200, body: "online" };
           },
         },
         {
@@ -204,11 +230,36 @@ describe("Sim CDK WebSocket API deployment local integration", () => {
     );
     assertTrue(other.isOpen);
 
+    // And the route with returnResponse replies, and the mock one is taken
+    await other.send(JSON.stringify({ action: "status" }));
+    await other.send(JSON.stringify({ action: "ping" }));
+    expect(other.messages).toStrictEqual(["online"]);
+
+    // And a client of the custom domain name reaches the stage too
+    const mapped = await http.connectWebSocket("wss://chat.example.com/live");
+    await mapped.close();
+
+    // And the access log has a line for each event so far
+    const { events: logged = [] } = await simAws
+      .logs()
+      .filterLogEvents(
+        new FilterLogEventsCommand({ logGroupName: "chat-access" }),
+      );
+    assertArrayLength(logged, 7);
+
     // And closing the first client reached $disconnect
     await socket.close();
     expect(
       chat.events.map(({ requestContext }) => requestContext.routeKey),
-    ).toStrictEqual(["$connect", "sendMessage", "$connect", "$disconnect"]);
+    ).toStrictEqual([
+      "$connect",
+      "sendMessage",
+      "$connect",
+      "status",
+      "$connect",
+      "$disconnect",
+      "$disconnect",
+    ]);
 
     // And deleting the stack removes the API
     const apiId = new URL(chat.output("ApiEndpoint")).hostname.split(".", 1)[0];

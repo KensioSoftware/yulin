@@ -45,6 +45,7 @@ import type {
   SimGetStagesCommand,
 } from "../command/stage/stage.command.js";
 import type { SimApiGatewayV2 } from "../sim-api-gateway-v2.js";
+import { simRouteResponseSdkRoutes } from "./sim-route-response-sdk-routes.js";
 
 /**
  * Routes intercepted SDK Commands to one scoped simulated API Gateway v2.
@@ -246,6 +247,7 @@ export class SimApiGatewayV2SdkCommandRouter implements SimSdkCommandRouter {
             simSdkCallerOptions(context),
           ),
       ],
+      ...simRouteResponseSdkRoutes(simApiGatewayV2),
       [
         "CreateStageCommand",
         async (command, context): Promise<unknown> =>

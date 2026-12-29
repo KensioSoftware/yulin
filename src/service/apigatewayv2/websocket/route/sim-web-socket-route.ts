@@ -3,6 +3,7 @@ import type { SimHttpApiIntegrationId } from "../../api/integration/sim-http-api
 import type { SimHttpApiRouteView } from "../../api/route/sim-http-api-route-view.js";
 import type { SimHttpApiRouteId } from "../../api/route/sim-http-api-route.js";
 import { SimApiGatewayV2BadRequest } from "../../error/sim-api-gateway-v2.error.js";
+import type { SimWebSocketRouteResponse } from "./response/sim-web-socket-route-response.js";
 
 export const simWebSocketConnectRouteKey = "$connect";
 export const simWebSocketDisconnectRouteKey = "$disconnect";
@@ -41,6 +42,7 @@ interface SimWebSocketRouteProperties {
   readonly authorizationType: SimWebSocketAuthorizationType;
   /** The authorizer of a route with the authorization type `CUSTOM`. */
   readonly authorizerId?: SimHttpApiAuthorizerId | undefined;
+  readonly routeResponseSelectionExpression?: string | undefined;
 }
 
 /**
@@ -53,6 +55,17 @@ export class SimWebSocketRoute {
   public readonly integrationId: SimHttpApiIntegrationId;
   public readonly authorizationType: SimWebSocketAuthorizationType;
   public readonly authorizerId: SimHttpApiAuthorizerId | undefined;
+  public readonly routeResponseSelectionExpression: string | undefined;
+
+  /**
+   * The route response that makes this route two-way, or undefined for a
+   * one-way route.
+   *
+   * AWS says a route should have a `RouteResponseSelectionExpression` as well,
+   * and its CLI example enables two-way communication without one. This
+   * follows the example.
+   */
+  public response: SimWebSocketRouteResponse | undefined;
 
   constructor(properties: SimWebSocketRouteProperties) {
     this.routeId = properties.routeId;
@@ -60,6 +73,8 @@ export class SimWebSocketRoute {
     this.integrationId = properties.integrationId;
     this.authorizationType = properties.authorizationType;
     this.authorizerId = properties.authorizerId;
+    this.routeResponseSelectionExpression =
+      properties.routeResponseSelectionExpression;
   }
 
   /**
@@ -73,6 +88,9 @@ export class SimWebSocketRoute {
       AuthorizationType: this.authorizationType,
       ...(this.authorizerId !== undefined && {
         AuthorizerId: this.authorizerId,
+      }),
+      ...(this.routeResponseSelectionExpression !== undefined && {
+        RouteResponseSelectionExpression: this.routeResponseSelectionExpression,
       }),
     };
   }

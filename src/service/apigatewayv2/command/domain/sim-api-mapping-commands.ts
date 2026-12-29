@@ -71,7 +71,8 @@ export class SimApiMappingCommands {
       childPath: apiMappingsPath,
       caller: options?.caller,
     });
-    this.rules.requireStage(apiId, stage);
+    const api = this.rules.requireStage(apiId, stage);
+    this.rules.requireProtocol(domain, api, apiMappingKey);
     this.rules.requireUnusedKey(domain, apiMappingKey);
 
     const mapping = new SimApiMapping({

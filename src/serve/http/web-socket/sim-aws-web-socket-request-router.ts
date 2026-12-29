@@ -60,7 +60,10 @@ export class SimAwsWebSocketRequestRouter {
     const local = new SimAwsLocalUrl({ input: request.url }).toURL();
     const target = this.#simAws.route53().resolveHttpHost(local.hostname);
 
-    if (target?.service !== "executeApi") {
+    if (
+      target?.service !== "executeApi" &&
+      target?.service !== "apiGatewayDomain"
+    ) {
       throw new SimAwsWebSocketRefused(
         501,
         JSON.stringify({

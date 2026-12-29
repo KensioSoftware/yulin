@@ -6,6 +6,7 @@ import { SimApiMapping } from "../../../../apigatewayv2/domain/sim-api-mapping.j
 import { SimHttpApiDomainName } from "../../../../apigatewayv2/domain/sim-http-api-domain-name.js";
 import { SimHttpApiStage } from "../../../../apigatewayv2/api/stage/sim-http-api-stage.js";
 import { SimWebSocketRoute } from "../../../../apigatewayv2/websocket/route/sim-web-socket-route.js";
+import { SimWebSocketRouteResponse } from "../../../../apigatewayv2/websocket/route/response/sim-web-socket-route-response.js";
 import type {
   SimCfnResourceValueAdapterProperties,
   SimCfnServiceValueAdapter,
@@ -16,6 +17,7 @@ import { SimHttpApiIntegrationCfn } from "./sim-http-api-integration-cfn.js";
 import { SimHttpApiRouteCfn } from "./sim-http-api-route-cfn.js";
 import { SimApiMappingCfn } from "./sim-api-mapping-cfn.js";
 import { SimHttpApiDomainNameCfn } from "./sim-http-api-domain-name-cfn.js";
+import { SimWebSocketRouteResponseCfn } from "./sim-web-socket-route-response-cfn.js";
 import { SimHttpApiStageCfn } from "./sim-http-api-stage-cfn.js";
 
 /**
@@ -54,6 +56,15 @@ export function apiGatewayV2ValueAdapter(
       properties.simResource instanceof SimWebSocketRoute)
   ) {
     return new SimHttpApiRouteCfn({ route: properties.simResource });
+  }
+
+  if (
+    properties.type === "AWS::ApiGatewayV2::RouteResponse" &&
+    properties.simResource instanceof SimWebSocketRouteResponse
+  ) {
+    return new SimWebSocketRouteResponseCfn({
+      response: properties.simResource,
+    });
   }
 
   if (

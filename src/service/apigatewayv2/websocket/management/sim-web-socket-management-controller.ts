@@ -22,14 +22,15 @@ interface SimWebSocketManagementHttpRequest {
   readonly body?: Uint8Array | undefined;
 }
 
+const collection = "@connections";
+
 /**
- * Whether a URL is under the path the management API is served at,
- * `/{stage}/@connections`.
+ * Whether a URL is under the path the management API is served at. That is
+ * `/{stage}/@connections` on the generated endpoint, and `/@connections` after
+ * any base path on a custom domain name.
  */
 export function isSimWebSocketManagementUrl(url: URL): boolean {
-  const [, collection] = pathSegments(url);
-
-  return collection === "@connections";
+  return pathSegments(url).includes(collection);
 }
 
 /**
@@ -44,7 +45,7 @@ export class SimWebSocketManagementController {
   }
 
   /**
-   * Answer a request to `/{stage}/@connections/{connection_id}`.
+   * Answer a request to `@connections/{connection_id}` on an endpoint.
    */
   async handle(
     httpRequest: SimWebSocketManagementHttpRequest,
@@ -93,7 +94,9 @@ function managementRequest(
 ): SimWebSocketManagementRequest {
   const { request, target, caller, sourceIp } = httpRequest;
   const url = new URL(request.url);
-  const [stageName = "", , connectionId, ...rest] = pathSegments(url);
+  const segments = pathSegments(url);
+  const at = segments.indexOf(collection);
+  const [connectionId, ...rest] = segments.slice(at + 1);
 
   if (connectionId === undefined || rest.length > 0) {
     throw new SimWebSocketForbidden(
@@ -105,7 +108,7 @@ function managementRequest(
   return {
     target,
     hostname: url.hostname,
-    stageName,
+    segments: segments.slice(0, at),
     connectionId,
     caller,
     sourceIp,

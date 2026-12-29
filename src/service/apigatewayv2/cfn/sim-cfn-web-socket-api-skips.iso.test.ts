@@ -17,7 +17,6 @@ import {
 } from "../../../../test/apigatewayv2/cfn-web-socket.js";
 import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimCfnDeployedStack } from "../../cloudformation/stack/sim-cfn-deployed-stack.type.js";
-import type { SimWebSocketEvent } from "../websocket/serve/sim-web-socket-event.type.js";
 import { simCfnWebSocketApiTemplateFactory } from "./sim-cfn-web-socket-api-template.factory.js";
 
 describe("What a WebSocket API template deploys without", () => {
@@ -122,30 +121,38 @@ describe("What a WebSocket API template deploys without", () => {
     assertTrue(socket.isOpen);
   });
 
-  it("deploys the other routes beside one with a mock integration", async () => {
-    // Given one route onto a function and one onto a mock integration
+  it("deploys the other routes beside one with an AWS integration", async () => {
+    // Given one route onto a function and one onto an AWS service
     const simAws = simAwsInEuWest2();
     const stack = await deployHttpApi(
       simAws,
       simCfnWebSocketApiTemplateFactory.make({
         routes,
         resources: {
-          MockIntegration: {
+          AwsIntegration: {
             Type: "AWS::ApiGatewayV2::Integration",
             Properties: {
               ApiId: { Ref: "Api" },
-              IntegrationType: "MOCK",
-              IntegrationUri: "",
+              IntegrationType: "AWS",
+              IntegrationUri: "arn:aws:apigateway:eu-west-2:sqs:path/queue",
             },
           },
-          PingRoute: {
+          QueueRoute: {
             Type: "AWS::ApiGatewayV2::Route",
             Properties: {
               ApiId: { Ref: "Api" },
-              RouteKey: "ping",
+              RouteKey: "queue",
               Target: {
-                "Fn::Join": ["/", ["integrations", { Ref: "MockIntegration" }]],
+                "Fn::Join": ["/", ["integrations", { Ref: "AwsIntegration" }]],
               },
+            },
+          },
+          QueueRouteResponse: {
+            Type: "AWS::ApiGatewayV2::RouteResponse",
+            Properties: {
+              ApiId: { Ref: "Api" },
+              RouteId: { Ref: "QueueRoute" },
+              RouteResponseKey: "$default",
             },
           },
         },
@@ -157,108 +164,69 @@ describe("What a WebSocket API template deploys without", () => {
       .routes.list()
       .map(({ routeKey }) => routeKey);
 
-    // Then only the mock integration and its route are missing
+    // Then only the AWS integration and what needs it are missing
     expect(new Set(routeKeys)).toStrictEqual(
       new Set(["$connect", "$default", "sendMessage"]),
     );
     expect(skippedIds(stack)).toStrictEqual(
-      new Set(["MockIntegration", "PingRoute"]),
+      new Set(["AwsIntegration", "QueueRoute", "QueueRouteResponse"]),
     );
     assertStringIncludes(
-      skippedReason(stack, "MockIntegration"),
-      "IntegrationType 'MOCK' is not simulated",
+      skippedReason(stack, "AwsIntegration"),
+      "IntegrationType 'AWS' is not simulated",
     );
     assertStringIncludes(
-      skippedReason(stack, "PingRoute"),
-      "its Target is MockIntegration, which was skipped",
+      skippedReason(stack, "QueueRoute"),
+      "its Target is AwsIntegration, which was skipped",
+    );
+    assertStringIncludes(
+      skippedReason(stack, "QueueRouteResponse"),
+      "its RouteId is QueueRoute, which was skipped",
     );
   });
 
-  it("creates a route without the response it would return", async () => {
-    // Given the Resources CDK writes for a route with returnResponse, and a
-    // model for its messages
+  it("creates a route without its model or its mapping templates", async () => {
+    // Given the templates of a mock integration, and the model and
+    // integration response that go with one
     const simAws = simAwsInEuWest2();
-    const routeKeys: string[] = [];
     const stack = await deployHttpApi(
       simAws,
       simCfnWebSocketApiTemplateFactory.make({
         routes,
-        routeProperties: {
-          SendRoute: {
-            ApiKeyRequired: false,
-            RouteResponseSelectionExpression: "$default",
-          },
+        integrationProperties: {
+          IntegrationType: "MOCK",
+          IntegrationUri: "",
+          RequestTemplates: { "200": '{"statusCode":200}' },
+          TemplateSelectionExpression: "200",
         },
         resources: {
-          SendRouteResponse: {
-            Type: "AWS::ApiGatewayV2::RouteResponse",
-            Properties: {
-              ApiId: { Ref: "Api" },
-              RouteId: { Ref: "SendRoute" },
-              RouteResponseKey: "$default",
-            },
-          },
           Message: {
             Type: "AWS::ApiGatewayV2::Model",
             Properties: { ApiId: { Ref: "Api" }, Name: "Message", Schema: {} },
           },
-        },
-      }),
-      [
-        {
-          logicalId: "Handler",
-          handler: ({ requestContext }: SimWebSocketEvent) => {
-            routeKeys.push(requestContext.routeKey);
-
-            return { statusCode: 200, body: "received" };
-          },
-        },
-      ],
-    );
-
-    // When a client sends a message to that route
-    const socket = await connectToStack(simAws, stack);
-    await socket.send(JSON.stringify({ action: "sendMessage" }));
-
-    // Then the route ran, and what it was deployed without is recorded
-    expect(routeKeys).toStrictEqual(["$connect", "sendMessage"]);
-    expect(socket.messages).toStrictEqual([]);
-    expect(skippedIds(stack)).toStrictEqual(
-      new Set(["Message", "SendRouteResponse"]),
-    );
-    assertStringIncludes(
-      ignoredReasons(stack).join("\n"),
-      "RouteResponseSelectionExpression",
-    );
-  });
-
-  it("creates a stage without its access log", async () => {
-    // Given a stage writing an access log
-    const simAws = simAwsInEuWest2();
-    const stack = await deployHttpApi(
-      simAws,
-      simCfnWebSocketApiTemplateFactory.make({
-        routes,
-        stageProperties: {
-          AccessLogSettings: {
-            DestinationArn:
-              "arn:aws:logs:eu-west-2:111111111111:log-group:chat",
-            Format: "$context.requestId",
+          MockResponse: {
+            Type: "AWS::ApiGatewayV2::IntegrationResponse",
+            Properties: {
+              ApiId: { Ref: "Api" },
+              IntegrationId: { Ref: "Integration" },
+              IntegrationResponseKey: "$default",
+            },
           },
         },
       }),
     );
 
-    // When a client connects to it
+    // When a client connects
     const socket = await connectToStack(simAws, stack);
 
-    // Then the stage serves it, and the settings are recorded
+    // Then the mock accepted it, and what is missing is recorded
     assertTrue(socket.isOpen);
-    expect(ignoredReasons(stack)).toStrictEqual([
-      "Stage AWS::ApiGatewayV2::Stage property AccessLogSettings is not " +
-        "simulated on a WebSocket API. The stage is created without an " +
-        "access log.",
-    ]);
+    expect(skippedIds(stack)).toStrictEqual(
+      new Set(["Message", "MockResponse"]),
+    );
+    const ignored = ignoredReasons(stack).join("\n");
+    assertStringIncludes(ignored, "property RequestTemplates is not");
+    assertStringIncludes(ignored, "property TemplateSelectionExpression is");
   });
 
   it("skips a $default stage", async () => {

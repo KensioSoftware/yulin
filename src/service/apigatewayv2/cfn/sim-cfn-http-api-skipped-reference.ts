@@ -10,6 +10,7 @@ const referringProperties = [
   "ApiId",
   "AuthorizerId",
   "DomainName",
+  "RouteId",
   "Stage",
   "Target",
 ];
@@ -19,7 +20,7 @@ const targetPrefix = "integrations/";
 /**
  * The attributes whose value is the id the Resource's `Ref` gives.
  */
-const idAttribute = /\.(?:ApiId|AuthorizerId|IntegrationId)$/u;
+const idAttribute = /\.(?:ApiId|AuthorizerId|IntegrationId|RouteId)$/u;
 
 /**
  * Refuse a Resource that names one the deployment skipped.

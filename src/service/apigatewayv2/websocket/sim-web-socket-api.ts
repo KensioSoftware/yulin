@@ -1,3 +1,4 @@
+import type { BackgroundScheduler } from "../../../util/background/background.js";
 import {
   SimApiGatewayV2Api,
   type SimApiGatewayV2ApiProperties,
@@ -18,6 +19,7 @@ import {
 } from "./route/sim-web-socket-route.js";
 
 interface SimWebSocketApiProperties extends SimApiGatewayV2ApiProperties {
+  readonly scheduler: BackgroundScheduler;
   readonly routeSelectionExpression: SimWebSocketRouteSelectionExpression;
 }
 
@@ -39,11 +41,15 @@ export class SimWebSocketApi extends SimApiGatewayV2Api {
   public readonly routes = new SimWebSocketRouteStore();
   public readonly connections = new SimWebSocketConnectionStore();
 
+  /** What the limits on this API's connections are timed by. */
+  public readonly scheduler: BackgroundScheduler;
+
   #routeSelectionExpression: SimWebSocketRouteSelectionExpression;
   #clientRefusal: string | undefined;
 
   constructor(properties: SimWebSocketApiProperties) {
     super(properties);
+    this.scheduler = properties.scheduler;
     this.#routeSelectionExpression = properties.routeSelectionExpression;
   }
 
