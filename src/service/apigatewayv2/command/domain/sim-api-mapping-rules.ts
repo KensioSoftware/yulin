@@ -6,6 +6,7 @@ import {
   SimApiGatewayV2BadRequest,
   SimApiGatewayV2Conflict,
   SimApiGatewayV2NotFound,
+  SimApiGatewayV2Unsimulated,
 } from "../../error/sim-api-gateway-v2.error.js";
 
 /**
@@ -28,6 +29,13 @@ export class SimApiMappingRules {
    * Require the API and the stage a mapping is about to point at.
    */
   requireStage(apiId: string, stage: string): void {
+    if (this.apis.findWebSocketApi(apiId) !== undefined) {
+      throw new SimApiGatewayV2Unsimulated(
+        `API ${apiId} is a WebSocket API, and mapping one to a custom domain ` +
+          `name is not simulated`,
+      );
+    }
+
     const httpApi = this.apis.find(apiId);
 
     if (httpApi === undefined) {

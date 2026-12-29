@@ -2,10 +2,9 @@ import type { SimHttpApiCors } from "./cors/sim-http-api-cors.js";
 import type { SimHttpApiCorsConfigurationView } from "./cors/sim-http-api-cors.type.js";
 
 /**
- * The only protocol type simulated. WebSocket APIs are a different service
- * shape behind the same API, and none of it is modelled here.
+ * The two protocols an API Gateway v2 API can have.
  */
-export type SimHttpApiProtocolType = "HTTP";
+export type SimHttpApiProtocolType = "HTTP" | "WEBSOCKET";
 
 /**
  * Minimal structural API view, as the Create and Get commands return.
@@ -18,6 +17,8 @@ export interface SimHttpApiView {
   CreatedDate: Date;
   DisableExecuteApiEndpoint: boolean;
   Description?: string;
+  /** How a WebSocket API picks the route of a message. */
+  RouteSelectionExpression?: string;
   CorsConfiguration?: SimHttpApiCorsConfigurationView;
 }
 
@@ -32,6 +33,7 @@ interface SimHttpApiViewParts {
   readonly createdDate: Date;
   readonly disableExecuteApiEndpoint: boolean;
   readonly description?: string | undefined;
+  readonly routeSelectionExpression?: string | undefined;
   readonly cors?: SimHttpApiCors | undefined;
 }
 
@@ -53,6 +55,9 @@ export function simHttpApiView(parts: SimHttpApiViewParts): SimHttpApiView {
     DisableExecuteApiEndpoint: parts.disableExecuteApiEndpoint,
     ...(parts.description !== undefined && {
       Description: parts.description,
+    }),
+    ...(parts.routeSelectionExpression !== undefined && {
+      RouteSelectionExpression: parts.routeSelectionExpression,
     }),
     ...(parts.cors !== undefined && {
       CorsConfiguration: parts.cors.view(),

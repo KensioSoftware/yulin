@@ -71,14 +71,22 @@ export class SimHttpApiRouteStore {
   }
 
   /**
-   * Forget a deleted route.
+   * Forget a deleted route, and say whether this API had it.
    *
    * The route itself says which entries hold it, since it is indexed both by
    * route key signature and by id.
    */
-  remove(route: SimHttpApiRoute): void {
+  remove(routeId: string): boolean {
+    const route = this.find(routeId);
+
+    if (route === undefined) {
+      return false;
+    }
+
     this.routes.delete(route.key.signature);
     this.routeIds.delete(route.routeId);
+
+    return true;
   }
 
   /**

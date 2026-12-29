@@ -5,6 +5,8 @@ import type { SimAwsAccountId } from "../../aws/sim-aws-account.js";
 import type { SimHttpApiLambdaUri } from "../api/integration/sim-http-api-lambda-uri.js";
 import type { SimHttpApi } from "../api/sim-http-api.js";
 import type { SimHttpApiRegistry } from "../registry/sim-http-api-registry.js";
+import type { SimApiGatewayV2 } from "../sim-api-gateway-v2.js";
+import type { SimWebSocketApi } from "../websocket/sim-web-socket-api.js";
 import type { SimHttpApiFunctionTarget } from "./sim-http-api-function-target.js";
 import type { SimIamInterServiceAuthZ } from "../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { simScopeIamAuthZ } from "../../iam/authorize/sim-iam-region-auth-z.js";
@@ -40,19 +42,17 @@ export class SimApiGatewayV2Router {
   }
 
   /**
-   * Find the API a request target addresses.
+   * Find the HTTP API a request target addresses.
    */
   route(target: SimAwsServiceTarget): SimHttpApi | undefined {
-    const accountId = this.registry.accountIdForApi(target.resourceName);
+    return this.serviceFor(target)?.findApi(target.resourceName);
+  }
 
-    if (accountId === undefined) {
-      return undefined;
-    }
-
-    return this.simAws
-      .accountRegionScope(accountId, target.regionName)
-      .apiGatewayV2()
-      .findApi(target.resourceName);
+  /**
+   * Find the WebSocket API a connection's target addresses.
+   */
+  routeWebSocket(target: SimAwsServiceTarget): SimWebSocketApi | undefined {
+    return this.serviceFor(target)?.findWebSocketApi(target.resourceName);
   }
 
   /**
@@ -103,5 +103,15 @@ export class SimApiGatewayV2Router {
     return target === undefined
       ? undefined
       : { ...target, iam: simScopeIamAuthZ(scope) };
+  }
+
+  private serviceFor(target: SimAwsServiceTarget): SimApiGatewayV2 | undefined {
+    const accountId = this.registry.accountIdForApi(target.resourceName);
+
+    return accountId === undefined
+      ? undefined
+      : this.simAws
+          .accountRegionScope(accountId, target.regionName)
+          .apiGatewayV2();
   }
 }

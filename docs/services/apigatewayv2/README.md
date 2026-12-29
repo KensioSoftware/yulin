@@ -1,9 +1,10 @@
-# Simulated API Gateway HTTP APIs
+# Simulated API Gateway HTTP and WebSocket APIs
 
-Yulin simulates API Gateway HTTP APIs with Lambda proxy and HTTP proxy integrations. Use
-`simAws.apiGatewayV2()` directly or intercept an `ApiGatewayV2Client`.
+Yulin simulates API Gateway HTTP APIs with Lambda proxy and HTTP proxy integrations, and
+[WebSocket APIs](#websocket-apis) with Lambda routes. Use `simAws.apiGatewayV2()` directly or
+intercept an `ApiGatewayV2Client`.
 
-REST APIs use the separate `simAws.apiGateway()` service. WebSocket APIs are unsupported.
+REST APIs use the separate `simAws.apiGateway()` service.
 
 ## Creating an API
 
@@ -2503,6 +2504,147 @@ refused naming the extension's own `type`.
 and a value carrying more is refused, as more than one `IdentitySource` is on `CreateAuthorizer`. A
 `REQUEST` authorizer takes every entry the string names, and requires a request to carry all of them.
 
+## WebSocket APIs
+
+`CreateApiCommand` with a `ProtocolType` of `WEBSOCKET` creates a WebSocket API. It has a `wss://`
+endpoint and needs a `RouteSelectionExpression`. Integrations, routes and stages are made with the
+same commands as an HTTP API's.
+
+`SimAwsHttp.connectWebSocket` connects a client to the API in the same process. The promise it
+returns resolves once the `$connect` route has accepted the client.
+
+```typescript sim-apigatewayv2-web-socket
+/**
+ * Sending a message through a simulated WebSocket API to a Lambda function.
+ */
+
+import {
+  CreateApiCommand,
+  CreateIntegrationCommand,
+  CreateRouteCommand,
+  CreateStageCommand,
+} from "@aws-sdk/client-apigatewayv2";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import type { SimWebSocketEvent } from "@kensio/yulin/apigatewayv2";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+import { SimAwsHttp } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+
+const { FunctionArn } = await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "chat",
+    Role: "arn:aws:iam::111111111111:role/ChatRole",
+    Code: {
+      ZipFile: makeLambdaZipFileInput((event: SimWebSocketEvent) => {
+        const { routeKey, eventType, connectionId } = event.requestContext;
+        console.log(routeKey, eventType, connectionId);
+
+        return { statusCode: 200 };
+      }),
+    },
+  }),
+);
+
+const apiGateway = simAws.apiGatewayV2();
+
+const { ApiId, ApiEndpoint } = await apiGateway.createApi(
+  new CreateApiCommand({
+    Name: "chat",
+    ProtocolType: "WEBSOCKET",
+    RouteSelectionExpression: "$request.body.action",
+  }),
+);
+
+const { IntegrationId } = await apiGateway.createIntegration(
+  new CreateIntegrationCommand({
+    ApiId,
+    IntegrationType: "AWS_PROXY",
+    IntegrationUri: FunctionArn,
+  }),
+);
+
+for (const RouteKey of ["$connect", "sendMessage", "$disconnect"]) {
+  await apiGateway.createRoute(
+    new CreateRouteCommand({
+      ApiId,
+      RouteKey,
+      Target: `integrations/${IntegrationId}`,
+    }),
+  );
+}
+
+await apiGateway.createStage(
+  new CreateStageCommand({ ApiId, StageName: "dev", AutoDeploy: true }),
+);
+
+await simAws.lambda().addPermission(
+  new AddPermissionCommand({
+    FunctionName: "chat",
+    StatementId: "api-gateway-invoke",
+    Action: "lambda:InvokeFunction",
+    Principal: "apigateway.amazonaws.com",
+    SourceArn: `arn:aws:execute-api:us-east-1:888888888888:${ApiId}/*`,
+  }),
+);
+
+const http = new SimAwsHttp({ simAws });
+const socket = await http.connectWebSocket(`${ApiEndpoint}/dev`);
+
+await socket.send(JSON.stringify({ action: "sendMessage", text: "hello" }));
+await socket.close();
+```
+
+The URL names the stage in its path. `connectWebSocket` also takes `headers` and `protocols` for the
+upgrade request. `send` resolves when the route's function has finished. `close` resolves when the
+`$disconnect` function has. The socket collects what the API sends it in `socket.messages`.
+
+### Which route a message takes
+
+The route selection expression is evaluated against each message, and the result is looked up among
+the route keys. These are the results for the message
+`{"service":"chat","action":"join","data":{"room":"room1234"}}`.
+
+| Expression                                           | Result      |
+| ---------------------------------------------------- | ----------- |
+| `$request.body.action`                               | `join`      |
+| `${request.body.action}`                             | `join`      |
+| `${request.body.service}/${request.body.action}`     | `chat/join` |
+| `${request.body.action}-${request.body.invalidPath}` | `join-`     |
+| `action`                                             | `action`    |
+| `\$default`                                          | `$default`  |
+
+A message goes to `$default` when it is not JSON or when no route has the key. With no `$default`
+route, the client is sent an error and stays connected.
+
+### Accepting and refusing a connection
+
+An API with no `$connect` route accepts every client. When there is one, its function runs first and
+the connection opens only if it returns a `statusCode` in the 200s. Otherwise `connectWebSocket`
+rejects with a `SimAwsWebSocketRefused` carrying the `statusCode` and `body` of the response.
+
+| Cause                                                 | Status              |
+| ----------------------------------------------------- | ------------------- |
+| The function returned an error status                 | The one it returned |
+| The function threw, or returned no `statusCode`       | 502                 |
+| The function is missing, or the API may not invoke it | 500                 |
+| The stage's throttle refused the connection           | 429                 |
+| The URL reaches no stage, or the endpoint is disabled | 403                 |
+
+A client offering subprotocols expects one back. The `$connect` function accepts one by returning it
+in a `Sec-WebSocket-Protocol` header, and `socket.protocol` then has it.
+
+### The permission for each route
+
+Each route needs its own permission to invoke its function. The source ARN is
+`arn:aws:execute-api:<region>:<account>:<api-id>/<stage>/<route-key>`. A permission for
+`<api-id>/*$connect`, the form CDK writes, allows the `$connect` route on every stage.
+
 ## CloudFormation
 
 [Simulated CloudFormation](https://yulinsim.dev/services/cloudformation/ "Simulated CloudFormation docs") deploys
@@ -2869,14 +3011,40 @@ the simulation without being given one. See the
   and an `Api` declared as an OpenAPI document through `Body`
 - Authorization of every command by simulated IAM, against the HTTP method and resource path real
   API Gateway uses
+- WebSocket APIs with `$connect`, `$disconnect`, `$default` and custom routes, each invoking a Lambda
+  function with the event AWS sends it, and route selection expressions evaluated against each message
+- `SimAwsHttp.connectWebSocket`, connecting an in-process client to a WebSocket API
 - SDK interception of an `ApiGatewayV2Client`
 
 ## Limitations
 
 Current documented limitations:
 
-- HTTP APIs only. `ProtocolType: "WEBSOCKET"` is refused by `CreateApi`, and an
-  `AWS::ApiGatewayV2::Api` asking for it is skipped.
+- A WebSocket API cannot send a message to a client. The `@connections` management API and route
+  responses are not simulated. A function's return value for a message goes nowhere, as it does on AWS
+  for a route with no route response.
+- WebSocket APIs are not simulated in a CloudFormation template. An `AWS::ApiGatewayV2::Api` asking for
+  one is skipped along with the Resources on it.
+- The local server does not accept WebSocket connections. `SimAwsHttp.connectWebSocket` is the way to
+  connect.
+- A WebSocket API takes `AWS_PROXY` integrations with a Lambda function. `AWS`, `HTTP`, `HTTP_PROXY` and
+  `MOCK` integrations are refused by name. So are VPC links, mapping templates, models, API keys, custom
+  domain names and access logs.
+- `$connect` takes an `AuthorizationType` of `NONE` only.
+- A route selection expression reads members (`.name` and `['name']`) and array elements (`[0]`) of
+  `$request.body`. Any other JSON path step is refused.
+- AWS does not document how a route selection expression writes an object. It is written as JSON here,
+  and a `null` as an empty string. Both are inferred.
+- The error a client is sent for a message is
+  `{"message":"Forbidden","connectionId":"...","requestId":"..."}`, with `Internal server error` for a
+  function that failed and `Too Many Requests` for a throttled route. The bodies are inferred. So are
+  the statuses in [Accepting and refusing a connection](#accepting-and-refusing-a-connection).
+- A `$default` stage is refused on a WebSocket API. The URL of a WebSocket API always names its stage.
+- Deleting a WebSocket API or its stage leaves open connections open.
+- Binary messages, the message size limit, the idle timeout and the connection duration limit are not
+  simulated.
+- A client that closes with no status code is reported to `$disconnect` as 1005. A `$disconnect`
+  function that fails has no effect on the client.
 - Two of the route selection rules, and the place of the method comparison in the order, are observed
   rather than published by AWS. See [Which route serves a request](#which-route-serves-a-request).
 - A route path naming the same parameter twice, such as `GET /pets/{id}/toys/{id}`, is refused. This

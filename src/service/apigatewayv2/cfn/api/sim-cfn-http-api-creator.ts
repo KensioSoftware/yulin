@@ -16,11 +16,11 @@ interface SimCfnHttpApiCreatorProperties {
 /**
  * Creates simulated HTTP APIs from AWS::ApiGatewayV2::Api Resources.
  *
- * The API goes through the ordinary CreateApi command, so a WebSocket protocol
- * type and anything else the command refuses is refused here too, with the
- * reason the command gives. An API declared as a `Body` goes through ImportApi
- * instead, which is the same translator an SDK caller importing a document
- * reaches, so a template and an SDK call produce the same API.
+ * The API goes through the ordinary CreateApi command, so anything the command
+ * refuses is refused here too, with the reason the command gives. An API
+ * declared as a `Body` goes through ImportApi instead, which is the same
+ * translator an SDK caller importing a document reaches, so a template and an
+ * SDK call produce the same API.
  */
 export class SimCfnHttpApiCreator {
   private readonly apiGatewayV2: SimApiGatewayV2;

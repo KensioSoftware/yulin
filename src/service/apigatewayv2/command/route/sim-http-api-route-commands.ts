@@ -3,6 +3,7 @@ import { SimHttpApiRoute } from "../../api/route/sim-http-api-route.js";
 import { SimApiGatewayV2NotFound } from "../../error/sim-api-gateway-v2.error.js";
 import type { SimApiGatewayV2RequestOptions } from "../sim-api-gateway-v2-request-options.js";
 import { SimApiGatewayV2UnsimulatedInput } from "../sim-api-gateway-v2-unsimulated-input.js";
+import { SimWebSocketRouteCommand } from "../../websocket/command/sim-web-socket-route-command.js";
 import type { SimHttpApiAccess } from "../sim-http-api-access.js";
 import type {
   SimCreateRouteCommand,
@@ -42,10 +43,12 @@ interface SimHttpApiRouteCommandsProperties {
 export class SimHttpApiRouteCommands {
   private readonly access: SimHttpApiAccess;
   private readonly routeTarget = new SimHttpApiRouteTarget();
+  private readonly webSocketRoutes: SimWebSocketRouteCommand;
   private readonly routeKeyParser = new SimHttpApiRouteKeyParser();
 
   constructor(properties: SimHttpApiRouteCommandsProperties) {
     this.access = properties.access;
+    this.webSocketRoutes = new SimWebSocketRouteCommand(properties);
   }
 
   /**
@@ -56,6 +59,12 @@ export class SimHttpApiRouteCommands {
     options?: SimApiGatewayV2RequestOptions,
   ): SimCreateRouteCommandOutput {
     const { input } = command;
+    const webSocketApi = this.access.webSocketApi(input.ApiId);
+
+    if (webSocketApi !== undefined) {
+      return this.webSocketRoutes.createRoute(webSocketApi, input, options);
+    }
+
     const unsimulated = new SimApiGatewayV2UnsimulatedInput("CreateRoute");
     unsimulated.refuseUnaccepted(input, acceptedCreateRouteOptions);
     const apiId = unsimulated.require("ApiId", input.ApiId);
@@ -72,12 +81,15 @@ export class SimHttpApiRouteCommands {
     );
     const target = unsimulated.require("Target", input.Target);
 
-    const httpApi = this.access.api({
-      method: "POST",
-      apiId,
-      childPath: routesPath,
-      caller: options?.caller,
-    });
+    const httpApi = this.access.httpApi(
+      {
+        method: "POST",
+        apiId,
+        childPath: routesPath,
+        caller: options?.caller,
+      },
+      "this route",
+    );
     this.routeTarget.requireUnusedRouteKey(httpApi, routeKey);
     // Read before the target is resolved, so a route asking for an authorizer
     // the API does not have is told that rather than told about its target.
@@ -108,7 +120,7 @@ export class SimHttpApiRouteCommands {
     unsimulated.refuseUnaccepted(command.input, ["ApiId"]);
     const apiId = unsimulated.require("ApiId", command.input.ApiId);
 
-    const httpApi = this.access.api({
+    const api = this.access.api({
       method: "GET",
       apiId,
       childPath: routesPath,
@@ -116,7 +128,7 @@ export class SimHttpApiRouteCommands {
     });
 
     return {
-      Items: httpApi.routes.list().map((route) => route.view()),
+      Items: api.routes.list().map((route) => route.view()),
       $metadata: {},
     };
   }
@@ -137,21 +149,18 @@ export class SimHttpApiRouteCommands {
     const apiId = unsimulated.require("ApiId", command.input.ApiId);
     const routeId = unsimulated.require("RouteId", command.input.RouteId);
 
-    const httpApi = this.access.api({
+    const api = this.access.api({
       method: "DELETE",
       apiId,
       childPath: `${routesPath}/${routeId}`,
       caller: options?.caller,
     });
-    const route = httpApi.routes.find(routeId);
 
-    if (route === undefined) {
+    if (!api.routes.remove(routeId)) {
       throw new SimApiGatewayV2NotFound(
         `No route with id ${routeId} on API ${apiId}`,
       );
     }
-
-    httpApi.routes.remove(route);
 
     return { $metadata: {} };
   }

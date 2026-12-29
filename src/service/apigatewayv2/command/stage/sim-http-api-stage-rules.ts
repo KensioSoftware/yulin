@@ -1,10 +1,12 @@
 import { simHttpApiDefaultStageName } from "../../api/stage/sim-http-api-stage.js";
-import type { SimHttpApi } from "../../api/sim-http-api.js";
+import type { SimApiGatewayV2Api } from "../../api/sim-api-gateway-v2-api.js";
 import {
   SimApiGatewayV2BadRequest,
   SimApiGatewayV2Conflict,
   SimApiGatewayV2Unsimulated,
 } from "../../error/sim-api-gateway-v2.error.js";
+
+import type { SimCreateStageCommandInput } from "./stage.command.js";
 
 /**
  * A stage name other than `$default`: alphanumerics, hyphens and underscores,
@@ -55,10 +57,40 @@ export class SimHttpApiStageRules {
   }
 
   /**
+   * Refuse a stage a WebSocket API cannot have.
+   *
+   * A WebSocket client connects to `wss://<api>/<stage>`, and `$default` is
+   * the HTTP API stage served with no name in the path. An access log is
+   * written per request here, and a WebSocket stage writes one per connection
+   * event.
+   */
+  requireProtocolStage(
+    api: SimApiGatewayV2Api,
+    input: SimCreateStageCommandInput,
+  ): void {
+    if (api.protocolType === "HTTP") {
+      return;
+    }
+
+    if (input.StageName === simHttpApiDefaultStageName) {
+      throw new SimApiGatewayV2BadRequest(
+        "A WebSocket API has no $default stage: its clients name the stage " +
+          "in the URL they connect to",
+      );
+    }
+
+    if (input.AccessLogSettings !== undefined) {
+      throw new SimApiGatewayV2Unsimulated(
+        "CreateStage AccessLogSettings on a WebSocket API is not simulated",
+      );
+    }
+  }
+
+  /**
    * Ensure the API does not already have a stage of this name, which real API
    * Gateway answers with a conflict.
    */
-  requireUnusedStageName(httpApi: SimHttpApi, stageName: string): void {
+  requireUnusedStageName(httpApi: SimApiGatewayV2Api, stageName: string): void {
     if (httpApi.stages.find(stageName) !== undefined) {
       throw new SimApiGatewayV2Conflict(
         `API ${httpApi.apiId} already has a stage named ${stageName}`,

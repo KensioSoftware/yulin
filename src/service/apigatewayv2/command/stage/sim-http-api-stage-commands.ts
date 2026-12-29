@@ -74,6 +74,7 @@ export class SimHttpApiStageCommands {
       childPath: stagesPath,
       caller: options?.caller,
     });
+    this.rules.requireProtocolStage(httpApi, input);
     this.rules.requireUnusedStageName(httpApi, stageName);
 
     const stage = new SimHttpApiStage({

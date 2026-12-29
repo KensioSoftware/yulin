@@ -68,12 +68,15 @@ export class SimHttpApiAuthorizerCommands {
 
     const authorizerInput = simHttpApiAuthorizerInput(input);
 
-    const api = this.access.api({
-      method: "POST",
-      apiId,
-      childPath: authorizersPath,
-      caller: options?.caller,
-    });
+    const api = this.access.httpApi(
+      {
+        method: "POST",
+        apiId,
+        childPath: authorizersPath,
+        caller: options?.caller,
+      },
+      "an authorizer",
+    );
 
     const authorizer = authorizerInput.read(api.authorizers.allocateId());
     api.authorizers.add(authorizer);
@@ -93,12 +96,15 @@ export class SimHttpApiAuthorizerCommands {
     unsimulated.refuseUnaccepted(command.input, ["ApiId"]);
     const apiId = unsimulated.require("ApiId", command.input.ApiId);
 
-    const api = this.access.api({
-      method: "GET",
-      apiId,
-      childPath: authorizersPath,
-      caller: options?.caller,
-    });
+    const api = this.access.httpApi(
+      {
+        method: "GET",
+        apiId,
+        childPath: authorizersPath,
+        caller: options?.caller,
+      },
+      "an authorizer",
+    );
 
     return {
       Items: api.authorizers.list().map((authorizer) => authorizer.view()),
@@ -127,12 +133,15 @@ export class SimHttpApiAuthorizerCommands {
       command.input.AuthorizerId,
     );
 
-    const api = this.access.api({
-      method: "DELETE",
-      apiId,
-      childPath: `${authorizersPath}/${authorizerId}`,
-      caller: options?.caller,
-    });
+    const api = this.access.httpApi(
+      {
+        method: "DELETE",
+        apiId,
+        childPath: `${authorizersPath}/${authorizerId}`,
+        caller: options?.caller,
+      },
+      "an authorizer",
+    );
     const authorizer = api.authorizers.find(authorizerId);
 
     if (authorizer === undefined) {

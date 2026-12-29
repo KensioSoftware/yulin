@@ -51,6 +51,11 @@ interface SimHttpApiIntegrationProperties {
   readonly integrationId: SimHttpApiIntegrationId;
   readonly target: SimHttpApiIntegrationTarget;
   readonly payloadFormatVersion: SimHttpApiPayloadFormatVersion;
+  /**
+   * The method a WebSocket API reports for its Lambda integration. An HTTP
+   * endpoint carries its own.
+   */
+  readonly integrationMethod?: string | undefined;
   readonly description?: string | undefined;
 }
 
@@ -67,7 +72,7 @@ export interface SimHttpApiIntegrationView {
 }
 
 /**
- * A simulated HTTP API integration: what the API does with a request one of
+ * A simulated integration: what the API does with a request one of
  * its routes matched.
  *
  * The target settles the integration type. The payload format is the one a
@@ -77,12 +82,17 @@ export class SimHttpApiIntegration {
   public readonly integrationId: SimHttpApiIntegrationId;
   public readonly target: SimHttpApiIntegrationTarget;
   public readonly payloadFormatVersion: SimHttpApiPayloadFormatVersion;
+  public readonly integrationMethod?: string | undefined;
   public readonly description?: string | undefined;
 
   constructor(properties: SimHttpApiIntegrationProperties) {
     this.integrationId = properties.integrationId;
     this.target = properties.target;
     this.payloadFormatVersion = properties.payloadFormatVersion;
+    this.integrationMethod =
+      properties.target instanceof SimHttpApiHttpTarget
+        ? properties.target.method
+        : properties.integrationMethod;
     this.description = properties.description;
   }
 
@@ -112,8 +122,8 @@ export class SimHttpApiIntegration {
     const view: SimHttpApiIntegrationView = {
       IntegrationId: this.integrationId,
       IntegrationType: this.integrationType,
-      ...(this.target instanceof SimHttpApiHttpTarget && {
-        IntegrationMethod: this.target.method,
+      ...(this.integrationMethod !== undefined && {
+        IntegrationMethod: this.integrationMethod,
       }),
       IntegrationUri: this.integrationUri,
       PayloadFormatVersion: this.payloadFormatVersion,

@@ -59,6 +59,21 @@ export class SimCfnHttpApiPropertyRules {
   }
 
   /**
+   * Refuse an API declared with the WebSocket protocol. The template deploys
+   * without it, and without everything that refers to it.
+   */
+  refuseWebSocketApi(): void {
+    if (this.properties["ProtocolType"] !== "WEBSOCKET") {
+      return;
+    }
+
+    throw new SimApiGatewayV2Unsimulated(
+      "WebSocket APIs are not simulated in a CloudFormation template. " +
+        "CreateApi makes one.",
+    );
+  }
+
+  /**
    * Refuse a `ProtocolType` an imported API cannot have.
    */
   requireHttpProtocolType(protocolType: string | undefined): void {
@@ -67,8 +82,8 @@ export class SimCfnHttpApiPropertyRules {
     }
 
     throw new SimApiGatewayV2Unsimulated(
-      "ProtocolType asks for a WebSocket API, and WebSocket APIs are not " +
-        "simulated. An OpenAPI document declares an HTTP API.",
+      "ProtocolType asks for a WebSocket API, and an OpenAPI document " +
+        "declares an HTTP API.",
     );
   }
 

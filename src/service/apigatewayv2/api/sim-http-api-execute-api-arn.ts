@@ -1,8 +1,8 @@
 import type { SimHttpApiMatch } from "./sim-http-api-match.js";
-import type { SimHttpApi } from "./sim-http-api.js";
+import type { SimApiGatewayV2Api } from "./sim-api-gateway-v2-api.js";
 
 interface SimHttpApiExecuteApiArnProperties {
-  readonly api: SimHttpApi;
+  readonly api: SimApiGatewayV2Api;
   readonly stageName: string;
   /**
    * The method and path part of the ARN, such as `GET/orders/{orderId}` or
@@ -45,7 +45,7 @@ interface SimHttpApiExecuteApiArnProperties {
  * CDK-deployed route working.
  */
 export class SimHttpApiExecuteApiArn {
-  private readonly api: SimHttpApi;
+  private readonly api: SimApiGatewayV2Api;
   private readonly stageName: string;
   private readonly methodAndPath: string;
 
@@ -63,7 +63,7 @@ export class SimHttpApiExecuteApiArn {
    * answers a policy against.
    */
   static forMatchedRoute(
-    api: SimHttpApi,
+    api: SimApiGatewayV2Api,
     match: SimHttpApiMatch,
     requestMethod: string,
   ): SimHttpApiExecuteApiArn {
@@ -88,7 +88,7 @@ export class SimHttpApiExecuteApiArn {
    * therefore needs two permissions, as it does on AWS.
    */
   static forAuthorizer(
-    api: SimHttpApi,
+    api: SimApiGatewayV2Api,
     authorizerId: string,
   ): SimHttpApiExecuteApiArn {
     return new SimHttpApiExecuteApiArn({

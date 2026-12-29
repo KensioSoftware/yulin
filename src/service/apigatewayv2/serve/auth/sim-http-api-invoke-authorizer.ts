@@ -6,6 +6,7 @@ import type {
 import { SimLambdaServiceInvokeAuthorizer } from "../../../lambda/command/authorize/sim-lambda-service-invoke-authorizer.js";
 import type { SimHttpApiRequestAuthorizer } from "../../api/authorizer/sim-http-api-request-authorizer.js";
 import { SimHttpApiExecuteApiArn } from "../../api/sim-http-api-execute-api-arn.js";
+import type { SimApiGatewayV2Api } from "../../api/sim-api-gateway-v2-api.js";
 import type { SimHttpApi } from "../../api/sim-http-api.js";
 import type { SimHttpApiFunctionTarget } from "../sim-http-api-function-target.js";
 
@@ -14,7 +15,7 @@ interface SimHttpApiInvokeAuthorizerProperties {
 }
 
 interface SimHttpApiInvokeAuthorizationInput {
-  readonly api: SimHttpApi;
+  readonly api: SimApiGatewayV2Api;
   /** The function to invoke, and the resource the grant was made on. */
   readonly target: SimHttpApiFunctionTarget;
   readonly sourceArn: SimHttpApiExecuteApiArn;

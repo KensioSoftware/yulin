@@ -7,6 +7,7 @@ import type { SimHttpApiDomainStore } from "../../domain/sim-http-api-domain-sto
 import type { SimHttpApiRegistry } from "../../registry/sim-http-api-registry.js";
 import type { SimApiGatewayV2RequestOptions } from "../sim-api-gateway-v2-request-options.js";
 import { SimApiGatewayV2UnsimulatedInput } from "../sim-api-gateway-v2-unsimulated-input.js";
+import { SimWebSocketApiCommands } from "../../websocket/command/sim-web-socket-api-commands.js";
 import type { SimHttpApiAccess } from "../sim-http-api-access.js";
 import type {
   SimCreateApiCommand,
@@ -49,6 +50,7 @@ export class SimHttpApiCommands {
   private readonly accountRegionScope: SimAwsAccountRegionScope;
   private readonly clock: SimClock;
   private readonly jwtIssuerKeys: SimHttpApiJwtIssuerKeys;
+  private readonly webSocketApis: SimWebSocketApiCommands;
 
   constructor(properties: SimHttpApiCommandsProperties) {
     this.apis = properties.apis;
@@ -58,6 +60,7 @@ export class SimHttpApiCommands {
     this.accountRegionScope = properties.accountRegionScope;
     this.clock = properties.clock;
     this.jwtIssuerKeys = properties.jwtIssuerKeys;
+    this.webSocketApis = new SimWebSocketApiCommands(properties);
   }
 
   /**
@@ -68,15 +71,20 @@ export class SimHttpApiCommands {
     options?: SimApiGatewayV2RequestOptions,
   ): SimCreateApiCommandOutput {
     const { input } = command;
+
+    if (input.ProtocolType === "WEBSOCKET") {
+      return this.webSocketApis.createApi(input, options);
+    }
+
     const unsimulated = new SimApiGatewayV2UnsimulatedInput("CreateApi");
     unsimulated.refuseUnaccepted(input, acceptedCreateApiOptions);
     const name = unsimulated.require("Name", input.Name);
     unsimulated.require("ProtocolType", input.ProtocolType);
-    unsimulated.refuseUnless(
+    unsimulated.refuseUnlessOneOf(
       "ProtocolType",
       input.ProtocolType,
-      "HTTP",
-      "WebSocket APIs are not simulated",
+      ["HTTP", "WEBSOCKET"],
+      "an API has one of these two protocols",
     );
 
     const cors = simHttpApiCorsInput(input.CorsConfiguration, unsimulated);
@@ -86,7 +94,6 @@ export class SimHttpApiCommands {
     const api = new SimHttpApi({
       apiId: this.registry.allocateApiId(this.accountRegionScope.accountId),
       name,
-      protocolType: "HTTP",
       accountRegionScope: this.accountRegionScope,
       createdDate: this.clock.now(),
       jwtIssuerKeys: this.jwtIssuerKeys,

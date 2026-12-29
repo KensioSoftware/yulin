@@ -2002,7 +2002,7 @@ and `Stage`, including the template CDK synthesizes from a `RestApi` or a `Lambd
   A response body is still base64 decoded when the handler says `isBase64Encoded`.
 - The account-level rate and burst limits are outside this. A stage that names no limit throttles
   nothing, and a method setting naming one limit alone leaves that method unthrottled.
-- WebSocket APIs are outside this and outside the v2 service.
+- WebSocket APIs belong to the [v2 service](https://yulinsim.dev/services/apigatewayv2/#websocket-apis).
 - Only OpenAPI 3.0.x is imported. `ImportRestApi` and `PutRestApi` refuse a `swagger: "2.0"`
   document and an `openapi: "3.1.0"` one by version. A `Body` carrying a Swagger 2.0 document is
   recorded and the API deploys without it. The body is JSON, and YAML is refused with the same

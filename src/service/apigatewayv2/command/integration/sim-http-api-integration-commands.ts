@@ -2,6 +2,7 @@ import { SimHttpApiIntegration } from "../../api/integration/sim-http-api-integr
 import type { SimApiGatewayV2RequestOptions } from "../sim-api-gateway-v2-request-options.js";
 import { SimApiGatewayV2UnsimulatedInput } from "../sim-api-gateway-v2-unsimulated-input.js";
 import { simHttpApiPayloadFormatVersion } from "../sim-http-api-payload-format-version.js";
+import { SimWebSocketIntegrationCommand } from "../../websocket/command/sim-web-socket-integration-command.js";
 import type { SimHttpApiAccess } from "../sim-http-api-access.js";
 import { SimApiGatewayV2NotFound } from "../../error/sim-api-gateway-v2.error.js";
 import type {
@@ -26,9 +27,11 @@ interface SimHttpApiIntegrationCommandsProperties {
  */
 export class SimHttpApiIntegrationCommands {
   private readonly access: SimHttpApiAccess;
+  private readonly webSocketIntegrations: SimWebSocketIntegrationCommand;
 
   constructor(properties: SimHttpApiIntegrationCommandsProperties) {
     this.access = properties.access;
+    this.webSocketIntegrations = new SimWebSocketIntegrationCommand(properties);
   }
 
   /**
@@ -39,6 +42,16 @@ export class SimHttpApiIntegrationCommands {
     options?: SimApiGatewayV2RequestOptions,
   ): SimCreateIntegrationCommandOutput {
     const { input } = command;
+    const webSocketApi = this.access.webSocketApi(input.ApiId);
+
+    if (webSocketApi !== undefined) {
+      return this.webSocketIntegrations.createIntegration(
+        webSocketApi,
+        input,
+        options,
+      );
+    }
+
     const unsimulated = new SimApiGatewayV2UnsimulatedInput(
       "CreateIntegration",
     );
