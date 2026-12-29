@@ -16,8 +16,8 @@ import {
   CreateTableCommand,
   DeleteItemCommand,
   DynamoDBClient,
+  paginateScan,
   PutItemCommand,
-  ScanCommand,
 } from "@aws-sdk/client-dynamodb";
 import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
 import {
@@ -54,14 +54,16 @@ const handler = async (
       region: "us-east-1",
       endpoint: `https://${domainName}/${stage}`,
     });
-    const { Items = [] } = await dynamoDb.send(new ScanCommand({ TableName }));
+    const pages = paginateScan({ client: dynamoDb }, { TableName });
 
-    for (const { connectionId: item } of Items) {
-      const Data = item?.S === connectionId ? "sent" : event.body;
+    for await (const { Items = [] } of pages) {
+      for (const { connectionId: item } of Items) {
+        const Data = item?.S === connectionId ? "sent" : event.body;
 
-      await management.send(
-        new PostToConnectionCommand({ ConnectionId: item?.S, Data }),
-      );
+        await management.send(
+          new PostToConnectionCommand({ ConnectionId: item?.S, Data }),
+        );
+      }
     }
   }
 

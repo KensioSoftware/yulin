@@ -2,7 +2,6 @@ import { AsyncMappedFactory } from "@kensio/part-factory";
 
 import { SimAwsHttp } from "../../../../serve/http/sim-aws-http.js";
 import type { SimAwsWebSocket } from "../../../../serve/http/web-socket/sim-aws-web-socket.js";
-import { assertDefined } from "../../../../util/type-guard/defined.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
 import type { SimWebSocketApi } from "../sim-web-socket-api.js";
 
@@ -35,9 +34,7 @@ export const simWebSocketConnectedClientFactory = new AsyncMappedFactory<
       `${api.apiEndpoint}/${stageName}`,
       userAgent === undefined ? {} : { headers: { "User-Agent": userAgent } },
     );
-    const connection = api.connections.list().at(-1);
-    assertDefined(connection, `The connection opened to ${api.apiId}`);
 
-    return { socket, connectionId: connection.connectionId };
+    return { socket, connectionId: socket.connectionId };
   },
 );

@@ -2603,7 +2603,8 @@ await socket.close();
 
 The URL names the stage in its path. `connectWebSocket` also takes `headers` and `protocols` for the
 upgrade request. `send` resolves when the route's function has finished. `close` resolves when the
-`$disconnect` function has. The socket collects what the API sends it in `socket.messages`.
+`$disconnect` function has. The socket collects what the API sends it in `socket.messages`, and
+`socket.connectionId` is the id the handler sees in its events.
 
 ### Which route a message takes
 
@@ -2675,8 +2676,8 @@ import {
   CreateTableCommand,
   DeleteItemCommand,
   DynamoDBClient,
+  paginateScan,
   PutItemCommand,
-  ScanCommand,
 } from "@aws-sdk/client-dynamodb";
 import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
 import {
@@ -2713,14 +2714,16 @@ const handler = async (
       region: "us-east-1",
       endpoint: `https://${domainName}/${stage}`,
     });
-    const { Items = [] } = await dynamoDb.send(new ScanCommand({ TableName }));
+    const pages = paginateScan({ client: dynamoDb }, { TableName });
 
-    for (const { connectionId: item } of Items) {
-      const Data = item?.S === connectionId ? "sent" : event.body;
+    for await (const { Items = [] } of pages) {
+      for (const { connectionId: item } of Items) {
+        const Data = item?.S === connectionId ? "sent" : event.body;
 
-      await management.send(
-        new PostToConnectionCommand({ ConnectionId: item?.S, Data }),
-      );
+        await management.send(
+          new PostToConnectionCommand({ ConnectionId: item?.S, Data }),
+        );
+      }
     }
   }
 
