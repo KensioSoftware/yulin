@@ -72,7 +72,7 @@ async function zipFiles(
   const deflating: Promise<ZippedFile>[] = [];
 
   for (const archivePath of archivePaths) {
-    // oxlint-disable-next-line security/detect-non-literal-fs-filename, no-await-in-loop -- one open file per asset, since every asset in a manifest is zipped at once
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename, no-await-in-loop -- one open file per asset, since several assets are zipped at once
     const content = await readFile(path.join(directoryPath, archivePath));
     deflating.push(deflateFile(archivePath, content));
   }

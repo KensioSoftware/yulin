@@ -149,6 +149,14 @@ export class SimSqsMessageStore {
   }
 
   private countWhere(matches: (message: SimSqsMessage) => boolean): number {
-    return [...this.messages].filter((message) => matches(message)).length;
+    let count = 0;
+
+    for (const message of this.messages) {
+      if (matches(message)) {
+        count += 1;
+      }
+    }
+
+    return count;
   }
 }

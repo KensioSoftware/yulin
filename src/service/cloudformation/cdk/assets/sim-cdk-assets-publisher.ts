@@ -10,6 +10,15 @@ import {
 import { readSimCdkAssetBytes } from "./sim-cdk-asset-bytes.js";
 import { simCfnResourceCallerOptions } from "../../resource/caller/sim-cfn-resource-caller-options.js";
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
+import { mapWithLimit } from "../../../../util/concurrency/map-with-limit.js";
+
+/**
+ * How many assets are read at once.
+ *
+ * Each read holds a file open, and an app can have more assets than the process
+ * has file descriptors to spare.
+ */
+const maximumConcurrentReads = 16;
 
 interface SimCdkAssetsPublisherProperties {
   readonly simAws: SimAws;
@@ -74,11 +83,13 @@ export class SimCdkAssetsPublisher {
       }),
     }).resolve(cdkOutContext.assetsManifest);
 
-    const assets = await Promise.all(
-      publications.map(async (publication) => ({
+    const assets = await mapWithLimit(
+      publications,
+      maximumConcurrentReads,
+      async (publication) => ({
         publication,
         assetBytes: await this.readAssetBytes(publication),
-      })),
+      }),
     );
 
     for (const { publication, assetBytes } of assets) {
