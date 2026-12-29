@@ -2,7 +2,8 @@
 
 Yulin simulates API Gateway HTTP APIs with Lambda proxy and HTTP proxy integrations, and
 [WebSocket APIs](#websocket-apis) with Lambda routes. Use `simAws.apiGatewayV2()` directly or
-intercept an `ApiGatewayV2Client`.
+intercept an `ApiGatewayV2Client`. An intercepted `ApiGatewayManagementApiClient`
+[sends messages to WebSocket clients](#sending-messages-to-clients).
 
 REST APIs use the separate `simAws.apiGateway()` service.
 
@@ -2602,7 +2603,8 @@ await socket.close();
 
 The URL names the stage in its path. `connectWebSocket` also takes `headers` and `protocols` for the
 upgrade request. `send` resolves when the route's function has finished. `close` resolves when the
-`$disconnect` function has. The socket collects what the API sends it in `socket.messages`.
+`$disconnect` function has. The socket collects what the API sends it in `socket.messages`, and
+`socket.connectionId` is the id the handler sees in its events.
 
 ### Which route a message takes
 
@@ -2644,6 +2646,222 @@ in a `Sec-WebSocket-Protocol` header, and `socket.protocol` then has it.
 Each route needs its own permission to invoke its function. The source ARN is
 `arn:aws:execute-api:<region>:<account>:<api-id>/<stage>/<route-key>`. A permission for
 `<api-id>/*$connect`, the form CDK writes, allows the `$connect` route on every stage.
+
+### Sending messages to clients
+
+A handler sends to a client with an `ApiGatewayManagementApiClient`. The client's `endpoint` names
+the API and the stage, and the event has both in `requestContext`. `PostToConnection` sends a
+message, `GetConnection` describes the connection, and `DeleteConnection` closes it and runs the
+`$disconnect` route.
+
+This handler keeps the id of every connected client in DynamoDB. It confirms each message to the
+client that sent it, and passes the message on to all the others.
+
+```typescript sim-apigatewayv2-web-socket-broadcast
+/**
+ * Replying to a WebSocket client and broadcasting to the others.
+ */
+
+import {
+  ApiGatewayManagementApiClient,
+  PostToConnectionCommand,
+} from "@aws-sdk/client-apigatewaymanagementapi";
+import {
+  CreateApiCommand,
+  CreateIntegrationCommand,
+  CreateRouteCommand,
+  CreateStageCommand,
+} from "@aws-sdk/client-apigatewayv2";
+import {
+  CreateTableCommand,
+  DeleteItemCommand,
+  DynamoDBClient,
+  paginateScan,
+  PutItemCommand,
+} from "@aws-sdk/client-dynamodb";
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import type { SimWebSocketEvent } from "@kensio/yulin/apigatewayv2";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+import { SimSdk } from "@kensio/yulin/sdk";
+import { SimAwsHttp } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+const simSdk = new SimSdk({ simAws });
+simSdk.intercept(DynamoDBClient);
+simSdk.intercept(ApiGatewayManagementApiClient);
+
+const TableName = "connections";
+const dynamoDb = new DynamoDBClient({ region: "us-east-1" });
+
+const handler = async (
+  event: SimWebSocketEvent,
+): Promise<{ statusCode: number }> => {
+  const { connectionId, domainName, routeKey, stage } = event.requestContext;
+  const Key = { connectionId: { S: connectionId } };
+
+  if (routeKey === "$connect") {
+    await dynamoDb.send(new PutItemCommand({ TableName, Item: Key }));
+  } else if (routeKey === "$disconnect") {
+    await dynamoDb.send(new DeleteItemCommand({ TableName, Key }));
+  } else if ("body" in event) {
+    const management = new ApiGatewayManagementApiClient({
+      region: "us-east-1",
+      endpoint: `https://${domainName}/${stage}`,
+    });
+    const pages = paginateScan({ client: dynamoDb }, { TableName });
+
+    for await (const { Items = [] } of pages) {
+      for (const { connectionId: item } of Items) {
+        const Data = item?.S === connectionId ? "sent" : event.body;
+
+        await management.send(
+          new PostToConnectionCommand({ ConnectionId: item?.S, Data }),
+        );
+      }
+    }
+  }
+
+  return { statusCode: 200 };
+};
+
+await simAws.dynamoDb().createTable(
+  new CreateTableCommand({
+    TableName,
+    AttributeDefinitions: [
+      { AttributeName: "connectionId", AttributeType: "S" },
+    ],
+    KeySchema: [{ AttributeName: "connectionId", KeyType: "HASH" }],
+    BillingMode: "PAY_PER_REQUEST",
+  }),
+);
+
+const { Role } = await simAws.iam().createRole(
+  new CreateRoleCommand({
+    RoleName: "ChatRole",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Effect: "Allow",
+          Principal: { Service: "lambda.amazonaws.com" },
+          Action: "sts:AssumeRole",
+        },
+      ],
+    }),
+  }),
+);
+
+const { FunctionArn } = await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "chat",
+    Role: Role.Arn,
+    Code: { ZipFile: makeLambdaZipFileInput(handler) },
+  }),
+);
+
+const apiGateway = simAws.apiGatewayV2();
+const { ApiId, ApiEndpoint } = await apiGateway.createApi(
+  new CreateApiCommand({
+    Name: "chat",
+    ProtocolType: "WEBSOCKET",
+    RouteSelectionExpression: "$request.body.action",
+  }),
+);
+const apiArn = `arn:aws:execute-api:us-east-1:${simAws.defaultAccountId}:${ApiId}`;
+
+// The function's role can post to this API's connections and use the table.
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "ChatRole",
+    PolicyName: "chat",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Effect: "Allow",
+          Action: "execute-api:ManageConnections",
+          Resource: `${apiArn}/dev/POST/@connections/*`,
+        },
+        {
+          Effect: "Allow",
+          Action: ["dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:Scan"],
+          Resource: "arn:aws:dynamodb:us-east-1:*:table/connections",
+        },
+      ],
+    }),
+  }),
+);
+
+const { IntegrationId } = await apiGateway.createIntegration(
+  new CreateIntegrationCommand({
+    ApiId,
+    IntegrationType: "AWS_PROXY",
+    IntegrationUri: FunctionArn,
+  }),
+);
+
+for (const RouteKey of ["$connect", "$disconnect", "$default"]) {
+  await apiGateway.createRoute(
+    new CreateRouteCommand({
+      ApiId,
+      RouteKey,
+      Target: `integrations/${IntegrationId}`,
+    }),
+  );
+}
+
+await apiGateway.createStage(
+  new CreateStageCommand({ ApiId, StageName: "dev", AutoDeploy: true }),
+);
+await simAws.lambda().addPermission(
+  new AddPermissionCommand({
+    FunctionName: "chat",
+    StatementId: "api-gateway-invoke",
+    Action: "lambda:InvokeFunction",
+    Principal: "apigateway.amazonaws.com",
+    SourceArn: `${apiArn}/*`,
+  }),
+);
+
+const http = new SimAwsHttp({ simAws });
+const sender = await http.connectWebSocket(`${ApiEndpoint}/dev`);
+const reader = await http.connectWebSocket(`${ApiEndpoint}/dev`);
+
+await sender.send("hello everyone");
+
+console.log(sender.messages); // ["sent"]
+console.log(reader.messages); // ["hello everyone"]
+```
+
+A connection that has closed answers with a `GoneException` (status 410), and so does an id that
+never existed. A client is connected once its `$connect` function has returned. Posting to
+it from inside that function gets a `GoneException` too.
+
+The same operations are served over HTTP. A SigV4-signed `POST`, `GET` or `DELETE` to
+`/<stage>/@connections/<connection-id>` on the API's endpoint does what the SDK command does. The
+connection id ends in `=`. URL-encode it in the path. A function whose package
+[bundles the SDK](https://yulinsim.dev/services/lambda/#function-code-that-bundles-the-sdk) reaches
+the API this way as well.
+
+### The permission to manage connections
+
+The caller needs `execute-api:ManageConnections`. Without it, the request fails with a
+`ForbiddenException` (status 403) whose message names the caller and the resource. The resource is
+`arn:aws:execute-api:<region>:<account>:<api-id>/<stage>/<method>/@connections/{connectionId}`, where
+`{connectionId}` is literal text. AWS's own error messages name the resource in that form.
+
+A policy ending in `/@connections/*` matches every connection. CDK's `grantManagementApiAccess`
+writes `<api-id>/<stage>/*/@connections/*`. A policy naming one connection id matches nothing.
+
+The endpoint decides which API is managed, whatever account and region the client is configured for.
+A caller from another account is refused, because a WebSocket API has no resource policy to admit it
+with. It can assume a role in the API's account.
 
 ## CloudFormation
 
@@ -2948,7 +3166,8 @@ matches none on real AWS.
 ## SDK interception
 
 An `ApiGatewayV2Client` can be intercepted, so application code that builds its own client reaches
-the simulation without being given one. See the
+the simulation without being given one. An intercepted `ApiGatewayManagementApiClient` needs an
+`endpoint` naming the WebSocket API it manages, as it does on AWS. See the
 [SDK interception docs](https://yulinsim.dev/sdk/ "Simulated AWS SDK interception docs").
 
 ## Available functionality
@@ -3014,15 +3233,24 @@ the simulation without being given one. See the
 - WebSocket APIs with `$connect`, `$disconnect`, `$default` and custom routes, each invoking a Lambda
   function with the event AWS sends it, and route selection expressions evaluated against each message
 - `SimAwsHttp.connectWebSocket`, connecting an in-process client to a WebSocket API
-- SDK interception of an `ApiGatewayV2Client`
+- `PostToConnection`, `GetConnection` and `DeleteConnection` on the `@connections` management API,
+  through the SDK or a signed HTTP request, authorized with `execute-api:ManageConnections`
+- SDK interception of an `ApiGatewayV2Client` and an `ApiGatewayManagementApiClient`
 
 ## Limitations
 
 Current documented limitations:
 
-- A WebSocket API cannot send a message to a client. The `@connections` management API and route
-  responses are not simulated. A function's return value for a message goes nowhere, as it does on AWS
-  for a route with no route response.
+- Route responses are not simulated. A function's return value for a message goes nowhere, as it does
+  on AWS for a route with no route response.
+- The `@connections` management API has no payload size limit and no rate limit. It never answers with
+  `PayloadTooLargeException` or `LimitExceededException`. It is served on the API's generated endpoint
+  alone, and a custom domain does not reach it.
+- `DeleteConnection` waits for the `$disconnect` function to finish. The client is told the connection
+  closed with code 1000 and the reason `Connection Closed Normally`. Both are inferred,
+  because AWS leaves them undocumented.
+- `LastActiveAt` is when a message last went over the connection in either direction. That is inferred
+  too.
 - WebSocket APIs are not simulated in a CloudFormation template. An `AWS::ApiGatewayV2::Api` asking for
   one is skipped along with the Resources on it.
 - The local server does not accept WebSocket connections. `SimAwsHttp.connectWebSocket` is the way to
@@ -3117,9 +3345,8 @@ Current documented limitations:
 - A `*` in a policy resource is uniformly greedy here, so it crosses `/` boundaries. AWS distinguishes
   `*` from `*/*` in some ARN path positions. That makes the simulator more permissive than AWS for a
   policy relying on the distinction.
-- Only `execute-api:Invoke` is evaluated. The action string a policy names goes unconstrained, so a
-  policy can be written with `execute-api:ManageConnections` or `execute-api:InvalidateCache` and
-  nothing will ever ask about it.
+- `execute-api:Invoke` and `execute-api:ManageConnections` are the only `execute-api` actions
+  evaluated. A policy can name `execute-api:InvalidateCache`, and nothing asks about it.
 - `accessKey` in the `iam` block is empty for a caller named by the `x-sim-aws-caller` header.
   `callerId` and `userId` carry the caller ARN for a caller simulated IAM has no record of, where real
   AWS always has a unique id. `cognitoIdentity` is always null.

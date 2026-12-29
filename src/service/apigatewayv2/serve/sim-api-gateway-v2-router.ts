@@ -3,6 +3,7 @@ import type { AwsRegionName } from "../../aws/sim-aws-region.js";
 import { SimAws } from "../../aws/sim-aws.js";
 import type { SimAwsAccountId } from "../../aws/sim-aws-account.js";
 import type { SimHttpApiLambdaUri } from "../api/integration/sim-http-api-lambda-uri.js";
+import type { SimApiGatewayV2Api } from "../api/sim-api-gateway-v2-api.js";
 import type { SimHttpApi } from "../api/sim-http-api.js";
 import type { SimHttpApiRegistry } from "../registry/sim-http-api-registry.js";
 import type { SimApiGatewayV2 } from "../sim-api-gateway-v2.js";
@@ -56,14 +57,14 @@ export class SimApiGatewayV2Router {
   }
 
   /**
-   * IAM of the Account that owns an API, which is what an `AWS_IAM` route's
-   * authorization is evaluated against.
+   * IAM of the Account that owns an API. It decides who may call an `AWS_IAM`
+   * route, and who may manage the connections of a WebSocket API.
    *
    * It is the API's own Account rather than the caller's, so a caller from
    * elsewhere is decided by the API's Account the way any cross-Account
    * request is.
    */
-  iamFor(api: SimHttpApi): SimIamInterServiceAuthZ {
+  iamFor(api: SimApiGatewayV2Api): SimIamInterServiceAuthZ {
     const { accountId, regionName } = api.accountRegionScope;
 
     return simScopeIamAuthZ(

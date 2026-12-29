@@ -55,6 +55,15 @@ export class SimAwsWebSocket {
   }
 
   /**
+   * The id API Gateway gave the connection, as the handler's events carry it.
+   * A client on AWS is not told it. A test reads it here to address the
+   * connection through the management API.
+   */
+  get connectionId(): string {
+    return this.#connection.connectionId;
+  }
+
+  /**
    * Whether the connection is still open.
    */
   get isOpen(): boolean {

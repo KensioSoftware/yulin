@@ -36,6 +36,9 @@ importers:
       '@aws-sdk/client-api-gateway':
         specifier: ^3.1112.0
         version: 3.1195.0
+      '@aws-sdk/client-apigatewaymanagementapi':
+        specifier: ^3.1197.0
+        version: 3.1197.0
       '@aws-sdk/client-apigatewayv2':
         specifier: ^3.1101.0
         version: 3.1195.0
@@ -325,6 +328,10 @@ packages:
 
   '@aws-sdk/client-api-gateway@3.1195.0':
     resolution: {integrity: sha512-n4X8hO40gvvpgXGuIDmpb4vpVRjNyK3WxAr4sP3uXFj1bFA54TJFk35/3xwOTNlbHkdoCxMoSPHqSNR6dgPrCA==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-apigatewaymanagementapi@3.1197.0':
+    resolution: {integrity: sha512-y8adTzoD6wpsJKup44pLYNmg+X90LRgfZd531umQEdBe4yWwya5hB1h2e1LSmmvDuVU8gcMVR3W88TvcyxqY8g==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-apigatewayv2@3.1195.0':
@@ -3726,6 +3733,17 @@ snapshots:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/credential-provider-node': 3.973.2
       '@aws-sdk/middleware-sdk-api-gateway': 3.972.41
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.3
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-apigatewaymanagementapi@3.1197.0':
+    dependencies:
+      '@aws-sdk/core': 3.982.2
+      '@aws-sdk/credential-provider-node': 3.973.2
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
       '@smithy/fetch-http-handler': 5.8.1

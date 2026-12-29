@@ -14,6 +14,8 @@ export interface SimWebSocketApiLambdaProxyInput {
   readonly functionName: string;
   /** The function code every route of the API hands its events to. */
   readonly handler: (event: SimWebSocketEvent) => unknown;
+  /** The execution Role the function runs as. */
+  readonly roleArn: string;
   readonly routeSelectionExpression: string;
   readonly routeKeys: readonly string[];
   readonly stageName: string;
@@ -42,6 +44,7 @@ export const simWebSocketApiLambdaProxyFactory = new AsyncMappedFactory<
   () => ({
     functionName: "chat",
     handler: (): unknown => ({ statusCode: 200 }),
+    roleArn: "arn:aws:iam::111111111111:role/ChatRole",
     routeSelectionExpression: "$request.body.action",
     routeKeys: ["$default"],
     stageName: "dev",
@@ -54,7 +57,7 @@ export const simWebSocketApiLambdaProxyFactory = new AsyncMappedFactory<
     const { FunctionArn: functionArn } = await simLambda.createFunction({
       input: {
         FunctionName: input.functionName,
-        Role: "arn:aws:iam::111111111111:role/ChatRole",
+        Role: input.roleArn,
         Code: { ZipFile: makeLambdaZipFileInput(input.handler) },
       },
     });

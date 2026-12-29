@@ -76,8 +76,23 @@ WebSocket API.
 `websocket/serve/sim-web-socket-endpoint.ts` answers a client connecting, sending a message and
 closing. It knows nothing of the transport. A transport passes in the upgrade request and gives a
 `SimWebSocketClient`, the two callbacks a connection sends to and closes. The in-process transport is
-`src/serve/http/web-socket/`. A connection found in the store by its id can be posted to with
-`SimWebSocketConnection.post` and closed with `SimWebSocketEndpoint.close`.
+`src/serve/http/web-socket/`.
+
+`websocket/management/` is the `@connections` management API. `SimWebSocketManagement` finds the API
+from the endpoint a request addressed, authorizes `execute-api:ManageConnections` in the Account that
+owns the API, and then looks the connection up. Two callers reach it:
+
+- `SimWebSocketManagementSdkCommandRouter` reads the endpoint from the intercepted client. It is
+  registered by environment in `resolveSimSdkCommandRouter`, because the endpoint decides the Account
+  and Region.
+- `SimWebSocketManagementController` reads `/{stage}/@connections/{connection_id}` from a request. A
+  served request comes through `SimExecuteApiController`. A request from an SDK bundled into function
+  code comes through `SimLambdaExecuteApiOutbound`, which passes no caller, and the execution Role
+  applies.
+
+The resource authorized ends in the literal text `@connections/{connectionId}`. AWS documents no such
+form. It is taken from the resource in AWS's own access denied messages, quoted in
+[aws/aws-cdk#18410](https://github.com/aws/aws-cdk/issues/18410).
 
 ## Matching a request
 

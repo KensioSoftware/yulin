@@ -7,6 +7,8 @@ import {
   simHttpApiView,
   type SimHttpApiView,
 } from "../api/sim-http-api-view.js";
+import type { SimHttpApiStage } from "../api/stage/sim-http-api-stage.js";
+import { simRoute53LogicalHostname } from "../../route53/local-name/sim-route53-local-name.js";
 import { SimWebSocketConnectionStore } from "./connection/sim-web-socket-connection-store.js";
 import type { SimWebSocketRouteSelectionExpression } from "./route/sim-web-socket-route-selection-expression.js";
 import { SimWebSocketRouteStore } from "./route/sim-web-socket-route-store.js";
@@ -86,6 +88,25 @@ export class SimWebSocketApi extends SimApiGatewayV2Api {
         : this.routes.findByKey(routeKey);
 
     return named ?? this.routes.findByKey(simWebSocketDefaultRouteKey);
+  }
+
+  /**
+   * Find a stage this API serves on a hostname.
+   *
+   * Another hostname can resolve to the API, and the API serves its stages on
+   * its generated endpoint alone. A disabled endpoint serves none.
+   */
+  stageAt(hostname: string, stageName: string): SimHttpApiStage | undefined {
+    const logicalName = simRoute53LogicalHostname(hostname);
+
+    if (
+      this.disableExecuteApiEndpoint ||
+      (logicalName !== this.logicalHostname && logicalName !== this.hostname)
+    ) {
+      return undefined;
+    }
+
+    return this.stages.find(stageName);
   }
 
   /**

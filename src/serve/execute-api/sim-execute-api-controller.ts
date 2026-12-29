@@ -1,5 +1,10 @@
 import { SimApiGatewayServiceController } from "../../service/apigateway/serve/sim-api-gateway-controller.js";
 import { SimApiGatewayV2ServiceController } from "../../service/apigatewayv2/serve/sim-api-gateway-v2-controller.js";
+import { SimApiGatewayV2Router } from "../../service/apigatewayv2/serve/sim-api-gateway-v2-router.js";
+import {
+  isSimWebSocketManagementUrl,
+  SimWebSocketManagementController,
+} from "../../service/apigatewayv2/websocket/management/sim-web-socket-management-controller.js";
 import type { SimAws } from "../../service/aws/sim-aws.js";
 import type {
   SimAwsServiceController,
@@ -13,7 +18,7 @@ interface SimExecuteApiControllerProperties {
 /**
  * Localhost HTTP controller for the `execute-api` endpoint.
  *
- * API Gateway issues both of its API kinds an endpoint under one hostname
+ * API Gateway issues REST APIs and HTTP APIs an endpoint under one hostname
  * shape, `<api-id>.execute-api.<region>.amazonaws.com`, and a REST API id
  * looks exactly like an HTTP API id. The hostname therefore says which
  * endpoint was addressed and not which service owns it, so the request is
@@ -26,11 +31,17 @@ interface SimExecuteApiControllerProperties {
  *
  * An id neither service allocated goes to the HTTP API controller, which
  * answers for an API that is not there.
+ *
+ * A WebSocket API answers HTTP requests at `/{stage}/@connections` alone. Its
+ * other paths take WebSocket connections, and the HTTP API controller answers
+ * an ordinary request to one with a 404.
  */
 export class SimExecuteApiController implements SimAwsServiceController {
   private readonly simAws: SimAws;
   private readonly restApis: SimApiGatewayServiceController;
   private readonly httpApis: SimApiGatewayV2ServiceController;
+  private readonly router: SimApiGatewayV2Router;
+  private readonly webSocketManagement: SimWebSocketManagementController;
 
   constructor(properties: SimExecuteApiControllerProperties) {
     this.simAws = properties.simAws;
@@ -40,14 +51,39 @@ export class SimExecuteApiController implements SimAwsServiceController {
     this.httpApis = new SimApiGatewayV2ServiceController({
       simAws: this.simAws,
     });
+    this.router = new SimApiGatewayV2Router({ simAws: this.simAws });
+    this.webSocketManagement = new SimWebSocketManagementController({
+      simAws: this.simAws,
+    });
   }
 
   /**
    * Hand the request to the service that owns the API id it addressed.
    */
   async handleRequest(serviceRequest: SimAwsServiceRequest): Promise<Response> {
+    if (this.isManagementRequest(serviceRequest)) {
+      return await this.webSocketManagement.handle({
+        target: serviceRequest.target,
+        request: serviceRequest.request,
+        caller: serviceRequest.caller.toCaller(),
+        sourceIp: serviceRequest.sourceIp,
+        body: serviceRequest.body,
+      });
+    }
+
     return await this.owner(serviceRequest.target.resourceName).handleRequest(
       serviceRequest,
+    );
+  }
+
+  /**
+   * Whether a request manages the connections of a WebSocket API. A path of
+   * the same shape on an API of another kind is one of its own routes.
+   */
+  private isManagementRequest(serviceRequest: SimAwsServiceRequest): boolean {
+    return (
+      isSimWebSocketManagementUrl(new URL(serviceRequest.request.url)) &&
+      this.router.routeWebSocket(serviceRequest.target) !== undefined
     );
   }
 

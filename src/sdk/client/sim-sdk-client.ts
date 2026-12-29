@@ -63,6 +63,32 @@ export async function simSdkClientRegionName(
 }
 
 /**
+ * Read the endpoint an intercepted SDK client was given, if it was given one.
+ *
+ * Real SDK clients normalize the endpoint to an async provider function, and
+ * leave it out of the config of a client that resolves its own.
+ */
+export async function simSdkClientEndpoint(
+  client: unknown,
+): Promise<URL | undefined> {
+  const provider = clientConfig(client)?.["endpoint"];
+
+  if (typeof provider !== "function") {
+    return undefined;
+  }
+
+  const endpoint: unknown = await (provider as () => unknown)();
+
+  if (!isRecord(endpoint) || typeof endpoint["hostname"] !== "string") {
+    return undefined;
+  }
+
+  const path = typeof endpoint["path"] === "string" ? endpoint["path"] : "/";
+
+  return new URL(path, `https://${endpoint["hostname"]}`);
+}
+
+/**
  * Validate that a client-configured region string is a known AWS Region.
  */
 function toAwsRegionName(value: string): AwsRegionName {

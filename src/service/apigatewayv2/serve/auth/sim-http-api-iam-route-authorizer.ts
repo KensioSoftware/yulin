@@ -10,10 +10,9 @@ import type { SimHttpApiRouteAuthorizeInput } from "./sim-http-api-route-authori
 /**
  * The IAM action a request to an `AWS_IAM` route is authorized against.
  *
- * It is the only `execute-api` action evaluated here. The others AWS defines
- * are WebSocket management and REST API cache invalidation, and nothing
- * constrains the action string a policy may name, so a policy is free to grant
- * one of them and nothing will ask about it.
+ * The WebSocket management API evaluates `execute-api:ManageConnections`. REST
+ * API cache invalidation is the other action AWS defines, and nothing here
+ * asks about it.
  */
 export const simExecuteApiInvokeAction = "execute-api:Invoke";
 
