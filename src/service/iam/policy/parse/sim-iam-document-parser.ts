@@ -1,3 +1,4 @@
+import { SimIamMalformedPolicyDocument } from "../../error/sim-iam.error.js";
 import type {
   SimIamPolicyDocument,
   SimIamPolicyDocumentCondition,
@@ -32,8 +33,8 @@ export interface SimIamParsedPolicyStatement {
  * engine should not need to care which source shape was used.
  *
  * A document stored without validation can hold a value of the wrong type in
- * one of those fields. Parsing it reports a malformed policy naming the
- * statement.
+ * one of those fields, or an `Effect` that is neither `Allow` nor `Deny`.
+ * Parsing it reports a malformed policy naming the statement.
  */
 export class SimIamPolicyDocumentParser {
   /**
@@ -56,7 +57,7 @@ export class SimIamPolicyDocumentParser {
     return {
       source: statement,
       sid: statement.Sid,
-      effect: statement.Effect,
+      effect: simIamStatementEffect(statement.Effect, label),
       actions: simIamStatementStrings(statement.Action, label, "Action"),
       notActions: simIamStatementStrings(
         statement.NotAction,
@@ -74,4 +75,27 @@ export class SimIamPolicyDocumentParser {
       condition: statement.Condition,
     };
   }
+}
+
+/**
+ * Read a statement's `Effect`, which IAM requires and matches case-sensitively.
+ *
+ * Evaluation reads any effect other than `Deny` as an `Allow`. A `deny` let
+ * through here would grant what its author meant to refuse.
+ *
+ * https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_effect.html
+ */
+function simIamStatementEffect(
+  value: unknown,
+  label: string,
+): SimIamParsedPolicyStatement["effect"] {
+  if (value === "Allow" || value === "Deny") {
+    return value;
+  }
+
+  throw new SimIamMalformedPolicyDocument(
+    `${label}: Effect must be either "Allow" or "Deny", but holds ${JSON.stringify(
+      value,
+    )}`,
+  );
 }
