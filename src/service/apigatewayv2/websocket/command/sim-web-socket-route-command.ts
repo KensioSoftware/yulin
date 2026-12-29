@@ -15,12 +15,14 @@ import {
   simWebSocketRouteKey,
 } from "../route/sim-web-socket-route.js";
 import type { SimWebSocketApi } from "../sim-web-socket-api.js";
+import { SimWebSocketRouteAuthorizationInput } from "./sim-web-socket-route-authorization-input.js";
 
 const acceptedCreateRouteOptions = [
   "ApiId",
   "RouteKey",
   "Target",
   "AuthorizationType",
+  "AuthorizerId",
 ];
 
 /**
@@ -43,16 +45,12 @@ export class SimWebSocketRouteCommand {
     options?: SimApiGatewayV2RequestOptions,
   ): SimCreateRouteCommandOutput {
     const unsimulated = new SimApiGatewayV2UnsimulatedInput("CreateRoute");
-    unsimulated.refuseUnless(
-      "AuthorizationType",
-      input.AuthorizationType,
-      "NONE",
-      "authorizing a WebSocket connection is not simulated",
-    );
     unsimulated.refuseUnaccepted(input, acceptedCreateRouteOptions);
     const routeKey = simWebSocketRouteKey(
       unsimulated.require("RouteKey", input.RouteKey),
     );
+    const authorization = new SimWebSocketRouteAuthorizationInput(input);
+    const authorizationType = authorization.type(routeKey);
 
     this.#access.authorize({
       method: "POST",
@@ -74,6 +72,8 @@ export class SimWebSocketRouteCommand {
         api,
         this.#target(input.Target),
       ),
+      authorizationType,
+      authorizerId: authorization.authorizerId(api, authorizationType),
     });
     api.routes.add(route);
 

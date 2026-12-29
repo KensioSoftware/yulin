@@ -1,4 +1,5 @@
 import { SimApiGatewayV2NotFound } from "../../error/sim-api-gateway-v2.error.js";
+import { SimWebSocketAuthorizerCommand } from "../../websocket/command/sim-web-socket-authorizer-command.js";
 import type { SimApiGatewayV2RequestOptions } from "../sim-api-gateway-v2-request-options.js";
 import { SimApiGatewayV2UnsimulatedInput } from "../sim-api-gateway-v2-unsimulated-input.js";
 import type { SimHttpApiAccess } from "../sim-http-api-access.js";
@@ -36,9 +37,11 @@ const simulatedAuthorizerTypes = ["JWT", "REQUEST"];
  */
 export class SimHttpApiAuthorizerCommands {
   private readonly access: SimHttpApiAccess;
+  private readonly webSocketAuthorizers: SimWebSocketAuthorizerCommand;
 
   constructor(properties: { readonly access: SimHttpApiAccess }) {
     this.access = properties.access;
+    this.webSocketAuthorizers = new SimWebSocketAuthorizerCommand(properties);
   }
 
   /**
@@ -47,14 +50,24 @@ export class SimHttpApiAuthorizerCommands {
    * The two kinds of authorizer are configured by different halves of this
    * input, and which half applies is settled by the reader for the type asked
    * for, so an option written against the other kind is refused by name rather
-   * than accepted and never applied.
+   * than accepted and never applied. A WebSocket API takes different options
+   * again, and has a reader of its own.
    */
   createAuthorizer(
     command: SimCreateAuthorizerCommand,
     options?: SimApiGatewayV2RequestOptions,
   ): SimCreateAuthorizerCommandOutput {
     const { input } = command;
-    this.refuseWebSocketApi(input.ApiId, options);
+    const webSocketApi = this.access.webSocketApi(input.ApiId);
+
+    if (webSocketApi !== undefined) {
+      return this.webSocketAuthorizers.createAuthorizer(
+        webSocketApi,
+        input,
+        options,
+      );
+    }
+
     const unsimulated = new SimApiGatewayV2UnsimulatedInput("CreateAuthorizer");
     unsimulated.refuseUnaccepted(input, acceptedCreateAuthorizerOptions);
     const apiId = unsimulated.require("ApiId", input.ApiId);
@@ -69,15 +82,12 @@ export class SimHttpApiAuthorizerCommands {
 
     const authorizerInput = simHttpApiAuthorizerInput(input);
 
-    const api = this.access.httpApi(
-      {
-        method: "POST",
-        apiId,
-        childPath: authorizersPath,
-        caller: options?.caller,
-      },
-      "an authorizer",
-    );
+    const api = this.access.api({
+      method: "POST",
+      apiId,
+      childPath: authorizersPath,
+      caller: options?.caller,
+    });
 
     const authorizer = authorizerInput.read(api.authorizers.allocateId());
     api.authorizers.add(authorizer);
@@ -97,15 +107,12 @@ export class SimHttpApiAuthorizerCommands {
     unsimulated.refuseUnaccepted(command.input, ["ApiId"]);
     const apiId = unsimulated.require("ApiId", command.input.ApiId);
 
-    const api = this.access.httpApi(
-      {
-        method: "GET",
-        apiId,
-        childPath: authorizersPath,
-        caller: options?.caller,
-      },
-      "an authorizer",
-    );
+    const api = this.access.api({
+      method: "GET",
+      apiId,
+      childPath: authorizersPath,
+      caller: options?.caller,
+    });
 
     return {
       Items: api.authorizers.list().map((authorizer) => authorizer.view()),
@@ -134,15 +141,12 @@ export class SimHttpApiAuthorizerCommands {
       command.input.AuthorizerId,
     );
 
-    const api = this.access.httpApi(
-      {
-        method: "DELETE",
-        apiId,
-        childPath: `${authorizersPath}/${authorizerId}`,
-        caller: options?.caller,
-      },
-      "an authorizer",
-    );
+    const api = this.access.api({
+      method: "DELETE",
+      apiId,
+      childPath: `${authorizersPath}/${authorizerId}`,
+      caller: options?.caller,
+    });
     const authorizer = api.authorizers.find(authorizerId);
 
     if (authorizer === undefined) {
@@ -154,28 +158,5 @@ export class SimHttpApiAuthorizerCommands {
     api.authorizers.remove(authorizer.authorizerId);
 
     return { $metadata: {} };
-  }
-
-  /**
-   * Refuse an authorizer on a WebSocket API before its input is read. AWS takes
-   * one with no payload format, and with identity sources an HTTP API lacks.
-   */
-  private refuseWebSocketApi(
-    apiId: string | undefined,
-    options?: SimApiGatewayV2RequestOptions,
-  ): void {
-    const webSocketApi = this.access.webSocketApi(apiId);
-
-    if (webSocketApi !== undefined) {
-      this.access.httpApi(
-        {
-          method: "POST",
-          apiId: webSocketApi.apiId,
-          childPath: authorizersPath,
-          caller: options?.caller,
-        },
-        "an authorizer",
-      );
-    }
   }
 }

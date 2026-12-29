@@ -1,4 +1,3 @@
-import { SimHttpApiAuthorizerStore } from "./authorizer/sim-http-api-authorizer-store.js";
 import type { SimHttpApiCors } from "./cors/sim-http-api-cors.js";
 import type { SimHttpApiJwtIssuerKeys } from "./authorizer/sim-http-api-jwt-issuer-keys.js";
 import { SimHttpApiRouteStore } from "./route/sim-http-api-route-store.js";
@@ -50,7 +49,6 @@ export class SimHttpApi extends SimApiGatewayV2Api {
    */
   public readonly jwtIssuerKeys: SimHttpApiJwtIssuerKeys;
 
-  public readonly authorizers = new SimHttpApiAuthorizerStore();
   public readonly routes = new SimHttpApiRouteStore();
 
   private readonly matcher = new SimHttpApiMatcher();

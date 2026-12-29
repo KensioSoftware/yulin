@@ -1,5 +1,6 @@
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { SimApiGatewayV2BadRequest } from "../error/sim-api-gateway-v2.error.js";
+import { SimHttpApiAuthorizerStore } from "./authorizer/sim-http-api-authorizer-store.js";
 import { SimHttpApiIntegrationStore } from "./integration/sim-http-api-integration-store.js";
 import type { SimHttpApiRouteView } from "./route/sim-http-api-route-view.js";
 import { simHttpApiHost, simHttpApiLogicalHost } from "./sim-http-api-host.js";
@@ -45,8 +46,8 @@ interface SimApiGatewayV2Routes {
  * What an HTTP API and a WebSocket API have in common.
  *
  * Both are addressed by an id from the same registry, answer on an endpoint
- * hostname of the same shape, and own their integrations and stages. They
- * differ in how a route is keyed and what reaches it.
+ * hostname of the same shape, and own their authorizers, integrations and
+ * stages. They differ in how a route is keyed and what reaches it.
  */
 export abstract class SimApiGatewayV2Api {
   public abstract readonly protocolType: SimHttpApiProtocolType;
@@ -56,6 +57,7 @@ export abstract class SimApiGatewayV2Api {
   public readonly accountRegionScope: SimAwsAccountRegionScope;
   public readonly createdDate: Date;
 
+  public readonly authorizers = new SimHttpApiAuthorizerStore();
   public readonly integrations = new SimHttpApiIntegrationStore();
   public readonly stages = new SimHttpApiStageStore();
 

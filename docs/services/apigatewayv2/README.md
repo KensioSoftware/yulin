@@ -2637,9 +2637,192 @@ rejects with a `SimAwsWebSocketRefused` carrying the `statusCode` and `body` of 
 | The function is missing, or the API may not invoke it | 500                 |
 | The stage's throttle refused the connection           | 429                 |
 | The URL reaches no stage, or the endpoint is disabled | 403                 |
+| The route's authorization refused the client          | 401, 403 or 500     |
 
 A client offering subprotocols expects one back. The `$connect` function accepts one by returning it
 in a `Sec-WebSocket-Protocol` header, and `socket.protocol` then has it.
+
+### Authorizing clients with a Lambda function
+
+A `REQUEST` authorizer decides who may connect. Its function runs before the `$connect` function and
+returns a `principalId`, an IAM policy and an optional `context`. The policy has to allow
+`execute-api:Invoke` on the event's `methodArn`, which ends in `/<stage>/$connect`.
+
+This authorizer reads a token from the query string, because a browser cannot set headers on a
+WebSocket.
+
+```typescript sim-apigatewayv2-web-socket-authorizer
+/**
+ * Admitting a WebSocket client with a good token, and refusing the others.
+ */
+
+import {
+  CreateApiCommand,
+  CreateAuthorizerCommand,
+  CreateIntegrationCommand,
+  CreateRouteCommand,
+  CreateStageCommand,
+} from "@aws-sdk/client-apigatewayv2";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import type {
+  SimWebSocketAuthorizerEvent,
+  SimWebSocketEvent,
+} from "@kensio/yulin/apigatewayv2";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+import { SimAwsHttp, SimAwsWebSocketRefused } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+const lambda = simAws.lambda();
+const apiGateway = simAws.apiGatewayV2();
+
+const authorizer = await lambda.createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "chat-authorizer",
+    Role: "arn:aws:iam::111111111111:role/ChatRole",
+    Code: {
+      ZipFile: makeLambdaZipFileInput((event: SimWebSocketAuthorizerEvent) => ({
+        principalId: "user-1",
+        policyDocument: {
+          Version: "2012-10-17",
+          Statement: [
+            {
+              Effect:
+                event.queryStringParameters["token"] === "good-token"
+                  ? "Allow"
+                  : "Deny",
+              Action: "execute-api:Invoke",
+              Resource: event.methodArn,
+            },
+          ],
+        },
+        context: { room: "lobby" },
+      })),
+    },
+  }),
+);
+const chat = await lambda.createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "chat",
+    Role: "arn:aws:iam::111111111111:role/ChatRole",
+    Code: {
+      ZipFile: makeLambdaZipFileInput((event: SimWebSocketEvent) => {
+        console.log(event.requestContext.authorizer);
+        // { room: "lobby", principalId: "user-1" }
+
+        return { statusCode: 200 };
+      }),
+    },
+  }),
+);
+
+const { ApiId, ApiEndpoint } = await apiGateway.createApi(
+  new CreateApiCommand({
+    Name: "chat",
+    ProtocolType: "WEBSOCKET",
+    RouteSelectionExpression: "$request.body.action",
+  }),
+);
+const { IntegrationId } = await apiGateway.createIntegration(
+  new CreateIntegrationCommand({
+    ApiId,
+    IntegrationType: "AWS_PROXY",
+    IntegrationUri: chat.FunctionArn,
+  }),
+);
+const { AuthorizerId } = await apiGateway.createAuthorizer(
+  new CreateAuthorizerCommand({
+    ApiId,
+    Name: "token",
+    AuthorizerType: "REQUEST",
+    AuthorizerUri: authorizer.FunctionArn,
+    IdentitySource: ["route.request.querystring.token"],
+  }),
+);
+await apiGateway.createRoute(
+  new CreateRouteCommand({
+    ApiId,
+    RouteKey: "$connect",
+    Target: `integrations/${IntegrationId}`,
+    AuthorizationType: "CUSTOM",
+    AuthorizerId,
+  }),
+);
+await apiGateway.createStage(
+  new CreateStageCommand({ ApiId, StageName: "dev", AutoDeploy: true }),
+);
+
+const apiArn = `arn:aws:execute-api:us-east-1:888888888888:${ApiId}`;
+await lambda.addPermission(
+  new AddPermissionCommand({
+    FunctionName: "chat-authorizer",
+    StatementId: "authorizer-invoke",
+    Action: "lambda:InvokeFunction",
+    Principal: "apigateway.amazonaws.com",
+    SourceArn: `${apiArn}/authorizers/${AuthorizerId}`,
+  }),
+);
+await lambda.addPermission(
+  new AddPermissionCommand({
+    FunctionName: "chat",
+    StatementId: "connect-invoke",
+    Action: "lambda:InvokeFunction",
+    Principal: "apigateway.amazonaws.com",
+    SourceArn: `${apiArn}/*/$connect`,
+  }),
+);
+
+const http = new SimAwsHttp({ simAws });
+
+const socket = await http.connectWebSocket(
+  `${ApiEndpoint}/dev?token=good-token`,
+);
+console.log(socket.isOpen);
+// true
+
+try {
+  await http.connectWebSocket(`${ApiEndpoint}/dev?token=other`);
+} catch (error) {
+  if (error instanceof SimAwsWebSocketRefused) {
+    console.log(error.statusCode);
+    // 403
+  }
+}
+```
+
+The function runs once for each connection, and AWS caches no result for a WebSocket API. Every
+event of the connection has the `context` and `principalId` in `requestContext.authorizer`, with each
+value as a string.
+
+An identity source is `route.request.header.<name>`, `route.request.querystring.<name>` or
+`stageVariables.<name>`. A client missing any of them, or sending an empty value, is refused before the
+function is invoked.
+
+| Cause                                                                     | Status |
+| ------------------------------------------------------------------------- | ------ |
+| An identity source is missing                                             | 401    |
+| The function failed with the message `Unauthorized`                       | 401    |
+| The policy denies the route, or does not allow it                         | 403    |
+| The function threw, is missing, or the API may not invoke it              | 500    |
+| The result has no `principalId` or readable policy, or a nested `context` | 500    |
+
+Only `$connect` takes authorization. `CreateRoute` refuses an authorizer on any other route.
+
+### Authorizing clients with IAM
+
+A `$connect` route with an `AuthorizationType` of `AWS_IAM` opens for a signed caller whose policies
+allow `execute-api:Invoke` on `<api-id>/<stage>/$connect`. The caller has to belong to the API's own
+Account. A client signs the headers of the upgrade request, or connects to a presigned `wss://` URL as
+a browser has to. In a test, the `x-sim-aws-caller` header names a caller without a signature. See
+[Signed requests](https://yulinsim.dev/services/iam/#signed-requests).
+
+An unsigned client is refused with a 403 and the message `Missing Authentication Token`. A caller
+without permission gets a 403 naming the caller, the action and the route. The events of an admitted
+client have the caller's `userArn`, `accountId` and `accessKey` in `requestContext.identity`.
 
 ### Connecting from a browser or another process
 
@@ -2714,7 +2897,8 @@ closes every client with code 1001 and runs the `$disconnect` route for each.
 
 Each route needs its own permission to invoke its function. The source ARN is
 `arn:aws:execute-api:<region>:<account>:<api-id>/<stage>/<route-key>`. A permission for
-`<api-id>/*$connect`, the form CDK writes, allows the `$connect` route on every stage.
+`<api-id>/*$connect`, the form CDK writes, allows the `$connect` route on every stage. An authorizer's
+function needs one for `<api-id>/authorizers/<authorizer-id>`.
 
 ### Sending messages to clients
 
@@ -3095,7 +3279,7 @@ parts behaves differently to the template. The simulated properties are:
   `Body`, `FailOnWarnings`, and `RouteSelectionExpression` on a WebSocket API
 - `Authorizer`: `ApiId`, `Name`, `AuthorizerType`, `IdentitySource`, `JwtConfiguration`,
   `AuthorizerUri`, `AuthorizerPayloadFormatVersion`, `EnableSimpleResponses`,
-  `AuthorizerResultTtlInSeconds`
+  `AuthorizerResultTtlInSeconds`. The last three are simulated on an HTTP API only
 - `Integration`: `ApiId`, `IntegrationType`, `IntegrationUri`, `PayloadFormatVersion`, `Description`,
   and `IntegrationMethod` and `ConnectionType` on an `HTTP_PROXY` integration or a WebSocket API
 - `Route`: `ApiId`, `RouteKey`, `Target`, `AuthorizationType`, `AuthorizerId`, `AuthorizationScopes`
@@ -3297,6 +3481,9 @@ stage.grantManagementApiAccess(sendFn);
 Pass `stage.url` to `connectWebSocket` or `srv.localUrl`, and `stage.callbackUrl` to an `ApiGatewayManagementApiClient` as
 its `endpoint`. Both use the local `sim-aws.localhost` hostname.
 
+CDK's `WebSocketLambdaAuthorizer` and `WebSocketIamAuthorizer` both deploy, passed as the `authorizer` of
+`connectRouteOptions`.
+
 If a `$connect` route is skipped, the API refuses every client with a 501 whose body gives the reason. An
 API declared with no `$connect` route accepts everyone, and a skipped route may have been the one
 authorizing them. Calling `CreateRoute` with a `$connect` route after the deployment opens the API again.
@@ -3320,10 +3507,9 @@ A Resource asking for something this simulation lacks is skipped, and the rest o
 - An `HTTP_PROXY` integration through a VPC link, or with a stage variable in its `IntegrationUri`.
 - An `Authorizer` with an identity source that is not simulated.
 - A `Stage` with neither `AutoDeploy: true` nor a `DeploymentId`. AWS deploys nothing to such a stage.
-- On a WebSocket API, every `Authorizer`, an `Integration` of any type but `AWS_PROXY`, a `Stage` named
+- On a WebSocket API, an `Integration` of any type but `AWS_PROXY`, a `Stage` named
   `$default`, and an `ApiMapping` to the API.
-- On a WebSocket API, a `Route` with an `AuthorizationType` other than `NONE`, with
-  `ApiKeyRequired: true` or with no `Target`.
+- On a WebSocket API, a `Route` with `ApiKeyRequired: true` or with no `Target`.
 - Any Resource naming a skipped one as its API, integration, authorizer, stage or domain name.
 
 A route behind a skipped authorizer is skipped with it. A request to that route is answered with a 404
@@ -3435,6 +3621,8 @@ the simulation without being given one. An intercepted `ApiGatewayManagementApiC
   API Gateway uses
 - WebSocket APIs with `$connect`, `$disconnect`, `$default` and custom routes, each invoking a Lambda
   function with the event AWS sends it, and route selection expressions evaluated against each message
+- Lambda `REQUEST` authorizers and `AWS_IAM` authorization on the `$connect` route of a WebSocket API,
+  deciding once for each connection
 - `SimAwsHttp.connectWebSocket`, connecting an in-process client to a WebSocket API
 - WebSocket connections to `serveSimAws` from a browser or any other client, with subprotocols
   negotiated and binary messages answered with close code 1003
@@ -3466,8 +3654,19 @@ Current documented limitations:
 - A WebSocket API takes `AWS_PROXY` integrations with a Lambda function. `AWS`, `HTTP`, `HTTP_PROXY` and
   `MOCK` integrations are refused by name. So are VPC links, mapping templates, models, API keys, custom
   domain names and access logs.
-- `$connect` takes an `AuthorizationType` of `NONE` only. An API whose template declares any other
-  [refuses every client](#a-websocket-api-from-a-template).
+- A WebSocket API authorizer with a `context` identity source is refused, and a template's is skipped.
+  The API then [refuses every client](#a-websocket-api-from-a-template).
+- The statuses and messages for a client that authorization refuses, and the `authorizer` member on
+  message and `$disconnect` events, follow what two other emulator projects measured on AWS
+  ([floci](https://github.com/floci-io/floci/issues/11598) and
+  [ministack](https://github.com/ministackorg/ministack/pull/1975)). AWS documents the 401 and the 403
+  alone. A refusal has no headers of its own here, because none were recorded.
+- Some WebSocket authorization behaviour is inferred. That covers the caller's members in
+  `requestContext.identity`, the 500 for a deleted authorizer, the 500 for a `context` value that is not a
+  string, number or boolean, and the message for a caller from another Account.
+- `requestContext.authorizer.integrationLatency` is not simulated.
+- `AuthorizerPayloadFormatVersion`, `EnableSimpleResponses` and `AuthorizerResultTtlInSeconds` are refused
+  on a WebSocket API authorizer. A template's authorizer is created without them.
 - A route selection expression reads members (`.name` and `['name']`) and array elements (`[0]`) of
   `$request.body`. Any other JSON path step is refused.
 - AWS does not document how a route selection expression writes an object. It is written as JSON here,

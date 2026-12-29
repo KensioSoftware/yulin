@@ -1,7 +1,10 @@
 import { simIamNoPolicyLimit } from "../../../iam/authorize/context/sim-iam-auth-z-context.js";
 import { SimIamEitherSideAllowRequirement } from "../../../iam/authorize/allow/sim-iam-allow-requirement.js";
 import { SimIamPolicyDecision } from "../../../iam/authorize/sim-iam-decision.js";
-import type { SimIamPolicyDocument } from "../../../iam/policy/sim-iam-policy.js";
+import type {
+  SimIamConditionValue,
+  SimIamPolicyDocument,
+} from "../../../iam/policy/sim-iam-policy.js";
 import { simExecuteApiInvokeAction } from "./sim-http-api-iam-route-authorizer.js";
 
 /**
@@ -27,11 +30,22 @@ export class SimHttpApiAuthorizerPolicy {
 
   /**
    * Whether this document allows the request to reach the route.
+   */
+  allows(routeArn: string): boolean {
+    return this.decide(routeArn).isAllowed;
+  }
+
+  /**
+   * What this document decides about the request. The condition context holds
+   * what a condition in the document can read, which is nothing by default.
    *
    * Throws the way IAM does for a document it cannot read, which the caller
    * answers with the same 500 any other unusable authorizer response gets.
    */
-  allows(routeArn: string): boolean {
+  decide(
+    routeArn: string,
+    conditionContext: Readonly<Record<string, SimIamConditionValue>> = {},
+  ): SimIamPolicyDecision {
     return new SimIamPolicyDecision({
       // The document is evaluated as the identity side, which is the side with
       // no Principal to state: an authorizer's policy says what the caller it
@@ -52,7 +66,7 @@ export class SimHttpApiAuthorizerPolicy {
       allowRequirement: new SimIamEitherSideAllowRequirement(),
       action: simExecuteApiInvokeAction,
       resource: routeArn,
-      conditionContext: {},
+      conditionContext,
       // There is no principal behind this document, and nothing in it can name
       // one, so the caller is anonymous. A condition on a principal key
       // therefore never matches, which is the strict direction to be wrong in.
@@ -60,6 +74,6 @@ export class SimHttpApiAuthorizerPolicy {
         principal: { kind: "anonymous" },
         identityPolicyPrincipal: { kind: "anonymous" },
       },
-    }).isAllowed;
+    });
   }
 }

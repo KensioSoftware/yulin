@@ -14,13 +14,17 @@ import {
 import {
   simWebSocketConnectRouteKey,
   simWebSocketDisconnectRouteKey,
+  type SimWebSocketRoute,
 } from "../route/sim-web-socket-route.js";
 import type { SimWebSocketApi } from "../sim-web-socket-api.js";
+import { simWebSocketAdmittedContext } from "./auth/sim-web-socket-admitted-context.js";
+import { SimWebSocketConnectAuthorizer } from "./auth/sim-web-socket-connect-authorizer.js";
 import {
   simWebSocketAccepted,
   simWebSocketErrorBody,
   type SimWebSocketHandshake,
   simWebSocketRefused,
+  simWebSocketUnauthorized,
 } from "./sim-web-socket-handshake.js";
 import { SimWebSocketEventBuilder } from "./sim-web-socket-event-builder.js";
 import { SimWebSocketIntegrationInvocation } from "./sim-web-socket-integration-invocation.js";
@@ -45,6 +49,7 @@ export class SimWebSocketEndpoint {
   readonly #router: SimApiGatewayV2Router;
   readonly #events: SimWebSocketEventBuilder;
   readonly #integration: SimWebSocketIntegrationInvocation;
+  readonly #authorizer: SimWebSocketConnectAuthorizer;
 
   constructor(properties: { readonly simAws: SimAws }) {
     this.#simAws = properties.simAws;
@@ -53,17 +58,20 @@ export class SimWebSocketEndpoint {
     this.#integration = new SimWebSocketIntegrationInvocation({
       router: this.#router,
     });
+    this.#authorizer = new SimWebSocketConnectAuthorizer({
+      router: this.#router,
+    });
   }
 
   /**
    * Answer a client asking to connect.
    *
-   * The `$connect` route runs first, and the connection opens only if it
-   * succeeds. An API with no `$connect` route accepts every client, unless a
+   * The `$connect` route authorizes the client and runs first, and the
+   * connection opens only if both succeed. An API with no `$connect` route accepts every client, unless a
    * template declared one that could not be deployed.
    */
   async connect(upgrade: SimWebSocketUpgrade): Promise<SimWebSocketHandshake> {
-    const { serviceRequest, headerNames, client } = upgrade;
+    const { serviceRequest, client } = upgrade;
     const { request, sourceIp } = serviceRequest;
     const api = this.#router.routeWebSocket(serviceRequest.target);
     const stage = this.#stage(api, new URL(request.url));
@@ -93,14 +101,7 @@ export class SimWebSocketEndpoint {
     const handshake =
       route === undefined
         ? ({ kind: "accepted", connection } as const)
-        : simWebSocketAccepted(
-            connection,
-            await this.#integration.invoke(
-              connection,
-              route,
-              this.#events.connect(connection, request, headerNames),
-            ),
-          );
+        : await this.#connectThrough(route, connection, upgrade);
 
     if (handshake.kind === "accepted") {
       connection.open();
@@ -178,6 +179,48 @@ export class SimWebSocketEndpoint {
         this.#events.disconnect(connection, close),
       );
     }
+  }
+
+  /**
+   * Put a client through the `$connect` route. Its function runs once the
+   * route's authorization has admitted the client.
+   */
+  async #connectThrough(
+    route: SimWebSocketRoute,
+    connection: SimWebSocketConnection,
+    { serviceRequest, headerNames }: SimWebSocketUpgrade,
+  ): Promise<SimWebSocketHandshake> {
+    const requestId = makeSimWebSocketId();
+    const event = this.#events.connect(
+      connection,
+      serviceRequest.request,
+      headerNames,
+      requestId,
+    );
+    const authorization = await this.#authorizer.authorize({
+      connection,
+      route,
+      serviceRequest,
+      event,
+    });
+
+    if (authorization.kind === "refused") {
+      return simWebSocketUnauthorized(connection, requestId, authorization);
+    }
+
+    const { admission } = authorization;
+    connection.admit(admission);
+
+    return simWebSocketAccepted(
+      connection,
+      await this.#integration.invoke(connection, route, {
+        ...event,
+        requestContext: simWebSocketAdmittedContext(
+          admission,
+          event.requestContext,
+        ),
+      }),
+    );
   }
 
   /**

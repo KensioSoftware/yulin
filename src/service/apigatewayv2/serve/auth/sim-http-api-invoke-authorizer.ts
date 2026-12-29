@@ -4,10 +4,9 @@ import type {
   SimIamInterServiceAuthZ,
 } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { SimLambdaServiceInvokeAuthorizer } from "../../../lambda/command/authorize/sim-lambda-service-invoke-authorizer.js";
-import type { SimHttpApiRequestAuthorizer } from "../../api/authorizer/sim-http-api-request-authorizer.js";
+import type { SimHttpApiAuthorizer } from "../../api/authorizer/sim-http-api-authorizer.js";
 import { SimHttpApiExecuteApiArn } from "../../api/sim-http-api-execute-api-arn.js";
 import type { SimApiGatewayV2Api } from "../../api/sim-api-gateway-v2-api.js";
-import type { SimHttpApi } from "../../api/sim-http-api.js";
 import type { SimHttpApiFunctionTarget } from "../sim-http-api-function-target.js";
 
 interface SimHttpApiInvokeAuthorizerProperties {
@@ -80,8 +79,8 @@ export class SimHttpApiInvokeAuthorizer {
  * authorizer, as on real AWS.
  */
 export function simHttpApiMayNotInvokeAuthorizer(
-  api: SimHttpApi,
-  authorizer: SimHttpApiRequestAuthorizer,
+  api: SimApiGatewayV2Api,
+  authorizer: SimHttpApiAuthorizer,
   target: SimHttpApiFunctionTarget,
 ): boolean {
   return new SimHttpApiInvokeAuthorizer({ iam: target.iam }).authorize({

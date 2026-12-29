@@ -2,6 +2,7 @@ export { SimApiGatewayV2 } from "./sim-api-gateway-v2.js";
 export type { SimApiGatewayV2RequestOptions } from "./command/sim-api-gateway-v2-request-options.js";
 export { SimHttpApi } from "./api/sim-http-api.js";
 export { SimWebSocketApi } from "./websocket/sim-web-socket-api.js";
+export { SimWebSocketAuthorizer } from "./websocket/authorizer/sim-web-socket-authorizer.js";
 export { SimWebSocketRoute } from "./websocket/route/sim-web-socket-route.js";
 export { SimWebSocketRouteSelectionExpression } from "./websocket/route/sim-web-socket-route-selection-expression.js";
 export {
@@ -14,10 +15,13 @@ export type {
   SimWebSocketClose,
 } from "./websocket/connection/sim-web-socket-client.type.js";
 export type {
+  SimWebSocketAuthorizerContext,
+  SimWebSocketAuthorizerEvent,
   SimWebSocketConnectEvent,
   SimWebSocketDisconnectEvent,
   SimWebSocketEvent,
   SimWebSocketEventType,
+  SimWebSocketIdentity,
   SimWebSocketMessageEvent,
   SimWebSocketRequestContext,
 } from "./websocket/serve/sim-web-socket-event.type.js";

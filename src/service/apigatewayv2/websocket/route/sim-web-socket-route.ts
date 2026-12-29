@@ -1,3 +1,4 @@
+import type { SimHttpApiAuthorizerId } from "../../api/authorizer/sim-http-api-authorizer.js";
 import type { SimHttpApiIntegrationId } from "../../api/integration/sim-http-api-integration.js";
 import type { SimHttpApiRouteView } from "../../api/route/sim-http-api-route-view.js";
 import type { SimHttpApiRouteId } from "../../api/route/sim-http-api-route.js";
@@ -28,10 +29,18 @@ export function simWebSocketRouteKey(routeKey: string): string {
   return routeKey;
 }
 
+/**
+ * What a client has to show to connect. Every route but `$connect` has `NONE`.
+ */
+export type SimWebSocketAuthorizationType = "NONE" | "AWS_IAM" | "CUSTOM";
+
 interface SimWebSocketRouteProperties {
   readonly routeId: SimHttpApiRouteId;
   readonly routeKey: string;
   readonly integrationId: SimHttpApiIntegrationId;
+  readonly authorizationType: SimWebSocketAuthorizationType;
+  /** The authorizer of a route with the authorization type `CUSTOM`. */
+  readonly authorizerId?: SimHttpApiAuthorizerId | undefined;
 }
 
 /**
@@ -42,11 +51,15 @@ export class SimWebSocketRoute {
   public readonly routeId: SimHttpApiRouteId;
   public readonly routeKey: string;
   public readonly integrationId: SimHttpApiIntegrationId;
+  public readonly authorizationType: SimWebSocketAuthorizationType;
+  public readonly authorizerId: SimHttpApiAuthorizerId | undefined;
 
   constructor(properties: SimWebSocketRouteProperties) {
     this.routeId = properties.routeId;
     this.routeKey = properties.routeKey;
     this.integrationId = properties.integrationId;
+    this.authorizationType = properties.authorizationType;
+    this.authorizerId = properties.authorizerId;
   }
 
   /**
@@ -57,7 +70,10 @@ export class SimWebSocketRoute {
       RouteId: this.routeId,
       RouteKey: this.routeKey,
       Target: `integrations/${this.integrationId}`,
-      AuthorizationType: "NONE",
+      AuthorizationType: this.authorizationType,
+      ...(this.authorizerId !== undefined && {
+        AuthorizerId: this.authorizerId,
+      }),
     };
   }
 }

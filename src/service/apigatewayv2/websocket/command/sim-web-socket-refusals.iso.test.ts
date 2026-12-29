@@ -1,6 +1,5 @@
 import {
   CreateApiMappingCommand,
-  CreateAuthorizerCommand,
   CreateDomainNameCommand,
   CreateIntegrationCommand,
   type CreateIntegrationCommandInput,
@@ -70,8 +69,6 @@ describe("What a sim WebSocket API refuses", () => {
   });
 
   it.each<[Partial<CreateRouteCommandInput>, string]>([
-    [{ AuthorizationType: "CUSTOM" }, "AuthorizationType 'CUSTOM'"],
-    [{ AuthorizationType: "AWS_IAM" }, "AuthorizationType 'AWS_IAM'"],
     [{ ApiKeyRequired: true }, "ApiKeyRequired is not simulated"],
     [
       { RequestModels: { default: "message" } },
@@ -142,20 +139,8 @@ describe("What a sim WebSocket API refuses", () => {
     expect(error.message).toContain("$connect, $disconnect, $default");
   });
 
-  it("refuses an authorizer and a CORS configuration", async () => {
-    // Given an authorizer, and the two ways to reach a CORS configuration
-    const authorizer = await refusal(async (service, ApiId) =>
-      service.createAuthorizer(
-        new CreateAuthorizerCommand({
-          ApiId,
-          Name: "token",
-          AuthorizerType: "REQUEST",
-          AuthorizerUri: "arn:aws:lambda:us-east-1:111111111111:function:chat",
-          AuthorizerPayloadFormatVersion: "2.0",
-          IdentitySource: ["$request.header.Authorization"],
-        }),
-      ),
-    );
+  it("refuses a CORS configuration", async () => {
+    // Given the two ways to reach a CORS configuration
     const updated = await refusal(async (service, ApiId) =>
       service.updateApi(new UpdateApiCommand({ ApiId, CorsConfiguration: {} })),
     );
@@ -166,9 +151,6 @@ describe("What a sim WebSocket API refuses", () => {
     );
 
     // Then each is refused by name
-    expect(authorizer.message).toContain(
-      "an authorizer on a WebSocket API is not simulated",
-    );
     expect(updated.message).toContain("CorsConfiguration is for HTTP APIs");
     expect(deleted.message).toContain("a CORS configuration on a WebSocket");
   });

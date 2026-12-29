@@ -29,10 +29,11 @@ const emptyBodyHash =
  * What a signed request declares its body hashes to.
  *
  * A header-signed request states this in `x-amz-content-sha256`. A presigned
- * URL states it in the query parameter of the same name, and a presigned URL
- * that states nothing has an unsigned payload, because a URL is signed before
- * there is a body to hash. Reading the declaration is the one part of building
- * a canonical request that differs between the two.
+ * URL states it in the query parameter of the same name. One presigned for S3
+ * that states nothing has an unsigned payload. The other services have no such
+ * exception, and their URLs are signed with the hash of the body. Reading the
+ * declaration is the one part of building a canonical request that differs
+ * between a header and a URL.
  */
 export class SimIamSigV4PayloadDeclaration {
   private readonly declared: string | null;
@@ -51,14 +52,18 @@ export class SimIamSigV4PayloadDeclaration {
   }
 
   /**
-   * The declaration a presigned URL makes, defaulting to an unsigned payload.
+   * The declaration a presigned URL makes, given the service in the scope it
+   * was signed for.
    */
-  static fromPresignedQuery(url: URL): SimIamSigV4PayloadDeclaration {
+  static fromPresignedQuery(
+    url: URL,
+    service: string,
+  ): SimIamSigV4PayloadDeclaration {
     return new SimIamSigV4PayloadDeclaration(
       simIamSigV4PresignedParameter(
         url,
         simIamSigV4PresignedParameters.contentSha256,
-      ) ?? simIamSigV4UnsignedPayload,
+      ) ?? (service === "s3" ? simIamSigV4UnsignedPayload : null),
     );
   }
 

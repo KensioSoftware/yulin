@@ -58,11 +58,12 @@ so it lives on the API rather than in the command that asks.
 ## WebSocket APIs
 
 `websocket/` holds what a WebSocket API does differently. `SimWebSocketApi` and `SimHttpApi` both
-extend `api/sim-api-gateway-v2-api.ts`, which owns the integrations and stages. One
+extend `api/sim-api-gateway-v2-api.ts`, which owns the authorizers, integrations and stages. One
 `SimHttpApiStore` holds both, because an API id is unique across the two protocols.
 
 ```text
 SimWebSocketApi
+├── SimHttpApiAuthorizerStore
 ├── SimHttpApiIntegrationStore
 ├── SimHttpApiStageStore
 ├── SimWebSocketRouteStore                routes, keyed by route key
@@ -86,6 +87,14 @@ closing. It knows nothing of the transport. A transport passes in the upgrade re
 
 `ws` is an optional peer dependency. `sim-ws-module.ts` loads it for the first upgrade request, and
 describes the parts of it used here in types of its own. The published types never mention `ws`.
+
+`websocket/serve/auth/` authorizes a client before the `$connect` function runs.
+`SimWebSocketConnectAuthorizer` picks the IAM or the Lambda authorizer from the route. Each answers
+with a refusal or a `SimWebSocketAdmission`. The connection keeps the admission, and the event
+builder copies it into every later event. `SimWebSocketAuthorizerResponse` reads what an authorizer's
+function returned, and refuses the client for any answer it cannot read. `SimWebSocketAuthorizer`
+extends `SimHttpApiAuthorizer` so one store, one invoke permission check and one CloudFormation
+adapter cover both protocols.
 
 `websocket/management/` is the `@connections` management API. `SimWebSocketManagement` finds the API
 from the endpoint a request addressed, authorizes `execute-api:ManageConnections` in the Account that
@@ -469,6 +478,8 @@ configured to the request that configured it and unconfigured to everything else
 simulation exists to avoid:
 
 - a `WEBSOCKET` protocol type beside a `Body`, and the `RouteKey`/`Target` quick-create shorthand
+- authorization on a WebSocket API route other than `$connect`, and a `JWT` authorizer on a WebSocket
+  API, both with AWS's own message
 - a client of a WebSocket API whose `$connect` route a template could not deploy
 - `Tags`, and a `CorsConfiguration` member AWS does not have
 - an integration type other than `AWS_PROXY` and `HTTP_PROXY`, and an `AWS_PROXY` integration URI

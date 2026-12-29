@@ -90,6 +90,38 @@ export async function signAwsRequest(
 }
 
 /**
+ * Presign a GET of an `https:` or `wss:` URL with the real AWS SigV4 signer,
+ * which puts the signature in the query string.
+ */
+export async function presignAwsUrl(
+  input: Pick<SignAwsRequestInput, "url" | "credentials" | "service">,
+): Promise<URL> {
+  const url = new URL(input.url);
+  const signer = new SignatureV4({
+    service: input.service ?? "execute-api",
+    region: "us-east-1",
+    credentials: input.credentials,
+    sha256: Sha256,
+  });
+  const presigned = await signer.presign({
+    method: "GET",
+    protocol: url.protocol,
+    hostname: url.hostname,
+    path: url.pathname,
+    query: queryOf(url),
+    headers: { host: url.host },
+  });
+
+  const parameters = Object.entries(presigned.query ?? {});
+
+  for (const [name, value] of parameters) {
+    url.searchParams.set(name, String(value));
+  }
+
+  return url;
+}
+
+/**
  * Convert a URL's search parameters into the repeated-key shape the signer
  * expects.
  */

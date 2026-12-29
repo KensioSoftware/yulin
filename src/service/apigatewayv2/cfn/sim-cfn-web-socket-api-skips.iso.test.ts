@@ -26,7 +26,7 @@ describe("What a WebSocket API template deploys without", () => {
     SendRoute: "sendMessage",
   };
 
-  /** A Lambda authorizer as CDK writes one, with no payload format. */
+  /** A Lambda authorizer with an identity source that is not simulated. */
   const authorizer = {
     Authorizer: {
       Type: "AWS::ApiGatewayV2::Authorizer",
@@ -35,7 +35,7 @@ describe("What a WebSocket API template deploys without", () => {
         Name: "token",
         AuthorizerType: "REQUEST",
         AuthorizerUri: { "Fn::GetAtt": ["Handler", "Arn"] },
-        IdentitySource: ["route.request.header.Authorization"],
+        IdentitySource: ["context.identity.sourceIp"],
       },
     },
   };
@@ -45,7 +45,6 @@ describe("What a WebSocket API template deploys without", () => {
   }
 
   it.each<[string, SimCfnTemplateValueRecord, string]>([
-    ["IAM", { AuthorizationType: "AWS_IAM" }, "AuthorizationType 'AWS_IAM'"],
     [
       "a Lambda authorizer",
       { AuthorizationType: "CUSTOM", AuthorizerId: { Ref: "Authorizer" } },
@@ -57,7 +56,7 @@ describe("What a WebSocket API template deploys without", () => {
         AuthorizationType: "CUSTOM",
         AuthorizerId: { "Fn::GetAtt": ["Authorizer", "AuthorizerId"] },
       },
-      "AuthorizationType 'CUSTOM' is not simulated",
+      "its AuthorizerId is Authorizer, which was skipped",
     ],
     ["an API key", { ApiKeyRequired: true }, "ApiKeyRequired"],
   ])(
@@ -103,13 +102,13 @@ describe("What a WebSocket API template deploys without", () => {
       simAws,
       simCfnWebSocketApiTemplateFactory.make({
         routes,
-        routeProperties: { ConnectRoute: { AuthorizationType: "AWS_IAM" } },
+        routeProperties: { ConnectRoute: { ApiKeyRequired: true } },
       }),
     );
     const api = deployedWebSocketApi(simAws, stack);
     const [integration] = api.integrations.list();
 
-    // When a test makes one that needs no authorization
+    // When a test makes one that needs no API key
     await simAws.apiGatewayV2().createRoute({
       input: {
         ApiId: api.apiId,

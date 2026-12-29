@@ -121,6 +121,7 @@ export class SimIamSigV4Verifier {
       amzDate: presigned.amzDate,
       payload: SimIamSigV4PayloadDeclaration.fromPresignedQuery(
         signedRequest.url,
+        presigned.scope.serviceName,
       ),
     });
 
