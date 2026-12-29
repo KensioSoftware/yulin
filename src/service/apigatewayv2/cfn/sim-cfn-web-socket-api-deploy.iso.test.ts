@@ -218,6 +218,7 @@ describe("Deploying a WebSocket API from CloudFormation", () => {
     expect(ignoredReasons(stack)).toStrictEqual([]);
 
     // And the stage throttles a second client in the same instant
+    simAws.clock().freeze();
     await connectToStack(simAws, stack);
     const error = await assertThrowsErrorAsync(async () => {
       await connectToStack(simAws, stack);

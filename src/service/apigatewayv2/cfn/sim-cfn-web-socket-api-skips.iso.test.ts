@@ -17,6 +17,7 @@ import {
 } from "../../../../test/apigatewayv2/cfn-web-socket.js";
 import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimCfnDeployedStack } from "../../cloudformation/stack/sim-cfn-deployed-stack.type.js";
+import type { SimWebSocketEvent } from "../websocket/serve/sim-web-socket-event.type.js";
 import { simCfnWebSocketApiTemplateFactory } from "./sim-cfn-web-socket-api-template.factory.js";
 
 describe("What a WebSocket API template deploys without", () => {
@@ -178,6 +179,7 @@ describe("What a WebSocket API template deploys without", () => {
     // Given the Resources CDK writes for a route with returnResponse, and a
     // model for its messages
     const simAws = simAwsInEuWest2();
+    const routeKeys: string[] = [];
     const stack = await deployHttpApi(
       simAws,
       simCfnWebSocketApiTemplateFactory.make({
@@ -203,6 +205,16 @@ describe("What a WebSocket API template deploys without", () => {
           },
         },
       }),
+      [
+        {
+          logicalId: "Handler",
+          handler: ({ requestContext }: SimWebSocketEvent) => {
+            routeKeys.push(requestContext.routeKey);
+
+            return { statusCode: 200, body: "received" };
+          },
+        },
+      ],
     );
 
     // When a client sends a message to that route
@@ -210,6 +222,7 @@ describe("What a WebSocket API template deploys without", () => {
     await socket.send(JSON.stringify({ action: "sendMessage" }));
 
     // Then the route ran, and what it was deployed without is recorded
+    expect(routeKeys).toStrictEqual(["$connect", "sendMessage"]);
     expect(socket.messages).toStrictEqual([]);
     expect(skippedIds(stack)).toStrictEqual(
       new Set(["Message", "SendRouteResponse"]),
