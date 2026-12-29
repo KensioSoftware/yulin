@@ -152,6 +152,33 @@ describe("Sending messages to a sim WebSocket API", () => {
     await expect(socket.send("hello")).rejects.toThrow(/is closed/);
   });
 
+  it("sends nothing to a client that left before its handler failed", async () => {
+    // Given a handler that fails once the client has gone
+    const simAws = new SimAws();
+    const gone = Promise.withResolvers<undefined>();
+    const api = await simWebSocketApiLambdaProxyFactory.make(
+      {
+        handler: async () => {
+          await gone.promise;
+          throw new Error("The table is missing");
+        },
+      },
+      simAws,
+    );
+    const socket = await new SimAwsHttp({ simAws }).connectWebSocket(
+      `${api.apiEndpoint}/dev`,
+    );
+
+    // When the client sends a message and closes before it is handled
+    const sending = socket.send("hello");
+    await socket.close();
+    gone.resolve(undefined);
+    await sending;
+
+    // Then the error is not delivered
+    expect(socket.messages).toStrictEqual([]);
+  });
+
   it("closes on an API with no $disconnect route", async () => {
     // Given an API that hears nothing about a client leaving
     const { socket, invoked } = await connected(["$default"]);

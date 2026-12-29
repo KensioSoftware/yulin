@@ -261,16 +261,19 @@ describe("Connecting to a sim WebSocket API", () => {
     await expect(connecting).rejects.toMatchObject({ statusCode: 500 });
   });
 
-  it("agrees a subprotocol the $connect handler returns", async () => {
+  it.each([
+    ["headers", { headers: { "Sec-WebSocket-Protocol": "chat.v2" } }],
+    [
+      "multiValueHeaders",
+      { multiValueHeaders: { "Sec-WebSocket-Protocol": ["chat.v2"] } },
+    ],
+  ])("agrees a subprotocol returned in %s", async (_name, returned) => {
     // Given a handler that accepts one of the client's subprotocols
     const simAws = new SimAws();
     const api = await simWebSocketApiLambdaProxyFactory.make(
       {
         routeKeys: ["$connect"],
-        handler: () => ({
-          statusCode: 200,
-          headers: { "Sec-WebSocket-Protocol": "chat.v2" },
-        }),
+        handler: () => ({ statusCode: 200, ...returned }),
       },
       simAws,
     );

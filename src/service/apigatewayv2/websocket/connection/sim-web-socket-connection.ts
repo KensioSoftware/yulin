@@ -64,10 +64,12 @@ export class SimWebSocketConnection {
   }
 
   /**
-   * Send a message to the client.
+   * Send a message to the client. A client that has gone receives nothing.
    */
   post(message: string): void {
-    this.#client.receive(message);
+    if (this.isOpen) {
+      this.#client.receive(message);
+    }
   }
 
   /**

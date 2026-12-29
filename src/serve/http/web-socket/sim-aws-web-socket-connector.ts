@@ -49,7 +49,7 @@ export class SimAwsWebSocketConnector {
     input: string | URL,
     options: SimAwsWebSocketOptions = {},
   ): Promise<SimAwsWebSocket> {
-    const protocols = options.protocols ?? [];
+    const protocols = [...(options.protocols ?? [])];
     const headers = {
       ...options.headers,
       "Sec-WebSocket-Key": randomBytes(16).toString("base64"),

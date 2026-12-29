@@ -81,9 +81,11 @@ export function simWebSocketAccepted(
     return { kind: "refused", statusCode, body: "" };
   }
 
-  const subprotocol = Object.entries(result.headers ?? {}).find(
-    ([name]) => name.toLowerCase() === subprotocolHeader,
-  )?.[1];
+  // multiValueHeaders wins for a name in both maps.
+  const subprotocol = [
+    ...Object.entries(result.multiValueHeaders ?? {}),
+    ...Object.entries(result.headers ?? {}),
+  ].find(([name]) => name.toLowerCase() === subprotocolHeader)?.[1];
 
   return {
     kind: "accepted",
