@@ -26,6 +26,9 @@ export interface SimCognitoLambdaConfigType {
     | SimCognitoTokenTriggerConfigType
     | undefined;
   readonly CustomMessage?: string | undefined;
+  readonly DefineAuthChallenge?: string | undefined;
+  readonly CreateAuthChallenge?: string | undefined;
+  readonly VerifyAuthChallengeResponse?: string | undefined;
 }
 
 /**

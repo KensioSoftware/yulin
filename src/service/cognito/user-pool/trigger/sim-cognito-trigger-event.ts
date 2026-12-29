@@ -2,6 +2,7 @@ import { simCognitoUserPoolRegionName } from "../sim-cognito-user-pool-id.js";
 import type { SimCognitoUserPoolClient } from "../client/sim-cognito-user-pool-client.js";
 import type { SimCognitoUserPool } from "../sim-cognito-user-pool.js";
 import type { SimCognitoTriggerContext } from "./sim-cognito-trigger-context.js";
+import { simCognitoBlankTriggerResponse } from "./sim-cognito-trigger-blank-response.js";
 import type { SimCognitoTriggerName } from "./sim-cognito-trigger-name.js";
 import type { SimCognitoTriggerOccasion } from "./sim-cognito-trigger-occasion.js";
 import { SimCognitoTriggerRequest } from "./sim-cognito-trigger-request.js";
@@ -54,9 +55,7 @@ export function simCognitoTriggerOrigin(
  * The event document a simulated Cognito Lambda trigger is invoked with.
  *
  * The shape is the real one, down to the `response` a handler is expected to
- * hand back with its answer written into it. Only `PreSignUp` is asked
- * anything, so it is the only one whose response arrives with fields already
- * in it, which is how real Cognito sends it.
+ * hand back with its answer written into it.
  */
 export class SimCognitoTriggerEvent {
   private readonly context: SimCognitoTriggerContext;
@@ -82,25 +81,15 @@ export class SimCognitoTriggerEvent {
   /**
    * The response half of the event, as real Cognito sends it.
    *
-   * A `PreSignUp` handler is sent the three flags it can answer with, already
-   * set to false, so a handler reading one before writing it finds what it
-   * would find against a real pool. A `V2_0` or `V3_0` token trigger is sent the
-   * one field it can write, set to null.
+   * A `V2_0` or `V3_0` token trigger is sent the one field it can write, set to
+   * null.
    */
   private response(trigger: SimCognitoTriggerName): object {
     if (trigger === "PreTokenGeneration" && this.version(trigger) !== "1") {
       return { claimsAndScopeOverrideDetails: null };
     }
 
-    if (trigger !== "PreSignUp") {
-      return {};
-    }
-
-    return {
-      autoConfirmUser: false,
-      autoVerifyEmail: false,
-      autoVerifyPhone: false,
-    };
+    return simCognitoBlankTriggerResponse(trigger);
   }
 
   /**

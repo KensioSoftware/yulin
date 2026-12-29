@@ -8,6 +8,7 @@ interface SimCognitoAuthFlowProperties {
   readonly aliases?: readonly string[];
   readonly exchangesRefreshToken?: boolean;
   readonly offersChoice?: boolean;
+  readonly runsCustomChallenges?: boolean;
 }
 
 /**
@@ -34,6 +35,11 @@ export class SimCognitoAuthFlow {
    */
   public readonly offersChoice: boolean;
 
+  /**
+   * Whether the pool's own Lambda triggers decide how the flow goes.
+   */
+  public readonly runsCustomChallenges: boolean;
+
   private readonly aliases: readonly string[];
   private readonly settings: readonly string[];
 
@@ -42,6 +48,7 @@ export class SimCognitoAuthFlow {
     this.clientSetting = properties.clientSetting;
     this.exchangesRefreshToken = properties.exchangesRefreshToken ?? false;
     this.offersChoice = properties.offersChoice ?? false;
+    this.runsCustomChallenges = properties.runsCustomChallenges ?? false;
     this.aliases = properties.aliases ?? [];
     this.settings = [
       properties.clientSetting,
