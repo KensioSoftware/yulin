@@ -9,11 +9,16 @@ import {
   simLogsLogStreamArn,
 } from "./sim-logs-arn.js";
 import { simLogsLogGroupTags } from "./sim-logs-log-group-tags.js";
+import type { SimClock } from "../../../util/clock/sim-clock.js";
+import { SimLogsEventExpiry } from "./sim-logs-event-expiry.js";
 
 interface SimLogsLogGroupProperties {
   readonly logGroupName: string;
   readonly accountRegionScope: SimAwsAccountRegionScope;
   readonly creationTime: number;
+
+  /** The simulated time the group's events age on. */
+  readonly clock: SimClock;
 
   /**
    * The tags the group is created with.
@@ -53,7 +58,7 @@ export class SimLogsLogGroup {
   readonly tags = simLogsLogGroupTags();
 
   readonly #streams: SimLogsLogStreamStore;
-  #retentionInDays: number | undefined;
+  readonly #expiry: SimLogsEventExpiry;
 
   constructor(properties: SimLogsLogGroupProperties) {
     const { logGroupName, accountRegionScope } = properties;
@@ -63,9 +68,11 @@ export class SimLogsLogGroup {
     this.tags.apply(properties.tags ?? {});
     this.logGroupArn = simLogsLogGroupArn(accountRegionScope, logGroupName);
     this.arn = simLogsLogGroupWildcardArn(accountRegionScope, logGroupName);
+    this.#expiry = new SimLogsEventExpiry(properties.clock);
     this.#streams = new SimLogsLogStreamStore({
       arnOf: (logStreamName): string =>
         simLogsLogStreamArn(accountRegionScope, logGroupName, logStreamName),
+      expiry: this.#expiry,
     });
   }
 
@@ -74,7 +81,7 @@ export class SimLogsLogGroup {
    * it and they are kept forever.
    */
   get retentionInDays(): number | undefined {
-    return this.#retentionInDays;
+    return this.#expiry.retentionInDays;
   }
 
   /**
@@ -95,10 +102,24 @@ export class SimLogsLogGroup {
   }
 
   /**
+   * The timestamp of the oldest event this group still keeps.
+   */
+  get oldestKeptTimestamp(): number {
+    return this.#expiry.oldestKept();
+  }
+
+  /**
    * Set how long events in this group are kept.
+   *
+   * What has already expired goes first. A longer retention brings none of it
+   * back.
    */
   setRetention(retentionInDays: number | undefined): void {
-    this.#retentionInDays = retentionInDays;
+    for (const stream of this.streams) {
+      stream.dropExpired();
+    }
+
+    this.#expiry.setRetention(retentionInDays);
   }
 
   /**
@@ -120,5 +141,12 @@ export class SimLogsLogGroup {
    */
   requireStream(logStreamName: string): SimLogsLogStream {
     return this.#streams.require(logStreamName);
+  }
+
+  /**
+   * Remove a stream in this group, and the events it holds with it.
+   */
+  deleteStream(logStreamName: string): void {
+    this.#streams.delete(logStreamName);
   }
 }

@@ -13,7 +13,9 @@ export interface SimCreateIntegrationCommand {
 export interface SimCreateIntegrationCommandInput {
   readonly ApiId?: string | undefined;
   readonly IntegrationType?: string | undefined;
+  readonly IntegrationMethod?: string | undefined;
   readonly IntegrationUri?: string | undefined;
+  readonly ConnectionType?: string | undefined;
   readonly PayloadFormatVersion?: string | undefined;
   readonly Description?: string | undefined;
 }

@@ -44,6 +44,9 @@ export interface SimLogsTrackerFixture {
  * How a test wants its tracker to differ from the usual one.
  */
 export interface SimLogsTrackerOptions {
+  /** The simulation to build in, for a test that configures its own. */
+  readonly simAws?: SimAws;
+
   /**
    * Left out to grant `logs.<region>.amazonaws.com` the invoke action, which
    * is what putting a subscription filter on the function needs.
@@ -63,7 +66,7 @@ export interface SimLogsTrackerOptions {
 export async function simLogsWithTracker(
   options: SimLogsTrackerOptions = {},
 ): Promise<SimLogsTrackerFixture> {
-  const simAws = new SimAws();
+  const { simAws = new SimAws() } = options;
   const received: unknown[] = [];
 
   await simAws.lambda().createFunction(
@@ -127,7 +130,7 @@ export async function simLogsWriteLines(
       logGroupName: simLogsSubscribedGroupName,
       logStreamName: simLogsSubscribedStreamName,
       logEvents: lines.map((message, index) => ({
-        timestamp: 1000 + index,
+        timestamp: simAws.now().getTime() + index,
         message,
       })),
     }),

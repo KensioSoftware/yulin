@@ -94,7 +94,7 @@ describe("CloudWatch Logs IAM authorization", () => {
       new PutLogEventsCommand({
         logGroupName,
         logStreamName,
-        logEvents: [{ timestamp: 1000, message: "order failed" }],
+        logEvents: [{ timestamp: Date.now(), message: "order failed" }],
       }),
       asRole,
     );

@@ -26,7 +26,7 @@ await logs.putLogEvents(
     logGroupName,
     logStreamName,
     logEvents: [1, 2, 3, 4, 5].map((second) => ({
-      timestamp: Date.parse("2026-08-16T09:00:00Z") + second * 1000,
+      timestamp: simAws.now().getTime() + second * 1000,
       message: `line ${second}`,
     })),
   }),

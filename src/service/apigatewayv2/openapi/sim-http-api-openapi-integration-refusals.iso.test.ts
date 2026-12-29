@@ -105,8 +105,8 @@ describe("What a sim HTTP API import refuses in an integration", () => {
     );
   });
 
-  it("refuses an HTTP proxy integration by name", async () => {
-    // Given an integration forwarding to another endpoint
+  it("refuses an HTTP proxy integration with no method", async () => {
+    // Given an integration that does not say how to call its endpoint
     const simAws = new SimAws();
 
     // When it is imported
@@ -114,18 +114,16 @@ describe("What a sim HTTP API import refuses in an integration", () => {
       new ImportApiCommand({
         Body: documentWith({
           type: "http_proxy",
-          httpMethod: "GET",
           uri: "https://orders.example.com",
           payloadFormatVersion: "1.0",
         }),
       }),
     );
 
-    // Then it is refused as the deferred thing it is, rather than as an
-    // unknown integration type
+    // Then CreateIntegration refuses it
     await expect(importing).rejects.toThrow(
       "ImportApi refused #/paths/~1orders/get/x-amazon-apigateway-" +
-        "integration/type: is an HTTP proxy integration",
+        "integration: CreateIntegration requires IntegrationMethod",
     );
   });
 

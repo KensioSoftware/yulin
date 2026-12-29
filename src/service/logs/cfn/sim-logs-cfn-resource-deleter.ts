@@ -10,12 +10,18 @@ import type { SimCfnDeliveryDestinationCreator } from "./delivery/sim-cfn-delive
 import type { SimCfnDeliverySourceCreator } from "./delivery/sim-cfn-delivery-source-creator.js";
 import type { SimCfnLogGroupCreator } from "./group/sim-cfn-log-group-creator.js";
 import type { SimCfnMetricFilterCreator } from "./metric/sim-cfn-metric-filter-creator.js";
+import type { SimLogsSubscriptionFilter } from "../subscription/sim-logs-subscription-filter.js";
+import type { SimCfnSubscriptionFilterCreator } from "./subscription/sim-cfn-subscription-filter-creator.js";
 import { unsupportedSimLogsResourceType } from "./sim-logs-cfn-unsupported-resource.js";
 import type { SimCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
-interface SimLogsCfnResourceDeleterProperties {
+/**
+ * What creates each CloudWatch Logs Resource type.
+ */
+export interface SimLogsCfnResourceCreators {
   readonly logGroups: SimCfnLogGroupCreator;
   readonly metricFilters: SimCfnMetricFilterCreator;
+  readonly subscriptionFilters: SimCfnSubscriptionFilterCreator;
   readonly deliverySources: SimCfnDeliverySourceCreator;
   readonly deliveryDestinations: SimCfnDeliveryDestinationCreator;
   readonly deliveries: SimCfnDeliveryCreator;
@@ -28,9 +34,9 @@ interface SimLogsCfnResourceDeleterProperties {
  * therefore goes through the same command a caller would have used.
  */
 export class SimLogsCfnResourceDeleter {
-  readonly #creators: SimLogsCfnResourceDeleterProperties;
+  readonly #creators: SimLogsCfnResourceCreators;
 
-  constructor(properties: SimLogsCfnResourceDeleterProperties) {
+  constructor(properties: SimLogsCfnResourceCreators) {
     this.#creators = properties;
   }
 
@@ -54,6 +60,14 @@ export class SimLogsCfnResourceDeleter {
       case "MetricFilter": {
         await this.#creators.metricFilters.delete(
           created<SimLogsMetricFilter>(resource),
+          options,
+        );
+
+        return;
+      }
+      case "SubscriptionFilter": {
+        await this.#creators.subscriptionFilters.delete(
+          created<SimLogsSubscriptionFilter>(resource),
           options,
         );
 

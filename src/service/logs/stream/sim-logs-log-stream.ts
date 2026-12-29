@@ -1,13 +1,17 @@
 import {
   compareSimLogsEvents,
-  simLogsEventSizeBytes,
+  simLogsEventsSizeBytes,
   type SimLogsStoredEvent,
 } from "../event/sim-logs-event.js";
+import type { SimLogsEventExpiry } from "../group/sim-logs-event-expiry.js";
 
 interface SimLogsLogStreamProperties {
   readonly logStreamName: string;
   readonly arn: string;
   readonly creationTime: number;
+
+  /** When the events of the group holding this stream expire. */
+  readonly expiry: SimLogsEventExpiry;
 }
 
 /**
@@ -23,7 +27,8 @@ export class SimLogsLogStream {
   readonly arn: string;
   readonly creationTime: number;
 
-  readonly #events: SimLogsStoredEvent[] = [];
+  readonly #expiry: SimLogsEventExpiry;
+  #events: readonly SimLogsStoredEvent[] = [];
   #lastIngestionTime: number | undefined;
   #acceptedBatches = 0;
 
@@ -31,12 +36,15 @@ export class SimLogsLogStream {
     this.logStreamName = properties.logStreamName;
     this.arn = properties.arn;
     this.creationTime = properties.creationTime;
+    this.#expiry = properties.expiry;
   }
 
   /**
-   * Every event on this stream, oldest first.
+   * Every event on this stream that has yet to expire, oldest first.
    */
   get events(): readonly SimLogsStoredEvent[] {
+    this.dropExpired();
+
     return this.#events.toSorted(compareSimLogsEvents);
   }
 
@@ -44,10 +52,9 @@ export class SimLogsLogStream {
    * How many bytes of log data this stream holds.
    */
   get storedBytes(): number {
-    return this.#events.reduce(
-      (total, event) => total + simLogsEventSizeBytes(event.message),
-      0,
-    );
+    this.dropExpired();
+
+    return simLogsEventsSizeBytes(this.#events);
   }
 
   /**
@@ -95,8 +102,22 @@ export class SimLogsLogStream {
       return;
     }
 
-    this.#events.push(...events);
+    this.#events = [...this.#events, ...events];
     this.#lastIngestionTime = ingestionTime;
     this.#acceptedBatches += 1;
+  }
+
+  /**
+   * Remove the events that have expired.
+   *
+   * An event that has gone stays gone when the group's retention is later
+   * lengthened.
+   */
+  dropExpired(): void {
+    const oldestKept = this.#expiry.oldestKept();
+
+    this.#events = this.#events.filter(
+      (event) => event.timestamp >= oldestKept,
+    );
   }
 }

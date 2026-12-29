@@ -267,4 +267,17 @@ describe("EventBridge event pattern matching", () => {
       }),
     );
   });
+
+  it("wants a field written both beside an $or and in it to satisfy both", async () => {
+    // Given a currency condition alongside alternatives for the same field.
+    const $or = [
+      { detail: { currency: ["GBP"] } },
+      { detail: { currency: ["EUR"] } },
+    ];
+
+    assertTrue(await matches({ detail: { currency: [{ prefix: "G" }] }, $or }));
+    assertFalse(
+      await matches({ detail: { currency: [{ prefix: "U" }] }, $or }),
+    );
+  });
 });

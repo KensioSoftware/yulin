@@ -26,8 +26,22 @@ export interface SimLogsInputLogEvent {
   readonly message?: string | undefined;
 }
 
+/**
+ * Which events of a batch were dropped for being too new or too old.
+ *
+ * A batch is in ascending order. The new ones are at its end and the old ones
+ * at its start, and one index is enough to say how many there were. The two end
+ * indexes are exclusive and the start index is inclusive.
+ */
+export interface SimLogsRejectedLogEventsInfo {
+  readonly tooNewLogEventStartIndex?: number | undefined;
+  readonly tooOldLogEventEndIndex?: number | undefined;
+  readonly expiredLogEventEndIndex?: number | undefined;
+}
+
 export interface SimPutLogEventsCommandOutput {
   readonly nextSequenceToken?: string | undefined;
+  readonly rejectedLogEventsInfo?: SimLogsRejectedLogEventsInfo | undefined;
   readonly $metadata: SimResponseMetadata;
 }
 
@@ -42,6 +56,9 @@ export interface SimGetLogEventsCommand {
 
 export interface SimGetLogEventsCommandInput {
   readonly logGroupName?: string | undefined;
+
+  /** The name or ARN of the log group, in place of `logGroupName`. */
+  readonly logGroupIdentifier?: string | undefined;
   readonly logStreamName?: string | undefined;
   readonly startTime?: number | undefined;
   readonly endTime?: number | undefined;
@@ -74,6 +91,9 @@ export interface SimFilterLogEventsCommand {
 
 export interface SimFilterLogEventsCommandInput {
   readonly logGroupName?: string | undefined;
+
+  /** The name or ARN of the log group, in place of `logGroupName`. */
+  readonly logGroupIdentifier?: string | undefined;
   readonly logStreamNames?: readonly string[] | undefined;
   readonly logStreamNamePrefix?: string | undefined;
   readonly filterPattern?: string | undefined;
@@ -81,12 +101,23 @@ export interface SimFilterLogEventsCommandInput {
   readonly endTime?: number | undefined;
   readonly limit?: number | undefined;
   readonly nextToken?: string | undefined;
+
+  /** Left out for the oldest events first. False asks for the newest first. */
+  readonly startFromHead?: boolean | undefined;
 }
 
 export interface SimFilterLogEventsCommandOutput {
   readonly events?: readonly SimLogsFilteredLogEvent[] | undefined;
+
+  /** Always empty. CloudWatch Logs stopped filling it in 2020. */
+  readonly searchedLogStreams?: readonly SimLogsSearchedLogStream[] | undefined;
   readonly nextToken?: string | undefined;
   readonly $metadata: SimResponseMetadata;
+}
+
+export interface SimLogsSearchedLogStream {
+  readonly logStreamName?: string | undefined;
+  readonly searchedCompletely?: boolean | undefined;
 }
 
 export interface SimLogsFilteredLogEvent {

@@ -68,6 +68,8 @@ export function simLogsLogStreamArn(
  * both end in `:*`, and a template naming either means the same group. A log
  * group name cannot contain a colon, so what follows `log-group:` is the name
  * up to an optional trailing `:*`.
+ *
+ * Every simulated ARN is in the `aws` partition, and one in another is not read.
  */
 export function simLogsParsedLogGroupArn(arn: string):
   | {
@@ -81,9 +83,9 @@ export function simLogsParsedLogGroupArn(arn: string):
 
   if (
     prefix !== "arn" ||
+    partition !== "aws" ||
     service !== "logs" ||
     resourceType !== "log-group" ||
-    !isPresent(partition) ||
     !isPresent(region) ||
     !isPresent(account)
   ) {

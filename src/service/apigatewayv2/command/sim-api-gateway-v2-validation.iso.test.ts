@@ -94,23 +94,23 @@ describe("What sim API Gateway v2 refuses rather than ignores", () => {
     ).rejects.toThrow(/'3.0' is not a payload format: AWS has '1.0' and '2.0'/);
   });
 
-  it("refuses an integration type other than AWS_PROXY", async () => {
+  it("refuses an integration type other than the two proxies", async () => {
     // Given an API
     const simAws = new SimAws();
     const apiId = await createdApiId(simAws);
 
-    // When an HTTP proxy integration is created
-    // Then it is refused, because only a Lambda proxy is simulated
+    // When a WebSocket API's mock integration is created
+    // Then it is refused, because only the two proxy types are simulated
     await expect(
       simAws.apiGatewayV2().createIntegration(
         new CreateIntegrationCommand({
           ApiId: apiId,
-          IntegrationType: "HTTP_PROXY",
+          IntegrationType: "MOCK",
           IntegrationUri: "https://example.test/orders",
           PayloadFormatVersion: "2.0",
         }),
       ),
-    ).rejects.toThrow(/IntegrationType 'HTTP_PROXY' is not simulated/);
+    ).rejects.toThrow(/IntegrationType 'MOCK' is not simulated/);
   });
 
   it("refuses a route with an authorization type AWS does not have", async () => {

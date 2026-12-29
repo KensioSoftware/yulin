@@ -61,6 +61,17 @@ export function simLogsSubscriptionEventDocument(
 }
 
 /**
+ * The gzipped document, which is what a stream destination's record holds.
+ */
+export function simLogsSubscriptionEventGzip(
+  delivery: SimLogsSubscriptionDelivery,
+): Buffer {
+  const document = simLogsSubscriptionEventDocument(delivery);
+
+  return gzipSync(Buffer.from(JSON.stringify(document), "utf8"));
+}
+
+/**
  * The payload a Lambda destination receives.
  *
  * The document is gzipped and base64 encoded under `awslogs.data`, which is
@@ -72,8 +83,7 @@ export function simLogsSubscriptionEventDocument(
 export function simLogsSubscriptionEventPayload(
   delivery: SimLogsSubscriptionDelivery,
 ): { readonly awslogs: { readonly data: string } } {
-  const document = simLogsSubscriptionEventDocument(delivery);
-  const gzipped = gzipSync(Buffer.from(JSON.stringify(document), "utf8"));
+  const gzipped = simLogsSubscriptionEventGzip(delivery);
 
   return { awslogs: { data: gzipped.toString("base64") } };
 }

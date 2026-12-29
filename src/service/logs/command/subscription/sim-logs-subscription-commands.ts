@@ -8,6 +8,7 @@ import {
   requiredSimLogsDestinationArn,
   requiredSimLogsFilterName,
   simLogsFilterDetail,
+  simLogsSubscriptionDistribution,
 } from "./sim-logs-subscription-input.js";
 import type { SimLogsAuthorizer } from "../authorize/sim-logs-authorizer.js";
 import { SimLogsPage } from "../sim-logs-page.js";
@@ -50,8 +51,8 @@ export class SimLogsSubscriptionCommands {
    * Put a subscription filter on a log group.
    *
    * The destination is checked here, as real CloudWatch Logs checks it: a
-   * function it cannot invoke fails the call rather than leaving a filter that
-   * silently drops every event from then on.
+   * function it cannot invoke, or a stream it cannot write to, fails the call.
+   * Naming a role for a stream also takes `iam:PassRole` on that role.
    */
   async putSubscriptionFilter(
     command: SimPutSubscriptionFilterCommand,
@@ -60,25 +61,28 @@ export class SimLogsSubscriptionCommands {
     const input = command.input;
     const logGroupName = requiredSimLogsLogGroupName(input.logGroupName);
     const filterName = requiredSimLogsFilterName(input.filterName);
-    const destinationArn = requiredSimLogsDestinationArn(input.destinationArn);
+    const destination = {
+      logGroupName,
+      destinationArn: requiredSimLogsDestinationArn(input.destinationArn),
+      roleArn: input.roleArn,
+      distribution: simLogsSubscriptionDistribution(input.distribution),
+    };
 
     this.#authorizer.authorizeLogGroup(
       "logs:PutSubscriptionFilter",
       logGroupName,
       options?.caller,
     );
+    this.#authorizer.authorizePassRole(input.roleArn, options?.caller);
 
     const group = this.#groups.require(logGroupName);
 
-    await this.#destinations.check(destinationArn);
+    await this.#destinations.check(destination);
 
     const filter = new SimLogsSubscriptionFilter({
+      ...destination,
       filterName,
-      logGroupName,
       filterPattern: input.filterPattern,
-      destinationArn,
-      roleArn: input.roleArn,
-      distribution: input.distribution,
       creationTime: this.#clock.now().getTime(),
     });
 

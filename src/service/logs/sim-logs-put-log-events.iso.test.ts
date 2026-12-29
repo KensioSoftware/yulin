@@ -27,8 +27,11 @@ const logGroupName = "/aws/lambda/orders";
 const logStreamName = "2026/08/16/[$LATEST]abc";
 const ingestedAt = new Date("2026-08-16T09:00:00.000Z");
 
-async function logsWithStream(clock?: SimFixedClock): Promise<SimLogs> {
-  const logs = new SimAws(clock === undefined ? {} : { clock }).logs();
+/** Shortly after the epoch, which the timestamps below count from. */
+const writtenAt = new Date(60_000);
+
+async function logsWithStream(now: Date = writtenAt): Promise<SimLogs> {
+  const logs = new SimAws({ clock: new SimFixedClock(now) }).logs();
 
   await logs.createLogGroup(new CreateLogGroupCommand({ logGroupName }));
   await logs.createLogStream(
@@ -41,7 +44,7 @@ async function logsWithStream(clock?: SimFixedClock): Promise<SimLogs> {
 describe("SimLogs PutLogEvents", () => {
   it("writes events to a stream and reads them back", async () => {
     // Given a log group with a stream, and a clock stopped at ingestion.
-    const logs = await logsWithStream(new SimFixedClock(ingestedAt));
+    const logs = await logsWithStream(ingestedAt);
 
     // When a batch is written.
     await logs.putLogEvents(
@@ -49,8 +52,11 @@ describe("SimLogs PutLogEvents", () => {
         logGroupName,
         logStreamName,
         logEvents: [
-          { timestamp: 1000, message: "starting" },
-          { timestamp: 2000, message: "ValidationError: order has no items" },
+          { timestamp: ingestedAt.getTime() - 2000, message: "starting" },
+          {
+            timestamp: ingestedAt.getTime() - 1000,
+            message: "ValidationError: order has no items",
+          },
         ],
       }),
     );

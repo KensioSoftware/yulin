@@ -84,7 +84,7 @@ export class SimLogsSubscriptionFanOut {
   ): void {
     this.#background.schedule(async () => {
       try {
-        await this.#destinations.deliver(filter.destinationArn, {
+        await this.#destinations.deliver(filter, {
           owner: this.#accountRegionScope.accountId,
           logGroupName: filter.logGroupName,
           logStreamName,

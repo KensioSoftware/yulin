@@ -1,5 +1,6 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
+import type { SimLogsSubscriptionDestination } from "../sim-logs-subscription-destination.js";
 import type { SimLogsSubscriptionDestinations } from "../sim-logs-subscription-destinations.js";
 import {
   simLogsSubscriptionEventPayload,
@@ -36,7 +37,9 @@ export class SimAwsLogsSubscriptionFunctions implements SimLogsSubscriptionDesti
   /**
    * Check the destination function is there and admits CloudWatch Logs.
    */
-  async check(destinationArn: string): Promise<void> {
+  async check({
+    destinationArn,
+  }: SimLogsSubscriptionDestination): Promise<void> {
     this.permitted(destinationArn);
 
     await Promise.resolve();
@@ -46,7 +49,7 @@ export class SimAwsLogsSubscriptionFunctions implements SimLogsSubscriptionDesti
    * Deliver matched events to the destination function.
    */
   async deliver(
-    destinationArn: string,
+    { destinationArn }: SimLogsSubscriptionDestination,
     delivery: SimLogsSubscriptionDelivery,
   ): Promise<void> {
     // Invoked directly rather than through an Invoke command, because this is

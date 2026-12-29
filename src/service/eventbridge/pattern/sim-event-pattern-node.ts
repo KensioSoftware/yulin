@@ -1,5 +1,7 @@
 import { isRecord } from "../../../util/type-guard/record.js";
 import type { JSONValue } from "../../../util/type-guard/json.js";
+import { eventFieldPath } from "./sim-event-fields.js";
+import { SimEventPatternExpansion } from "./sim-event-pattern-expansion.js";
 import { SimEventPatternField } from "./sim-event-pattern-field.js";
 import { eventPatternRefusal } from "./sim-event-pattern-refusals.js";
 
@@ -96,21 +98,6 @@ export class SimEventPatternNode {
   }
 
   /**
-   * Whether one key of the pattern holds for the object the event carries.
-   */
-  private static holds(
-    entry: SimEventPatternEntry,
-    carried: ReadonlyMap<string, unknown>,
-    key: string,
-  ): boolean {
-    if (!carried.has(key)) {
-      return entry instanceof SimEventPatternField && entry.matchesAbsent();
-    }
-
-    return entry.matches(carried.get(key) ?? null);
-  }
-
-  /**
    * Read what a pattern says about one key.
    */
   private static entryFor(
@@ -132,29 +119,25 @@ export class SimEventPatternNode {
   }
 
   /**
-   * Whether an event value satisfies every key of this pattern object.
-   *
-   * A value that is not an object satisfies nothing, since there is nothing to
-   * read the keys out of.
+   * Every way to satisfy this pattern object.
    */
-  matches(value: unknown): boolean {
-    if (!isRecord(value)) {
-      return false;
+  expansion(parent = ""): SimEventPatternExpansion {
+    const everyKey = this.entries
+      .entries()
+      .map(([key, entry]) => entry.expansion(eventFieldPath(parent, key)))
+      .reduce(
+        (whole, part) => whole.and(part),
+        SimEventPatternExpansion.unconditional,
+      );
+
+    if (this.alternatives.length === 0) {
+      return everyKey;
     }
 
-    // Read into a Map so a key the event does not have is told apart from one
-    // it carries as undefined, without indexing the object by a key the
-    // pattern supplied.
-    const carried = new Map(Object.entries(value));
-
-    const everyKeyHolds = this.entries
-      .entries()
-      .every(([key, entry]) => SimEventPatternNode.holds(entry, carried, key));
-
-    return (
-      everyKeyHolds &&
-      (this.alternatives.length === 0 ||
-        this.alternatives.some((alternative) => alternative.matches(value)))
+    return everyKey.and(
+      SimEventPatternExpansion.anyOf(
+        this.alternatives.map((alternative) => alternative.expansion(parent)),
+      ),
     );
   }
 }

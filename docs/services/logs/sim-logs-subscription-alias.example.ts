@@ -79,7 +79,12 @@ await simAws.logs().putLogEvents(
   new PutLogEventsCommand({
     logGroupName,
     logStreamName,
-    logEvents: [{ timestamp: 1000, message: "ERROR order has no items" }],
+    logEvents: [
+      {
+        timestamp: simAws.now().getTime(),
+        message: "ERROR order has no items",
+      },
+    ],
   }),
 );
 

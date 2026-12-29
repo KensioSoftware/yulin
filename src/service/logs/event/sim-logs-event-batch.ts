@@ -1,6 +1,6 @@
 import { SimLogsInvalidParameterException } from "../error/sim-logs.error.js";
 import {
-  simLogsEventSizeBytes,
+  simLogsEventsSizeBytes,
   type SimLogsStoredEvent,
 } from "./sim-logs-event.js";
 import type { SimLogsEventIds } from "./sim-logs-event-ids.js";
@@ -74,10 +74,7 @@ function requiredBatch(
  * CloudWatch Logs counts.
  */
 function refuseOversizedBatch(events: readonly SimLogsInputEvent[]): void {
-  const totalBytes = events.reduce(
-    (total, event) => total + simLogsEventSizeBytes(event.message ?? ""),
-    0,
-  );
+  const totalBytes = simLogsEventsSizeBytes(events);
 
   if (totalBytes > maximumBatchBytes) {
     throw new SimLogsInvalidParameterException(

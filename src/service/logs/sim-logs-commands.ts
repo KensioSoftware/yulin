@@ -23,6 +23,7 @@ import { SimLogsPutLogEvents } from "./command/event/sim-logs-put-log-events.js"
 import { SimLogsLogGroupCommands } from "./command/group/sim-logs-log-group-commands.js";
 import { SimLogsRetentionCommands } from "./command/group/sim-logs-retention-commands.js";
 import { SimLogsTagCommands } from "./command/group/sim-logs-tag-commands.js";
+import { SimLogsLogGroupTagCommands } from "./command/group/sim-logs-log-group-tag-commands.js";
 import { SimLogsMetricFilterCommands } from "./command/metric/sim-logs-metric-filter-commands.js";
 import { SimLogsLogStreamCommands } from "./command/stream/sim-logs-log-stream-commands.js";
 import { SimLogsSubscriptionCommands } from "./command/subscription/sim-logs-subscription-commands.js";
@@ -80,6 +81,7 @@ export class SimLogsCommands {
   readonly groups: SimLogsLogGroupStore;
   readonly logGroups: SimLogsLogGroupCommands;
   readonly tags: SimLogsTagCommands;
+  readonly groupTags: SimLogsLogGroupTagCommands;
   readonly retention: SimLogsRetentionCommands;
   readonly streams: SimLogsLogStreamCommands;
   readonly putLogEvents: SimLogsPutLogEvents;
@@ -108,7 +110,10 @@ export class SimLogsCommands {
 
     const iam = simIamInRegion(properties.iam, accountRegionScope.regionName);
 
-    const groups = new SimLogsLogGroupStore({ accountRegionScope });
+    const groups = new SimLogsLogGroupStore({
+      accountRegionScope,
+      clock: background,
+    });
     const authorizer = new SimLogsAuthorizer({
       iam: simLogsTagConditionIam(iam, accountRegionScope, groups),
       accountRegionScope,
@@ -140,9 +145,11 @@ export class SimLogsCommands {
       authorizer,
       accountRegionScope,
     });
+    this.groupTags = new SimLogsLogGroupTagCommands({ groups, authorizer });
     this.retention = new SimLogsRetentionCommands({ groups, authorizer });
     this.streams = new SimLogsLogStreamCommands({
       groups,
+      accountRegionScope,
       authorizer,
       clock: background,
     });
@@ -154,8 +161,16 @@ export class SimLogsCommands {
       fanOut,
       metricFanOut,
     });
-    this.getLogEvents = new SimLogsGetLogEvents({ groups, authorizer });
-    this.filterLogEvents = new SimLogsFilterLogEvents({ groups, authorizer });
+    this.getLogEvents = new SimLogsGetLogEvents({
+      groups,
+      authorizer,
+      accountRegionScope,
+    });
+    this.filterLogEvents = new SimLogsFilterLogEvents({
+      groups,
+      authorizer,
+      accountRegionScope,
+    });
     this.subscriptions = new SimLogsSubscriptionCommands({
       groups,
       authorizer,

@@ -8,7 +8,7 @@ import { SimLogsDeliveryInspection } from "./sim-logs-delivery-inspection.js";
  *
  * They sit here rather than on SimLogs itself because that file grows by one
  * delegating method per simulated operation and is at the length this codebase
- * allows. The nine belong together: they are the half of CloudWatch Logs that
+ * allows. The twelve belong together: they are the half of CloudWatch Logs that
  * sets up delivery from another service, and they share no state with the log
  * group operations at all.
  */
@@ -106,5 +106,35 @@ export abstract class SimLogsDeliveryOperations extends SimLogsDeliveryInspectio
   ): Promise<simLogsCommands.SimDeleteDeliveryCommandOutput> {
     await this.commands.background.sequence();
     return this.commands.deliveries.deleteDelivery(command, options);
+  }
+
+  /** Handle a GetDeliverySource Command from the SDK. */
+  async getDeliverySource(
+    command: simLogsCommands.SimGetDeliverySourceCommand,
+    options?: SimLogsRequestOptions,
+  ): Promise<simLogsCommands.SimGetDeliverySourceCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.deliverySources.getDeliverySource(command, options);
+  }
+
+  /** Handle a GetDeliveryDestination Command from the SDK. */
+  async getDeliveryDestination(
+    command: simLogsCommands.SimGetDeliveryDestinationCommand,
+    options?: SimLogsRequestOptions,
+  ): Promise<simLogsCommands.SimGetDeliveryDestinationCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.deliveryDestinations.getDeliveryDestination(
+      command,
+      options,
+    );
+  }
+
+  /** Handle a GetDelivery Command from the SDK. */
+  async getDelivery(
+    command: simLogsCommands.SimGetDeliveryCommand,
+    options?: SimLogsRequestOptions,
+  ): Promise<simLogsCommands.SimGetDeliveryCommandOutput> {
+    await this.commands.background.sequence();
+    return this.commands.deliveries.getDelivery(command, options);
   }
 }

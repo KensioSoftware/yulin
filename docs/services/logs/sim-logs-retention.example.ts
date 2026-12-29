@@ -1,10 +1,12 @@
 /**
- * Asserting on the retention a simulated log group was given.
+ * Seeing a log event expire.
  */
 
 import {
   CreateLogGroupCommand,
-  DescribeLogGroupsCommand,
+  CreateLogStreamCommand,
+  FilterLogEventsCommand,
+  PutLogEventsCommand,
   PutRetentionPolicyCommand,
 } from "@aws-sdk/client-cloudwatch-logs";
 
@@ -13,19 +15,28 @@ import { SimAws } from "@kensio/yulin";
 const simAws = new SimAws();
 const logs = simAws.logs();
 
-const logGroupName = "/aws/lambda/orders";
+const logGroupName = "/orders/api";
+const logStreamName = "web-1";
 
 await logs.createLogGroup(new CreateLogGroupCommand({ logGroupName }));
+await logs.createLogStream(
+  new CreateLogStreamCommand({ logGroupName, logStreamName }),
+);
 await logs.putRetentionPolicy(
   new PutRetentionPolicyCommand({ logGroupName, retentionInDays: 14 }),
 );
-
-const described = await logs.describeLogGroups(
-  new DescribeLogGroupsCommand({ logGroupNamePrefix: "/aws/lambda/" }),
+await logs.putLogEvents(
+  new PutLogEventsCommand({
+    logGroupName,
+    logStreamName,
+    logEvents: [{ timestamp: simAws.now().getTime(), message: "order placed" }],
+  }),
 );
 
-// 14, and the ARN form a policy is written against.
-console.log(
-  described.logGroups?.[0]?.retentionInDays,
-  described.logGroups?.[0]?.arn,
+await simAws.clock().advanceBy({ days: 15 });
+
+const found = await logs.filterLogEvents(
+  new FilterLogEventsCommand({ logGroupName }),
 );
+
+console.log(found.events?.length); // 0
