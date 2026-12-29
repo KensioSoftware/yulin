@@ -66,7 +66,7 @@ describe("CloudFront CreateDistributionCommand scoping", () => {
       `arn:aws:cloudfront::555555555555:distribution/${distributionId}`,
     );
     assertOneOf(distributionCreation.Distribution.Status, [
-      "Deploying",
+      "InProgress",
       "Deployed",
     ]);
     assertInstanceOf(distributionCreation.Distribution.LastModifiedTime, Date);
@@ -101,7 +101,10 @@ describe("CloudFront CreateDistributionCommand scoping", () => {
       distributionOut.Distribution.ARN,
       `arn:aws:cloudfront::555555555555:distribution/${distributionId}`,
     );
-    assertOneOf(distributionOut.Distribution.Status, ["Deploying", "Deployed"]);
+    assertOneOf(distributionOut.Distribution.Status, [
+      "InProgress",
+      "Deployed",
+    ]);
     assertInstanceOf(distributionOut.Distribution.LastModifiedTime, Date);
     assertIdentical(
       distributionOut.Distribution.InProgressInvalidationBatches,

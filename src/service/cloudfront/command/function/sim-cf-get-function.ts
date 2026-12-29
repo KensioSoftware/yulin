@@ -33,7 +33,7 @@ export class SimCfGetFunction {
 
     await this.access.background.sequence();
 
-    const cloudFrontFunction = this.access.authorizedByName(
+    const { version } = this.access.authorizedByName(
       SimCfGetFunction.action,
       command.input.Name,
       stage,
@@ -42,8 +42,8 @@ export class SimCfGetFunction {
 
     return {
       $metadata: {},
-      FunctionCode: cloudFrontFunction.config.functionCode,
-      ETag: cloudFrontFunction.config.etag,
+      FunctionCode: version.config.functionCode,
+      ETag: version.config.etag,
       ContentType: "application/octet-stream",
     };
   }

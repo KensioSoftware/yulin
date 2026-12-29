@@ -14,7 +14,10 @@ import type {
   SimDeleteFunctionCommand,
   SimDeleteFunctionCommandOutput,
 } from "../command/delete-function/delete-function.command.js";
-import { DeleteFunctionCommandHandler } from "../command/delete-function/delete-function.handler.js";
+import {
+  DeleteFunctionCommandHandler,
+  type DeleteFunctionCommandHandlerOptions,
+} from "../command/delete-function/delete-function.handler.js";
 import { SimCfDescribeFunction } from "../command/function/sim-cf-describe-function.js";
 import { SimCfFunctionAccess } from "../command/function/sim-cf-function-access.js";
 import type {
@@ -25,13 +28,29 @@ import type {
   SimListFunctionsCommand,
   SimListFunctionsCommandOutput,
 } from "../command/function/sim-cf-function-command.types.js";
+import type {
+  SimPublishFunctionCommand,
+  SimPublishFunctionCommandOutput,
+  SimUpdateFunctionCommand,
+  SimUpdateFunctionCommandOutput,
+} from "../command/function/sim-cf-function-write.types.js";
+import { SimCfPublishFunction } from "../command/function/sim-cf-publish-function.js";
+import { SimCfUpdateFunction } from "../command/function/sim-cf-update-function.js";
 import { SimCfGetFunction } from "../command/function/sim-cf-get-function.js";
 import { SimCfListFunctions } from "../command/function/sim-cf-list-functions.js";
+import type {
+  SimCloudFrontDistribution,
+  SimCloudFrontDistributionId,
+} from "../distribution/sim-cloudfront-distribution.js";
 import type { SimCloudFrontKeyValueStoreRegistry } from "../key-value-store/sim-cf-key-value-store-registry.js";
 
 interface SimCfFunctionCommandsProperties {
   readonly accountId: SimAwsAccountId;
   readonly cloudFrontFunctions: SimCloudFrontFunctionMap;
+  readonly distributions: ReadonlyMap<
+    SimCloudFrontDistributionId,
+    SimCloudFrontDistribution
+  >;
   readonly iam: SimIamInterServiceAuthZ;
   readonly background: BackgroundScheduler;
   readonly keyValueStores: SimCloudFrontKeyValueStoreRegistry;
@@ -75,7 +94,7 @@ export class SimCfFunctionCommands {
    */
   async deleteFunction(
     command: SimDeleteFunctionCommand,
-    options?: FunctionRequestOptions,
+    options?: DeleteFunctionCommandHandlerOptions,
   ): Promise<SimDeleteFunctionCommandOutput> {
     return await new DeleteFunctionCommandHandler(this.writeState).handle(
       command,
@@ -114,5 +133,28 @@ export class SimCfFunctionCommands {
     options?: FunctionRequestOptions,
   ): Promise<SimGetFunctionCommandOutput> {
     return await new SimCfGetFunction(this.access).handle(command, options);
+  }
+
+  /**
+   * Handle an Update Function Command from the SDK.
+   */
+  async updateFunction(
+    command: SimUpdateFunctionCommand,
+    options?: FunctionRequestOptions,
+  ): Promise<SimUpdateFunctionCommandOutput> {
+    return await new SimCfUpdateFunction(
+      this.access,
+      this.writeState.keyValueStores,
+    ).handle(command, options);
+  }
+
+  /**
+   * Handle a Publish Function Command from the SDK.
+   */
+  async publishFunction(
+    command: SimPublishFunctionCommand,
+    options?: FunctionRequestOptions,
+  ): Promise<SimPublishFunctionCommandOutput> {
+    return await new SimCfPublishFunction(this.access).handle(command, options);
   }
 }

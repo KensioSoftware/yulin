@@ -3,10 +3,7 @@ import { simAwsAccountRegionScopeFactory } from "../aws/sim-aws-account-region-s
 import type { SimArn } from "../aws/arn.js";
 import type { SimCfnServiceResourceFactory } from "../cloudformation/resource/factory/sim-cfn-resource-factory.type.js";
 import type { SimSdkCommandRouter } from "../../sdk/router/sim-sdk-command-router.type.js";
-import type {
-  SimCloudFrontFunction,
-  SimCloudFrontFunctionName,
-} from "./cff/sim-cloudfront-function.js";
+import type { SimCloudFrontFunction } from "./cff/sim-cloudfront-function.js";
 import type { SimCfnCfAuthorizer } from "./cfn/sim-cfn-cf-authorizer.js";
 import { SimCloudFrontCloudFormationResourceFactory } from "./cfn/sim-cfn-cloudfront-resource-factory.js";
 import type {
@@ -14,26 +11,15 @@ import type {
   SimCreateDistributionCommandOutput,
 } from "./command/create-distribution/create-distribution.command.js";
 import type {
-  SimCreateFunctionCommand,
-  SimCreateFunctionCommandOutput,
-} from "./command/create-function/create-function.command.js";
-import type { SimCloudFrontFunctionMap } from "./command/create-function/create-function.handler.js";
-import type {
   SimDeleteDistributionCommand,
   SimDeleteDistributionCommandOutput,
 } from "./command/delete-distribution/delete-distribution.command.js";
 import type {
-  SimDeleteFunctionCommand,
-  SimDeleteFunctionCommandOutput,
-} from "./command/delete-function/delete-function.command.js";
-import type {
-  SimDescribeFunctionCommand,
-  SimDescribeFunctionCommandOutput,
-  SimGetFunctionCommand,
-  SimGetFunctionCommandOutput,
-  SimListFunctionsCommand,
-  SimListFunctionsCommandOutput,
-} from "./command/function/sim-cf-function-command.types.js";
+  SimGetDistributionConfigCommand,
+  SimGetDistributionConfigCommandOutput,
+  SimListDistributionsCommand,
+  SimListDistributionsCommandOutput,
+} from "./command/distribution/sim-cf-distribution-read.types.js";
 import type {
   SimGetDistributionCommand,
   SimGetDistributionCommandOutput,
@@ -50,7 +36,7 @@ import type {
   SimUpdateDistributionCommand,
   SimUpdateDistributionCommandOutput,
 } from "./command/update-distribution/update-distribution.command.js";
-import { SimCloudFrontDistributions } from "./sim-cloudfront-distributions.js";
+import { SimCloudFrontFunctions } from "./sim-cloudfront-functions.js";
 import type { SimCfKeyValueStoreCommands } from "./key-value-store/sim-cf-key-value-store-commands.js";
 import type { SimCloudFrontKeyValueStoreApi } from "./sim-cloudfront-key-value-store.js";
 import { simCffNameInArn } from "./cff/sim-cff-arn.js";
@@ -69,11 +55,10 @@ export type {
 /**
  * Simulated CloudFront. Handles SDK commands. Emulates AWS behaviour and state.
  */
-export class SimCloudFront extends SimCloudFrontDistributions {
-  private readonly cloudFrontFunctions: SimCloudFrontFunctionMap = new Map();
+export class SimCloudFront extends SimCloudFrontFunctions {
+  protected readonly commands: SimCloudFrontCommands;
 
   private readonly accountRegionScope: SimAwsAccountRegionScope;
-  private readonly commands: SimCloudFrontCommands;
   private readonly cfnFactory = new SimCloudFrontCloudFormationResourceFactory(
     this,
   );
@@ -190,53 +175,29 @@ export class SimCloudFront extends SimCloudFrontDistributions {
   }
 
   /**
-   * Handle a Create Function Command from the SDK.
+   * Handle a Get Distribution Config Command from the SDK.
    */
-  async createFunction(
-    command: SimCreateFunctionCommand,
+  async getDistributionConfig(
+    command: SimGetDistributionConfigCommand,
     options?: SimCloudFrontRequestOptions,
-  ): Promise<SimCreateFunctionCommandOutput> {
-    return await this.commands.functions.createFunction(command, options);
+  ): Promise<SimGetDistributionConfigCommandOutput> {
+    return await this.commands.distributionReads.getDistributionConfig(
+      command,
+      options,
+    );
   }
 
   /**
-   * Handle a Delete Function Command from the SDK.
+   * Handle a List Distributions Command from the SDK.
    */
-  async deleteFunction(
-    command: SimDeleteFunctionCommand,
+  async listDistributions(
+    command: SimListDistributionsCommand,
     options?: SimCloudFrontRequestOptions,
-  ): Promise<SimDeleteFunctionCommandOutput> {
-    return await this.commands.functions.deleteFunction(command, options);
-  }
-
-  /**
-   * Handle a List Functions Command from the SDK.
-   */
-  async listFunctions(
-    command: SimListFunctionsCommand,
-    options?: SimCloudFrontRequestOptions,
-  ): Promise<SimListFunctionsCommandOutput> {
-    return await this.commands.functions.listFunctions(command, options);
-  }
-
-  /**
-   * Handle a Describe Function Command from the SDK.
-   */
-  async describeFunction(
-    command: SimDescribeFunctionCommand,
-    options?: SimCloudFrontRequestOptions,
-  ): Promise<SimDescribeFunctionCommandOutput> {
-    return await this.commands.functions.describeFunction(command, options);
-  }
-
-  /**
-   * Handle a Get Function Command from the SDK.
-   */
-  async getFunction(
-    command: SimGetFunctionCommand,
-    options?: SimCloudFrontRequestOptions,
-  ): Promise<SimGetFunctionCommandOutput> {
-    return await this.commands.functions.getFunction(command, options);
+  ): Promise<SimListDistributionsCommandOutput> {
+    return await this.commands.distributionReads.listDistributions(
+      command,
+      options,
+    );
   }
 
   /**
@@ -251,17 +212,6 @@ export class SimCloudFront extends SimCloudFrontDistributions {
     );
 
     return name === undefined ? undefined : this.cloudFrontFunctions.get(name);
-  }
-
-  /**
-   * Get a sim CloudFront Function by name.
-   */
-  getCloudFrontFunctionByName(
-    cloudFrontFunctionName: SimCloudFrontFunctionName | string,
-  ): SimCloudFrontFunction | undefined {
-    return this.cloudFrontFunctions.get(
-      cloudFrontFunctionName as SimCloudFrontFunctionName,
-    );
   }
 
   /**

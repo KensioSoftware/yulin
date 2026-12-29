@@ -54,6 +54,7 @@ import { SimCfKeyValueStoreCommands } from "./key-value-store/sim-cf-key-value-s
 import { SimCloudFrontKeyValueStoreRegistry } from "./key-value-store/sim-cf-key-value-store-registry.js";
 import { SimCloudFrontKeyValueStoreApi } from "./sim-cloudfront-key-value-store.js";
 import { SimCffKeyValueStoreUsers } from "./cff/kvs/sim-cff-key-value-store-users.js";
+import { SimCfDistributionReads } from "./command/distribution/sim-cf-distribution-reads.js";
 import { SimCfFunctionCommands } from "./cff/sim-cf-function-commands.js";
 import { SimCfInvalidationCommands } from "./command/invalidation/sim-cf-invalidation-commands.js";
 import { SimCfnCfAuthorizer } from "./cfn/sim-cfn-cf-authorizer.js";
@@ -150,6 +151,11 @@ export class SimCloudFrontCommands {
   public readonly functions: SimCfFunctionCommands;
 
   /**
+   * The commands that read the Distributions' configs and list them.
+   */
+  public readonly distributionReads: SimCfDistributionReads;
+
+  /**
    * The invalidation commands, and the Distributions they clear.
    */
   public readonly invalidations: SimCfInvalidationCommands;
@@ -193,10 +199,12 @@ export class SimCloudFrontCommands {
     this.functions = new SimCfFunctionCommands({
       accountId,
       cloudFrontFunctions,
+      distributions,
       iam,
       background,
       keyValueStores,
     });
+    this.distributionReads = new SimCfDistributionReads(this.distributionState);
     this.invalidations = new SimCfInvalidationCommands({
       accountId,
       distributions,

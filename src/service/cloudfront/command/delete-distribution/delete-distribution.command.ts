@@ -10,9 +10,8 @@ export interface SimDeleteDistributionCommand {
 /**
  * Minimal structural sim CloudFront DeleteDistribution input.
  *
- * `IfMatch` carries the ETag from the preceding GetDistribution. It is
- * accepted and not checked here, so neither `PreconditionFailed` nor
- * `InvalidIfMatchVersion` can come back. See the handler for why.
+ * `IfMatch` carries the ETag from the preceding GetDistribution. A
+ * write without the current one is refused.
  */
 export interface SimDeleteDistributionCommandInput {
   readonly Id?: string | undefined;

@@ -3,10 +3,12 @@ import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimAwsAccountId } from "../../../aws/sim-aws-account.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimCloudFrontFunctionStage } from "../../cff/sim-cff-stage.js";
-import type { SimCloudFrontFunction } from "../../cff/sim-cloudfront-function.js";
 import { simCfAuthorize } from "../../sim-cf-authorize.js";
 import type { SimCloudFrontFunctionMap } from "../create-function/create-function.handler.js";
-import { simCfFunctionInStage } from "./sim-cf-function-lookup.js";
+import {
+  simCfFunctionInStage,
+  type SimCfFunctionInStage,
+} from "./sim-cf-function-lookup.js";
 
 interface SimCfFunctionAccessProperties {
   readonly accountId: SimAwsAccountId;
@@ -16,10 +18,10 @@ interface SimCfFunctionAccessProperties {
 }
 
 /**
- * What every command reading a Function back needs: the Functions, IAM, and
+ * What every command naming a stored Function needs: the Functions, IAM, and
  * the clock.
  *
- * ListFunctions, DescribeFunction and GetFunction authorize the same way and
+ * The commands that read, update and publish a Function authorize the same way and
  * resolve a Function the same way, so the wiring is here once rather than in
  * each of them. Each command class is then only its own AWS behaviour.
  */
@@ -70,7 +72,7 @@ export class SimCfFunctionAccess {
     functionName: string,
     stage: SimCloudFrontFunctionStage,
     caller?: SimAwsCaller,
-  ): SimCloudFrontFunction {
+  ): SimCfFunctionInStage {
     this.authorize(
       action,
       `arn:aws:cloudfront::${this.accountId}:function/${functionName}`,

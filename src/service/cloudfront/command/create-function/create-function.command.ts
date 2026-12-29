@@ -2,6 +2,7 @@
  * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/cloudfront/command/CreateFunctionCommand/
  */
 
+import type { SimCfFunctionSummary } from "../function/sim-cf-function-command.types.js";
 import type { SimArn } from "../../../aws/arn.js";
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 
@@ -39,16 +40,10 @@ export interface SimCreateFunctionCommandInput {
  */
 export interface SimCreateFunctionCommandOutput {
   readonly $metadata: SimResponseMetadata;
-  FunctionSummary: SimCloudFrontFunctionSummary;
+  readonly ETag: string;
+  readonly Location: string;
+  FunctionSummary: SimCfFunctionSummary;
   FunctionMetadata: SimCloudFrontFunctionMetadata;
-}
-
-/**
- * Minimal structural sim CloudFront Function summary.
- */
-export interface SimCloudFrontFunctionSummary {
-  Name: string;
-  Status: string;
 }
 
 /**

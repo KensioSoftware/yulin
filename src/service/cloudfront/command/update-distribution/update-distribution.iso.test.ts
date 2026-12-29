@@ -22,6 +22,8 @@ import {
   SimCloudFrontInvalidViewerCertificate,
   SimCloudFrontNoSuchDistribution,
 } from "../../error/sim-cloudfront.error.js";
+import { SimCloudFrontPreconditionFailed } from "../../error/sim-cf-key-value-store.error.js";
+import { distributionETag } from "../../../../../test/cloudfront/etag.js";
 import type { SimCloudFront } from "../../sim-cloudfront.js";
 
 interface Distro {
@@ -88,13 +90,13 @@ describe("CloudFront UpdateDistributionCommand", () => {
     const output = await distro.simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: distro.distributionId,
-        IfMatch: "E2QWRUHAPOMQZL",
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
         DistributionConfig: distributionConfig({ Enabled: false }),
       }),
     );
 
     // Then CloudFront redeploys the Distribution as disabled.
-    assertIdentical(output.Distribution?.Status, "Deploying");
+    assertIdentical(output.Distribution?.Status, "InProgress");
     assertFalse(output.Distribution.DistributionConfig?.Enabled);
     assertFalse(
       distro.simCloudFront.getSimDistributionById(distro.distributionId)
@@ -114,6 +116,7 @@ describe("CloudFront UpdateDistributionCommand", () => {
     await distro.simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
         DistributionConfig: distributionConfig({
           DefaultRootObject: "index.html",
           Aliases: { Quantity: 1, Items: ["cdn.updatable.test"] },
@@ -129,6 +132,7 @@ describe("CloudFront UpdateDistributionCommand", () => {
     await distro.simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
         DistributionConfig: distributionConfig(),
       }),
     );
@@ -147,6 +151,39 @@ describe("CloudFront UpdateDistributionCommand", () => {
     );
   });
 
+  it("accepts one of two concurrent updates carrying the same ETag", async () => {
+    // Given two updates of a Distribution, both holding its current ETag.
+    const distro = await givenDistribution();
+    const ifMatch = distributionETag(
+      distro.simCloudFront,
+      distro.distributionId,
+    );
+    const update = async (comment: string): Promise<unknown> =>
+      await distro.simCloudFront.updateDistribution(
+        new UpdateDistributionCommand({
+          Id: distro.distributionId,
+          IfMatch: ifMatch,
+          DistributionConfig: distributionConfig({ Comment: comment }),
+        }),
+      );
+
+    // When they are sent together.
+    const [first, second] = await Promise.allSettled([
+      update("First writer"),
+      update("Second writer"),
+    ]);
+
+    // Then the second is refused, and the first one's config is kept.
+    assertIdentical(first.status, "fulfilled");
+    assertIdentical(second.status, "rejected");
+    assertInstanceOf(second.reason, SimCloudFrontPreconditionFailed);
+    assertIdentical(
+      distro.simCloudFront.getSimDistributionById(distro.distributionId)
+        ?.distributionConfig?.Comment,
+      "First writer",
+    );
+  });
+
   it("moves an alternate domain name to the Distribution now holding it", async () => {
     // Given a Distribution answering on an alternate domain name.
     const distro = await givenDistribution(["moved.updatable.test"]);
@@ -160,6 +197,7 @@ describe("CloudFront UpdateDistributionCommand", () => {
     await distro.simCloudFront.updateDistribution(
       new UpdateDistributionCommand({
         Id: distro.distributionId,
+        IfMatch: distributionETag(distro.simCloudFront, distro.distributionId),
         DistributionConfig: distributionConfig({
           Aliases: { Quantity: 1, Items: ["renamed.updatable.test"] },
         }),
@@ -197,6 +235,10 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simCloudFront.updateDistribution(
         new UpdateDistributionCommand({
           Id: other.Distribution?.Id,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            other.Distribution?.Id,
+          ),
           DistributionConfig: distributionConfig({
             CallerReference: "other-distribution",
             Aliases: { Quantity: 1, Items: ["taken.updatable.test"] },
@@ -228,6 +270,10 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simCloudFront.updateDistribution(
         new UpdateDistributionCommand({
           Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
           DistributionConfig: distributionConfig({
             Enabled: false,
             ViewerCertificate: {
@@ -275,6 +321,10 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simCloudFront.updateDistribution(
         new UpdateDistributionCommand({
           Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
           DistributionConfig: undefined,
         }),
       ),
@@ -293,6 +343,10 @@ describe("CloudFront UpdateDistributionCommand", () => {
       distro.simCloudFront.updateDistribution(
         new UpdateDistributionCommand({
           Id: distro.distributionId,
+          IfMatch: distributionETag(
+            distro.simCloudFront,
+            distro.distributionId,
+          ),
           DistributionConfig: distributionConfig({ Enabled: false }),
         }),
         { caller: { kind: "anonymous" } },

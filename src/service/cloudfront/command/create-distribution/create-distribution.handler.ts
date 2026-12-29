@@ -133,7 +133,7 @@ export class CreateDistributionCommandHandler implements CommandHandler<
     const distribution = new SimCloudFrontDistribution({
       distributionId,
       distributionConfig,
-      status: "Deploying",
+      status: "InProgress",
       accountId: this.accountId,
       background: this.background,
     });
@@ -154,10 +154,12 @@ export class CreateDistributionCommandHandler implements CommandHandler<
     }
 
     // Schedule background task to complete deployment of the sim Distribution.
-    this.background.schedule(() => distribution.completeDeployment());
+    const { etag } = distribution;
+    this.background.schedule(() => distribution.completeDeployment(etag));
 
     return {
       Distribution: simCloudFrontDistributionView(distribution),
+      ETag: distribution.etag,
       Location: `https://cloudfront.amazonaws.com/2020-05-31/distribution/${distribution.distributionId}`,
       $metadata: {},
     };

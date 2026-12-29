@@ -1,15 +1,11 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import { simCfInvalidationSummary } from "../../invalidation/sim-cf-invalidation-view.js";
+import { simCfPage, simCfPageView } from "../sim-cf-page.js";
 import type { SimCfInvalidationAccess } from "./sim-cf-invalidation-access.js";
 import type {
   SimListInvalidationsCommand,
   SimListInvalidationsCommandOutput,
 } from "./sim-cf-invalidation-command.types.js";
-
-/**
- * What CloudFront reports as `MaxItems` for a listing that asks for none.
- */
-const defaultMaxItems = 100;
 
 /**
  * Simulated CloudFront ListInvalidations command.
@@ -24,9 +20,8 @@ export class SimCfListInvalidations {
   /**
    * List a Distribution's invalidations, most recently created first.
    *
-   * The whole list comes back. `Marker` and `MaxItems` are the paging every
-   * other simulated listing leaves out, so the answer is never truncated and
-   * carries no `NextMarker`.
+   * An invalidation created between two pages is newer than the marker, and
+   * leaves the pages after it alone.
    */
   async handle(
     command: SimListInvalidationsCommand,
@@ -39,15 +34,16 @@ export class SimCfListInvalidations {
       command.input.DistributionId,
       options?.caller,
     );
-    const invalidations = distribution.invalidations.newestFirst();
+    const page = simCfPage(
+      distribution.invalidations.newestFirst(),
+      (invalidation) => invalidation.invalidationId,
+      command.input,
+    );
 
     return {
       InvalidationList: {
-        Marker: command.input.Marker ?? "",
-        MaxItems: command.input.MaxItems ?? defaultMaxItems,
-        IsTruncated: false,
-        Quantity: invalidations.length,
-        Items: invalidations.map((invalidation) =>
+        ...simCfPageView(command.input, page),
+        Items: page.items.map((invalidation) =>
           simCfInvalidationSummary(invalidation),
         ),
       },

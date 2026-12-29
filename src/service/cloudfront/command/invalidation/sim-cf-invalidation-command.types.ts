@@ -87,6 +87,7 @@ export interface SimListInvalidationsCommandOutput {
   readonly InvalidationList?:
     | {
         readonly Marker: string;
+        readonly NextMarker?: string;
         readonly MaxItems: number;
         readonly IsTruncated: boolean;
         readonly Quantity: number;
