@@ -1,4 +1,7 @@
 export { SimAwsHttp } from "./http/sim-aws-http.js";
+export { SimAwsWebSocket } from "./http/web-socket/sim-aws-web-socket.js";
+export { SimAwsWebSocketRefused } from "./http/web-socket/sim-aws-web-socket.error.js";
+export type { SimAwsWebSocketOptions } from "./http/web-socket/sim-aws-web-socket-connector.js";
 export { SimAwsDns } from "./dns/sim-aws-dns.js";
 export { SimAwsDnsServer } from "./dns/sim-aws-dns-server.js";
 export {

@@ -2,6 +2,7 @@ import type { SimSdkCommandRouter } from "../../sdk/router/sim-sdk-command-route
 import type { SimApiGatewayV2CfnResourceFactory } from "./cfn/sim-cfn-api-gateway-v2-resource-factory.js";
 import { SimApiGatewayV2SkippingCfnResourceFactory } from "./cfn/sim-cfn-api-gateway-v2-skipping-factory.js";
 import type { SimHttpApi } from "./api/sim-http-api.js";
+import type { SimWebSocketApi } from "./websocket/sim-web-socket-api.js";
 import type * as simApiGatewayV2Commands from "./command/sim-api-gateway-v2-command.types.js";
 import type { SimApiGatewayV2RequestOptions } from "./command/sim-api-gateway-v2-request-options.js";
 import { SimApiGatewayV2SdkCommandRouter } from "./sdk/sim-api-gateway-v2-sdk-command-router.js";
@@ -15,9 +16,8 @@ import { SimApiGatewayV2CustomDomains } from "./sim-api-gateway-v2-custom-domain
  * Simulated API Gateway v2. Handles SDK commands. Emulates AWS behaviour and
  * state.
  *
- * Only HTTP APIs are simulated, which is the half of the v2 API that is not
- * WebSocket. APIs are scoped to an account and region, as they are on real
- * AWS: the endpoint API Gateway generates names the region, and the API id is
+ * HTTP APIs and WebSocket APIs are both simulated, and share one id registry.
+ * APIs are scoped to an account and region, as they are on real AWS: the endpoint API Gateway generates names the region, and the API id is
  * what tells two APIs apart rather than their names.
  *
  * An API owns its own routes, integrations and stages, because every one of
@@ -38,13 +38,20 @@ export class SimApiGatewayV2 extends SimApiGatewayV2CustomDomains {
   }
 
   /**
-   * Find an API by id.
+   * Find an HTTP API by id.
    *
    * This is the simulator's own accessor, for tests seeding or inspecting API
    * state without going through a Command and its authorization.
    */
   findApi(apiId: string): SimHttpApi | undefined {
     return this.commands.apis.find(apiId);
+  }
+
+  /**
+   * Find a WebSocket API by id, the way `findApi` finds an HTTP API.
+   */
+  findWebSocketApi(apiId: string): SimWebSocketApi | undefined {
+    return this.commands.apis.findWebSocketApi(apiId);
   }
 
   /**

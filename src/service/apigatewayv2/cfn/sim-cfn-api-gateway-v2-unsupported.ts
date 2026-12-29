@@ -1,6 +1,5 @@
 /**
- * The Resource types belonging to a WebSocket API, which is the half of API
- * Gateway v2 this simulation does not model at all.
+ * The Resource types only a WebSocket API has. No template deploys one here.
  */
 const webSocketResourceTypeNames = new Set([
   "Model",

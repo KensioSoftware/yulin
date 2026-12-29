@@ -1,7 +1,12 @@
 import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
 import type { SimHttpApiStore } from "../api/sim-http-api-store.js";
-import type { SimHttpApi } from "../api/sim-http-api.js";
-import { SimApiGatewayV2NotFound } from "../error/sim-api-gateway-v2.error.js";
+import type { SimApiGatewayV2Api } from "../api/sim-api-gateway-v2-api.js";
+import { SimHttpApi } from "../api/sim-http-api.js";
+import {
+  SimApiGatewayV2NotFound,
+  SimApiGatewayV2Unsimulated,
+} from "../error/sim-api-gateway-v2.error.js";
+import type { SimWebSocketApi } from "../websocket/sim-web-socket-api.js";
 import type {
   SimApiGatewayV2Authorizer,
   SimApiGatewayV2Method,
@@ -56,13 +61,49 @@ export class SimHttpApiAccess {
   }
 
   /**
-   * Get the API a command names, once the caller is allowed to address it.
+   * Authorize a command against the API it names, whether or not that API
+   * exists.
    */
-  api(request: SimHttpApiRequest): SimHttpApi {
+  authorize(request: SimHttpApiRequest): void {
     const path = `${simApiGatewayV2ApisPath}/${request.apiId}${request.childPath ?? ""}`;
     this.authorizer.authorize(request.method, path, request.caller);
+  }
 
-    const found = this.apis.find(request.apiId);
+  /**
+   * Get the WebSocket API an id names, without authorizing anything.
+   *
+   * A command whose input rules depend on the protocol asks this before it
+   * reads the input, and authorizes before it acts on what it finds.
+   */
+  webSocketApi(apiId: string | undefined): SimWebSocketApi | undefined {
+    return apiId === undefined ? undefined : this.apis.findWebSocketApi(apiId);
+  }
+
+  /**
+   * Get the HTTP API a command names, refusing a WebSocket API by what the
+   * command would have changed on it.
+   */
+  httpApi(request: SimHttpApiRequest, feature: string): SimHttpApi {
+    const api = this.api(request);
+
+    if (!(api instanceof SimHttpApi)) {
+      throw new SimApiGatewayV2Unsimulated(
+        `API ${request.apiId} is a WebSocket API, and ${feature} on a ` +
+          `WebSocket API is not simulated`,
+      );
+    }
+
+    return api;
+  }
+
+  /**
+   * Get the API a command names, of either protocol, once the caller is
+   * allowed to address it.
+   */
+  api(request: SimHttpApiRequest): SimApiGatewayV2Api {
+    this.authorize(request);
+
+    const found = this.apis.findAny(request.apiId);
 
     if (found === undefined) {
       throw new SimApiGatewayV2NotFound(

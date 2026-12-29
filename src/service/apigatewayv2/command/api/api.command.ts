@@ -16,6 +16,7 @@ export interface SimCreateApiCommandInput {
   readonly ProtocolType?: string | undefined;
   readonly Description?: string | undefined;
   readonly DisableExecuteApiEndpoint?: boolean | undefined;
+  readonly RouteSelectionExpression?: string | undefined;
   readonly CorsConfiguration?: SimHttpApiCorsConfiguration | undefined;
 }
 
@@ -112,6 +113,7 @@ export interface SimUpdateApiCommandInput {
   readonly Name?: string | undefined;
   readonly Description?: string | undefined;
   readonly DisableExecuteApiEndpoint?: boolean | undefined;
+  readonly RouteSelectionExpression?: string | undefined;
   readonly CorsConfiguration?: SimHttpApiCorsConfiguration | undefined;
 }
 

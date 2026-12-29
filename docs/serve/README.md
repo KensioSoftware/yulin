@@ -118,6 +118,9 @@ same routing, authentication, and service controllers as the local server.
 `SimAwsHttp` uses simulated hostnames directly. HTTPS URLs also work because no network connection
 or TLS handshake takes place.
 
+`SimAwsHttp.connectWebSocket(url, options)` connects a client to a simulated
+[WebSocket API](https://yulinsim.dev/services/apigatewayv2/#websocket-apis).
+
 ## Connect an AWS SDK client
 
 The local server exposes supported AWS service APIs through one endpoint URL. The client still

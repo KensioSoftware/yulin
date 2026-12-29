@@ -41,7 +41,7 @@ credential, or run other work that depends on time passing.
 ## Service documentation
 
 - [ACM](https://yulinsim.dev/services/acm/ "Simulated ACM usage docs")
-- [API Gateway HTTP APIs](https://yulinsim.dev/services/apigatewayv2/ "Simulated API Gateway HTTP API usage docs")
+- [API Gateway HTTP and WebSocket APIs](https://yulinsim.dev/services/apigatewayv2/ "Simulated API Gateway HTTP and WebSocket API usage docs")
 - [API Gateway REST APIs](https://yulinsim.dev/services/apigateway/ "Simulated API Gateway REST API usage docs")
 - [Athena](https://yulinsim.dev/services/athena/ "Simulated Amazon Athena usage docs")
 - [AWS Backup](https://yulinsim.dev/services/backup/ "Simulated AWS Backup usage docs")

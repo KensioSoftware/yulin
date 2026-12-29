@@ -5,6 +5,11 @@ import { isSimAwsRequestAuthFailure } from "../../service/iam/request/error/sim-
 import { SimAwsApiEndpoint } from "./api/sim-aws-api-endpoint.js";
 import { SimAwsRequestAuthenticator } from "./request/sim-aws-request-authenticator.js";
 import { SimAwsAuthFailureResponse } from "./response/sim-aws-auth-failure-response.js";
+import type { SimAwsWebSocket } from "./web-socket/sim-aws-web-socket.js";
+import {
+  SimAwsWebSocketConnector,
+  type SimAwsWebSocketOptions,
+} from "./web-socket/sim-aws-web-socket-connector.js";
 import { SimAwsResponseHints } from "./response/sim-aws-response-hints.js";
 
 interface SimAwsHttpProperties {
@@ -19,6 +24,7 @@ export class SimAwsHttp {
   private readonly controllers: SimAwsServiceControllerContainer;
   private readonly authenticator: SimAwsRequestAuthenticator;
   private readonly apiEndpoint: SimAwsApiEndpoint;
+  private readonly webSockets: SimAwsWebSocketConnector;
   private readonly authFailureResponse = new SimAwsAuthFailureResponse();
   private readonly hints = new SimAwsResponseHints();
 
@@ -28,6 +34,10 @@ export class SimAwsHttp {
     this.controllers = new SimAwsServiceControllerContainer({ simAws });
     this.authenticator = new SimAwsRequestAuthenticator({ simAws });
     this.apiEndpoint = new SimAwsApiEndpoint({ simAws });
+    this.webSockets = new SimAwsWebSocketConnector({
+      simAws,
+      authenticator: this.authenticator,
+    });
   }
 
   /**
@@ -38,6 +48,21 @@ export class SimAwsHttp {
     init?: RequestInit,
   ): Promise<Response> {
     return this.handleRequest(new Request(input, init));
+  }
+
+  /**
+   * Open a WebSocket connection to a simulated API Gateway WebSocket API.
+   *
+   * The URL is the API's endpoint with a stage name on the end, in its
+   * `wss://` AWS form or on the local suffix. The connection is made in
+   * process, with no server listening. A connection API Gateway refuses throws
+   * a `SimAwsWebSocketRefused` carrying the HTTP status.
+   */
+  async connectWebSocket(
+    url: string | URL,
+    options?: SimAwsWebSocketOptions,
+  ): Promise<SimAwsWebSocket> {
+    return await this.webSockets.connect(url, options);
   }
 
   /**

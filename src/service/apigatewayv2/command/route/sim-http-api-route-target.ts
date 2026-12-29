@@ -1,5 +1,6 @@
 import type { SimHttpApiIntegrationId } from "../../api/integration/sim-http-api-integration.js";
 import type { SimHttpApiRouteKey } from "../../api/route/key/sim-http-api-route-key.js";
+import type { SimApiGatewayV2Api } from "../../api/sim-api-gateway-v2-api.js";
 import type { SimHttpApi } from "../../api/sim-http-api.js";
 import {
   SimApiGatewayV2Unsimulated,
@@ -20,7 +21,10 @@ export class SimHttpApiRouteTarget {
    * target of any other shape is refused rather than stored as a route that
    * would match requests and then have nothing to hand them to.
    */
-  integrationId(httpApi: SimHttpApi, target: string): SimHttpApiIntegrationId {
+  integrationId(
+    httpApi: SimApiGatewayV2Api,
+    target: string,
+  ): SimHttpApiIntegrationId {
     const integrationId =
       integrationTarget.exec(target)?.groups?.["integrationId"];
 

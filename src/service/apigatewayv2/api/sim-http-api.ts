@@ -1,35 +1,23 @@
-import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { SimHttpApiAuthorizerStore } from "./authorizer/sim-http-api-authorizer-store.js";
 import type { SimHttpApiCors } from "./cors/sim-http-api-cors.js";
 import type { SimHttpApiJwtIssuerKeys } from "./authorizer/sim-http-api-jwt-issuer-keys.js";
-import { SimHttpApiIntegrationStore } from "./integration/sim-http-api-integration-store.js";
 import { SimHttpApiRouteStore } from "./route/sim-http-api-route-store.js";
 import { SimHttpApiStageSelector } from "./stage/sim-http-api-stage-selector.js";
-import { SimHttpApiStageStore } from "./stage/sim-http-api-stage-store.js";
-import { SimApiGatewayV2BadRequest } from "../error/sim-api-gateway-v2.error.js";
-import { simHttpApiHost, simHttpApiLogicalHost } from "./sim-http-api-host.js";
+import {
+  SimApiGatewayV2Api,
+  type SimApiGatewayV2ApiProperties,
+  type SimApiGatewayV2ApiSettings,
+} from "./sim-api-gateway-v2-api.js";
 import {
   type SimHttpApiMatch,
   SimHttpApiMatcher,
   type SimHttpApiStageRequest,
 } from "./sim-http-api-match.js";
-import type { SimHttpApiId } from "./sim-http-api-id.js";
 import type { SimHttpApiRequest } from "./sim-http-api-request.js";
-import {
-  type SimHttpApiProtocolType,
-  simHttpApiView,
-  type SimHttpApiView,
-} from "./sim-http-api-view.js";
+import { simHttpApiView, type SimHttpApiView } from "./sim-http-api-view.js";
 
-interface SimHttpApiProperties {
-  readonly apiId: SimHttpApiId;
-  readonly name: string;
-  readonly protocolType: SimHttpApiProtocolType;
-  readonly accountRegionScope: SimAwsAccountRegionScope;
-  readonly createdDate: Date;
+interface SimHttpApiProperties extends SimApiGatewayV2ApiProperties {
   readonly jwtIssuerKeys: SimHttpApiJwtIssuerKeys;
-  readonly description?: string | undefined;
-  readonly disableExecuteApiEndpoint?: boolean | undefined;
   readonly cors?: SimHttpApiCors | undefined;
 }
 
@@ -37,10 +25,7 @@ interface SimHttpApiProperties {
  * The parts of an API that can change after it is created. An undefined
  * member keeps the value the API has.
  */
-interface SimHttpApiUpdate {
-  readonly name: string | undefined;
-  readonly description: string | undefined;
-  readonly disableExecuteApiEndpoint: boolean | undefined;
+interface SimHttpApiUpdate extends SimApiGatewayV2ApiSettings {
   readonly cors: SimHttpApiCors | undefined;
 }
 
@@ -52,11 +37,8 @@ interface SimHttpApiUpdate {
  * without one, so they are owned here rather than kept in service-level maps
  * that would have to carry the ApiId around with them.
  */
-export class SimHttpApi {
-  public readonly apiId: SimHttpApiId;
-  public readonly protocolType: SimHttpApiProtocolType;
-  public readonly accountRegionScope: SimAwsAccountRegionScope;
-  public readonly createdDate: Date;
+export class SimHttpApi extends SimApiGatewayV2Api {
+  public readonly protocolType = "HTTP";
 
   /**
    * The issuers this API's JWT authorizers can reach.
@@ -69,40 +51,16 @@ export class SimHttpApi {
   public readonly jwtIssuerKeys: SimHttpApiJwtIssuerKeys;
 
   public readonly authorizers = new SimHttpApiAuthorizerStore();
-  public readonly integrations = new SimHttpApiIntegrationStore();
   public readonly routes = new SimHttpApiRouteStore();
-  public readonly stages = new SimHttpApiStageStore();
 
   private readonly matcher = new SimHttpApiMatcher();
 
-  #name: string;
-  #description: string | undefined;
-  #disableExecuteApiEndpoint: boolean;
   #cors: SimHttpApiCors | undefined;
 
   constructor(properties: SimHttpApiProperties) {
-    this.apiId = properties.apiId;
-    this.#name = properties.name;
-    this.protocolType = properties.protocolType;
-    this.accountRegionScope = properties.accountRegionScope;
-    this.createdDate = properties.createdDate;
+    super(properties);
     this.jwtIssuerKeys = properties.jwtIssuerKeys;
-    this.#description = properties.description;
-    this.#disableExecuteApiEndpoint =
-      properties.disableExecuteApiEndpoint ?? false;
     this.#cors = properties.cors;
-  }
-
-  get name(): string {
-    return this.#name;
-  }
-
-  get description(): string | undefined {
-    return this.#description;
-  }
-
-  get disableExecuteApiEndpoint(): boolean {
-    return this.#disableExecuteApiEndpoint;
   }
 
   /**
@@ -111,27 +69,6 @@ export class SimHttpApi {
    */
   get cors(): SimHttpApiCors | undefined {
     return this.#cors;
-  }
-
-  /**
-   * The hostname of the endpoint API Gateway generates for this API.
-   */
-  get hostname(): string {
-    return simHttpApiHost({
-      apiId: this.apiId,
-      regionName: this.accountRegionScope.regionName,
-    });
-  }
-
-  /**
-   * The generated endpoint's hostname without the AWS domain, which is the
-   * form a request arriving at the simulator carries.
-   */
-  get logicalHostname(): string {
-    return simHttpApiLogicalHost({
-      apiId: this.apiId,
-      regionName: this.accountRegionScope.regionName,
-    });
   }
 
   /**
@@ -148,10 +85,7 @@ export class SimHttpApi {
    * Change this API, as UpdateApi does.
    */
   update(changes: SimHttpApiUpdate): void {
-    this.#name = changes.name ?? this.#name;
-    this.#description = changes.description ?? this.#description;
-    this.#disableExecuteApiEndpoint =
-      changes.disableExecuteApiEndpoint ?? this.#disableExecuteApiEndpoint;
+    this.updateSettings(changes);
     this.#cors = changes.cors ?? this.#cors;
   }
 
@@ -185,30 +119,6 @@ export class SimHttpApi {
    */
   matchInStage(request: SimHttpApiStageRequest): SimHttpApiMatch | undefined {
     return this.matcher.matchInStage(this, request);
-  }
-
-  /**
-   * Ensure no route still sends requests to an integration, which is what real
-   * API Gateway requires before it will delete one.
-   *
-   * The refusal is the ordering constraint anything tearing an API down has to
-   * respect: the routes come off first, then the integration behind them. It
-   * lives here because the routes and the integrations are both this API's,
-   * and the rule is about how they relate rather than about the command.
-   */
-  assertIntegrationDeletable(integrationId: string): void {
-    const routing = this.routes.findByIntegrationId(integrationId);
-
-    if (routing.length === 0) {
-      return;
-    }
-
-    const routeKeys = routing.map((route) => route.routeKey).join(", ");
-
-    throw new SimApiGatewayV2BadRequest(
-      `Integration ${integrationId} on API ${this.apiId} cannot be deleted ` +
-        `while it is the target of ${routeKeys}. Delete those routes first.`,
-    );
   }
 
   /**

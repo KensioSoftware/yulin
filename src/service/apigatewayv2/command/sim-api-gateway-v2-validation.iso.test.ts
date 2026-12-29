@@ -23,19 +23,15 @@ async function createdApiId(simAws: SimAws): Promise<string> {
 }
 
 describe("What sim API Gateway v2 refuses rather than ignores", () => {
-  it("refuses a WebSocket API", async () => {
-    // Given a simulated AWS
-    const simAws = new SimAws();
+  it("refuses a protocol AWS does not have", async () => {
+    // Given a protocol API Gateway v2 has no APIs of
+    const input = { Name: "orders", ProtocolType: "GRPC" };
 
-    // When a WebSocket API is created
-    // Then it is refused, because none of that protocol is simulated
+    // When an API is created with it
+    // Then it is refused, naming the two there are
     await expect(
-      simAws
-        .apiGatewayV2()
-        .createApi(
-          new CreateApiCommand({ Name: "orders", ProtocolType: "WEBSOCKET" }),
-        ),
-    ).rejects.toThrow(SimApiGatewayV2BadRequest);
+      new SimAws().apiGatewayV2().createApi({ input }),
+    ).rejects.toThrow(/Only 'HTTP' and 'WEBSOCKET' are supported/);
   });
 
   it("refuses tags on an API", async () => {

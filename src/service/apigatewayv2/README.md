@@ -2,9 +2,8 @@
 
 This directory contains the simulated API Gateway v2 service implementation.
 
-Only HTTP APIs are simulated, which is the half of the v2 API that is not WebSocket. The service
-exists so a Node.js handler that runs behind an HTTP API can be tested against a real HTTP request,
-rather than only against a hand-built event passed to `InvokeCommand`.
+HTTP APIs and WebSocket APIs are simulated. The service exists so a Node.js handler that runs behind
+an API can be tested with the request or message a client sends.
 
 ## Entry points
 
@@ -55,6 +54,30 @@ Deleting one of them is `DeleteRoute`, `DeleteIntegration` or `DeleteStage`, eac
 resource out of the store holding it. `SimHttpApi.assertIntegrationDeletable` is the one rule
 crossing two of those stores: an integration a route still targets is refused, as it is on real AWS,
 so it lives on the API rather than in the command that asks.
+
+## WebSocket APIs
+
+`websocket/` holds what a WebSocket API does differently. `SimWebSocketApi` and `SimHttpApi` both
+extend `api/sim-api-gateway-v2-api.ts`, which owns the integrations and stages. One
+`SimHttpApiStore` holds both, because an API id is unique across the two protocols.
+
+```text
+SimWebSocketApi
+├── SimHttpApiIntegrationStore
+├── SimHttpApiStageStore
+├── SimWebSocketRouteStore                routes, keyed by route key
+├── SimWebSocketRouteSelectionExpression  the route key a message asks for
+└── SimWebSocketConnectionStore           open connections, keyed by connection id
+```
+
+The commands in `command/` authorize the caller and then hand over to `websocket/command/` for a
+WebSocket API.
+
+`websocket/serve/sim-web-socket-endpoint.ts` answers a client connecting, sending a message and
+closing. It knows nothing of the transport. A transport passes in the upgrade request and gives a
+`SimWebSocketClient`, the two callbacks a connection sends to and closes. The in-process transport is
+`src/serve/http/web-socket/`. A connection found in the store by its id can be posted to with
+`SimWebSocketConnection.post` and closed with `SimWebSocketEndpoint.close`.
 
 ## Matching a request
 
@@ -411,7 +434,7 @@ Each of these is refused by name rather than accepted and ignored, because an AP
 configured to the request that configured it and unconfigured to everything else is the failure this
 simulation exists to avoid:
 
-- a `WEBSOCKET` protocol type, and the `RouteKey`/`Target` quick-create shorthand
+- a `WEBSOCKET` protocol type in a CloudFormation template, and the `RouteKey`/`Target` quick-create shorthand
 - `Tags`, and a `CorsConfiguration` member AWS does not have
 - an integration type other than `AWS_PROXY` and `HTTP_PROXY`, and an `AWS_PROXY` integration URI
   that is not a Lambda function ARN, with or without a version or alias qualifier

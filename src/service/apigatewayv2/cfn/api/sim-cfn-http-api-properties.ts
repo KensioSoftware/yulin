@@ -83,10 +83,11 @@ export class SimCfnHttpApiProperties {
   /**
    * The CreateApi input this Resource asks for.
    *
-   * `ProtocolType` is passed through rather than fixed at `HTTP`, so a
-   * WebSocket API is refused by CreateApi with the reason it is refused.
+   * CreateApi makes a WebSocket API, and nothing here deploys the routes and
+   * stages of one. The Resource is refused before the command sees it.
    */
   createApiInput(): SimCreateApiCommandInput {
+    this.rules.refuseWebSocketApi();
     this.rules.ignoreFailOnWarningsWithoutBody();
 
     return {
