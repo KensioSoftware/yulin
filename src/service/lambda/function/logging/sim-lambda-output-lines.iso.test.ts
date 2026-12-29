@@ -1,7 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 
 import { InvokeCommand } from "@aws-sdk/client-lambda";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { assertArrayLength, assertObjectMatches } from "@kensio/smartass";
 import { describe, it } from "vitest";
 

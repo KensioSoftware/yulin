@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import type { Brand } from "../../../../util/brand.type.js";
 import { SimRoute53InvalidInput } from "../../error/sim-route53.error.js";
 

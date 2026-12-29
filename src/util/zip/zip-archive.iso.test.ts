@@ -47,6 +47,35 @@ describe("sim zip archive", () => {
     assertIdentical(archive.file("stored.txt").toString(), "stored as-is");
   });
 
+  it("reads a source map alongside the code it describes", () => {
+    // Given an archive holding a bundle and its source map.
+    const bytes = new SimZipArchiveBuilder()
+      .addFile("index.js", "// code")
+      .addFile("index.js.map", '{"version":3}')
+      .toBytes();
+
+    // When the bytes are parsed back and then overwritten.
+    const archive = SimZipArchive.fromBytes(bytes);
+    bytes.fill(0);
+
+    // Then both files are listed, and the map has its original content.
+    assertArrayEquals(archive.filePaths(), ["index.js", "index.js.map"]);
+    assertIdentical(archive.file("index.js.map").toString(), '{"version":3}');
+  });
+
+  it("rejects corrupt compressed code while parsing", () => {
+    // Given an archive whose compressed data is not valid deflate data.
+    const bytes = new SimZipArchiveBuilder()
+      .addDeflatedFile("index.js", Buffer.from("// code"), Buffer.from([0xff]))
+      .toBytes();
+
+    // When the bytes are parsed.
+    const error = assertThrowsError(() => SimZipArchive.fromBytes(bytes));
+
+    // Then the archive is refused.
+    assertInstanceOf(error, ZipFormatError);
+  });
+
   it("round-trips binary file content", () => {
     // Given binary content including zero bytes.
     const binary = Buffer.from([0, 1, 2, 254, 255, 0, 128]);

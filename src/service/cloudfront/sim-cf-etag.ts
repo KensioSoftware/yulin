@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 
 /**
  * Generate a fake ETag, in the shape CloudFront gives one.

@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 
 import type { SimAws } from "../aws/sim-aws.js";
 import { SimAws as SimAwsClass } from "../aws/sim-aws.js";

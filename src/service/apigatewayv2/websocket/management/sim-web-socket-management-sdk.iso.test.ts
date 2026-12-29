@@ -5,7 +5,7 @@ import {
   PostToConnectionCommand,
   type PostToConnectionCommandInput,
 } from "@aws-sdk/client-apigatewaymanagementapi";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertIdentical,
   assertThrowsErrorAsync,

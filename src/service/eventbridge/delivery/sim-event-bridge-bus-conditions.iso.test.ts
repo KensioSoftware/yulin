@@ -3,7 +3,7 @@ import {
   PutEventsCommand,
   PutPermissionCommand,
 } from "@aws-sdk/client-eventbridge";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertArrayLength,
   assertInstanceOf,

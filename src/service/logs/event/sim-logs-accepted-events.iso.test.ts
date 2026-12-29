@@ -7,7 +7,7 @@ import {
   PutRetentionPolicyCommand,
 } from "@aws-sdk/client-cloudwatch-logs";
 import { GetMetricStatisticsCommand } from "@aws-sdk/client-cloudwatch";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertArrayEmpty,
   assertArrayEquals,

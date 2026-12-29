@@ -1,5 +1,5 @@
 import { DynamicFactory } from "@kensio/part-factory";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import type { CloudFrontFunction } from "../typings/cloudfront-functions.namespace.js";
 
 /**

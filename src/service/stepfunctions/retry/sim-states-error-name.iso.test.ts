@@ -1,5 +1,5 @@
 import { assertFalse, assertTrue } from "@kensio/smartass";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { describe, it } from "vitest";
 
 import { simStatesErrorMatches } from "./sim-states-error-name.js";

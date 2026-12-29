@@ -18,27 +18,20 @@ const forbiddenTarballEntries = [
 /**
  * What the tarball is allowed to weigh, unpacked and in files.
  *
- * Yulin gains about a megabyte and five hundred files a week, a simulated
- * service at a time, so these are a ratchet rather than a fixed ceiling: raise
- * them in the change that earns the growth. They sit far enough above the
- * package to leave a couple of months of ordinary work alone, and close enough
- * to catch a single change that alters what the build emits for every module.
+ * Yulin gains a simulated service at a time, so these are a ratchet. Raise them
+ * in the change that earns the growth. They leave a couple of months of
+ * ordinary work alone, and they catch a single change that alters what the
+ * build emits for every module.
  *
- * File count is the tighter of the two. Yulin is thousands of small modules
- * rather than a few large ones, and a consumer feels that in how long an
- * install takes to unpack far more than it feels the megabytes.
+ * File count is the tighter of the two. Nearly every file is a declaration,
+ * because the build bundles the modules themselves into a few dozen. A package
+ * published without that step has about twice as many files, and this limit is
+ * what notices.
  *
- * The unpacked limit went from 20 MiB to 24 MiB when the documentation pages
- * joined the package. They add about two megabytes across 45 pages and an
- * index, taking the tarball to 17.83 MiB, and the gap above it is back to
- * what it was.
- *
- * Simulated services have since taken the package to 12,005 files and
- * 23.29 MiB. The limits went from 12,000 files to 14,000, and from 24 MiB to
- * 28 MiB, to leave room for about as much work again.
+ * The package stands at 6,144 files and 19.81 MiB.
  */
-const maximumUnpackedBytes = 28 * 1024 * 1024;
-const maximumFileCount = 14_000;
+const maximumUnpackedBytes = 24 * 1024 * 1024;
+const maximumFileCount = 7500;
 
 /** Fails when the tarball carries a build artefact that must not ship. */
 export async function assertTarballHygiene(tarballPath: string): Promise<void> {

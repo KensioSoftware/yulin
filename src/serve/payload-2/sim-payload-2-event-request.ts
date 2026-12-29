@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import type { DeepPartialObject } from "@kensio/part-factory";
 
 import { simAwsProxiedSourceIp } from "../http/sim-aws-proxied-connection.js";

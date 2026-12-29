@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { DynamicFactory } from "@kensio/part-factory";
 
 import type { SimWafRuleInput } from "./sim-waf-rule.type.js";
