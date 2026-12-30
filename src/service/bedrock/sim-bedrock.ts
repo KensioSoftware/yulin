@@ -27,6 +27,8 @@ import type {
 import { SimBedrockInvokeModelHandler } from "./command/invoke-model/sim-bedrock-invoke-model.js";
 import { SimBedrockInvokeModelStreamHandler } from "./command/invoke-model/sim-bedrock-invoke-model-stream.js";
 import type { SimBedrockRequestOptions } from "./command/sim-bedrock-request-options.js";
+import { SimBedrockInvocationRecords } from "./invocation/sim-bedrock-invocation-records.js";
+import type { SimBedrockRecordedInvocation } from "./invocation/sim-bedrock-recorded-invocation.js";
 import { SimBedrockResponses } from "./response/sim-bedrock-responses.js";
 import { SimBedrockSdkCommandRouter } from "./sdk/sim-bedrock-sdk-command-router.js";
 
@@ -52,6 +54,7 @@ interface SimBedrockProperties {
  */
 export class SimBedrock {
   private readonly responseRules = new SimBedrockResponses();
+  private readonly records = new SimBedrockInvocationRecords();
   private readonly converseCommand: SimBedrockConverseHandler;
   private readonly converseStreamCommand: SimBedrockConverseStreamHandler;
   private readonly invokeModelCommand: SimBedrockInvokeModelHandler;
@@ -68,6 +71,7 @@ export class SimBedrock {
     const iam = simIamInRegion(properties.iam, accountRegionScope.regionName);
     const commandProperties = {
       responses: this.responseRules,
+      records: this.records,
       authorizer: new SimBedrockAuthorizer({ iam }),
       accountRegionScope,
     };
@@ -98,6 +102,16 @@ export class SimBedrock {
    */
   responses(): SimBedrockResponses {
     return this.responseRules;
+  }
+
+  /**
+   * Every model invocation this scope has accepted, oldest first.
+   *
+   * This is the simulator's own accessor. A test reads it to see which model
+   * and which service tier a call asked for.
+   */
+  recordedInvocations(): readonly SimBedrockRecordedInvocation[] {
+    return this.records.invocations;
   }
 
   /**

@@ -80,11 +80,12 @@ export const simSdkWireBedrockActions: ReadonlyMap<
       input: (modelId: string, request: SimSdkWireRequest): unknown =>
         simSdkWireInvokeInput(modelId, request, "x-amzn-bedrock-accept"),
       outputResponse: async (output: unknown): Promise<SimSdkWireResponse> => {
-        const { body, contentType } =
+        const { body, contentType, serviceTier } =
           output as SimInvokeModelWithResponseStreamCommandOutput;
 
         return await eventStreamResponse(body, {
           "x-amzn-bedrock-content-type": contentType,
+          ...serviceTierHeader(serviceTier),
         });
       },
     },
@@ -96,13 +97,26 @@ export const simSdkWireBedrockActions: ReadonlyMap<
  * content type.
  */
 function invokeModelResponse(output: unknown): Promise<SimSdkWireResponse> {
-  const { body, contentType } = output as SimInvokeModelCommandOutput;
+  const { body, contentType, serviceTier } =
+    output as SimInvokeModelCommandOutput;
 
   return Promise.resolve({
     statusCode: 200,
-    headers: { "content-type": contentType },
+    headers: { "content-type": contentType, ...serviceTierHeader(serviceTier) },
     body,
   });
+}
+
+/**
+ * The model invocations report their service tier in a header. The
+ * conversation operations report it in the body.
+ */
+function serviceTierHeader(
+  serviceTier: string | undefined,
+): Readonly<Record<string, string>> {
+  return serviceTier === undefined
+    ? {}
+    : { "x-amzn-bedrock-service-tier": serviceTier };
 }
 
 /**

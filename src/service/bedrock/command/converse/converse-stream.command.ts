@@ -2,6 +2,7 @@ import type { SimSdkEventStream } from "../../../../sdk/index.js";
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 import type { SimBedrockDeclaredToolUse } from "../../response/sim-bedrock-response-declaration.js";
 import type { SimBedrockResponseUsage } from "../../response/sim-bedrock-declared-usage.js";
+import type { SimBedrockServiceTier } from "../sim-bedrock-service-tier.js";
 import type {
   SimConverseCommandInput,
   SimConverseMetrics,
@@ -54,6 +55,7 @@ export interface SimBedrockMessageStopEvent {
 export interface SimBedrockStreamMetadataEvent {
   readonly usage: SimBedrockResponseUsage;
   readonly metrics: SimConverseMetrics;
+  readonly serviceTier?: SimBedrockServiceTier | undefined;
 }
 
 /**

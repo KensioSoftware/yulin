@@ -112,6 +112,33 @@ describe("Bedrock over the wire path", () => {
     await simAws.backgroundTasksComplete();
   });
 
+  it("reads a null service tier as one the request left out", async () => {
+    // Given a simulation reached over the wire.
+    const simAws = new SimAws({ defaultRegionName: region });
+    const dispatcher = new SimSdkWireDispatcher(simAws);
+    const messages = [{ role: "user", content: [{ text: "Hello" }] }];
+
+    const converseRequest = (serviceTier: object | null): SimSdkWireRequest => {
+      const body = JSON.stringify({ messages, serviceTier });
+
+      return bedrockRequest({
+        path: `/model/${titan}/converse`,
+        body: Buffer.from(body),
+      });
+    };
+
+    // When one Converse body holds a null tier, and another a null tier type.
+    const omitted = await dispatcher.dispatch(converseRequest(null));
+    const untyped = await dispatcher.dispatch(converseRequest({ type: null }));
+
+    // Then the first is answered, and the second is missing its type.
+    assertIdentical(omitted.statusCode, 200);
+    assertIdentical(untyped.statusCode, 400);
+    assertStringIncludes(bodyText(untyped), "'serviceTier.type'");
+
+    await simAws.backgroundTasksComplete();
+  });
+
   it("answers a malformed Converse body with an error", async () => {
     // Given a simulation reached over the wire.
     const simAws = new SimAws({ defaultRegionName: region });

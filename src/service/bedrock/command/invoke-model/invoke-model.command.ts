@@ -1,5 +1,6 @@
 import type { SimSdkEventStream } from "../../../../sdk/index.js";
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
+import type { SimBedrockServiceTierType } from "../sim-bedrock-service-tier.js";
 
 /**
  * Minimal structural sim Bedrock Runtime InvokeModel command.
@@ -15,11 +16,13 @@ export interface SimInvokeModelCommandInput {
   readonly body?: unknown;
   readonly contentType?: string | undefined;
   readonly accept?: string | undefined;
+  readonly serviceTier?: string | undefined;
 }
 
 export interface SimInvokeModelCommandOutput {
   readonly body: Uint8Array;
   readonly contentType: string;
+  readonly serviceTier?: SimBedrockServiceTierType | undefined;
   readonly $metadata: SimResponseMetadata;
 }
 
@@ -43,5 +46,6 @@ export interface SimInvokeModelResponseStreamOutput {
 export interface SimInvokeModelWithResponseStreamCommandOutput {
   readonly body: SimSdkEventStream<SimInvokeModelResponseStreamOutput>;
   readonly contentType: string;
+  readonly serviceTier?: SimBedrockServiceTierType | undefined;
   readonly $metadata: SimResponseMetadata;
 }

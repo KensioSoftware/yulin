@@ -3,6 +3,14 @@ import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-int
 import { SimIamCallerIdentifier } from "../../../iam/error/sim-iam-caller-identifier.js";
 import { SimBedrockAccessDeniedException } from "../../error/sim-bedrock.error.js";
 import type { SimBedrockRequestOptions } from "../sim-bedrock-request-options.js";
+import type { SimBedrockServiceTierType } from "../sim-bedrock-service-tier.js";
+
+/**
+ * The condition key a policy allows or denies service tiers with.
+ *
+ * https://docs.aws.amazon.com/bedrock/latest/userguide/security_iam_id-based-policy-examples-agent.html
+ */
+const serviceTierConditionKey = "bedrock:ServiceTier";
 
 interface SimBedrockAuthorizerProperties {
   readonly iam: SimIamInterServiceAuthZ;
@@ -26,16 +34,23 @@ export class SimBedrockAuthorizer {
 
   /**
    * Ensure the caller may perform an action on a model.
+   *
+   * The service tier is a condition value only where the request names one. A
+   * policy denying every tier still allows a request that leaves it out.
    */
   authorize(
     action: string,
     resource: string,
     options: SimBedrockRequestOptions = {},
+    serviceTier?: SimBedrockServiceTierType,
   ): SimAwsResolvedCaller {
     const decision = this.iam.authorize({
       action,
       resource,
       caller: options.caller,
+      ...(serviceTier !== undefined && {
+        conditionContext: { [serviceTierConditionKey]: serviceTier },
+      }),
     });
 
     if (decision.isDenied) {

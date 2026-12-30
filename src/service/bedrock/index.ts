@@ -1,6 +1,14 @@
 export { SimBedrock } from "./sim-bedrock.js";
 export type { SimBedrockRequestOptions } from "./command/sim-bedrock-request-options.js";
 export type {
+  SimBedrockServiceTier,
+  SimBedrockServiceTierType,
+} from "./command/sim-bedrock-service-tier.js";
+export type {
+  SimBedrockInvocationOperation,
+  SimBedrockRecordedInvocation,
+} from "./invocation/sim-bedrock-recorded-invocation.js";
+export type {
   SimBedrockContentBlockDelta,
   SimBedrockContentBlockDeltaEvent,
   SimBedrockContentBlockStartEvent,

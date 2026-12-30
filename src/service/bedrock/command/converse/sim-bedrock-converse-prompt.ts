@@ -19,6 +19,8 @@ const userRole = "user";
  * `outputConfig` is accepted and read by `SimBedrockOutputFormat`, which
  * checks its schema and the declared reply against it.
  *
+ * `serviceTier` is validated, authorized against, recorded and returned.
+ *
  * `Converse` and `ConverseStream` take the same request, so they accept the
  * same inputs.
  */
@@ -30,6 +32,7 @@ export const simBedrockConverseAccepted = [
   "toolConfig",
   "additionalModelRequestFields",
   "outputConfig",
+  "serviceTier",
 ];
 
 /**

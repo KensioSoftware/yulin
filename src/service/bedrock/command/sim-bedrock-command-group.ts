@@ -1,5 +1,7 @@
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { SimBedrockValidationException } from "../error/sim-bedrock.error.js";
+import type { SimBedrockInvocationRecords } from "../invocation/sim-bedrock-invocation-records.js";
+import type { SimBedrockRecordedInvocation } from "../invocation/sim-bedrock-recorded-invocation.js";
 import { simBedrockModelArn } from "../model/sim-bedrock-model-arn.js";
 import type { SimBedrockResponses } from "../response/sim-bedrock-responses.js";
 import type { SimBedrockAuthorizer } from "./authorize/sim-bedrock-authorizer.js";
@@ -15,6 +17,7 @@ export const simBedrockInvokeAction = "bedrock:InvokeModel";
 
 export interface SimBedrockCommandGroupProperties {
   readonly responses: SimBedrockResponses;
+  readonly records: SimBedrockInvocationRecords;
   readonly authorizer: SimBedrockAuthorizer;
   readonly accountRegionScope: SimAwsAccountRegionScope;
 }
@@ -28,11 +31,13 @@ export interface SimBedrockCommandGroupProperties {
  */
 export abstract class SimBedrockCommandGroup {
   protected readonly responses: SimBedrockResponses;
+  private readonly records: SimBedrockInvocationRecords;
   private readonly authorizer: SimBedrockAuthorizer;
   private readonly accountRegionScope: SimAwsAccountRegionScope;
 
   constructor(properties: SimBedrockCommandGroupProperties) {
     this.responses = properties.responses;
+    this.records = properties.records;
     this.authorizer = properties.authorizer;
     this.accountRegionScope = properties.accountRegionScope;
   }
@@ -59,19 +64,22 @@ export abstract class SimBedrockCommandGroup {
   }
 
   /**
-   * Authorize the caller to invoke one model.
+   * Authorize the caller to invoke one model, and record the invocation.
    *
    * This happens after the request has been checked, so a malformed request
-   * fails the same way whatever the caller is allowed to do.
+   * fails the same way whatever the caller is allowed to do. A refused request
+   * leaves no record.
    */
-  protected authorizeModel(
-    modelId: string,
+  protected acceptInvocation(
+    invocation: SimBedrockRecordedInvocation,
     options: SimBedrockRequestOptions | undefined,
   ): void {
     this.authorizer.authorize(
       simBedrockInvokeAction,
-      simBedrockModelArn(this.accountRegionScope, modelId),
+      simBedrockModelArn(this.accountRegionScope, invocation.modelId),
       options,
+      invocation.serviceTier,
     );
+    this.records.add(invocation);
   }
 }

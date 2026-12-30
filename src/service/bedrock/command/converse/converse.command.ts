@@ -2,6 +2,11 @@ import type { SimResponseMetadata } from "../../../aws/metadata/response-metadat
 import type { SimBedrockResponseUsage } from "../../response/sim-bedrock-declared-usage.js";
 import type { SimBedrockResponseMessage } from "../../response/sim-bedrock-resolved-response.js";
 
+import type {
+  SimBedrockRequestServiceTier,
+  SimBedrockServiceTier,
+} from "../sim-bedrock-service-tier.js";
+
 /**
  * One content block of a message a request carries.
  *
@@ -48,6 +53,7 @@ export interface SimConverseCommandInput {
   readonly toolConfig?: unknown;
   readonly additionalModelRequestFields?: unknown;
   readonly outputConfig?: unknown;
+  readonly serviceTier?: SimBedrockRequestServiceTier | null | undefined;
 }
 
 export interface SimConverseOutput {
@@ -63,5 +69,6 @@ export interface SimConverseCommandOutput {
   readonly stopReason: string;
   readonly usage: SimBedrockResponseUsage;
   readonly metrics: SimConverseMetrics;
+  readonly serviceTier?: SimBedrockServiceTier | undefined;
   readonly $metadata: SimResponseMetadata;
 }

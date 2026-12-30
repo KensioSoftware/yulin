@@ -3,6 +3,7 @@ import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
 import {
   assertIdentical,
   assertNonNullable,
+  assertObjectEquals,
   assertStringIncludes,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
@@ -186,5 +187,46 @@ describe("Bedrock IAM authorization", () => {
       error.message,
       "with an explicit deny in a service control policy",
     );
+  });
+
+  it("denies a service tier the caller's policy refuses", async () => {
+    // Given a Role allowed to invoke a model, in an Account whose organization
+    // denies every service tier.
+    const simAws = new SimAws({ defaultAccountId: accountIdOneOnes });
+    const roleArn = await givenARoleAllowedTo(simAws, "bedrock:InvokeModel");
+    simAws.organizations().attachServiceControlPolicy(accountIdOneOnes, {
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Deny",
+        Action: "bedrock:InvokeModel",
+        Resource: "*",
+        Condition: {
+          StringEquals: {
+            "bedrock:ServiceTier": ["reserved", "priority", "default", "flex"],
+          },
+        },
+      },
+    });
+    const caller = { kind: "arn", arn: roleArn } as const;
+
+    // When it asks for the Flex tier, and then names no tier.
+    const error = await assertThrowsErrorAsync(
+      async () =>
+        await simAws.bedrock().converse(
+          new ConverseCommand({
+            ...askingOf(sonnet).input,
+            serviceTier: { type: "flex" },
+          }),
+          { caller },
+        ),
+    );
+    await simAws.bedrock().converse(askingOf(sonnet), { caller });
+
+    // Then only the request naming a tier is denied, and only the other one is
+    // recorded.
+    assertIdentical(error.name, "AccessDeniedException");
+    assertObjectEquals(simAws.bedrock().recordedInvocations(), [
+      { operation: "Converse", modelId: sonnet, serviceTier: undefined },
+    ]);
   });
 });

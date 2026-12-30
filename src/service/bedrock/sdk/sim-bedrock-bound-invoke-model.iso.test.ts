@@ -94,4 +94,32 @@ describe("Bedrock Runtime model invocations from a bound Lambda handler", () => 
 
     await simAws.backgroundTasksComplete();
   });
+
+  it("carries the service tier both ways in headers", async () => {
+    // Given a declared body, and a handler asking for the Flex tier with and
+    // without a stream.
+    const simAws = new SimAws({ defaultRegionName: region });
+    simAws
+      .bedrock()
+      .responses()
+      .onModel(qwen, { body: { outputText: "Tone sandhi." } });
+    const input = { modelId: qwen, body: "{}", serviceTier: "flex" } as const;
+    const handler: SimLambdaHandler = async () => {
+      const client = new BedrockRuntimeClient({ region });
+      const whole = await client.send(new InvokeModelCommand(input));
+      const streamed = await client.send(
+        new InvokeModelWithResponseStreamCommand(input),
+      );
+
+      return [whole.serviceTier, streamed.serviceTier];
+    };
+
+    // When the function is invoked.
+    const answered = await invokedAs(simAws, "bedrock:InvokeModel", handler);
+
+    // Then the SDK read the tier off both responses.
+    assertObjectEquals(answered, ["flex", "flex"]);
+
+    await simAws.backgroundTasksComplete();
+  });
 });
