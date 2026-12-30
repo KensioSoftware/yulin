@@ -1,5 +1,6 @@
 import type { SimBedrockResolvedResponse } from "../../response/sim-bedrock-resolved-response.js";
 import type { SimBedrockStreamedBlock } from "../../response/sim-bedrock-streamed-content.js";
+import type { SimBedrockServiceTierType } from "../sim-bedrock-service-tier.js";
 import type { SimConverseStreamOutput } from "./converse-stream.command.js";
 
 /**
@@ -49,8 +50,8 @@ function blockEvents(
  *
  * The order is real Bedrock's: the message opens, each content block sends its
  * deltas and closes, the message closes with its stop reason, and the metadata
- * carrying the token counts comes last. Code accumulating a response reads the
- * same sequence here as it does in production.
+ * carrying the token counts and any service tier comes last. Code accumulating
+ * a response reads the same sequence here as it does in production.
  *
  * A text block opens with no event of its own, which is what real Bedrock
  * does. Only a tool call announces itself, because the caller needs its id and
@@ -58,6 +59,7 @@ function blockEvents(
  */
 export function simBedrockConverseStreamEvents(
   declared: SimBedrockResolvedResponse,
+  serviceTier: SimBedrockServiceTierType | undefined,
 ): readonly SimConverseStreamOutput[] {
   const blocks = declared.streamedContent();
 
@@ -66,7 +68,13 @@ export function simBedrockConverseStreamEvents(
     ...blocks.flatMap((block, index) => blockEvents(block, index)),
     { messageStop: { stopReason: declared.stopReason() } },
     {
-      metadata: { usage: declared.usage(), metrics: { latencyMs: 0 } },
+      metadata: {
+        usage: declared.usage(),
+        metrics: { latencyMs: 0 },
+        ...(serviceTier !== undefined && {
+          serviceTier: { type: serviceTier },
+        }),
+      },
     },
   ];
 }

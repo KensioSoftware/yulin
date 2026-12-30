@@ -140,6 +140,20 @@ grant.
 The order in each handler is Rekognition's. The request is checked first, so a malformed one fails
 the same way whatever the caller is allowed to do. The declared response is read last. A caller with no permission is told about the permission.
 
+The requested service tier goes to IAM as the `bedrock:ServiceTier` condition key. A request naming
+none leaves the key unset. AWS documents a policy denying all four tiers as the way to hold callers to
+the default behaviour, and that policy has to let such a request through.
+
+## Service tiers and recorded invocations
+
+`command/sim-bedrock-service-tier.ts` validates the tier for all four operations. The conversations
+carry it as an object with a `type`, and the model invocations carry it as a string (a header on the
+wire). The response repeats the tier the request named.
+
+`SimBedrockCommandGroup.acceptInvocation` authorizes a request and then adds it to
+`invocation/sim-bedrock-invocation-records.ts`. `SimBedrock.recordedInvocations()` reads the records
+back. Each one holds the operation, the model id and the requested tier.
+
 ## Refusals
 
 `command/sim-bedrock-unsimulated-input.ts` refuses the request inputs this simulation leaves

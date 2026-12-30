@@ -6,7 +6,8 @@ const defaultContentType = "application/json";
  * The inputs a simulated model invocation reads.
  *
  * `contentType` and `accept` are accepted and only the latter is used, to say
- * what the answer is labelled as. Everything a guardrail arrives through is
+ * what the answer is labelled as. `serviceTier` is validated, authorized
+ * against, recorded and returned. Everything a guardrail arrives through is
  * absent from this list and refused. `InvokeModel` and
  * `InvokeModelWithResponseStream` take the same request, so they accept the
  * same inputs.
@@ -16,6 +17,7 @@ export const simBedrockInvokeAccepted = [
   "body",
   "contentType",
   "accept",
+  "serviceTier",
 ];
 
 /**

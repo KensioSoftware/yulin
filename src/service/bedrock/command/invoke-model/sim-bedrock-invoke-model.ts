@@ -1,5 +1,6 @@
 import { SimBedrockCommandGroup } from "../sim-bedrock-command-group.js";
 import type { SimBedrockRequestOptions } from "../sim-bedrock-request-options.js";
+import { simBedrockInvokeServiceTier } from "../sim-bedrock-service-tier.js";
 import { SimBedrockUnsimulatedInput } from "../sim-bedrock-unsimulated-input.js";
 import type {
   SimInvokeModelCommand,
@@ -37,8 +38,9 @@ export class SimBedrockInvokeModelHandler extends SimBedrockCommandGroup {
     unsimulated.refuseUnaccepted(input, simBedrockInvokeAccepted);
 
     const modelId = this.requireModelId(input.modelId, operation);
+    const serviceTier = simBedrockInvokeServiceTier(input.serviceTier);
 
-    this.authorizeModel(modelId, options);
+    this.acceptInvocation({ operation, modelId, serviceTier }, options);
 
     const prompt = simBedrockInvokeModelPrompt(input.body);
     const declared = this.responses.responseFor({ prompt, modelId });
@@ -46,6 +48,7 @@ export class SimBedrockInvokeModelHandler extends SimBedrockCommandGroup {
     return {
       body: simBedrockInvokedBody(declared),
       contentType: simBedrockInvokedContentType(input.accept),
+      ...(serviceTier !== undefined && { serviceTier }),
       $metadata: {},
     };
   }

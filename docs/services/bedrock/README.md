@@ -343,10 +343,55 @@ const answered = await simAws.bedrock().converse(
 console.log(answered.usage.totalTokens); // 1620
 ```
 
+## Asking for a service tier
+
+Set `serviceTier` on a request to `priority`, `default`, `flex` or `reserved`. The response reports
+the same tier. Use `recordedInvocations()` to check which tier the code under test asked for.
+
+```typescript sim-bedrock-service-tier
+/**
+ * Checking that a call asked for the Flex tier.
+ */
+
+import { ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+
+const answered = await simAws.bedrock().converse(
+  new ConverseCommand({
+    modelId: "global.moonshotai.kimi-k3.1",
+    messages: [{ role: "user", content: [{ text: "Summarise entry 1042" }] }],
+    serviceTier: { type: "flex" },
+  }),
+);
+
+console.log(answered.serviceTier?.type); // "flex"
+
+const [invocation] = simAws.bedrock().recordedInvocations();
+
+console.log(invocation?.operation); // "Converse"
+console.log(invocation?.modelId); // "global.moonshotai.kimi-k3.1"
+console.log(invocation?.serviceTier); // "flex"
+```
+
+`recordedInvocations()` lists the accepted calls to all four operations in one account and Region,
+oldest first. `serviceTier` is `undefined` for a call that named no tier. Calls that fail validation
+or authorization are left out.
+
+`ConverseStream` reports the tier in its `metadata` event. `InvokeModel` and
+`InvokeModelWithResponseStream` take the tier as a plain string and report it as `serviceTier` on
+the output. Any other value is refused with a `ValidationException`. The Standard tier is named
+`default`.
+
 ## Authorizing an invocation
 
 Every invocation authorizes `bedrock:InvokeModel` against the requested model. A base model ID is
 converted to a foundation model ARN in the request Region. Model ARNs are used unchanged.
+
+A request naming a service tier supplies it as the `bedrock:ServiceTier` condition key. A request
+naming none leaves the key unset.
 
 ## SDK interception
 
@@ -405,6 +450,9 @@ simSdk.restoreAll();
   Bedrock supports and the declared reply checked against the schema.
 - IAM authorization of `bedrock:InvokeModel` against the foundation model, inference profile or
   provisioned model ARN the request names.
+- Service tiers on all four operations, reported in the response and available to IAM policies as
+  `bedrock:ServiceTier`.
+- Accepted invocations, read back with `recordedInvocations()`.
 - Rules scoped by account and Region.
 
 ## Limitations
@@ -441,6 +489,13 @@ simSdk.restoreAll();
 - A `Converse` with no messages is refused. Real Bedrock accepts one where the `modelId` names a
   prompt version from Prompt management, which is unsimulated.
 - Any model ID is accepted.
+- Every model accepts every service tier. Real Bedrock refuses a tier the model does not support
+  with a `ValidationException`.
+- A service tier has no effect on latency, quotas or cost. The response reports the tier the request
+  named. Real Bedrock reports the tier that served the request, and a `reserved` request can overflow
+  to the Standard tier.
+- A response to a request naming no service tier reports none. AWS serves such a request from the
+  Standard tier, and does not document whether the response says so.
 - `InvokeModel` has no built-in default response body, and an invocation matching a rule that
   declares none is refused. A response body is model-specific, and one family's shape served for
   every other one would parse into something the caller cannot read.

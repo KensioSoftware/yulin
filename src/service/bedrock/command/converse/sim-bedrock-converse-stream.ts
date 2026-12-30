@@ -1,6 +1,7 @@
 import { simSdkEventStream } from "../../../../sdk/index.js";
 import { SimBedrockCommandGroup } from "../sim-bedrock-command-group.js";
 import type { SimBedrockRequestOptions } from "../sim-bedrock-request-options.js";
+import { simBedrockConverseServiceTier } from "../sim-bedrock-service-tier.js";
 import { SimBedrockUnsimulatedInput } from "../sim-bedrock-unsimulated-input.js";
 import { SimBedrockOutputFormat } from "./output/sim-bedrock-output-format.js";
 import {
@@ -45,14 +46,18 @@ export class SimBedrockConverseStreamHandler extends SimBedrockCommandGroup {
       operation,
     );
 
-    this.authorizeModel(modelId, options);
+    const serviceTier = simBedrockConverseServiceTier(input.serviceTier);
+
+    this.acceptInvocation({ operation, modelId, serviceTier }, options);
 
     const declared = this.responses.responseFor({ prompt, system, modelId });
 
     outputFormat?.requireConforming(declared);
 
     return {
-      stream: simSdkEventStream(simBedrockConverseStreamEvents(declared)),
+      stream: simSdkEventStream(
+        simBedrockConverseStreamEvents(declared, serviceTier),
+      ),
       $metadata: {},
     };
   }
