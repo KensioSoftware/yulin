@@ -143,11 +143,11 @@ describe("What a simulated environment answers its functions for", () => {
 
     // And a User who may read it
     const iam = simAws.iam();
-    const userName = faker.internet.username();
-    await iam.createUser(new CreateUserCommand({ UserName: userName }));
+    const username = faker.internet.username();
+    await iam.createUser(new CreateUserCommand({ UserName: username }));
     await iam.putUserPolicy(
       new PutUserPolicyCommand({
-        UserName: userName,
+        UserName: username,
         PolicyName: "ReadObjects",
         PolicyDocument: simIamPolicyDocumentFactory.make({
           Statement: { Action: "s3:GetObject", Resource: "*" },
@@ -155,7 +155,7 @@ describe("What a simulated environment answers its functions for", () => {
       }),
     );
     const { AccessKey } = await iam.createAccessKey(
-      new CreateAccessKeyCommand({ UserName: userName }),
+      new CreateAccessKeyCommand({ UserName: username }),
     );
 
     // When a function sends the User's signed request for the Object
