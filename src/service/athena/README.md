@@ -129,8 +129,8 @@ own format and comparing, because `Date.UTC` rolls a thirteenth month into the n
 than refusing it. And a projection is capped at 20,000 partitions, which turns a runaway range into
 a named failure instead of a test that hangs.
 
-`sim-athena-partition-filters.ts` reads the `WHERE` clause for `column = 'value'` and
-`column IN (...)`. `sim-athena-filtering-positions.ts` marks the tokens in a `WHERE` or `ON`
+`sim-athena-partition-filters.ts` reads the `WHERE` clause for `column = 'value'`,
+`column IN (...)` and ranges. `sim-athena-filtering-positions.ts` marks the tokens in a `WHERE` or `ON`
 clause, outside every `CASE` and every function's arguments, and only those are read. A comparison
 in the select list picks a value out of each row and leaves every row in. A subquery inside a
 function's arguments or the select list is skipped too. A value under one arm of an `OR` constrains
@@ -138,6 +138,17 @@ nothing on its own, so `sim-athena-disjunctive-positions.ts` marks every token i
 around an `OR` (the whole `SELECT`, where no brackets enclose it) and the filters skip those. A
 filter beside the brackets still narrows. Failing to read a filter is always safe here, because it
 leaves every projected partition in.
+
+`sim-athena-compared-range.ts` reads `BETWEEN` and the four inequalities against string literals. A
+range is held to stricter rules than a value, because queries put ranges on columns that share a
+partition key's name.
+
+- It narrows a `string` or `varchar` key only. Other types order their values another way.
+- It counts in a `WHERE` alone. The `ON` of an outer join keeps rows its terms reject.
+- It narrows the reads of its own `SELECT`. A filter around
+  `SELECT visitor, min(day) AS day FROM t GROUP BY visitor` needs every day read first.
+- `sim-athena-standing-term.ts` turns down a comparison used as an operand, as in
+  `(day >= 'a') = false`.
 
 `sim-athena-query-blocks.ts` assigns each token to the `SELECT` it belongs to. A filter constrains
 the reads in its own `SELECT`, and the reads inside a subquery in that `SELECT`'s `FROM`. A table

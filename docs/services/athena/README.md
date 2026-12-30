@@ -731,7 +731,9 @@ A query fails where a partition key carries no `projection.<key>.type`, where a 
 
 `NOW` is read against the simulated clock, along with an offset such as `NOW-3YEARS`. A test that froze time projects the same partitions on every run.
 
-The `WHERE` clause narrows what is projected. `day = '2026-08-25'` and `day IN ('a', 'b')` are the two forms read, in a `WHERE` or a join's `ON` clause. The same comparison in the select list, in a `CASE` or in a function's arguments picks a value out of each row and narrows nothing. An `OR` leaves everything inside the brackets around it unread (the whole `WHERE`, where no brackets enclose it), and a filter joined to those brackets by `AND` goes on narrowing. A `NOT` leaves the columns it reaches unnarrowed and the rest alone. A query pruning on the day and filtering bots out of what is left goes on pruning on the day. A filter left unread keeps every projected partition in. That is always the safe answer.
+The `WHERE` clause narrows what is projected. `day = '2026-08-25'` and `day IN ('a', 'b')` are read in a `WHERE` or a join's `ON` clause. The same comparison in the select list, in a `CASE` or in a function's arguments picks a value out of each row and narrows nothing. An `OR` leaves everything inside the brackets around it unread (the whole `WHERE`, where no brackets enclose it), and a filter joined to those brackets by `AND` goes on narrowing. A `NOT` leaves the columns it reaches unnarrowed and the rest alone. A query pruning on the day and filtering bots out of what is left goes on pruning on the day. A filter left unread keeps every projected partition in. That is always the safe answer.
+
+A range narrows a partition key of type `string` or `varchar`. `day BETWEEN '2026-08-01' AND '2026-08-31'` is read, and so are `<`, `<=`, `>` and `>=` against a string literal. A range counts in the `WHERE` of the `SELECT` that reads the table. One in an `ON` clause, or in a query around a subquery, narrows nothing. An `injected` column still needs an equality or an `IN`.
 
 A table with projection on and no `storage.location.template` gets the Hive layout under its own location, as `<location>/day=2026-08-25/`.
 
@@ -1180,9 +1182,11 @@ Current documented limitations:
   scans nothing and passes.
 - A projected date's format understands `y`, `M`, `d`, `H`, `m` and `s`, which covers the patterns a
   partition path is written in. The wider `SimpleDateFormat` grammar stays out of reach.
-- The `WHERE` clause is read for `column = 'value'` and `column IN ('a', 'b')` only. Everything
-  inside the brackets around an `OR` is left unnarrowed, including an `OR` in a function's arguments
-  or a `CASE`. A comparison inside a `CASE` or a function's arguments never narrows, wherever it
+- The `WHERE` clause is read for `column = 'value'`, `column IN ('a', 'b')`, and ranges written with
+  `BETWEEN`, `<`, `<=`, `>` or `>=`. A range narrows a `string` or `varchar` key compared to string
+  literals, in the `SELECT` that reads the table. A literal on the left of the comparison, as in
+  `'2026-08-25' <= day`, narrows nothing. Everything inside the brackets around an `OR` is left
+  unnarrowed, including an `OR` in a function's arguments or a `CASE`. A comparison inside a `CASE` or a function's arguments never narrows, wherever it
   sits. A partition narrowed less than real Athena would narrow it costs a wider scan here, and the
   answer stays the same.
 - How far a `NOT` reaches is read without parsing. A column it could not really have reached is left
