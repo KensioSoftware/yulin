@@ -1,5 +1,5 @@
 import type { SimDynamoDbItem } from "../item/sim-dynamodb-item.js";
-import { compareSimDynamoDbTexts } from "../item/sim-dynamodb-value-order.js";
+import { compareUtf8Texts } from "../../../util/text/compare-utf8-texts.js";
 import type { SimDynamoDbScanSegment } from "./sim-dynamodb-scan-segment.js";
 import type { SimDynamoDbSortKeyOrder } from "./sim-dynamodb-sort-key-order.js";
 
@@ -69,6 +69,6 @@ export class SimDynamoDbScanPosition {
       return this.hash - other.hash;
     }
 
-    return compareSimDynamoDbTexts(this.partitionKey, other.partitionKey);
+    return compareUtf8Texts(this.partitionKey, other.partitionKey);
   }
 }

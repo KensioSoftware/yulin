@@ -1,9 +1,9 @@
 import { assertIdentical } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
-import { compareSimDynamoDbTexts } from "./sim-dynamodb-value-order.js";
+import { compareUtf8Texts } from "./compare-utf8-texts.js";
 
-describe("Simulated DynamoDB text order", () => {
+describe("Comparing texts by their UTF-8 bytes", () => {
   const texts = [
     "",
     "a",
@@ -29,7 +29,7 @@ describe("Simulated DynamoDB text order", () => {
       );
 
       // When they are compared.
-      const order = compareSimDynamoDbTexts(first, second);
+      const order = compareUtf8Texts(first, second);
 
       // Then they come out in the same order.
       assertIdentical(Math.sign(order), expected);

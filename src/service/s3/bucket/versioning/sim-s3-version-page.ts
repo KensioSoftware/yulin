@@ -1,3 +1,4 @@
+import { compareUtf8Texts } from "../../../../util/text/compare-utf8-texts.js";
 import type { SimS3ObjectVersion } from "./sim-s3-object-version.js";
 
 interface SimS3VersionPageRequest {
@@ -68,7 +69,7 @@ function simS3VersionsAfterMarker(
   }
 
   if (versionIdMarker === undefined) {
-    return versions.filter((version) => version.key > keyMarker);
+    return simS3VersionsAfterKey(versions, keyMarker);
   }
 
   const resumeAt = versions.findIndex(
@@ -80,6 +81,18 @@ function simS3VersionsAfterMarker(
   // listing with the keys after that key, which is what real S3 falls back to
   // rather than starting again from the top.
   return resumeAt === -1
-    ? versions.filter((version) => version.key > keyMarker)
+    ? simS3VersionsAfterKey(versions, keyMarker)
     : versions.slice(resumeAt + 1);
+}
+
+/**
+ * The versions of every key listed after a given one.
+ *
+ * The marker is compared the way the listing is ordered, by UTF-8 bytes.
+ */
+function simS3VersionsAfterKey(
+  versions: readonly SimS3ObjectVersion[],
+  key: string,
+): readonly SimS3ObjectVersion[] {
+  return versions.filter((version) => compareUtf8Texts(version.key, key) > 0);
 }

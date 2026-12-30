@@ -1,5 +1,5 @@
+import { compareUtf8Texts } from "../../../../util/text/compare-utf8-texts.js";
 import type { SimS3Bucket } from "../../bucket/sim-s3-bucket.js";
-import { compareSimS3Keys } from "../../bucket/versioning/sim-s3-compare-keys.js";
 import { SimS3ObjectVersion } from "../../bucket/versioning/sim-s3-object-version.js";
 import type {
   SimS3DeleteMarkerSummary,
@@ -40,7 +40,7 @@ export class ListObjectVersionsListing {
     }
 
     return objects
-      .toSorted((left, right) => compareSimS3Keys(left.key, right.key))
+      .toSorted((left, right) => compareUtf8Texts(left.key, right.key))
       .map((object) => SimS3ObjectVersion.nullVersionOf(object));
   }
 

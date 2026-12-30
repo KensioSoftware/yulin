@@ -199,8 +199,9 @@ for (const object of listedObjects) {
 }
 ```
 
-Listings sort objects by key and return at most 1,000 entries. Larger `MaxKeys` values are capped at
-1,000. Zero returns an empty complete page, and a negative value raises `InvalidArgument`.
+Listings sort objects by the UTF-8 bytes of their keys and return at most 1,000 entries. A key with a
+character above `U+FFFF`, such as `𠀀`, sorts after every key with a lower character in its place.
+Larger `MaxKeys` values are capped at 1,000. Zero returns an empty complete page, and a negative value raises `InvalidArgument`.
 
 A listing that found no keys has no `Contents` at all, and the example reaches for `Contents ?? []`
 for that reason. `KeyCount` is the count either way.
