@@ -6,6 +6,7 @@ import {
   cffJs2LintPlugin,
   cffJs2LintRules,
   cffJs2PluginName,
+  cffJs2RuntimeGlobals,
 } from "../lint/index.js";
 
 // ESLint's `Plugin` describes a rule context far wider than these rules read:
@@ -20,9 +21,9 @@ export default defineConfig({
   files: ["**/*.cff.js"],
   extends: [tseslint.configs.disableTypeChecked],
   languageOptions: {
-    // The typescript-eslint rules below read scope information only its own
-    // parser produces. Under ESLint's default parser, `no-unused-vars` takes
-    // every reference for a type-only one and reports each variable.
+    globals: { ...cffJs2RuntimeGlobals },
+    // Any typescript-eslint rule the surrounding config leaves on reads scope
+    // information only its own parser produces.
     parser: tseslint.parser,
     parserOptions: {
       projectService: false,
@@ -37,13 +38,15 @@ export default defineConfig({
   rules: {
     ...cffJs2LintRules(),
 
-    // ── ESLint-only, because typescript-eslint's own copies of these rules
-    //    take over from the built-in ones in a TypeScript-aware config.
+    // ── ESLint-only. A TypeScript-aware config turns these on for every file,
+    //    and `no-unused-vars` above already covers unused variables. ESLint
+    //    ignores a rule that is off when its plugin is missing, so these are
+    //    safe in a config that never registers typescript-eslint.
     "@typescript-eslint/explicit-function-return-type": "off",
     "@typescript-eslint/explicit-module-boundary-types": "off",
-    "@typescript-eslint/no-unused-vars": [
-      "error",
-      { varsIgnorePattern: "^handler$" },
-    ],
+    // `require` is how a Function reaches the runtime's built-in modules, and
+    // the plugin's own rule limits it to those.
+    "@typescript-eslint/no-require-imports": "off",
+    "@typescript-eslint/no-unused-vars": "off",
   },
 });

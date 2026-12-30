@@ -8,7 +8,6 @@ import { execa } from "execa";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import tseslint from "typescript-eslint";
 import { describe, it } from "vitest";
 
 import cloudFrontFunctionsJs2 from "../eslint/cffjs2.eslint.config.js";
@@ -160,13 +159,7 @@ async function lintWithEslint(fixtures: Fixtures): Promise<readonly Finding[]> {
     // sits outside the directory it was pointed at.
     cwd: fixtures.directory,
     overrideConfigFile: true,
-    overrideConfig: [
-      // The published config turns typescript-eslint rules off without owning
-      // the plugin, the same way it arrives in a consumer's config that
-      // already has it.
-      { plugins: { "@typescript-eslint": tseslint.plugin } },
-      ...cloudFrontFunctionsJs2,
-    ] as never,
+    overrideConfig: cloudFrontFunctionsJs2,
   });
 
   const results = await eslint.lintFiles([...fixtures.files]);

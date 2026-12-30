@@ -36,6 +36,8 @@ arrow functions, rest parameters, and `async`/`await`. It switches off `object-s
 JS2 does not support shorthand property names.
 
 Install the optional `eslint` and `typescript-eslint` peer dependencies when you use this export.
+ESLint 9 (from 9.39.4) and ESLint 10 (from 10.4.1) both work. typescript-eslint supplies the parser,
+and the project does not have to enable any of its rules.
 
 ## Setting it up with Oxlint
 

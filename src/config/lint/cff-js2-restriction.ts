@@ -97,6 +97,23 @@ export const cffJs2UnavailableGlobals = {
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
+ * Globals the runtime provides on top of the ones ECMAScript defines.
+ *
+ * ESLint's `no-undef` knows the ECMAScript globals already. It reports each of
+ * these as undefined until a config declares it.
+ */
+export const cffJs2RuntimeGlobals = {
+  Buffer: "readonly",
+  InternalError: "readonly",
+  TextDecoder: "readonly",
+  TextEncoder: "readonly",
+  atob: "readonly",
+  btoa: "readonly",
+  console: "readonly",
+  require: "readonly",
+} as const satisfies Readonly<Record<string, "readonly">>;
+
+/**
  * The name of the rule that reports an unavailable global.
  *
  * It is kept apart from the syntax restrictions because it resolves names

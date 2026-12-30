@@ -1,5 +1,11 @@
-import { assertArrayEmpty, assertArrayIncludes } from "@kensio/smartass";
-import { ESLint } from "eslint";
+import eslintJs from "@eslint/js";
+import {
+  assertArrayEmpty,
+  assertArrayIncludes,
+  assertArrayEquals,
+} from "@kensio/smartass";
+import { ESLint, type Linter } from "eslint";
+import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 import { describe, it } from "vitest";
 
@@ -12,20 +18,25 @@ import {
 } from "./cff-js2-lint.fixture.js";
 
 /**
+ * The setup docs/lint/README.md shows. typescript-eslint is unregistered here,
+ * as it is for a consumer who copies that example.
+ */
+const documentedConfig = defineConfig(
+  eslintJs.configs.recommended,
+  ...cloudFrontFunctionsJs2,
+);
+
+/**
  * Lints a source string through the published ESLint config, exactly as a
  * consumer's `.cff.js` file would be.
- *
- * The typescript-eslint plugin is registered ahead of it because the published
- * config turns typescript-eslint rules off without owning the plugin, the same
- * way it arrives in a consumer's config that already has it.
  */
-async function lintCffJs2(source: string): Promise<readonly string[]> {
+async function lintCffJs2(
+  source: string,
+  overrideConfig: Linter.Config[] = documentedConfig,
+): Promise<readonly string[]> {
   const eslint = new ESLint({
     overrideConfigFile: true,
-    overrideConfig: [
-      { plugins: { "@typescript-eslint": tseslint.plugin } },
-      ...cloudFrontFunctionsJs2,
-    ] as never,
+    overrideConfig,
   });
 
   const [result] = await eslint.lintText(source, {
@@ -74,6 +85,31 @@ describe("Linting a CloudFront Functions JS2 file", () => {
       assertArrayEmpty(reported);
     });
   }
+
+  it("reports an unused variable once in a TypeScript-aware config", async () => {
+    // Given a consumer's config that already turns typescript-eslint on
+    const config = defineConfig(
+      eslintJs.configs.recommended,
+      ...tseslint.configs.recommended,
+      ...cloudFrontFunctionsJs2,
+    );
+
+    // When a function requiring a built-in module it never uses is linted
+    const reported = await lintCffJs2(
+      `var crypto = require("crypto");
+
+export function handler(event) {
+  console.log(event.request.uri);
+
+  return event.request;
+}
+`,
+      config,
+    );
+
+    // Then the only finding is the unused variable, reported by one rule
+    assertArrayEquals(reported, ["no-unused-vars"]);
+  });
 
   it("covers every restriction with a case", () => {
     // Given the rules the plugin publishes
