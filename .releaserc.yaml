@@ -130,6 +130,14 @@ plugins:
   # workflow's release job installs carries.
   - "@semantic-release/npm"
 
+  # Holds the GitHub Release back until npm serves the version.
+  #
+  # A second entry for the exec plugin because each step runs the plugins in
+  # the order they are listed here. This one has to come after the npm publish
+  # and before the GitHub Release.
+  - - "@semantic-release/exec"
+    - publishCmd: ./scripts/sh/wait-for-npm.sh ${nextRelease.version}
+
   # Creates the git tag and the GitHub Release.
   #
   # Note there is no @semantic-release/git plugin: nothing here commits the
