@@ -101,6 +101,29 @@ describe("the partitions a range in a WHERE clause narrows a query to", () => {
     assertArrayLength(prefixes, 3);
   });
 
+  it("leaves every partition in where a range sits around a subquery", () => {
+    // Given a range around a subquery passing the day through.
+    // When its partitions are read.
+    const prefixes = prefixesFor(
+      "SELECT * FROM (SELECT * FROM t) WHERE day >= '2026-08-26'",
+    );
+
+    // Then all three stay in. A range narrows its own SELECT alone.
+    assertArrayLength(prefixes, 3);
+  });
+
+  it("narrows a subquery compared to a value", () => {
+    // Given a range in a subquery whose answer an operator takes.
+    // When its partitions are read.
+    const prefixes = prefixesFor(
+      "SELECT * FROM signups WHERE total = " +
+        "(SELECT max(total) FROM t WHERE day >= '2026-08-26')",
+    );
+
+    // Then only the days in the range are read.
+    assertArrayEquals(prefixes, [third]);
+  });
+
   it("narrows a subquery by the range in its own WHERE", () => {
     // Given a range inside a common table expression.
     // When its partitions are read.

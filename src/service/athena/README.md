@@ -156,8 +156,8 @@ partition key's name.
 - It narrows the reads directly in its own `SELECT`.
 
 `sim-athena-query-blocks.ts` assigns each token to the `SELECT` it belongs to. A filter constrains
-the reads in its own `SELECT`, and the reads inside a subquery in that `SELECT`'s `FROM` where the
-subquery passes the column through. `sim-athena-passed-columns.ts` decides that from the select list.
+the reads in its own `SELECT`. An equality or an `IN` also constrains the reads inside a subquery in
+that `SELECT`'s `FROM`, where the subquery passes the column through. `sim-athena-passed-columns.ts` decides that from the select list.
 A filter around `SELECT visitor, min(day) AS day FROM t GROUP BY visitor` needs every day read first,
 and so does one around a `LIMIT` or a window function, where each row depends on the others. A table
 read more than once (a subquery, a `UNION` or a common table expression) reads the union of what

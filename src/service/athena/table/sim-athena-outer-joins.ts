@@ -117,14 +117,21 @@ function openJoin(
   }
 }
 
-/** The word before `JOIN` or `OUTER JOIN`, which says what kind it is. */
+/**
+ * The word before `JOIN` or `OUTER JOIN`, which says what kind it is.
+ *
+ * A `NATURAL LEFT JOIN` answers `natural`, as it takes no `ON`.
+ */
 function joinSide(
   tokens: readonly SimAthenaSqlToken[],
   position: number,
 ): string {
-  const before = tokens.at(position - 1)?.text ?? "";
+  const outer = tokens.at(position - 1)?.text === "outer";
+  const words = tokens.slice(0, outer ? position - 1 : position);
 
-  return before === "outer" ? (tokens.at(position - 2)?.text ?? "") : before;
+  return words.at(-2)?.text === "natural"
+    ? "natural"
+    : (words.at(-1)?.text ?? "");
 }
 
 /** Where the reads this join's `ON` can narrow sit, for an outer join. */

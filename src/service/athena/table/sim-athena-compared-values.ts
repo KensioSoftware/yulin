@@ -29,8 +29,12 @@ export function simAthenaComparedValues(
 
   const values = literalList(tokens, position + 2);
 
+  if (values === undefined) {
+    return undefined;
+  }
+
   // Each value has a bracket or a comma before it, and one bracket closes.
-  const end = position + 2 + 2 * (values?.length ?? 0);
+  const end = position + 2 + 2 * values.length;
 
   return simAthenaStandsAsTerm(tokens, position, end) ? values : undefined;
 }
