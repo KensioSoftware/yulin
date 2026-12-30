@@ -31,9 +31,8 @@ export default defineConfig(
 );
 ```
 
-The config keeps rules for syntax that JS2 supports, including `const`, `let`, template literals,
-arrow functions, rest parameters, and `async`/`await`. It switches off `object-shorthand` because
-JS2 does not support shorthand property names.
+Your own rules about syntax that JS2 supports stay on. That syntax includes `const`, `let`, template
+literals, arrow functions, rest parameters, shorthand properties, and `async`/`await`.
 
 Install the optional `eslint` and `typescript-eslint` peer dependencies when you use this export.
 ESLint 9 (from 9.39.4) and ESLint 10 (from 10.4.1) both work. typescript-eslint supplies the parser,
@@ -87,6 +86,7 @@ The configs allow these JS2 features:
 - Template literals, including interpolation and nesting
 - Arrow functions and rest parameters
 - `const` and `let`
+- Shorthand property names, computed property names and method definitions in object literals
 - `async` and `await`
 - `Promise`, including `all`, `allSettled`, `any` and `race`
 - `Buffer`, and `require` of `querystring`, `crypto` or `buffer`

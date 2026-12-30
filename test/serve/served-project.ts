@@ -30,9 +30,12 @@ const tsxLoader = import.meta.resolve("tsx");
  *
  * A real process, spawned through `tsx`, importing what a dev script imports.
  * Reaching it means something was left holding the event loop, so the wait is
- * generous enough for a loaded CI runner and the failure is the point.
+ * generous enough for a loaded CI runner and the failure is the point. Loading
+ * the source through `tsx` has taken 19 seconds there. This has to stay below
+ * the 90 seconds vitest.config.ts gives a local test, so that a script that
+ * hangs is killed and its output reported.
  */
-const runTimeoutMs = 20_000;
+const runTimeoutMs = 60_000;
 
 interface RunOptions {
   readonly signal?: NodeJS.Signals;
