@@ -3709,8 +3709,8 @@ A Resource asking for something this simulation lacks is skipped, and the rest o
   `IntegrationResponse`.
 - An `Api` with a `Body` and a `ProtocolType` of `WEBSOCKET`, or with a `Body` holding a member
   `ImportApi` does not simulate.
-- An `Integration` of any type but `AWS_PROXY` and `HTTP_PROXY`, and one with an
-  `IntegrationSubtype`.
+- An `Integration` with an `IntegrationSubtype`.
+- On an HTTP API, an `Integration` of any type but `AWS_PROXY` and `HTTP_PROXY`.
 - An `AWS_PROXY` integration whose `IntegrationUri` names no Lambda function.
 - An `HTTP_PROXY` integration through a VPC link, or with a stage variable in its `IntegrationUri`.
 - An `Authorizer` with an identity source that is not simulated.

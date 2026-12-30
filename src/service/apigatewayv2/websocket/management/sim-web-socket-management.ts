@@ -72,8 +72,10 @@ export class SimWebSocketManagement {
   post(request: SimWebSocketManagementRequest, data: Uint8Array): void {
     const connection = this.#connection(request, "POST");
 
-    requireSendable(data);
-    connection.post(Buffer.from(data).toString("utf8"));
+    const message = Buffer.from(data).toString("utf8");
+
+    requireSendable(message);
+    connection.post(message);
   }
 
   /**
@@ -154,12 +156,14 @@ export class SimWebSocketManagement {
 }
 
 /**
- * Refuse a message over the size a WebSocket API sends.
+ * Refuse a message over the size a WebSocket API sends. The size is that of the
+ * text the client would get. Bytes that are not valid UTF-8 grow when they are
+ * read as text.
  */
-function requireSendable(data: Uint8Array): void {
-  if (isSimWebSocketMessageTooLarge(data)) {
+function requireSendable(message: string): void {
+  if (isSimWebSocketMessageTooLarge(message)) {
     throw new SimWebSocketPayloadTooLarge(
-      `The message is ${String(data.byteLength)} bytes, and the maximum ` +
+      `The message is ${String(Buffer.byteLength(message))} bytes, and the maximum ` +
         `size of a WebSocket message is 128 KB`,
     );
   }

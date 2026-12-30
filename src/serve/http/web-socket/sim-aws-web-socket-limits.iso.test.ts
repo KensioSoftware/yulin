@@ -193,6 +193,27 @@ describe("The limits of a connection to a sim WebSocket API", () => {
     assertIdentical(socket.messages[0]?.length, maximumBytes);
   });
 
+  it("measures a posted message as the text the client would get", async () => {
+    // Given an SDK client managing an open connection
+    const { simAws, api, socket } = await chat();
+    using simSdk = new SimSdk({ simAws });
+    const client = managementClient(simSdk, `https://${api.hostname}/dev`);
+
+    // When it posts bytes that are under the limit until they are read as text
+    const posting = client.send(
+      new PostToConnectionCommand({
+        ConnectionId: socket.connectionId,
+        Data: new Uint8Array(maximumBytes / 2).fill(0xff),
+      }),
+    );
+
+    // Then the message is refused, and the client gets nothing
+    await expect(posting).rejects.toMatchObject({
+      name: "PayloadTooLargeException",
+    });
+    expect(socket.messages).toStrictEqual([]);
+  });
+
   it("sends an error for a reply over 128 KB", async () => {
     // Given a two-way route whose function returns too much
     const { simAws, api, socket } = await chat({

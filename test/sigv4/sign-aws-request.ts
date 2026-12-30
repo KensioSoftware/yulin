@@ -63,6 +63,8 @@ export async function signAwsRequest(
     region: input.region ?? "us-east-1",
     credentials: input.credentials,
     sha256: Sha256,
+    // S3 is the one service whose clients do not escape the path twice.
+    uriEscapePath: input.service !== "s3",
   });
 
   const signed = await signer.sign(

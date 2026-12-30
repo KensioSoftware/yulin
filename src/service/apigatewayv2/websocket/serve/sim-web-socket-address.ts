@@ -39,10 +39,17 @@ export class SimWebSocketAddressResolver {
   /**
    * Whether a hostname belongs to a WebSocket API. The APIs mapped to one
    * custom domain name all have the same protocol.
+   *
+   * The service is checked because another service's resource, such as a
+   * Bucket, can have the name of an API id.
    */
   serves(target: SimAwsServiceTarget): boolean {
-    if (target.service !== "apiGatewayDomain") {
+    if (target.service === "executeApi") {
       return this.#router.routeWebSocket(target) !== undefined;
+    }
+
+    if (target.service !== "apiGatewayDomain") {
+      return false;
     }
 
     const domain = this.#domains.route(target);
