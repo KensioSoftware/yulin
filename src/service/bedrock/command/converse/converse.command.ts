@@ -53,7 +53,7 @@ export interface SimConverseCommandInput {
   readonly toolConfig?: unknown;
   readonly additionalModelRequestFields?: unknown;
   readonly outputConfig?: unknown;
-  readonly serviceTier?: SimBedrockRequestServiceTier | undefined;
+  readonly serviceTier?: SimBedrockRequestServiceTier | null | undefined;
 }
 
 export interface SimConverseOutput {

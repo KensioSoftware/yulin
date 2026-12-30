@@ -20,7 +20,7 @@ export interface SimBedrockServiceTier {
  * The service tier as a `Converse` or `ConverseStream` request carries it.
  */
 export interface SimBedrockRequestServiceTier {
-  readonly type?: string | undefined;
+  readonly type?: string | null | undefined;
 }
 
 /**
@@ -37,17 +37,20 @@ export function simBedrockInvokeServiceTier(
 
 /**
  * Read the tier a conversation asks for. A `serviceTier` must carry a `type`.
+ *
+ * A request body read off the wire can hold a JSON null, which counts as a
+ * member the request left out.
  */
 export function simBedrockConverseServiceTier(
-  requested: SimBedrockRequestServiceTier | undefined,
+  requested: SimBedrockRequestServiceTier | null | undefined,
 ): SimBedrockServiceTierType | undefined {
-  if (requested === undefined) {
+  if (requested === undefined || requested === null) {
     return undefined;
   }
 
   const member = "serviceTier.type";
 
-  if (requested.type === undefined) {
+  if (requested.type === undefined || requested.type === null) {
     throw new SimBedrockValidationException(
       `1 validation error detected: Value null at '${member}' failed to ` +
         `satisfy constraint: Member must not be null`,
