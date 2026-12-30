@@ -1,6 +1,6 @@
 import type { SimDynamoDbItem } from "../item/sim-dynamodb-item.js";
 import type { SimDynamoDbItemKey } from "./sim-dynamodb-item-key.js";
-import { compareSimDynamoDbTexts } from "../item/sim-dynamodb-value-order.js";
+import { compareUtf8Texts } from "../../../util/text/compare-utf8-texts.js";
 import { compareSimDynamoDbSortKeys } from "./sim-dynamodb-sort-key-compare.js";
 
 interface SimDynamoDbSortKeyOrderProperties {
@@ -113,7 +113,7 @@ export class SimDynamoDbSortKeyOrder {
       return 0;
     }
 
-    return compareSimDynamoDbTexts(
+    return compareUtf8Texts(
       this.identityOf(first, identity),
       this.identityOf(second, identity),
     );

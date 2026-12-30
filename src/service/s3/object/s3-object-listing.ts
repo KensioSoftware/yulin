@@ -1,3 +1,4 @@
+import { compareUtf8Texts } from "../../../util/text/compare-utf8-texts.js";
 import { SimS3InvalidArgument } from "../error/sim-s3.error.js";
 import type { SimS3Object } from "./s3-object.js";
 
@@ -56,9 +57,8 @@ interface SimS3ListingEntry {
  * reports it, never in which keys come back.
  *
  * S3 orders keys by their UTF-8 bytes and resumes strictly after the key it is
- * given, whether or not the Bucket still holds that key. Both are done here by
- * comparing the strings directly, which agrees with S3 for every key that is
- * not made of characters outside the basic multilingual plane.
+ * given, whether or not the Bucket still holds that key. Both go through
+ * `compareUtf8Texts`, so a page always resumes where the order says it should.
  */
 export function simS3ObjectPage(
   request: SimS3ObjectPageRequest,
@@ -141,7 +141,11 @@ function listingEntries(request: SimS3ObjectPageRequest): SimS3ListingEntry[] {
   const entries: SimS3ListingEntry[] = [];
   let rolledUp: string | undefined;
 
-  for (const object of request.objects.toSorted(compareObjectKeys)) {
+  const objects = request.objects.toSorted((one, other) =>
+    compareUtf8Texts(one.key, other.key),
+  );
+
+  for (const object of objects) {
     const commonPrefix = simS3CommonPrefix(
       object.key,
       request.prefix,
@@ -184,20 +188,11 @@ function isBehindTheListing(
     return false;
   }
 
-  return commonPrefix === startAfter || key <= startAfter;
+  return commonPrefix === startAfter || compareUtf8Texts(key, startAfter) <= 0;
 }
 
 function hasObject(
   entry: SimS3ListingEntry,
 ): entry is SimS3ListingEntry & { object: SimS3Object } {
   return entry.object !== undefined;
-}
-
-function compareObjectKeys(a: SimS3Object, b: SimS3Object): number {
-  /* v8 ignore if -- a Bucket holds one Object per key, so no two keys are equal */
-  if (a.key === b.key) {
-    return 0;
-  }
-
-  return a.key < b.key ? -1 : 1;
 }

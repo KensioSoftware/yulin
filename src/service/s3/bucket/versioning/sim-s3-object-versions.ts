@@ -1,4 +1,4 @@
-import { compareSimS3Keys } from "./sim-s3-compare-keys.js";
+import { compareUtf8Texts } from "../../../../util/text/compare-utf8-texts.js";
 import type { SimS3ObjectVersion } from "./sim-s3-object-version.js";
 
 /**
@@ -98,7 +98,7 @@ export class SimS3ObjectVersions {
       .keys()
       .filter((key) => prefix === undefined || key.startsWith(prefix))
       .toArray()
-      .toSorted(compareSimS3Keys)
+      .toSorted(compareUtf8Texts)
       .flatMap((key) => this.forKey(key));
   }
 }

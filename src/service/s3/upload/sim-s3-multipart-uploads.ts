@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { compareUtf8Texts } from "../../../util/text/compare-utf8-texts.js";
 import type { SimS3ObjectMetadata } from "../object/s3-object.js";
 import type { SimS3ObjectTagSet } from "../object/s3-object-tags.js";
 import type { SimS3ServerSideEncryption } from "../object/s3-server-side-encryption.js";
@@ -93,7 +94,7 @@ export class SimS3MultipartUploads {
   /**
    * The uploads in progress, in the order real S3 lists them.
    *
-   * S3 orders a multipart upload listing by key, and by when the upload was
+   * S3 orders a multipart upload listing by the UTF-8 bytes of the key, and by when the upload was
    * started within one key, so two uploads to the same key come back oldest
    * first.
    */
@@ -104,7 +105,7 @@ export class SimS3MultipartUploads {
       .toArray()
       .toSorted(
         (one, other) =>
-          one.key.localeCompare(other.key) ||
+          compareUtf8Texts(one.key, other.key) ||
           one.initiated.getTime() - other.initiated.getTime(),
       );
   }

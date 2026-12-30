@@ -557,7 +557,7 @@ client reading in pieces compares the value across them.
 3. throws `SimS3NoSuchBucket` if absent
 4. sequences background work
 5. lists objects from storage using optional `Prefix`
-6. sorts objects lexicographically by key
+6. sorts objects by the UTF-8 bytes of their keys
 7. rolls keys up under an optional `Delimiter`
 8. applies marker-based pagination
 9. returns `Contents`, `CommonPrefixes`, `Name`, `Prefix`, `Delimiter`, `Marker`, `MaxKeys`,
@@ -583,6 +583,10 @@ arbitrary.
 `object/s3-object-listing.ts` orders a Bucket's Objects and takes the page a listing asked for, and
 `object/s3-object-summary.ts` describes each one. Both versions of the operation go through them, so
 they cannot disagree about which keys a page holds or how an Object in one is described.
+
+Every listing of keys orders them with `compareUtf8Texts` from `src/util/text/`, including
+`ListObjectVersions` and `ListMultipartUploads`. Resuming after a key uses the same comparison.
+JavaScript's `<` compares UTF-16 code units, and puts characters above `U+FFFF` in the wrong place.
 
 A `Delimiter` rolls keys up in the same place. `object/s3-object-listing.ts` turns the ordered keys
 into entries, where an entry is either an Object or a common prefix standing in for every key

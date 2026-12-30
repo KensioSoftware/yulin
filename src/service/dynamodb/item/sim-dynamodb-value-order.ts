@@ -1,3 +1,4 @@
+import { compareUtf8Texts } from "../../../util/text/compare-utf8-texts.js";
 import type { SimDynamoDbValue } from "./sim-dynamodb-value.js";
 
 /**
@@ -11,50 +12,6 @@ export function compareSimDynamoDbBytes(
   second: Uint8Array,
 ): number {
   return Buffer.compare(first, second);
-}
-
-const firstSurrogate = 0xd8_00;
-
-/**
- * Compare two strings by their UTF-8 bytes, which is how DynamoDB orders them.
- *
- * JavaScript compares strings by UTF-16 code units, which puts characters above
- * the basic plane before ones like `U+FFFD` rather than after them. Below
- * the surrogates the two orders agree, and the first difference settles it.
- * Anything else is encoded and compared as bytes.
- */
-export function compareSimDynamoDbTexts(first: string, second: string): number {
-  if (first === second) {
-    return 0;
-  }
-
-  const shared = Math.min(first.length, second.length);
-  let at = 0;
-
-  while (at < shared && first.codePointAt(at) === second.codePointAt(at)) {
-    at += 1;
-  }
-
-  if (at === shared) {
-    return first.length - second.length;
-  }
-
-  const left = first.codePointAt(at);
-  const right = second.codePointAt(at);
-
-  if (
-    left !== undefined &&
-    right !== undefined &&
-    left < firstSurrogate &&
-    right < firstSurrogate
-  ) {
-    return left - right;
-  }
-
-  return compareSimDynamoDbBytes(
-    Buffer.from(first, "utf8"),
-    Buffer.from(second, "utf8"),
-  );
 }
 
 /**
@@ -97,7 +54,7 @@ export function compareSimDynamoDbValues(
   second: SimDynamoDbValue,
 ): number | undefined {
   if (first.kind === "S" && second.kind === "S") {
-    return compareSimDynamoDbTexts(first.text, second.text);
+    return compareUtf8Texts(first.text, second.text);
   }
 
   if (first.kind === "N" && second.kind === "N") {
