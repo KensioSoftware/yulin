@@ -5,6 +5,7 @@ export {
   type LintRuleSetting,
 } from "./cff-js2-lint-rules.js";
 export {
+  cffJs2RuntimeGlobals,
   cffJs2SyntaxRestrictions,
   cffJs2UnavailableGlobalRuleName,
   cffJs2UnavailableGlobals,
