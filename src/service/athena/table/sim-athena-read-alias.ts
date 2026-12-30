@@ -60,6 +60,26 @@ export function simAthenaQualifierOf(
   return { name, database: partBefore(tokens, position - 2) };
 }
 
+/**
+ * Whether the qualifier of a column, where it has one, names this read.
+ *
+ * A column with no qualifier could belong to any read around it.
+ */
+export function simAthenaNames(
+  tokens: readonly SimAthenaSqlToken[],
+  position: number,
+  read: SimAthenaQualifier | undefined,
+): boolean {
+  const qualifier = simAthenaQualifierOf(tokens, position);
+
+  return (
+    qualifier === undefined ||
+    (qualifier.name === read?.name &&
+      (qualifier.database === undefined ||
+        qualifier.database === read.database))
+  );
+}
+
 /** The name part before the dot ahead of this position, where there is one. */
 function partBefore(
   tokens: readonly SimAthenaSqlToken[],

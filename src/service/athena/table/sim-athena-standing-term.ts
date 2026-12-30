@@ -17,22 +17,35 @@ const testingWords = new Set(["between", "in", "is", "like", "not"]);
  * keep the rows the comparison rejects. An operator beside the comparison, or
  * beside any bracket around it, is what gives each of them away.
  *
- * A subquery beside an operator is turned down too, as in
- * `total = (SELECT ... WHERE day >= 'a')`. That leaves its column unfiltered,
- * which is the answer a query with no filter gets.
+ * Only the brackets inside the comparison's own `SELECT` are looked at. In
+ * `total = (SELECT ... WHERE day >= 'a')` the operator takes the subquery's
+ * answer, and the comparison still decides which rows the subquery reads.
  */
 export function simAthenaStandsAsTerm(
   tokens: readonly SimAthenaSqlToken[],
   start: number,
   end: number,
 ): boolean {
-  return opensTerm(tokens, start) && closesTerm(tokens, end);
+  const opening = outsideOpening(tokens, start);
+
+  return (
+    opensTerm(tokens, start, opening) && closesTerm(tokens, end, opening.length)
+  );
+}
+
+/** The token before each bracket around the comparison, innermost first. */
+function outsideOpening(
+  tokens: readonly SimAthenaSqlToken[],
+  start: number,
+): readonly (SimAthenaSqlToken | undefined)[] {
+  return enclosing(tokens.slice(0, start).toReversed(), ")", "(");
 }
 
 /** Whether nothing before the comparison takes it as an operand. */
 function opensTerm(
   tokens: readonly SimAthenaSqlToken[],
   start: number,
+  opening: readonly (SimAthenaSqlToken | undefined)[],
 ): boolean {
   let first = start;
 
@@ -46,7 +59,7 @@ function opensTerm(
     return false;
   }
 
-  return enclosing(tokens.slice(0, first).toReversed(), ")", "(").every(
+  return opening.every(
     (outside) => outside?.kind !== "symbol" || openingSymbols.has(outside.text),
   );
 }
@@ -55,6 +68,7 @@ function opensTerm(
 function closesTerm(
   tokens: readonly SimAthenaSqlToken[],
   end: number,
+  brackets: number,
 ): boolean {
   const after = tokens[end + 1];
 
@@ -62,11 +76,13 @@ function closesTerm(
     return false;
   }
 
-  return enclosing(tokens.slice(end + 1), "(", ")").every((outside) =>
-    outside?.kind === "symbol"
-      ? closingSymbols.has(outside.text)
-      : outside?.kind !== "word" || !testingWords.has(outside.text),
-  );
+  return enclosing(tokens.slice(end + 1), "(", ")")
+    .slice(0, brackets)
+    .every((outside) =>
+      outside?.kind === "symbol"
+        ? closingSymbols.has(outside.text)
+        : outside?.kind !== "word" || !testingWords.has(outside.text),
+    );
 }
 
 /**
@@ -74,7 +90,8 @@ function closesTerm(
  * from it.
  *
  * `into` starts a bracket group on the way and `out` ends one, so an `out`
- * with no `into` before it belongs to a bracket around the comparison.
+ * with no `into` before it belongs to a bracket around the comparison. Walking
+ * back stops at the comparison's own `SELECT`.
  */
 function enclosing(
   walked: readonly SimAthenaSqlToken[],
@@ -85,6 +102,10 @@ function enclosing(
   let depth = 0;
 
   for (const [position, token] of walked.entries()) {
+    if (depth === 0 && token.kind === "word" && token.text === "select") {
+      break;
+    }
+
     if (token.kind !== "symbol") {
       continue;
     }

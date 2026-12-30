@@ -1,6 +1,12 @@
 import type { SimAthenaColumnConstraint } from "./sim-athena-column-constraint.js";
+import type { SimAthenaReadSpan } from "./sim-athena-outer-joins.js";
+import { simAthenaPassesColumn } from "./sim-athena-passed-columns.js";
 import type { SimAthenaQueryBlocks } from "./sim-athena-query-blocks.js";
-import type { SimAthenaQualifier } from "./sim-athena-read-alias.js";
+import {
+  simAthenaNames,
+  type SimAthenaQualifier,
+} from "./sim-athena-read-alias.js";
+import type { SimAthenaSqlToken } from "./sim-athena-sql-tokens.js";
 import {
   simAthenaNarrow,
   type SimAthenaColumnConstraints,
@@ -10,11 +16,19 @@ import {
 /** One comparison the partitions can be narrowed by, and its qualifier. */
 export interface SimAthenaColumnFilter {
   readonly column: string;
-  readonly qualifier: SimAthenaQualifier | undefined;
+
+  /** The `SELECT` the filter belongs to. */
+  readonly block: number;
+
+  /** Where the column is named, by token position. */
+  readonly position: number;
   readonly constraint: SimAthenaColumnConstraint;
 
   /** Whether this compares to a range, and names no values. */
   readonly range: boolean;
+
+  /** Where the reads it can narrow sit, in the `ON` of an outer join. */
+  readonly span: SimAthenaReadSpan | undefined;
 }
 
 /**
@@ -28,12 +42,16 @@ export interface SimAthenaColumnFilter {
  * database. A qualifier naming anything else (another table, another alias of
  * this one, a row column) leaves the read as wide as it was.
  *
- * A range narrows only the reads in its own `SELECT`. A subquery may answer
- * with a column of the same name that is no partition key, as in
- * `(SELECT min(day) AS day FROM t GROUP BY visitor) WHERE day >= 'x'`, and
- * needs every partition to work it out.
+ * A filter around a subquery narrows a read inside it only where the subquery
+ * passes the column through. One answering `min(day) AS day` needs every
+ * partition to work it out. A range narrows only the reads in its own
+ * `SELECT`.
+ *
+ * A filter in the `ON` of an outer join narrows only the reads on the side
+ * whose rows the join can drop.
  */
 export function simAthenaReadFilters(
+  tokens: readonly SimAthenaSqlToken[],
   byBlock: ReadonlyMap<number, readonly SimAthenaColumnFilter[]>,
   blocks: SimAthenaQueryBlocks,
   read: SimAthenaTableRead,
@@ -41,19 +59,28 @@ export function simAthenaReadFilters(
   const byColumn: SimAthenaColumnConstraints = new Map();
   let cursor: number | undefined = read.block;
   let named: SimAthenaQualifier | undefined = read;
+  const passed: ((column: string) => boolean)[] = [];
 
   while (cursor !== undefined) {
     const filters = byBlock.get(cursor) ?? [];
 
     for (const filter of filters) {
-      const reaches = !filter.range || cursor === read.block;
-
-      if (reaches && names(filter.qualifier, named)) {
+      if (
+        reaches(filter, read) &&
+        simAthenaNames(tokens, filter.position, named) &&
+        passed.every((passes) => passes(filter.column))
+      ) {
         simAthenaNarrow(byColumn, filter.column, filter.constraint);
       }
     }
 
-    const alias = blocks.aliasOf.get(cursor);
+    const block = cursor;
+    const inside = named;
+    const alias = blocks.aliasOf.get(block);
+
+    passed.push((column) =>
+      simAthenaPassesColumn(tokens, blocks, block, column, inside),
+    );
 
     named =
       alias === undefined ? undefined : { name: alias, database: undefined };
@@ -63,17 +90,17 @@ export function simAthenaReadFilters(
   return byColumn;
 }
 
-/** Whether a filter's qualifier, where it has one, names this read. */
-function names(
-  qualifier: SimAthenaQualifier | undefined,
-  read: SimAthenaQualifier | undefined,
+/** Whether a filter can say anything about a read where this one sits. */
+function reaches(
+  { range, span, block }: SimAthenaColumnFilter,
+  read: SimAthenaTableRead,
 ): boolean {
-  if (qualifier === undefined) {
-    return true;
+  if (range && block !== read.block) {
+    return false;
   }
 
   return (
-    qualifier.name === read?.name &&
-    (qualifier.database === undefined || qualifier.database === read.database)
+    span === undefined ||
+    (read.position > span.after && read.position < span.before)
   );
 }
