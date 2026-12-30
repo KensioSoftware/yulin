@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { assertFalse, assertIdentical } from "@kensio/smartass";
 import { describe, it } from "vitest";
 

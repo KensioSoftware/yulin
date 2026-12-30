@@ -10,6 +10,15 @@ import {
 import { readSimCdkAssetBytes } from "./sim-cdk-asset-bytes.js";
 import { simCfnResourceCallerOptions } from "../../resource/caller/sim-cfn-resource-caller-options.js";
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
+import { mapWithLimit } from "../../../../util/concurrency/map-with-limit.js";
+
+/**
+ * How many assets are read at once.
+ *
+ * Each read holds a file open, and an app can have more assets than the process
+ * has file descriptors to spare.
+ */
+const maximumConcurrentReads = 16;
 
 interface SimCdkAssetsPublisherProperties {
   readonly simAws: SimAws;
@@ -74,20 +83,27 @@ export class SimCdkAssetsPublisher {
       }),
     }).resolve(cdkOutContext.assetsManifest);
 
-    for (const publication of publications) {
-      // oxlint-disable-next-line no-await-in-loop -- published in manifest order, as cdk-assets publishes them
-      await this.publishAsset(publication);
+    const assets = await mapWithLimit(
+      publications,
+      maximumConcurrentReads,
+      async (publication) => ({
+        publication,
+        assetBytes: await this.readAssetBytes(publication),
+      }),
+    );
+
+    for (const { publication, assetBytes } of assets) {
+      if (assetBytes !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- published in manifest order, as cdk-assets publishes them
+        await this.publishAsset(publication, assetBytes);
+      }
     }
   }
 
   private async publishAsset(
     publication: SimCdkAssetPublication,
+    assetBytes: Uint8Array,
   ): Promise<void> {
-    const assetBytes = await this.readAssetBytes(publication);
-    if (assetBytes === undefined) {
-      return;
-    }
-
     const s3 = this.stagingS3();
 
     this.ensureBucket(s3, publication.bucketName);

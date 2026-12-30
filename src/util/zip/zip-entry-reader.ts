@@ -1,4 +1,5 @@
 import { inflateRawSync } from "node:zlib";
+import { ZipEntryContent } from "./zip-entry-content.js";
 import { ZipFormatError } from "./zip-format-error.js";
 
 const localFileHeaderSignature = 0x04_03_4b_50;
@@ -14,7 +15,7 @@ const deflateMethod = 8;
 export function readCentralDirectoryEntry(
   buffer: Buffer,
   offset: number,
-  files: Map<string, Buffer>,
+  files: Map<string, ZipEntryContent>,
 ): number {
   if (buffer.readUInt32LE(offset) !== centralDirectorySignature) {
     throw new ZipFormatError(
@@ -36,16 +37,29 @@ export function readCentralDirectoryEntry(
 
   const isDirectory = filePath.endsWith("/");
   if (!isDirectory) {
-    files.set(
+    const content = readFileContent(buffer, localHeaderOffset, compressedSize, {
+      compressionMethod,
       filePath,
-      readFileContent(buffer, localHeaderOffset, compressedSize, {
-        compressionMethod,
-        filePath,
-      }),
-    );
+    });
+    if (!isSourceMap(filePath)) {
+      content.bytes();
+    }
+    files.set(filePath, content);
   }
 
   return offset + 46 + nameLength + extraLength + commentLength;
+}
+
+/**
+ * Whether a file is a source map, which waits to be read before it is
+ * decompressed.
+ *
+ * A bundled handler's source map is often larger than the handler, and running
+ * the handler never opens it. Every other file is decompressed while the
+ * archive is parsed, and a corrupt one is reported then.
+ */
+function isSourceMap(filePath: string): boolean {
+  return filePath.endsWith(".map");
 }
 
 function readFileContent(
@@ -53,7 +67,7 @@ function readFileContent(
   localHeaderOffset: number,
   compressedSize: number,
   details: { compressionMethod: number; filePath: string },
-): Buffer {
+): ZipEntryContent {
   if (buffer.readUInt32LE(localHeaderOffset) !== localFileHeaderSignature) {
     throw new ZipFormatError(
       `Malformed zip archive: expected a local file header for ${details.filePath}`,
@@ -66,10 +80,10 @@ function readFileContent(
   const compressed = buffer.subarray(dataOffset, dataOffset + compressedSize);
 
   if (details.compressionMethod === storeMethod) {
-    return Buffer.from(compressed);
+    return new ZipEntryContent(() => Buffer.from(compressed));
   }
   if (details.compressionMethod === deflateMethod) {
-    return inflateRawSync(compressed);
+    return new ZipEntryContent(() => inflateRawSync(compressed));
   }
   throw new ZipFormatError(
     `Unsupported zip compression method ${String(details.compressionMethod)} ` +

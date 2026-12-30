@@ -1,5 +1,5 @@
 import { CreateAliasCommand, InvokeCommand } from "@aws-sdk/client-lambda";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { assertObjectEquals } from "@kensio/smartass";
 import { describe, it } from "vitest";
 

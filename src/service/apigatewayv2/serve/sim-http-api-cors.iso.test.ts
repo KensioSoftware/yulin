@@ -2,7 +2,7 @@ import {
   CreateApiMappingCommand,
   CreateDomainNameCommand,
 } from "@aws-sdk/client-apigatewayv2";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertIdentical,
   assertResponseStatus,

@@ -4,7 +4,7 @@ import {
   assertIdentical,
   assertSetSize,
 } from "@kensio/smartass";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { describe, it } from "vitest";
 
 import {

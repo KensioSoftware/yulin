@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertIdentical,
   assertObjectEquals,

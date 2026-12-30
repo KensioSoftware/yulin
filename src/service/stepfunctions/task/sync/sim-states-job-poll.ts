@@ -1,3 +1,4 @@
+import { hostSetTimeout as setTimeout } from "../../../../util/timer/host-timers.js";
 import { simStatesFailureFrom } from "../../execution/sim-states-failure.js";
 import type { SimStatesTaskAnswer } from "../hold/sim-states-task-answer.js";
 import type { SimStatesTaskHold } from "../hold/sim-states-task-hold.js";
@@ -7,7 +8,9 @@ import type { SimStatesTaskHold } from "../hold/sim-states-task-hold.js";
  * the looking.
  *
  * A job whose work takes no simulated time ends within these, and a test
- * settles it with `backgroundTasksComplete`.
+ * settles it with `backgroundTasksComplete`. A host timer runs between
+ * them, which leaves around a tenth of a second for a container or a query
+ * that does real work.
  */
 const looksBeforeClock = 100;
 
@@ -43,7 +46,7 @@ export function pollSimStatesJob(
     looks += 1;
 
     if (looks <= looksBeforeClock) {
-      background.schedule(poll);
+      background.schedule(looks === 1 ? poll : pollAfterTimer);
       return;
     }
 
@@ -71,10 +74,27 @@ export function pollSimStatesJob(
     next();
   };
 
+  const pollAfterTimer = async (): Promise<void> => {
+    await zeroMillisecondTimer();
+    await poll();
+  };
+
   hold.whenClosed(() => {
     background.cancelScheduled(poll);
   });
   next();
+}
+
+/**
+ * Let real time pass between two looks.
+ *
+ * A settling simulation runs scheduled tasks back to back. A hundred looks
+ * would then be over before a job doing real work had got anywhere.
+ */
+async function zeroMillisecondTimer(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
 }
 
 /**

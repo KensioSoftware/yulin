@@ -36,6 +36,7 @@ export class SimDynamoDbIndexKeys {
   public readonly indexItemKey: SimDynamoDbItemKey;
 
   private readonly indexName: string;
+  private readonly indexAttributeNames: readonly string[];
   private readonly indexKeySchema: SimDynamoDbKeySchema;
   private readonly tableKeySchema: SimDynamoDbKeySchema;
   private readonly tableItemKey: SimDynamoDbItemKey;
@@ -43,6 +44,7 @@ export class SimDynamoDbIndexKeys {
   constructor(properties: SimDynamoDbIndexKeysProperties) {
     this.indexName = properties.indexName;
     this.indexKeySchema = properties.indexKeySchema;
+    this.indexAttributeNames = properties.indexKeySchema.attributeNames();
     this.tableKeySchema = properties.tableKeySchema;
     this.tableItemKey = properties.tableItemKey;
     this.indexItemKey = new SimDynamoDbItemKey(
@@ -62,9 +64,9 @@ export class SimDynamoDbIndexKeys {
    * written: it is worked out here, when the index is read.
    */
   holds(item: SimDynamoDbItem): boolean {
-    return this.indexKeySchema
-      .attributeNames()
-      .every((attributeName) => item.attribute(attributeName) !== undefined);
+    return this.indexAttributeNames.every(
+      (attributeName) => item.attribute(attributeName) !== undefined,
+    );
   }
 
   /**

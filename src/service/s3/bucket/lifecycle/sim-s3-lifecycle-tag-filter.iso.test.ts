@@ -7,7 +7,7 @@ import {
   type LifecycleRule,
 } from "@aws-sdk/client-s3";
 import { assertArrayEquals } from "@kensio/smartass";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { describe, it } from "vitest";
 
 import { SimFixedClock } from "../../../../util/clock/sim-clock.js";

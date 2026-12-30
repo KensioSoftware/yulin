@@ -2,7 +2,7 @@
    simulator in one process, where the client secret is checked so a test
    notices one it forgot to send, rather than as a defence against anyone
    measuring how long the check took. */
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import { SimCognitoNotAuthorizedException } from "../../error/sim-cognito.error.js";
 import type { SimCognitoUserPoolClient } from "./sim-cognito-user-pool-client.js";
 

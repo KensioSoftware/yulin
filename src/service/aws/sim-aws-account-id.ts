@@ -1,5 +1,5 @@
 import type { Brand } from "../../util/brand.type.js";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 
 /**
  * The ID of a simulated AWS Account.

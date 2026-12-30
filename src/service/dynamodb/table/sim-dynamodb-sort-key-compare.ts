@@ -1,11 +1,7 @@
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimDynamoDbItem } from "../item/sim-dynamodb-item.js";
-import {
-  compareSimDynamoDbBytes,
-  compareSimDynamoDbValues,
-} from "../item/sim-dynamodb-value-order.js";
+import { compareSimDynamoDbValues } from "../item/sim-dynamodb-value-order.js";
 import type { SimDynamoDbValue } from "../item/sim-dynamodb-value.js";
-import type { SimDynamoDbItemKey } from "./sim-dynamodb-item-key.js";
 
 /**
  * The sort key a stored item holds.
@@ -46,23 +42,4 @@ export function compareSimDynamoDbSortKeys(
   assertDefined(order, `order of two ${attributeName} sort keys`);
 
   return order;
-}
-
-/**
- * Separate two items their sort keys did not, by the key that identifies them.
- *
- * The marshalled key is compared as UTF-8 bytes, which is the order the rest of
- * the simulation compares text in. Nothing depends on which of two items comes
- * first, only that the answer is the same every time, since an
- * `ExclusiveStartKey` could not resume a walk otherwise.
- */
-export function compareSimDynamoDbItemIdentities(
-  first: SimDynamoDbItem,
-  second: SimDynamoDbItem,
-  identity: SimDynamoDbItemKey,
-): number {
-  return compareSimDynamoDbBytes(
-    Buffer.from(identity.of(first), "utf8"),
-    Buffer.from(identity.of(second), "utf8"),
-  );
 }

@@ -40,7 +40,7 @@ export class SimDynamoDbIndexView implements SimDynamoDbReadView {
   public readonly attributeDefinitions: SimDynamoDbAttributeDefinitions;
 
   private readonly index: SimDynamoDbSecondaryIndex;
-  private readonly items: readonly SimDynamoDbItem[];
+  private readonly tableItems: readonly SimDynamoDbItem[];
   private readonly keys: SimDynamoDbIndexKeys;
   private readonly attributes: SimDynamoDbIndexAttributes;
   private readonly order: SimDynamoDbSortKeyOrder;
@@ -68,7 +68,7 @@ export class SimDynamoDbIndexView implements SimDynamoDbReadView {
       identity: properties.tableItemKey,
     });
 
-    this.items = properties.items.filter((item) => this.keys.holds(item));
+    this.tableItems = properties.items;
   }
 
   /**
@@ -78,7 +78,7 @@ export class SimDynamoDbIndexView implements SimDynamoDbReadView {
     keyCondition: SimDynamoDbKeyCondition,
   ): SimDynamoDbItemCollection {
     return new SimDynamoDbItemCollection({
-      items: this.items,
+      items: this.held(),
       order: this.order,
       keyCondition,
     });
@@ -89,7 +89,7 @@ export class SimDynamoDbIndexView implements SimDynamoDbReadView {
    */
   scan(): SimDynamoDbTableScan {
     return new SimDynamoDbTableScan({
-      items: this.items,
+      items: this.held(),
       order: this.order,
       itemKey: this.keys.indexItemKey,
     });
@@ -135,5 +135,13 @@ export class SimDynamoDbIndexView implements SimDynamoDbReadView {
    */
   assertConsistentRead(): void {
     this.index.assertAnswersConsistentRead();
+  }
+
+  /**
+   * The table's items this index holds, filtered when the index is read. A
+   * request also makes a view to authorise against, which reads nothing.
+   */
+  private held(): readonly SimDynamoDbItem[] {
+    return this.tableItems.filter((item) => this.keys.holds(item));
   }
 }

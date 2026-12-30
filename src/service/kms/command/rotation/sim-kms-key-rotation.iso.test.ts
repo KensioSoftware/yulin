@@ -12,7 +12,7 @@ import {
   ListKeyRotationsCommand,
   ScheduleKeyDeletionCommand,
 } from "@aws-sdk/client-kms";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertArrayEmpty,
   assertArrayEquals,

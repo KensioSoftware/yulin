@@ -4,7 +4,7 @@ import {
   type Origin,
   UpdateDistributionCommand,
 } from "@aws-sdk/client-cloudfront";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertArrayEmpty,
   assertArrayLength,

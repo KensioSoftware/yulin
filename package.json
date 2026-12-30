@@ -12,7 +12,8 @@
   },
   "scripts": {
     "clean": "rm -rf ./dist/ ./*.tsbuildinfo ./cffjs2.oxlintrc.json ./llms.txt",
-    "build": "pnpm clean && tsc -p tsconfig.build.json && pnpm oxlint:config && pnpm docs:index",
+    "build": "pnpm clean && tsc -p tsconfig.build.json && pnpm bundle && pnpm oxlint:config && pnpm docs:index",
+    "bundle": "pnpm tsx scripts/mts/bundle-package.mts",
     "oxlint:config": "pnpm tsx scripts/mts/write-oxlint-config.mts",
     "docs:index": "pnpm tsx scripts/mts/write-llms-index.mts",
     "cfn:read-handlers": "pnpm tsx scripts/mts/write-cfn-read-handlers.mts",

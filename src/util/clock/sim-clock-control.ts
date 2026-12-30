@@ -194,6 +194,10 @@ export class SimClockControl implements SimClock {
  * its first real wait, and the clock then moves past instants that are
  * actually being waited on. The clock is frozen before this, so the time that
  * work reads while it gets there is the instant the test moved from.
+ *
+ * This waits on the timer that scheduled tasks wait on while nothing is
+ * settling. Tasks scheduled before the move are ahead of it in the queue and
+ * run first, and whatever they put on the clock is there when the clock moves.
  */
 async function reachWhatIsWaitedOn(): Promise<void> {
   await new Promise<void>((resolve) => {

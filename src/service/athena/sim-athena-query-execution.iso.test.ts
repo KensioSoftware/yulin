@@ -1,5 +1,5 @@
 import { text } from "node:stream/consumers";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertArrayLength,
   assertIdentical,

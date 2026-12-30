@@ -3,7 +3,7 @@ import type { SimCloudFrontOrigin } from "../origin/sim-cloudfront-origin.js";
 import type { SimCfRedundantOrigin } from "../origin/sim-cf-redundant-origins.js";
 import type { SimCloudFrontBehavior } from "../behaviour/sim-cloud-front-behavior.js";
 import type { SimCloudFrontCustomErrorResponse } from "../custom-error/sim-cloudfront-custom-error-response.js";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   makeSimAwsAccountId,
   type SimAwsAccountId,

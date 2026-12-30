@@ -7,7 +7,7 @@ import {
   type MacAlgorithmSpec,
   VerifyMacCommand,
 } from "@aws-sdk/client-kms";
-import { faker } from "@faker-js/faker";
+import { faker } from "@faker-js/faker/locale/en";
 import {
   assertIdentical,
   assertInstanceOf,
