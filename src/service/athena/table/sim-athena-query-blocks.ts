@@ -21,7 +21,9 @@ const tableClauses = new Set(["from", "join"]);
  * query's `WHERE` filters the rows the subquery produces, and Athena pushes the
  * filter down into the read. Where the subquery takes an alias, as in
  * `FROM (SELECT ...) s`, every `SELECT` in its brackets records it, and a
- * filter on `s.day` reaches the reads inside it.
+ * filter on `s.day` reaches the reads inside it. An alias that renames the
+ * columns, as in `FROM (SELECT ...) s (day, uri)`, leaves the subquery with no
+ * outer block. A name in the outer query's `WHERE` is then another column.
  */
 export interface SimAthenaQueryBlocks {
   /** The block each token sits in, by token position. */
@@ -32,6 +34,12 @@ export interface SimAthenaQueryBlocks {
 
   /** The alias of each subquery in a `FROM` or a `JOIN`, where it has one. */
   readonly aliasOf: ReadonlyMap<number, string>;
+
+  /**
+   * The blocks sharing the brackets of each subquery in a `FROM` or a `JOIN`,
+   * itself included and in the order they are written. A `UNION` has several.
+   */
+  readonly besideOf: ReadonlyMap<number, readonly number[]>;
 }
 
 /** Read the blocks of one statement, from left to right. */
@@ -42,6 +50,7 @@ export function simAthenaQueryBlocks(
   const blockOf: number[] = [];
   const outerOf = new Map<number, number>();
   const aliasOf = new Map<number, string>();
+  const besideOf = new Map<number, readonly number[]>();
   let blocks = leadingBlock;
 
   for (const [position, token] of tokens.entries()) {
@@ -59,6 +68,10 @@ export function simAthenaQueryBlocks(
       if (alias !== undefined) {
         for (const block of frame.started) {
           aliasOf.set(block, alias);
+
+          if (renamesColumns(tokens, position + 1)) {
+            outerOf.delete(block);
+          }
         }
       }
 
@@ -70,13 +83,14 @@ export function simAthenaQueryBlocks(
       if (frame.outer !== undefined) {
         outerOf.set(blocks, frame.outer);
         frame.started.push(blocks);
+        besideOf.set(blocks, frame.started);
       }
     }
 
     blockOf.push(open.at(-1)?.block ?? leadingBlock);
   }
 
-  return { blockOf, outerOf, aliasOf };
+  return { blockOf, outerOf, aliasOf, besideOf };
 }
 
 /** One open bracket, and the block around it where it holds a table. */
@@ -86,6 +100,16 @@ interface SimAthenaBracketFrame {
 
   /** The blocks started directly in a bracket holding a table. */
   readonly started: number[];
+}
+
+/** Whether the alias at this position lists names for the columns. */
+function renamesColumns(
+  tokens: readonly SimAthenaSqlToken[],
+  position: number,
+): boolean {
+  const alias = tokens.at(position)?.text === "as" ? position + 1 : position;
+
+  return tokens.at(alias + 1)?.text === "(";
 }
 
 /**

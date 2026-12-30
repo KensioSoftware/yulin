@@ -1,6 +1,13 @@
 import type { SimAthenaSqlToken } from "./sim-athena-sql-tokens.js";
+import { simAthenaStandsAsTerm } from "./sim-athena-standing-term.js";
 
-/** The literal values `column = 'value'` or `column IN (...)` compares to. */
+/**
+ * The literal values `column = 'value'` or `column IN (...)` compares to.
+ *
+ * A comparison used as an operand answers with nothing. The value
+ * `day = '2026-08' || '-26'` compares to is more than its first literal, and
+ * `(day = 'a') = false` keeps the rows the comparison rejects.
+ */
 export function simAthenaComparedValues(
   tokens: readonly SimAthenaSqlToken[],
   position: number,
@@ -10,14 +17,22 @@ export function simAthenaComparedValues(
   if (operator?.kind === "symbol" && operator.text === "=") {
     const value = tokens.at(position + 2);
 
-    return value?.kind === "literal" ? [value.text] : undefined;
+    return value?.kind === "literal" &&
+      simAthenaStandsAsTerm(tokens, position, position + 2)
+      ? [value.text]
+      : undefined;
   }
 
   if (operator?.kind !== "word" || operator.text !== "in") {
     return undefined;
   }
 
-  return literalList(tokens, position + 2);
+  const values = literalList(tokens, position + 2);
+
+  // Each value has a bracket or a comma before it, and one bracket closes.
+  const end = position + 2 + 2 * (values?.length ?? 0);
+
+  return simAthenaStandsAsTerm(tokens, position, end) ? values : undefined;
 }
 
 /**

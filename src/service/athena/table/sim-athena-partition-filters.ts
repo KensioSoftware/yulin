@@ -10,7 +10,7 @@ import {
   simAthenaWherePositions,
 } from "./sim-athena-filtering-positions.js";
 import { simAthenaNegatedColumns } from "./sim-athena-negated-columns.js";
-import { simAthenaQualifierOf } from "./sim-athena-read-alias.js";
+import { simAthenaOuterJoinSpans } from "./sim-athena-outer-joins.js";
 import {
   simAthenaReadFilters,
   type SimAthenaColumnFilter,
@@ -62,7 +62,10 @@ export interface SimAthenaFilteredTable extends SimAthenaNamedTable {
  * pinning `a.day` and `b.day` to two days reads both.
  *
  * A filter constrains only the reads of its own `SELECT`, and the reads inside
- * a subquery in that `SELECT`'s `FROM`. A table read more than once (in a
+ * a subquery in that `SELECT`'s `FROM` where the subquery passes the column
+ * through. In the `ON` of an outer join it constrains only the side whose rows
+ * the join can drop. A comparison used as an operand, as in
+ * `(day = 'a') = false`, constrains nothing. A table read more than once (in a
  * subquery, a `UNION` or a common table expression) reads the union of what
  * each read asks for. One read with no filter on a column reads every value
  * of it.
@@ -107,7 +110,7 @@ export function simAthenaPartitionFilters(
   const blocks = simAthenaQueryBlocks(tokens);
   const byBlock = blockFilters(tokens, blocks, stringKeys(table));
   const reads = simAthenaTableReads(sql, tokens, blocks, table).map((read) =>
-    simAthenaReadFilters(byBlock, blocks, read),
+    simAthenaReadFilters(tokens, byBlock, blocks, read),
   );
 
   return new SimAthenaPartitionFilters(simAthenaUnionOfReads(reads));
@@ -136,6 +139,7 @@ function blockFilters(
   const byBlock = new Map<number, SimAthenaColumnFilter[]>();
   const filtering = simAthenaFilteringPositions(tokens);
   const inWhere = simAthenaWherePositions(tokens);
+  const spans = simAthenaOuterJoinSpans(tokens);
   const disjunctive = simAthenaDisjunctivePositions(tokens);
 
   for (const [position, token] of tokens.entries()) {
@@ -165,9 +169,11 @@ function blockFilters(
 
     filters.push({
       column,
-      qualifier: simAthenaQualifierOf(tokens, position),
+      block,
+      position,
       constraint,
       range: values === undefined,
+      span: spans.get(position),
     });
     byBlock.set(block, filters);
   }

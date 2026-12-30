@@ -25,6 +25,9 @@ export type SimAthenaColumnConstraints = Map<string, SimAthenaColumnConstraint>;
 export interface SimAthenaTableRead {
   readonly block: number;
 
+  /** Where the read's name starts, by token position. */
+  readonly position: number;
+
   /** The alias, or the table's own name where it has none. */
   readonly name: string;
 
@@ -68,6 +71,7 @@ export function simAthenaTableReads(
 
     return {
       block: blocks.blockOf.at(position) ?? 0,
+      position,
       name: alias ?? name,
       database:
         alias === undefined && reference.database !== undefined

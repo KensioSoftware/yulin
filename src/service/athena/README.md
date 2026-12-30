@@ -139,19 +139,27 @@ around an `OR` (the whole `SELECT`, where no brackets enclose it) and the filter
 filter beside the brackets still narrows. Failing to read a filter is always safe here, because it
 leaves every projected partition in.
 
+`sim-athena-standing-term.ts` turns down a comparison used as an operand, as in `(day = 'a') = false`
+or `day = 'a' || 'b'`. It looks no further out than the comparison's own `SELECT`. The `WHERE` of a
+subquery decides what the subquery reads whatever its answer is compared to.
+
+`sim-athena-outer-joins.ts` gives each token in the `ON` of an outer join the span of tokens whose
+reads it can narrow. The join answers with every row of the side it keeps, and a term there narrows
+the other side alone. A `FULL JOIN` keeps both sides and gets an empty span.
+
 `sim-athena-compared-range.ts` reads `BETWEEN` and the four inequalities against string literals. A
 range is held to stricter rules than a value, because queries put ranges on columns that share a
 partition key's name.
 
 - It narrows a `string` or `varchar` key only. Other types order their values another way.
-- It counts in a `WHERE` alone. The `ON` of an outer join keeps rows its terms reject.
-- It narrows the reads of its own `SELECT`. A filter around
-  `SELECT visitor, min(day) AS day FROM t GROUP BY visitor` needs every day read first.
-- `sim-athena-standing-term.ts` turns down a comparison used as an operand, as in
-  `(day >= 'a') = false`.
+- It counts in a `WHERE` alone.
+- It narrows the reads directly in its own `SELECT`.
 
 `sim-athena-query-blocks.ts` assigns each token to the `SELECT` it belongs to. A filter constrains
-the reads in its own `SELECT`, and the reads inside a subquery in that `SELECT`'s `FROM`. A table
+the reads in its own `SELECT`, and the reads inside a subquery in that `SELECT`'s `FROM` where the
+subquery passes the column through. `sim-athena-passed-columns.ts` decides that from the select list.
+A filter around `SELECT visitor, min(day) AS day FROM t GROUP BY visitor` needs every day read first,
+and so does one around a `LIMIT` or a window function, where each row depends on the others. A table
 read more than once (a subquery, a `UNION` or a common table expression) reads the union of what
 each read asks for, and one read with no filter on a column reads every value of it.
 
