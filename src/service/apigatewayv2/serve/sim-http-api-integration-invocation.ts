@@ -1,6 +1,6 @@
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import { SimHttpApiHttpTarget } from "../api/integration/sim-http-api-http-target.js";
-import type { SimHttpApiLambdaUri } from "../api/integration/sim-http-api-lambda-uri.js";
+import type { SimHttpApiIntegrationTarget } from "../api/integration/sim-http-api-integration.js";
 import { SimApiGatewayV2ErrorResponse } from "./sim-api-gateway-v2-error-response.js";
 import type { SimApiGatewayV2Router } from "./sim-api-gateway-v2-router.js";
 import { simHttpApiMayNotInvoke } from "./sim-http-api-may-invoke.js";
@@ -60,7 +60,7 @@ export class SimHttpApiIntegrationInvocation {
   }
 
   private async invokeFunction(
-    lambdaUri: SimHttpApiLambdaUri,
+    lambdaUri: SimHttpApiIntegrationTarget,
     input: SimHttpApiIntegrationInvocationInput,
   ): Promise<SimHttpApiIntegrationOutcome> {
     const target = this.router.functionFor(lambdaUri);

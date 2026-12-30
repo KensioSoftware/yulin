@@ -1,6 +1,4 @@
 import {
-  CreateApiMappingCommand,
-  CreateDomainNameCommand,
   CreateIntegrationCommand,
   type CreateIntegrationCommandInput,
   CreateRouteCommand,
@@ -37,7 +35,6 @@ describe("What a sim WebSocket API refuses", () => {
   it.each<[Partial<CreateIntegrationCommandInput>, string]>([
     [{ IntegrationType: "AWS" }, "IntegrationType 'AWS' is not simulated"],
     [{ IntegrationType: "HTTP" }, "IntegrationType 'HTTP' is not simulated"],
-    [{ IntegrationType: "MOCK" }, "IntegrationType 'MOCK' is not simulated"],
     [
       { IntegrationType: "HTTP_PROXY" },
       "IntegrationType 'HTTP_PROXY' is not simulated",
@@ -74,10 +71,6 @@ describe("What a sim WebSocket API refuses", () => {
       { RequestModels: { default: "message" } },
       "RequestModels is not simulated",
     ],
-    [
-      { RouteResponseSelectionExpression: "$default" },
-      "RouteResponseSelectionExpression is not simulated",
-    ],
     [{ Target: undefined }, "CreateRoute without a Target"],
   ])("refuses the route %j", async (changes, message) => {
     // Given a route AWS takes and this simulation does not
@@ -100,15 +93,6 @@ describe("What a sim WebSocket API refuses", () => {
 
   it.each<[Partial<CreateStageCommandInput>, string]>([
     [{ StageName: "$default" }, "has no $default stage"],
-    [
-      {
-        AccessLogSettings: {
-          DestinationArn: "arn:aws:logs:us-east-1:111111111111:log-group:chat",
-          Format: "$context.requestId",
-        },
-      },
-      "AccessLogSettings on a WebSocket API is not simulated",
-    ],
   ])("refuses the stage %j", async (changes, message) => {
     // Given a stage a WebSocket API cannot have here
     // When it is created
@@ -153,34 +137,5 @@ describe("What a sim WebSocket API refuses", () => {
     // Then each is refused by name
     expect(updated.message).toContain("CorsConfiguration is for HTTP APIs");
     expect(deleted.message).toContain("a CORS configuration on a WebSocket");
-  });
-
-  it("refuses to map a WebSocket API to a custom domain name", async () => {
-    // Given a custom domain name beside a WebSocket API
-    // When the API is mapped to it
-    const error = await refusal(async (service, ApiId) => {
-      await service.createDomainName(
-        new CreateDomainNameCommand({
-          DomainName: "chat.example.com",
-          DomainNameConfigurations: [
-            {
-              CertificateArn:
-                "arn:aws:acm:us-east-1:111111111111:certificate/abc",
-            },
-          ],
-        }),
-      );
-      await service.createApiMapping(
-        new CreateApiMappingCommand({
-          ApiId,
-          DomainName: "chat.example.com",
-          Stage: "dev",
-        }),
-      );
-    });
-
-    // Then the refusal says what it would have mapped
-    expect(error).toBeInstanceOf(SimApiGatewayV2Unsimulated);
-    expect(error.message).toContain("mapping one to a custom domain name");
   });
 });

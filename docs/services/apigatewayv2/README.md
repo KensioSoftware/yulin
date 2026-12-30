@@ -937,6 +937,9 @@ A `DestinationArn` naming a log group nothing has created yet is written to anyw
 made by the first line. `Format` is copied through apart from its `$context` references, so a JSON
 format string arrives as JSON.
 
+A WebSocket API stage takes the same settings. See
+[The access log of a WebSocket API stage](#the-access-log-of-a-websocket-api-stage).
+
 ## Protecting a route with a Cognito user pool
 
 A JWT authorizer verifies a signed token before invoking the integration. Create it with
@@ -2148,6 +2151,9 @@ The mapping names the stage. A request through a custom domain never goes throug
 so an API whose only stage is `dev` is served at the root of its domain with no `dev` segment in the
 path. The generated endpoint still wants that segment.
 
+A WebSocket API can be mapped too. See
+[A WebSocket API on a custom domain name](#a-websocket-api-on-a-custom-domain-name).
+
 Where two mappings both match, the longest base path wins. A domain mapping both its root and
 `orders` serves `/orders/6` from the `orders` mapping and everything else from the root one.
 
@@ -2624,6 +2630,119 @@ the route keys. These are the results for the message
 A message goes to `$default` when it is not JSON or when no route has the key. With no `$default`
 route, the client is sent an error and stays connected.
 
+### Replying with a route response
+
+A route is one-way until it has a route response. `CreateRouteResponse` with the key `$default` makes
+it two-way, and the `body` its function returns is then sent to the client. The function can also
+[post to the connection](#sending-messages-to-clients), on a route of either kind.
+
+A `MOCK` integration takes a message without a function. This API has one behind its `ping` route.
+
+```typescript sim-apigatewayv2-web-socket-route-response
+/**
+ * Replying to a WebSocket client with what a route's function returns.
+ */
+
+import {
+  CreateApiCommand,
+  CreateIntegrationCommand,
+  CreateRouteCommand,
+  CreateRouteResponseCommand,
+  CreateStageCommand,
+} from "@aws-sdk/client-apigatewayv2";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+import { SimAwsHttp } from "@kensio/yulin/serve";
+
+const simAws = new SimAws();
+const apiGateway = simAws.apiGatewayV2();
+
+const { FunctionArn } = await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "status",
+    Role: "arn:aws:iam::111111111111:role/StatusRole",
+    Code: {
+      ZipFile: makeLambdaZipFileInput(() => ({
+        statusCode: 200,
+        body: "online",
+      })),
+    },
+  }),
+);
+
+const { ApiId, ApiEndpoint } = await apiGateway.createApi(
+  new CreateApiCommand({
+    Name: "chat",
+    ProtocolType: "WEBSOCKET",
+    RouteSelectionExpression: "$request.body.action",
+  }),
+);
+await simAws.lambda().addPermission(
+  new AddPermissionCommand({
+    FunctionName: "status",
+    StatementId: "api-gateway-invoke",
+    Action: "lambda:InvokeFunction",
+    Principal: "apigateway.amazonaws.com",
+    SourceArn: `arn:aws:execute-api:us-east-1:888888888888:${ApiId}/*`,
+  }),
+);
+
+const lambda = await apiGateway.createIntegration(
+  new CreateIntegrationCommand({
+    ApiId,
+    IntegrationType: "AWS_PROXY",
+    IntegrationUri: FunctionArn,
+  }),
+);
+const { RouteId } = await apiGateway.createRoute(
+  new CreateRouteCommand({
+    ApiId,
+    RouteKey: "status",
+    Target: `integrations/${lambda.IntegrationId}`,
+  }),
+);
+await apiGateway.createRouteResponse(
+  new CreateRouteResponseCommand({
+    ApiId,
+    RouteId,
+    RouteResponseKey: "$default",
+  }),
+);
+
+const mock = await apiGateway.createIntegration(
+  new CreateIntegrationCommand({ ApiId, IntegrationType: "MOCK" }),
+);
+await apiGateway.createRoute(
+  new CreateRouteCommand({
+    ApiId,
+    RouteKey: "ping",
+    Target: `integrations/${mock.IntegrationId}`,
+  }),
+);
+await apiGateway.createStage(
+  new CreateStageCommand({ ApiId, StageName: "dev", AutoDeploy: true }),
+);
+
+const socket = await new SimAwsHttp({ simAws }).connectWebSocket(
+  `${ApiEndpoint}/dev`,
+);
+await socket.send(JSON.stringify({ action: "status" }));
+await socket.send(JSON.stringify({ action: "ping" }));
+
+console.log(socket.messages); // ["online"]
+```
+
+The body is sent whatever the `statusCode` is. A result with no `statusCode`, a body that is not a
+string or a body over the [message size limit](#connection-and-message-limits) sends the client an
+`Internal server error` message. A result with no body sends nothing.
+
+A mock integration always succeeds, and it accepts the client when it is behind `$connect`.
+
 ### Accepting and refusing a connection
 
 An API with no `$connect` route accepts every client. When there is one, its function runs first and
@@ -2893,6 +3012,28 @@ the page and report a failed connection. `wscat` prints the status.
 A client that sends a binary message is disconnected with code 1003, as it is on AWS. `srv.close()`
 closes every client with code 1001 and runs the `$disconnect` route for each.
 
+### Connection and message limits
+
+API Gateway closes a connection in these cases, and the `$disconnect` route runs for each.
+
+| Cause                                                 | Close code |
+| ----------------------------------------------------- | ---------- |
+| No message in either direction for 10 minutes         | 1001       |
+| The connection has been open for 2 hours              | 1001       |
+| The client sent a message over 128 KB (131,072 bytes) | 1009       |
+
+The two time limits run on the simulation's clock. A test advances the clock to reach them.
+
+```typescript
+await simAws.clock().advanceBy({ minutes: 10 });
+
+console.log(socket.closed); // { code: 1001, reason: "Going away" }
+```
+
+A message from the client, a posted message and a route's reply all start the 10 minutes again. The 2
+hours never start again. A served connection has the same limits, in real time until a test moves the
+clock.
+
 ### The permission for each route
 
 Each route needs its own permission to invoke its function. The source ARN is
@@ -3094,7 +3235,8 @@ console.log(reader.messages); // ["hello everyone"]
 
 A connection that has closed answers with a `GoneException` (status 410), and so does an id that
 never existed. A client is connected once its `$connect` function has returned. Posting to
-it from inside that function gets a `GoneException` too.
+it from inside that function gets a `GoneException` too. A message over 128 KB is refused with a
+`PayloadTooLargeException` (status 413).
 
 The same operations are served over HTTP. A SigV4-signed `POST`, `GET` or `DELETE` to
 `/<stage>/@connections/<connection-id>` on the API's endpoint does what the SDK command does. The
@@ -3115,6 +3257,68 @@ writes `<api-id>/<stage>/*/@connections/*`. A policy naming one connection id ma
 The endpoint decides which API is managed, whatever account and region the client is configured for.
 A caller from another account is refused, because a WebSocket API has no resource policy to admit it
 with. It can assume a role in the API's account.
+
+### A WebSocket API on a custom domain name
+
+`CreateApiMapping` maps a stage of a WebSocket API to a
+[custom domain name](#serving-an-api-on-a-custom-domain-name), at the root or under a base path. A
+client connects to that path with no stage name after it.
+
+```typescript
+await apiGateway.createDomainName(
+  new CreateDomainNameCommand({ DomainName: "chat.example.com" }),
+);
+await apiGateway.createApiMapping(
+  new CreateApiMappingCommand({
+    DomainName: "chat.example.com",
+    ApiId,
+    Stage: "dev",
+    ApiMappingKey: "live",
+  }),
+);
+
+const socket = await http.connectWebSocket("wss://chat.example.com/live");
+```
+
+The `@connections` API is served there too. The `endpoint` of a management client for this API is
+`https://chat.example.com/live`. Events have the custom domain name in `requestContext.domainName`, and
+no base path. A handler using a base path has to add it to the endpoint.
+
+A domain mapped to a WebSocket API serves no HTTP API, and `CreateApiMapping` refuses to mix them. The
+base path of a WebSocket API is one path segment. A client connecting to any other path of the domain
+is refused with a 403.
+
+### The access log of a WebSocket API stage
+
+A stage's [`AccessLogSettings`](#writing-a-stages-access-log) write one line for each client that asks to
+connect, each message and each disconnection. The lines are written for events with no route, and for
+clients and messages that were refused.
+
+```typescript
+await apiGateway.createStage(
+  new CreateStageCommand({
+    ApiId,
+    StageName: "dev",
+    AutoDeploy: true,
+    AccessLogSettings: {
+      DestinationArn: "arn:aws:logs:us-east-1:888888888888:log-group:chat",
+      Format:
+        "$context.connectionId $context.eventType $context.routeKey $context.status",
+    },
+  }),
+);
+```
+
+`$context.eventType` is `CONNECT`, `MESSAGE` or `DISCONNECT`. These variables have a value:
+
+- `apiId`, `stage`, `domainName`, `routeKey`, `eventType`, `connectionId`, `connectedAt` and `messageId`
+- `requestId`, `extendedRequestId`, `requestTime`, `requestTimeEpoch` and `status`
+- `identity.sourceIp`, `identity.userAgent`, and the members naming the caller on an `AWS_IAM` route
+- `authorizer.principalId` and `authorizer.<property>` from a Lambda authorizer
+- `integrationStatus` and `integration.status`, both the status the function returned
+- `integration.integrationStatus`, the status Lambda answered the invocation with
+- `integrationLatency`, `integration.latency`, `integration.error`, `error.message` and
+  `error.messageString`
 
 ## CloudFormation
 
@@ -3282,9 +3486,11 @@ parts behaves differently to the template. The simulated properties are:
   `AuthorizerResultTtlInSeconds`. The last three are simulated on an HTTP API only
 - `Integration`: `ApiId`, `IntegrationType`, `IntegrationUri`, `PayloadFormatVersion`, `Description`,
   and `IntegrationMethod` and `ConnectionType` on an `HTTP_PROXY` integration or a WebSocket API
-- `Route`: `ApiId`, `RouteKey`, `Target`, `AuthorizationType`, `AuthorizerId`, `AuthorizationScopes`
+- `Route`: `ApiId`, `RouteKey`, `Target`, `AuthorizationType`, `AuthorizerId`, `AuthorizationScopes`,
+  and `RouteResponseSelectionExpression` on a WebSocket API
+- `RouteResponse`: `ApiId`, `RouteId`, `RouteResponseKey`
 - `Stage`: `ApiId`, `StageName`, `AutoDeploy`, `StageVariables`, `Description`,
-  `DefaultRouteSettings`, `RouteSettings`, and `AccessLogSettings` on an HTTP API
+  `DefaultRouteSettings`, `RouteSettings` and `AccessLogSettings`
 
 CDK's `HttpIamAuthorizer` deploys too. It emits no `AWS::ApiGatewayV2::Authorizer` and no
 `AuthorizerId`, only `AuthorizationType: "AWS_IAM"` on the `Route`, and the deployed route then
@@ -3489,26 +3695,28 @@ API declared with no `$connect` route accepts everyone, and a skipped route may 
 authorizing them. Calling `CreateRoute` with a `$connect` route after the deployment opens the API again.
 A message for any other skipped route goes to `$default`, if the API has one.
 
-A route with `returnResponse: true` is created without its response. `RouteResponseSelectionExpression`
-is recorded on `stack.ignoredProperties`, and so are the `AccessLogSettings` of a WebSocket stage.
+A route with `returnResponse: true` sends its function's `body` to the client. CDK's
+`WebSocketMockIntegration` deploys a route with no function. Its `requestTemplates` and
+`templateSelectionExpression` are recorded on `stack.ignoredProperties`. The `domainMapping` and
+`accessLogSettings` of a `WebSocketStage` both deploy.
 
 ### Resources a template deploys without
 
 A Resource asking for something this simulation lacks is skipped, and the rest of the stack deploys.
 `stack.skippedResources` lists each one with a `skippedReason`. These are skipped.
 
-- `AWS::ApiGatewayV2::Deployment`, `VpcLink` and the WebSocket-only `Model`, `RouteResponse` and
+- `AWS::ApiGatewayV2::Deployment`, `VpcLink` and the WebSocket-only `Model` and
   `IntegrationResponse`.
 - An `Api` with a `Body` and a `ProtocolType` of `WEBSOCKET`, or with a `Body` holding a member
   `ImportApi` does not simulate.
-- An `Integration` of any type but `AWS_PROXY` and `HTTP_PROXY`, and one with an
-  `IntegrationSubtype`.
+- An `Integration` with an `IntegrationSubtype`.
+- On an HTTP API, an `Integration` of any type but `AWS_PROXY` and `HTTP_PROXY`.
 - An `AWS_PROXY` integration whose `IntegrationUri` names no Lambda function.
 - An `HTTP_PROXY` integration through a VPC link, or with a stage variable in its `IntegrationUri`.
 - An `Authorizer` with an identity source that is not simulated.
 - A `Stage` with neither `AutoDeploy: true` nor a `DeploymentId`. AWS deploys nothing to such a stage.
-- On a WebSocket API, an `Integration` of any type but `AWS_PROXY`, a `Stage` named
-  `$default`, and an `ApiMapping` to the API.
+- On a WebSocket API, an `Integration` of any type but `AWS_PROXY` and `MOCK`, and a `Stage` named
+  `$default`.
 - On a WebSocket API, a `Route` with `ApiKeyRequired: true` or with no `Target`.
 - Any Resource naming a skipped one as its API, integration, authorizer, stage or domain name.
 
@@ -3614,13 +3822,18 @@ the simulation without being given one. An intercepted `ApiGatewayManagementApiC
 - `DisableExecuteApiEndpoint`, refusing requests to the generated endpoint
 - `ImportApi` for an OpenAPI 3.0 document, taking `x-amazon-apigateway-cors` and creating one route and one integration per operation and
   one JWT or Lambda `REQUEST` authorizer per security scheme an operation names
-- Deployment of `AWS::ApiGatewayV2::Api`, `Authorizer`, `Integration`, `Route`, `Stage`, `DomainName`
-  and `ApiMapping` from a CloudFormation template, including one synthesized by CDK from an `HttpApi` or a `WebSocketApi`,
+- Deployment of `AWS::ApiGatewayV2::Api`, `Authorizer`, `Integration`, `Route`,
+  `RouteResponse`, `Stage`, `DomainName` and `ApiMapping` from a CloudFormation template, including one synthesized by CDK from an `HttpApi` or a `WebSocketApi`,
   and an `Api` declared as an OpenAPI document through `Body`
 - Authorization of every command by simulated IAM, against the HTTP method and resource path real
   API Gateway uses
 - WebSocket APIs with `$connect`, `$disconnect`, `$default` and custom routes, each invoking a Lambda
   function with the event AWS sends it, and route selection expressions evaluated against each message
+- `CreateRouteResponse`, `GetRouteResponses` and `DeleteRouteResponse`, sending a function's `body` back
+  to a WebSocket client, and `MOCK` integrations on WebSocket routes
+- The 10 minute idle timeout, 2 hour connection duration and 128 KB message size of a WebSocket API,
+  the first two timed by the simulation's clock
+- Custom domain names and stage access logs for WebSocket APIs
 - Lambda `REQUEST` authorizers and `AWS_IAM` authorization on the `$connect` route of a WebSocket API,
   deciding once for each connection
 - `SimAwsHttp.connectWebSocket`, connecting an in-process client to a WebSocket API
@@ -3634,11 +3847,26 @@ the simulation without being given one. An intercepted `ApiGatewayManagementApiC
 
 Current documented limitations:
 
-- Route responses are not simulated. A function's return value for a message goes nowhere, as it does
-  on AWS for a route with no route response.
-- The `@connections` management API has no payload size limit and no rate limit. It never answers with
-  `PayloadTooLargeException` or `LimitExceededException`. It is served on the API's generated endpoint
-  alone, and a custom domain does not reach it.
+- `$default` is the only route response key, as it is on AWS. `ModelSelectionExpression`,
+  `ResponseModels` and `ResponseParameters` are refused.
+- The failures of a two-way route in [Replying with a route response](#replying-with-a-route-response)
+  are inferred. AWS documents the reply alone.
+- A `MOCK` integration ignores its request templates and answers with status 200. On AWS, the template
+  decides the status. A mock integration behind a two-way route sends nothing, because its message would
+  come from an `IntegrationResponse`.
+- The `@connections` management API has no rate limit. It never answers with `LimitExceededException`.
+- The 32 KB limit on one WebSocket frame is not simulated.
+- AWS documents the connection and message limits in minutes, hours and KB. The exact byte count, the
+  close reasons `Going away` and `Message too big`, and the message of a `PayloadTooLargeException` are
+  inferred. A message over the limit posted to a closed connection gets a `GoneException`. AWS does not
+  say which of the two errors comes first.
+- A message that closes its connection for its size has no line in the access log. The disconnection has
+  one. Calls to `@connections` have none.
+- AWS documents that a WebSocket API takes no multi-level base path and shares no domain with an HTTP or
+  REST API. The `BadRequestException` for each is inferred.
+- The values of `$context.status`, `$context.integration.error` and `$context.error.message` in a WebSocket
+  access log are inferred. `status` is 200 for any event that was not refused and did not fail.
+  `$context.error.responseType` is a dash.
 - `DeleteConnection` waits for the `$disconnect` function to finish. The client is told the connection
   closed with code 1000 and the reason `Connection Closed Normally`. Both are inferred,
   because AWS leaves them undocumented.
@@ -3651,9 +3879,9 @@ Current documented limitations:
   Any client still connected is then cut off.
 - The reason sent with close code 1003, `Binary messages are not supported`, is inferred. AWS documents
   the code alone. A binary message is not routed, and no function sees it.
-- A WebSocket API takes `AWS_PROXY` integrations with a Lambda function. `AWS`, `HTTP`, `HTTP_PROXY` and
-  `MOCK` integrations are refused by name. So are VPC links, mapping templates, models, API keys, custom
-  domain names and access logs.
+- A WebSocket API takes `MOCK` integrations and `AWS_PROXY` integrations with a Lambda function. `AWS`,
+  `HTTP` and `HTTP_PROXY` integrations are refused by name. So are VPC links, mapping templates, integration
+  responses, models and API keys.
 - A WebSocket API authorizer with a `context` identity source is refused, and a template's is skipped.
   The API then [refuses every client](#a-websocket-api-from-a-template).
 - The statuses and messages for a client that authorization refuses, and the `authorizer` member on
@@ -3678,8 +3906,6 @@ Current documented limitations:
 - A `$default` stage is refused on a WebSocket API, and a template's is skipped. The URL of a WebSocket
   API always names its stage. AWS documents no such refusal, and this one is inferred.
 - Deleting a WebSocket API or its stage leaves open connections open.
-- The message size limit, the idle timeout and the connection duration limit are not
-  simulated.
 - A client that closes with no status code is reported to `$disconnect` as 1005. A `$disconnect`
   function that fails has no effect on the client.
 - Two of the route selection rules, and the place of the method comparison in the order, are observed
@@ -3697,7 +3923,7 @@ Current documented limitations:
   are execution logging, which is a different log from the access log and is not simulated.
 - An access log `DestinationArn` has to name a CloudWatch Logs log group. A Kinesis Data Firehose
   delivery stream, which a REST API stage may name, is refused.
-- The access log variables carrying a value are `accountId`, `apiId`, `domainName`, `domainPrefix`,
+- The access log variables carrying a value on an HTTP API are `accountId`, `apiId`, `domainName`, `domainPrefix`,
   `stage`, `routeKey`, `httpMethod`, `path`, `protocol`, `requestId`, `extendedRequestId`,
   `requestTime`, `requestTimeEpoch`, `status`, `responseLength`, `responseLatency`,
   `identity.sourceIp`, `identity.userAgent`, `integrationStatus`, `integrationLatency`,
@@ -3709,7 +3935,7 @@ Current documented limitations:
 - The access log stream is named for the hour it was written in, dated from the simulation's clock.
   Real API Gateway appends an identifier this simulation has no counterpart for, so a test should
   filter the log group rather than name the stream.
-- `AWS_PROXY` and `HTTP_PROXY` are the only integration types. AWS service integrations are outside
+- `AWS_PROXY` and `HTTP_PROXY` are the only integration types of an HTTP API. AWS service integrations are outside
   the simulation.
 - The URI of an `AWS_PROXY` integration must name a Lambda function ARN, written
   either as that ARN or as the

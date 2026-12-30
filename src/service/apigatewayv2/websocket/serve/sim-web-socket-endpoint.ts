@@ -1,22 +1,18 @@
 import type { SimAwsServiceRequest } from "../../../../serve/controller/sim-service-controller.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
 import { simHttpApiPathSegments } from "../../api/route/path/sim-http-api-path-segments.js";
-import type { SimHttpApiStage } from "../../api/stage/sim-http-api-stage.js";
 import { SimApiGatewayV2Router } from "../../serve/sim-api-gateway-v2-router.js";
 import type {
   SimWebSocketClient,
   SimWebSocketClose,
 } from "../connection/sim-web-socket-client.type.js";
-import {
-  makeSimWebSocketId,
-  SimWebSocketConnection,
-} from "../connection/sim-web-socket-connection.js";
+import { SimWebSocketConnection } from "../connection/sim-web-socket-connection.js";
+import { isSimWebSocketMessageTooLarge } from "../connection/sim-web-socket-message-size.js";
 import {
   simWebSocketConnectRouteKey,
   simWebSocketDisconnectRouteKey,
   type SimWebSocketRoute,
 } from "../route/sim-web-socket-route.js";
-import type { SimWebSocketApi } from "../sim-web-socket-api.js";
 import { simWebSocketAdmittedContext } from "./auth/sim-web-socket-admitted-context.js";
 import { SimWebSocketConnectAuthorizer } from "./auth/sim-web-socket-connect-authorizer.js";
 import {
@@ -26,7 +22,18 @@ import {
   simWebSocketRefused,
   simWebSocketUnauthorized,
 } from "./sim-web-socket-handshake.js";
+import {
+  SimWebSocketAccessLog,
+  type SimWebSocketIntegrationOutcome,
+  type SimWebSocketOutcome,
+} from "./sim-web-socket-access-log.js";
+import { SimWebSocketAddressResolver } from "./sim-web-socket-address.js";
+import type {
+  SimWebSocketConnectEvent,
+  SimWebSocketEvent,
+} from "./sim-web-socket-event.type.js";
 import { SimWebSocketEventBuilder } from "./sim-web-socket-event-builder.js";
+import { simWebSocketRouteReply } from "./sim-web-socket-route-reply.js";
 import { SimWebSocketIntegrationInvocation } from "./sim-web-socket-integration-invocation.js";
 
 interface SimWebSocketUpgrade {
@@ -46,66 +53,77 @@ interface SimWebSocketUpgrade {
  */
 export class SimWebSocketEndpoint {
   readonly #simAws: SimAws;
-  readonly #router: SimApiGatewayV2Router;
+  readonly #addresses: SimWebSocketAddressResolver;
   readonly #events: SimWebSocketEventBuilder;
   readonly #integration: SimWebSocketIntegrationInvocation;
   readonly #authorizer: SimWebSocketConnectAuthorizer;
+  readonly #accessLog: SimWebSocketAccessLog;
 
   constructor(properties: { readonly simAws: SimAws }) {
     this.#simAws = properties.simAws;
-    this.#router = new SimApiGatewayV2Router(properties);
+    const router = new SimApiGatewayV2Router(properties);
+    this.#addresses = new SimWebSocketAddressResolver({ router });
     this.#events = new SimWebSocketEventBuilder({ clock: properties.simAws });
-    this.#integration = new SimWebSocketIntegrationInvocation({
-      router: this.#router,
-    });
-    this.#authorizer = new SimWebSocketConnectAuthorizer({
-      router: this.#router,
-    });
+    this.#integration = new SimWebSocketIntegrationInvocation({ router });
+    this.#authorizer = new SimWebSocketConnectAuthorizer({ router });
+    this.#accessLog = new SimWebSocketAccessLog(properties);
   }
 
   /**
    * Answer a client asking to connect.
    *
    * The `$connect` route authorizes the client and runs first, and the
-   * connection opens only if both succeed. An API with no `$connect` route accepts every client, unless a
-   * template declared one that could not be deployed.
+   * connection opens only if both succeed. An API with no `$connect` route
+   * accepts every client, unless a template declared one that could not be
+   * deployed.
    */
   async connect(upgrade: SimWebSocketUpgrade): Promise<SimWebSocketHandshake> {
-    const { serviceRequest, client } = upgrade;
-    const { request, sourceIp } = serviceRequest;
-    const api = this.#router.routeWebSocket(serviceRequest.target);
-    const stage = this.#stage(api, new URL(request.url));
+    const { serviceRequest, headerNames, client } = upgrade;
+    const { request, sourceIp, target } = serviceRequest;
+    const url = new URL(request.url);
+    const address = this.#addresses.resolve(
+      target,
+      url.hostname,
+      simHttpApiPathSegments(url.pathname),
+    );
 
-    if (api === undefined || stage === undefined) {
+    if (address === undefined || address.path.length > 0) {
       return simWebSocketRefused(403, "Forbidden");
     }
 
+    const { api, stage, domainName } = address;
     const route = api.routes.findByKey(simWebSocketConnectRouteKey);
 
     if (route === undefined && api.clientRefusal !== undefined) {
       return simWebSocketRefused(501, api.clientRefusal);
     }
 
-    if (!stage.admits(simWebSocketConnectRouteKey)) {
-      return simWebSocketRefused(429, "Too Many Requests");
-    }
-
     const connection = new SimWebSocketConnection({
       api,
       stage,
+      domainName,
       client,
       connectedAt: this.#simAws.now(),
       sourceIp,
       userAgent: request.headers.get("user-agent") ?? undefined,
     });
-    const handshake =
-      route === undefined
-        ? ({ kind: "accepted", connection } as const)
-        : await this.#connectThrough(route, connection, upgrade);
+    const event = this.#events.connect(connection, request, headerNames);
+    const { handshake, integration } = stage.admits(simWebSocketConnectRouteKey)
+      ? await this.#connectThrough(route, connection, serviceRequest, event)
+      : { handshake: simWebSocketRefused(429, "Too Many Requests") };
 
     if (handshake.kind === "accepted") {
-      connection.open();
+      connection.open(async () => {
+        await this.close(connection, { code: 1001, reason: "Going away" });
+      });
     }
+
+    this.#accessLog.record(connection, event, {
+      ...(handshake.kind === "accepted"
+        ? { status: 200 }
+        : { status: handshake.statusCode, errorMessage: handshake.message }),
+      integration,
+    });
 
     return handshake;
   }
@@ -113,45 +131,42 @@ export class SimWebSocketEndpoint {
   /**
    * Route one message a client sent.
    *
-   * What the function returns goes nowhere, because a route sends its result
-   * back only when it has a route response. A message no route takes, and one
-   * whose function fails, send the client an error.
+   * A route with a route response sends its integration's result back. A
+   * message no route takes, and one whose function fails, send the client an
+   * error. A message over the size limit closes the connection.
    */
   async receive(
     connection: SimWebSocketConnection,
     body: string,
   ): Promise<void> {
-    connection.active(this.#simAws.now());
-
-    const { api, stage } = connection;
-    const requestId = makeSimWebSocketId();
-    const refuse = (message: string): void => {
-      connection.post(simWebSocketErrorBody(message, connection, requestId));
-    };
-    const route = api.routeForMessage(body);
-
-    if (route === undefined) {
-      refuse("Forbidden");
+    if (isSimWebSocketMessageTooLarge(body)) {
+      await this.close(connection, { code: 1009, reason: "Message too big" });
 
       return;
     }
 
-    if (!stage.admits(route.routeKey)) {
-      refuse("Too Many Requests");
+    connection.active();
 
-      return;
+    const route = connection.api.routeForMessage(body);
+    const event = this.#events.message(connection, {
+      routeKey: route?.routeKey ?? "",
+      body,
+    });
+    const { reply, ...outcome } = await this.#answer(connection, route, event);
+    const message =
+      outcome.errorMessage === undefined
+        ? reply
+        : simWebSocketErrorBody(
+            outcome.errorMessage,
+            connection,
+            event.requestContext.requestId,
+          );
+
+    if (message !== undefined) {
+      connection.post(message);
     }
 
-    const { routeKey } = route;
-    const { kind } = await this.#integration.invoke(
-      connection,
-      route,
-      this.#events.message(connection, { routeKey, requestId, body }),
-    );
-
-    if (kind !== "answered") {
-      refuse("Internal server error");
-    }
+    this.#accessLog.record(connection, event, outcome);
   }
 
   /**
@@ -171,14 +186,18 @@ export class SimWebSocketEndpoint {
     const route = connection.api.routes.findByKey(
       simWebSocketDisconnectRouteKey,
     );
+    const event = this.#events.disconnect(connection, close);
+    const integration =
+      route === undefined
+        ? undefined
+        : await this.#invoke(connection, route, event);
+    const failed =
+      integration !== undefined && integration.invocation.kind !== "answered";
 
-    if (route !== undefined) {
-      await this.#integration.invoke(
-        connection,
-        route,
-        this.#events.disconnect(connection, close),
-      );
-    }
+    this.#accessLog.record(connection, event, {
+      status: failed ? 500 : 200,
+      integration,
+    });
   }
 
   /**
@@ -186,17 +205,18 @@ export class SimWebSocketEndpoint {
    * route's authorization has admitted the client.
    */
   async #connectThrough(
-    route: SimWebSocketRoute,
+    route: SimWebSocketRoute | undefined,
     connection: SimWebSocketConnection,
-    { serviceRequest, headerNames }: SimWebSocketUpgrade,
-  ): Promise<SimWebSocketHandshake> {
-    const requestId = makeSimWebSocketId();
-    const event = this.#events.connect(
-      connection,
-      serviceRequest.request,
-      headerNames,
-      requestId,
-    );
+    serviceRequest: SimAwsServiceRequest,
+    event: SimWebSocketConnectEvent,
+  ): Promise<{
+    readonly handshake: SimWebSocketHandshake;
+    readonly integration?: SimWebSocketIntegrationOutcome;
+  }> {
+    if (route === undefined) {
+      return { handshake: { kind: "accepted", connection } };
+    }
+
     const authorization = await this.#authorizer.authorize({
       connection,
       route,
@@ -205,37 +225,66 @@ export class SimWebSocketEndpoint {
     });
 
     if (authorization.kind === "refused") {
-      return simWebSocketUnauthorized(connection, requestId, authorization);
+      const { requestId } = event.requestContext;
+
+      return {
+        handshake: simWebSocketUnauthorized(
+          connection,
+          requestId,
+          authorization,
+        ),
+      };
     }
 
     const { admission } = authorization;
     connection.admit(admission);
 
-    return simWebSocketAccepted(
-      connection,
-      await this.#integration.invoke(connection, route, {
-        ...event,
-        requestContext: simWebSocketAdmittedContext(
-          admission,
-          event.requestContext,
-        ),
-      }),
-    );
+    const integration = await this.#invoke(connection, route, {
+      ...event,
+      requestContext: simWebSocketAdmittedContext(
+        admission,
+        event.requestContext,
+      ),
+    });
+
+    return {
+      handshake: simWebSocketAccepted(connection, integration.invocation),
+      integration,
+    };
   }
 
   /**
-   * The stage a URL names on an API, if the API answers on its hostname.
+   * What a message's route makes of it, and the reply to send if it has one.
    */
-  #stage(
-    api: SimWebSocketApi | undefined,
-    url: URL,
-  ): SimHttpApiStage | undefined {
-    const [stageName, ...rest] = simHttpApiPathSegments(url.pathname);
-
-    if (stageName === undefined || rest.length > 0) {
-      return undefined;
+  async #answer(
+    connection: SimWebSocketConnection,
+    route: SimWebSocketRoute | undefined,
+    event: SimWebSocketEvent,
+  ): Promise<SimWebSocketOutcome & { readonly reply?: string | undefined }> {
+    if (route === undefined) {
+      return { status: 403, errorMessage: "Forbidden" };
     }
 
-    return api?.stageAt(url.hostname, stageName);
+    if (!connection.stage.admits(route.routeKey)) {
+      return { status: 429, errorMessage: "Too Many Requests" };
+    }
+
+    const integration = await this.#invoke(connection, route, event);
+    const reply = simWebSocketRouteReply(route, integration.invocation);
+
+    return reply.kind === "failed"
+      ? { status: 500, errorMessage: "Internal server error", integration }
+      : { status: 200, reply: reply.body, integration };
+  }
+
+  async #invoke(
+    connection: SimWebSocketConnection,
+    route: SimWebSocketRoute,
+    event: SimWebSocketEvent,
+  ): Promise<SimWebSocketIntegrationOutcome> {
+    const startedAt = this.#simAws.now().getTime();
+    const invocation = await this.#integration.invoke(connection, route, event);
+
+    return { invocation, latency: this.#simAws.now().getTime() - startedAt };
   }
 }

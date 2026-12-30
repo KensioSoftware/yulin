@@ -5,6 +5,7 @@ import {
   SimWebSocketManagementController,
 } from "../../../apigatewayv2/websocket/management/sim-web-socket-management-controller.js";
 import { SimApiGatewayV2Router } from "../../../apigatewayv2/serve/sim-api-gateway-v2-router.js";
+import { SimWebSocketAddressResolver } from "../../../apigatewayv2/websocket/serve/sim-web-socket-address.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
 import { isSimAwsApiRequest } from "./sim-lambda-aws-api-outbound.js";
 
@@ -17,12 +18,14 @@ import { isSimAwsApiRequest } from "./sim-lambda-aws-api-outbound.js";
  */
 export class SimLambdaExecuteApiOutbound {
   readonly #simAws: SimAws;
-  readonly #router: SimApiGatewayV2Router;
+  readonly #webSockets: SimWebSocketAddressResolver;
   readonly #management: SimWebSocketManagementController;
 
   constructor({ simAws }: { readonly simAws: SimAws }) {
     this.#simAws = simAws;
-    this.#router = new SimApiGatewayV2Router({ simAws });
+    this.#webSockets = new SimWebSocketAddressResolver({
+      router: new SimApiGatewayV2Router({ simAws }),
+    });
     this.#management = new SimWebSocketManagementController({ simAws });
   }
 
@@ -31,9 +34,11 @@ export class SimLambdaExecuteApiOutbound {
    * HTTP or WebSocket.
    */
   serves(hostname: string): boolean {
-    const target = this.#target(hostname);
+    const target = hostname.includes(".execute-api.")
+      ? this.#target(hostname)
+      : undefined;
 
-    if (target === undefined) {
+    if (target?.service !== "executeApi") {
       return false;
     }
 
@@ -56,14 +61,14 @@ export class SimLambdaExecuteApiOutbound {
    */
   async manageConnections(request: Request): Promise<Response | undefined> {
     const url = new URL(request.url);
+
+    if (!isSimWebSocketManagementUrl(url) || !isSimAwsApiRequest(request)) {
+      return undefined;
+    }
+
     const target = this.#target(url.hostname);
 
-    if (
-      target === undefined ||
-      !isSimWebSocketManagementUrl(url) ||
-      !isSimAwsApiRequest(request) ||
-      this.#router.routeWebSocket(target) === undefined
-    ) {
+    if (target === undefined || !this.#webSockets.serves(target)) {
       return undefined;
     }
 
@@ -79,13 +84,8 @@ export class SimLambdaExecuteApiOutbound {
   }
 
   #target(hostname: string): SimAwsServiceTarget | undefined {
-    if (!hostname.includes(".execute-api.")) {
-      return undefined;
-    }
-
     const local = new SimAwsLocalUrl({ input: `https://${hostname}` }).toURL();
-    const target = this.#simAws.route53().resolveHttpHost(local.hostname);
 
-    return target?.service === "executeApi" ? target : undefined;
+    return this.#simAws.route53().resolveHttpHost(local.hostname);
   }
 }

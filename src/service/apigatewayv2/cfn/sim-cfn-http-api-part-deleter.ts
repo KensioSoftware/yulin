@@ -5,6 +5,7 @@ import type { SimHttpApiAuthorizer } from "../api/authorizer/sim-http-api-author
 import type { SimHttpApiIntegration } from "../api/integration/sim-http-api-integration.js";
 import type { SimHttpApiRoute } from "../api/route/sim-http-api-route.js";
 import type { SimWebSocketRoute } from "../websocket/route/sim-web-socket-route.js";
+import type { SimWebSocketRouteResponse } from "../websocket/route/response/sim-web-socket-route-response.js";
 import type { SimHttpApiStage } from "../api/stage/sim-http-api-stage.js";
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
@@ -71,6 +72,23 @@ export class SimCfnHttpApiPartDeleter {
 
         await this.apiGatewayV2.deleteRoute(
           { input: { ApiId: apiId, RouteId: routeId } },
+          options,
+        );
+
+        return;
+      }
+      case "RouteResponse": {
+        const { routeResponseId } =
+          this.part<SimWebSocketRouteResponse>(resource);
+
+        await this.apiGatewayV2.deleteRouteResponse(
+          {
+            input: {
+              ApiId: apiId,
+              RouteId: properties["RouteId"] as string,
+              RouteResponseId: routeResponseId,
+            },
+          },
           options,
         );
 

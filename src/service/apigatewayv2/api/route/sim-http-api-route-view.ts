@@ -16,6 +16,8 @@ export interface SimHttpApiRouteView {
   AuthorizationType: SimHttpApiAuthorizationType;
   AuthorizerId?: string;
   AuthorizationScopes?: string[];
+  /** Reported for a WebSocket API route that was given one. */
+  RouteResponseSelectionExpression?: string;
 }
 
 /**

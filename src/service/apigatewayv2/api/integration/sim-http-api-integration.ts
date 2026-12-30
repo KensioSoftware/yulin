@@ -3,6 +3,7 @@ import { faker } from "@faker-js/faker/locale/en";
 import type { Brand } from "../../../../util/brand.type.js";
 import { SimHttpApiHttpTarget } from "./sim-http-api-http-target.js";
 import type { SimHttpApiLambdaUri } from "./sim-http-api-lambda-uri.js";
+import { SimWebSocketMockTarget } from "./sim-web-socket-mock-target.js";
 
 /**
  * The id API Gateway allocates for one integration.
@@ -10,17 +11,20 @@ import type { SimHttpApiLambdaUri } from "./sim-http-api-lambda-uri.js";
 export type SimHttpApiIntegrationId = Brand<string, "SimHttpApiIntegrationId">;
 
 /**
- * The integration types simulated: a Lambda proxy and an HTTP proxy.
+ * The integration types simulated. An HTTP API has a Lambda proxy and an HTTP
+ * proxy. A WebSocket API has a Lambda proxy and a mock.
  */
-export type SimHttpApiIntegrationType = "AWS_PROXY" | "HTTP_PROXY";
+export type SimHttpApiIntegrationType = "AWS_PROXY" | "HTTP_PROXY" | "MOCK";
 
 /**
  * Where an integration sends a request. An `AWS_PROXY` integration has a
- * Lambda function, and an `HTTP_PROXY` one has an HTTP endpoint.
+ * Lambda function, and an `HTTP_PROXY` one has an HTTP endpoint. A `MOCK` one
+ * sends it nowhere.
  */
 export type SimHttpApiIntegrationTarget =
   | SimHttpApiHttpTarget
-  | SimHttpApiLambdaUri;
+  | SimHttpApiLambdaUri
+  | SimWebSocketMockTarget;
 
 /**
  * The two formats API Gateway sends a request to a function in. A handler or
@@ -66,7 +70,8 @@ export interface SimHttpApiIntegrationView {
   IntegrationId: string;
   IntegrationType: SimHttpApiIntegrationType;
   IntegrationMethod?: string;
-  IntegrationUri: string;
+  /** Absent on a mock integration, which has none. */
+  IntegrationUri?: string;
   PayloadFormatVersion: SimHttpApiPayloadFormatVersion;
   Description?: string;
 }
@@ -104,6 +109,10 @@ export class SimHttpApiIntegration {
       return "HTTP_PROXY";
     }
 
+    if (this.target instanceof SimWebSocketMockTarget) {
+      return "MOCK";
+    }
+
     return "AWS_PROXY";
   }
 
@@ -125,7 +134,9 @@ export class SimHttpApiIntegration {
       ...(this.integrationMethod !== undefined && {
         IntegrationMethod: this.integrationMethod,
       }),
-      IntegrationUri: this.integrationUri,
+      ...(this.integrationUri !== "" && {
+        IntegrationUri: this.integrationUri,
+      }),
       PayloadFormatVersion: this.payloadFormatVersion,
       ...(this.description !== undefined && {
         Description: this.description,

@@ -3,9 +3,8 @@ import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-re
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimHttpApiStage } from "../../api/stage/sim-http-api-stage.js";
 import type { SimApiGatewayV2 } from "../../sim-api-gateway-v2.js";
-import { simCfnFindApi, simCfnWebSocketApi } from "../sim-cfn-api-lookup.js";
+import { simCfnFindApi } from "../sim-cfn-api-lookup.js";
 import { SimCfnHttpApiStageProperties } from "./sim-cfn-http-api-stage-properties.js";
-import { withoutSimCfnAccessLogSettings } from "./sim-cfn-web-socket-stage-access-log.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 interface SimCfnHttpApiStageCreatorProperties {
@@ -37,10 +36,7 @@ export class SimCfnHttpApiStageCreator {
   ): Promise<SimHttpApiStage> {
     const stageProperties = new SimCfnHttpApiStageProperties({
       resource,
-      properties:
-        simCfnWebSocketApi(this.apiGatewayV2, properties) === undefined
-          ? properties
-          : withoutSimCfnAccessLogSettings(resource, properties),
+      properties,
     });
     const apiId = stageProperties.apiId();
 

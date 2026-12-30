@@ -62,6 +62,59 @@ describe("Deploying a WebSocket API from CloudFormation", () => {
     expect(stack.skippedResources).toStrictEqual([]);
   });
 
+  it("replies on a route with a route response", async () => {
+    // Given the Resources CDK writes for a route with returnResponse
+    const simAws = simAwsInEuWest2();
+    const stack = await deployHttpApi(
+      simAws,
+      simCfnWebSocketApiTemplateFactory.make({
+        handlerSource:
+          "exports.handler = async () => ({ statusCode: 200, body: 'hi' });",
+        routes: chatRoutes,
+        routeProperties: {
+          SendRoute: { RouteResponseSelectionExpression: "$default" },
+        },
+        resources: {
+          SendRouteResponse: {
+            Type: "AWS::ApiGatewayV2::RouteResponse",
+            Properties: {
+              ApiId: { Ref: "Api" },
+              RouteId: { Ref: "SendRoute" },
+              RouteResponseKey: "$default",
+            },
+          },
+        },
+        outputs: {
+          ResponseRef: { Value: { Ref: "SendRouteResponse" } },
+          ResponseId: {
+            Value: { "Fn::GetAtt": ["SendRouteResponse", "RouteResponseId"] },
+          },
+        },
+      }),
+    );
+
+    // When a client sends a message to that route and to another
+    const socket = await connectToStack(simAws, stack);
+    await socket.send(JSON.stringify({ action: "sendMessage" }));
+    await socket.send(JSON.stringify({ action: "other" }));
+
+    // Then the two-way route alone replied
+    expect(socket.messages).toStrictEqual(["hi"]);
+    expect(stack.skippedResources).toStrictEqual([]);
+    expect(ignoredReasons(stack)).toStrictEqual([]);
+
+    // And the template can name the response, and take it away again
+    assertIdentical(
+      stringOutput(stack, "ResponseId"),
+      stringOutput(stack, "ResponseRef"),
+    );
+    await stack.teardown();
+    assertIdentical(
+      stack.getResource("SendRouteResponse")?.status,
+      "DELETE_COMPLETE",
+    );
+  });
+
   it("refuses the client when no permission covers the API", async () => {
     // Given a template whose permission names some other API
     const simAws = simAwsInEuWest2();

@@ -1,3 +1,8 @@
+import {
+  CreateAccessKeyCommand,
+  CreateUserCommand,
+  PutUserPolicyCommand,
+} from "@aws-sdk/client-iam";
 import { CreateBucketCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { faker } from "@faker-js/faker/locale/en";
 import {
@@ -11,12 +16,14 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import { signAwsRequest } from "../../../../../test/sigv4/sign-aws-request.js";
 import { simCognitoHosted } from "../../../../../test/cognito/federation-fixture.js";
 import { simHttpApiLambdaProxyFactory } from "../../../apigatewayv2/api/sim-http-api-lambda-proxy.factory.js";
 import { simWebSocketApiLambdaProxyFactory } from "../../../apigatewayv2/websocket/sim-web-socket-api-lambda-proxy.factory.js";
 import { SimAws } from "../../../aws/sim-aws.js";
 import type { SimElbV2Result } from "../../../elbv2/serve/sim-elbv2-event.type.js";
 import { simElbV2LambdaTargetFactory } from "../../../elbv2/serve/sim-elbv2-lambda-target.factory.js";
+import { simIamPolicyDocumentFactory } from "../../../iam/policy/sim-iam-policy-document.factory.js";
 import { makeSimLambdaOutboundHttp } from "./sim-lambda-outbound-http.factory.js";
 
 describe("What a simulated environment answers its functions for", () => {
@@ -115,6 +122,56 @@ describe("What a simulated environment answers its functions for", () => {
 
     // Then it was read as the AWS API request it is, and simulated S3
     // answered it with the Object.
+    assertResponseStatus(response, 200, await describeResponse(response));
+    assertIdentical(await response.text(), greeting);
+  });
+
+  it("answers from the Bucket when its name is the id of a WebSocket API", async () => {
+    // Given a Bucket named after a WebSocket API, holding an Object whose Key
+    // looks like a connection
+    const simAws = new SimAws({ defaultRegionName: "eu-west-2" });
+    const { apiId } = await simWebSocketApiLambdaProxyFactory.make({}, simAws);
+    const greeting = faker.lorem.sentence();
+    await simAws.s3().createBucket(new CreateBucketCommand({ Bucket: apiId }));
+    await simAws.s3().putObject(
+      new PutObjectCommand({
+        Bucket: apiId,
+        Key: "dev/@connections/one",
+        Body: greeting,
+      }),
+    );
+
+    // And a User who may read it
+    const iam = simAws.iam();
+    const username = faker.internet.username();
+    await iam.createUser(new CreateUserCommand({ UserName: username }));
+    await iam.putUserPolicy(
+      new PutUserPolicyCommand({
+        UserName: username,
+        PolicyName: "ReadObjects",
+        PolicyDocument: simIamPolicyDocumentFactory.make({
+          Statement: { Action: "s3:GetObject", Resource: "*" },
+        }),
+      }),
+    );
+    const { AccessKey } = await iam.createAccessKey(
+      new CreateAccessKeyCommand({ UserName: username }),
+    );
+
+    // When a function sends the User's signed request for the Object
+    const { request } = await signAwsRequest({
+      url: `https://${apiId}.s3.eu-west-2.sim-aws.localhost/dev/@connections/one`,
+      credentials: {
+        accessKeyId: AccessKey.AccessKeyId,
+        secretAccessKey: AccessKey.SecretAccessKey,
+      },
+      service: "s3",
+      region: "eu-west-2",
+      signingDate: simAws.now(),
+    });
+    const response = await makeSimLambdaOutboundHttp({ simAws }).fetch(request);
+
+    // Then S3 answers with the Object
     assertResponseStatus(response, 200, await describeResponse(response));
     assertIdentical(await response.text(), greeting);
   });

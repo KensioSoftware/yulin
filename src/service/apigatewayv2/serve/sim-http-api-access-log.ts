@@ -1,15 +1,12 @@
-import type { AwsRegionName } from "../../aws/sim-aws-region.js";
 import type { SimAws } from "../../aws/sim-aws.js";
-import type { SimAwsAccountId } from "../../aws/sim-aws-account.js";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
-import { simHttpApiAccessLogLine } from "../api/stage/access-log/sim-http-api-access-log-format.js";
 import type { SimHttpApiAccessLogRequest } from "../api/stage/access-log/sim-http-api-access-log-request.js";
-import { simHttpApiAccessLogStreamName } from "../api/stage/access-log/sim-http-api-access-log-stream-name.js";
 import { simHttpApiAccessLogVariables } from "../api/stage/access-log/sim-http-api-access-log-variables.js";
 import type { SimHttpApiStage } from "../api/stage/sim-http-api-stage.js";
 import { simHttpApiAccessLogRecord } from "./sim-http-api-access-log-record.js";
 import type { SimHttpApiServed } from "./sim-http-api-served.js";
 import type { SimHttpApiServing } from "./sim-http-api-serving.js";
+import { SimStageAccessLogWriter } from "./sim-stage-access-log-writer.js";
 
 interface SimHttpApiAccessLogProperties {
   readonly simAws: SimAws;
@@ -31,11 +28,11 @@ interface SimHttpApiAccessLogProperties {
  * it.
  */
 export class SimHttpApiAccessLog {
-  readonly #simAws: SimAws;
+  readonly #writer: SimStageAccessLogWriter;
   readonly #clock: SimClock;
 
   constructor(properties: SimHttpApiAccessLogProperties) {
-    this.#simAws = properties.simAws;
+    this.#writer = new SimStageAccessLogWriter(properties);
     this.#clock = properties.clock;
   }
 
@@ -86,28 +83,6 @@ export class SimHttpApiAccessLog {
    * Record one described request against the stage that served it.
    */
   record(stage: SimHttpApiStage, request: SimHttpApiAccessLogRequest): void {
-    const settings = stage.accessLogSettings;
-
-    if (settings === undefined) {
-      return;
-    }
-
-    const line = simHttpApiAccessLogLine(
-      settings.format,
-      simHttpApiAccessLogVariables(request),
-    );
-
-    this.#simAws
-      .accountRegionScope(
-        settings.accountId as SimAwsAccountId,
-        settings.regionName as AwsRegionName,
-      )
-      .logs()
-      .serviceWriter()
-      .write(
-        settings.logGroupName,
-        simHttpApiAccessLogStreamName(this.#clock),
-        [line],
-      );
+    this.#writer.write(stage, simHttpApiAccessLogVariables(request));
   }
 }

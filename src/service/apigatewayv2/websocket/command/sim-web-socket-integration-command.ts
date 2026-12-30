@@ -1,5 +1,9 @@
 import { SimHttpApiLambdaUri } from "../../api/integration/sim-http-api-lambda-uri.js";
-import { SimHttpApiIntegration } from "../../api/integration/sim-http-api-integration.js";
+import {
+  SimHttpApiIntegration,
+  type SimHttpApiIntegrationTarget,
+} from "../../api/integration/sim-http-api-integration.js";
+import { SimWebSocketMockTarget } from "../../api/integration/sim-web-socket-mock-target.js";
 import type {
   SimCreateIntegrationCommandInput,
   SimCreateIntegrationCommandOutput,
@@ -47,8 +51,8 @@ export class SimWebSocketIntegrationCommand {
     unsimulated.refuseUnless(
       "IntegrationType",
       input.IntegrationType,
-      "AWS_PROXY",
-      "a WebSocket API is simulated with Lambda proxy integrations",
+      ["AWS_PROXY", "MOCK"],
+      "a WebSocket API is simulated with Lambda proxy and mock integrations",
     );
     unsimulated.refuseUnaccepted(input, acceptedOptions);
     unsimulated.refuseUnless(
@@ -69,9 +73,7 @@ export class SimWebSocketIntegrationCommand {
       "1.0",
       "a WebSocket API sends its own event format",
     );
-    const target = SimHttpApiLambdaUri.parse(
-      unsimulated.require("IntegrationUri", input.IntegrationUri),
-    );
+    const target = this.#target(input, unsimulated);
 
     this.#access.authorize({
       method: "POST",
@@ -90,5 +92,20 @@ export class SimWebSocketIntegrationCommand {
     api.integrations.add(integration);
 
     return { ...integration.view(), $metadata: {} };
+  }
+
+  /**
+   * What the integration hands an event to. The `IntegrationUri` of a mock is
+   * not read, since it has nowhere to send one.
+   */
+  #target(
+    input: SimCreateIntegrationCommandInput,
+    unsimulated: SimApiGatewayV2UnsimulatedInput,
+  ): SimHttpApiIntegrationTarget {
+    return input.IntegrationType === "MOCK"
+      ? new SimWebSocketMockTarget()
+      : SimHttpApiLambdaUri.parse(
+          unsimulated.require("IntegrationUri", input.IntegrationUri),
+        );
   }
 }

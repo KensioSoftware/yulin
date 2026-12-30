@@ -71,6 +71,8 @@ SimWebSocketApi
 └── SimWebSocketConnectionStore           open connections, keyed by connection id
 ```
 
+A `SimWebSocketRoute` holds its one route response, because `$default` is the only key AWS has for one.
+
 The commands in `command/` authorize the caller and then hand over to `websocket/command/` for a
 WebSocket API.
 
@@ -88,6 +90,16 @@ closing. It knows nothing of the transport. A transport passes in the upgrade re
 `ws` is an optional peer dependency. `sim-ws-module.ts` loads it for the first upgrade request, and
 describes the parts of it used here in types of its own. The published types never mention `ws`.
 
+`SimWebSocketAddressResolver` finds the API and stage a URL reaches, on the generated endpoint or
+through an API mapping. Connections and the management API both go through it.
+
+`SimWebSocketConnectionLimits` keeps one task per open connection on the background scheduler, due at
+the nearer of the two time limits. A message only moves `lastActiveAt`. The task reads that when it
+runs, and goes back on the clock if the connection has time left.
+
+`SimWebSocketAccessLog` describes an event and its outcome, and `serve/sim-stage-access-log-writer.ts`
+writes the line for either protocol.
+
 `websocket/serve/auth/` authorizes a client before the `$connect` function runs.
 `SimWebSocketConnectAuthorizer` picks the IAM or the Lambda authorizer from the route. Each answers
 with a refusal or a `SimWebSocketAdmission`. The connection keeps the admission, and the event
@@ -103,7 +115,7 @@ owns the API, and then looks the connection up. Two callers reach it:
 - `SimWebSocketManagementSdkCommandRouter` reads the endpoint from the intercepted client. It is
   registered by environment in `resolveSimSdkCommandRouter`, because the endpoint decides the Account
   and Region.
-- `SimWebSocketManagementController` reads `/{stage}/@connections/{connection_id}` from a request. A
+- `SimWebSocketManagementController` reads `@connections/{connection_id}` from the path of a request. A
   served request comes through `SimExecuteApiController`. A request from an SDK bundled into function
   code comes through `SimLambdaExecuteApiOutbound`, which passes no caller, and the execution Role
   applies.
@@ -438,7 +450,7 @@ cfn/
 ├── authorizer/  Authorizer
 ├── domain/      DomainName and ApiMapping
 ├── integration/ Integration, and the two IntegrationUri forms
-├── route/       Route
+├── route/       Route and RouteResponse
 └── stage/       Stage
 ```
 
@@ -480,9 +492,11 @@ simulation exists to avoid:
 - a `WEBSOCKET` protocol type beside a `Body`, and the `RouteKey`/`Target` quick-create shorthand
 - authorization on a WebSocket API route other than `$connect`, and a `JWT` authorizer on a WebSocket
   API, both with AWS's own message
+- a custom domain name mapped to APIs of both protocols, and a WebSocket API under a base path of more
+  than one segment
 - a client of a WebSocket API whose `$connect` route a template could not deploy
 - `Tags`, and a `CorsConfiguration` member AWS does not have
-- an integration type other than `AWS_PROXY` and `HTTP_PROXY`, and an `AWS_PROXY` integration URI
+- an integration type other than `AWS_PROXY` and `HTTP_PROXY` (`MOCK` on a WebSocket API), and an `AWS_PROXY` integration URI
   that is not a Lambda function ARN, with or without a version or alias qualifier
 - a VPC link or a stage variable in an `HTTP_PROXY` integration, and payload format `2.0` on one
 - a malformed route key, refused at `CreateRoute`, which is where real API Gateway refuses it

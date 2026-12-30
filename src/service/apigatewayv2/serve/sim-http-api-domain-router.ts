@@ -3,6 +3,8 @@ import type { SimAws } from "../../aws/sim-aws.js";
 import type { SimHttpApiDomainName } from "../domain/sim-http-api-domain-name.js";
 import type { SimHttpApiDomainRegistry } from "../registry/sim-http-api-domain-registry.js";
 import type { SimHttpApi } from "../api/sim-http-api.js";
+import type { SimApiGatewayV2 } from "../sim-api-gateway-v2.js";
+import type { SimWebSocketApi } from "../websocket/sim-web-socket-api.js";
 
 /**
  * Routes a served request that reached a custom domain name.
@@ -30,17 +32,28 @@ export class SimHttpApiDomainRouter {
   }
 
   /**
-   * Find an API a mapping of this domain names.
+   * Find an HTTP API a mapping of this domain names.
    */
   mappedApi(
     domain: SimHttpApiDomainName,
     apiId: string,
   ): SimHttpApi | undefined {
+    return this.serviceFor(domain).findApi(apiId);
+  }
+
+  /**
+   * Find a WebSocket API a mapping of this domain names.
+   */
+  mappedWebSocketApi(
+    domain: SimHttpApiDomainName,
+    apiId: string,
+  ): SimWebSocketApi | undefined {
+    return this.serviceFor(domain).findWebSocketApi(apiId);
+  }
+
+  private serviceFor(domain: SimHttpApiDomainName): SimApiGatewayV2 {
     const { accountId, regionName } = domain.accountRegionScope;
 
-    return this.simAws
-      .accountRegionScope(accountId, regionName)
-      .apiGatewayV2()
-      .findApi(apiId);
+    return this.simAws.accountRegionScope(accountId, regionName).apiGatewayV2();
   }
 }

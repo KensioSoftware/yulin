@@ -7,9 +7,11 @@ import type { SimApiGatewayV2RequestOptions } from "../../command/sim-api-gatewa
 import { SimApiGatewayV2UnsimulatedInput } from "../../command/sim-api-gateway-v2-unsimulated-input.js";
 import type { SimHttpApiAccess } from "../../command/sim-http-api-access.js";
 import {
+  SimApiGatewayV2BadRequest,
   SimApiGatewayV2Conflict,
   SimApiGatewayV2Unsimulated,
 } from "../../error/sim-api-gateway-v2.error.js";
+import { simWebSocketDefaultResponseKey } from "../route/response/sim-web-socket-route-response.js";
 import {
   SimWebSocketRoute,
   simWebSocketRouteKey,
@@ -23,6 +25,7 @@ const acceptedCreateRouteOptions = [
   "Target",
   "AuthorizationType",
   "AuthorizerId",
+  "RouteResponseSelectionExpression",
 ];
 
 /**
@@ -49,6 +52,7 @@ export class SimWebSocketRouteCommand {
     const routeKey = simWebSocketRouteKey(
       unsimulated.require("RouteKey", input.RouteKey),
     );
+    const responseSelection = this.#responseSelection(input);
     const authorization = new SimWebSocketRouteAuthorizationInput(input);
     const authorizationType = authorization.type(routeKey);
 
@@ -74,10 +78,31 @@ export class SimWebSocketRouteCommand {
       ),
       authorizationType,
       authorizerId: authorization.authorizerId(api, authorizationType),
+      routeResponseSelectionExpression: responseSelection,
     });
     api.routes.add(route);
 
     return { ...route.view(), $metadata: {} };
+  }
+
+  /**
+   * Read the expression that picks a route response. API Gateway takes one
+   * value.
+   */
+  #responseSelection(input: SimCreateRouteCommandInput): string | undefined {
+    const expression = input.RouteResponseSelectionExpression;
+
+    if (
+      expression !== undefined &&
+      expression !== simWebSocketDefaultResponseKey
+    ) {
+      throw new SimApiGatewayV2BadRequest(
+        `CreateRoute RouteResponseSelectionExpression '${expression}' is not ` +
+          `one API Gateway takes: the only expression is $default`,
+      );
+    }
+
+    return expression;
   }
 
   /**

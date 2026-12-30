@@ -2,7 +2,8 @@ import type { SimAwsServiceTarget } from "../../../serve/controller/sim-service-
 import type { AwsRegionName } from "../../aws/sim-aws-region.js";
 import { SimAws } from "../../aws/sim-aws.js";
 import type { SimAwsAccountId } from "../../aws/sim-aws-account.js";
-import type { SimHttpApiLambdaUri } from "../api/integration/sim-http-api-lambda-uri.js";
+import type { SimHttpApiIntegrationTarget } from "../api/integration/sim-http-api-integration.js";
+import { SimHttpApiLambdaUri } from "../api/integration/sim-http-api-lambda-uri.js";
 import type { SimApiGatewayV2Api } from "../api/sim-api-gateway-v2-api.js";
 import type { SimHttpApi } from "../api/sim-http-api.js";
 import type { SimHttpApiRegistry } from "../registry/sim-http-api-registry.js";
@@ -74,7 +75,7 @@ export class SimApiGatewayV2Router {
 
   /**
    * Find the function a URI names, and the IAM deciding whether API Gateway
-   * may invoke it.
+   * may invoke it. An integration that is not a Lambda one names none.
    *
    * The function is looked up in the Account and Region its own ARN names, not
    * the API's, because an integration URI and an authorizer URI are each free
@@ -91,8 +92,12 @@ export class SimApiGatewayV2Router {
    * on the alias.
    */
   functionFor(
-    lambdaUri: SimHttpApiLambdaUri,
+    lambdaUri: SimHttpApiIntegrationTarget | undefined,
   ): SimHttpApiFunctionTarget | undefined {
+    if (!(lambdaUri instanceof SimHttpApiLambdaUri)) {
+      return undefined;
+    }
+
     const scope = this.simAws.accountRegionScope(
       lambdaUri.accountId as SimAwsAccountId,
       lambdaUri.regionName as AwsRegionName,

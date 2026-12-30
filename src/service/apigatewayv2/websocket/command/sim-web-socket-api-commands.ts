@@ -1,4 +1,4 @@
-import type { SimClock } from "../../../../util/clock/sim-clock.js";
+import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimHttpApiStore } from "../../api/sim-http-api-store.js";
 import type {
@@ -26,7 +26,7 @@ interface SimWebSocketApiCommandsProperties {
   readonly registry: SimHttpApiRegistry;
   readonly access: SimHttpApiAccess;
   readonly accountRegionScope: SimAwsAccountRegionScope;
-  readonly clock: SimClock;
+  readonly background: BackgroundScheduler;
 }
 
 /**
@@ -49,7 +49,7 @@ export class SimWebSocketApiCommands {
     input: SimCreateApiCommandInput,
     options?: SimApiGatewayV2RequestOptions,
   ): SimCreateApiCommandOutput {
-    const { apis, registry, access, accountRegionScope, clock } =
+    const { apis, registry, access, accountRegionScope, background } =
       this.#properties;
     const unsimulated = new SimApiGatewayV2UnsimulatedInput("CreateApi");
     refuseSimWebSocketCors("CreateApi", input);
@@ -68,10 +68,11 @@ export class SimWebSocketApiCommands {
       apiId: registry.allocateApiId(accountRegionScope.accountId),
       name,
       accountRegionScope,
-      createdDate: clock.now(),
+      createdDate: background.now(),
       description: input.Description,
       disableExecuteApiEndpoint: input.DisableExecuteApiEndpoint,
       routeSelectionExpression,
+      scheduler: background,
     });
     apis.add(api);
 

@@ -21,7 +21,10 @@ import {
   serverPort,
 } from "../../../../../test/serve/held-port.js";
 import { ServedProject } from "../../../../../test/serve/served-project.js";
-import { servedWebSocketApi } from "../../../../../test/serve/served-web-socket-api.js";
+import {
+  type ServedWebSocketApi,
+  servedWebSocketApi,
+} from "../../../../../test/serve/served-web-socket-api.js";
 import { SimAws } from "../../../../service/aws/sim-aws.js";
 import { repositoryPath } from "../../../../util/filesystem/path.js";
 import { simAwsLocalConfig } from "../sim-aws-local.config.js";
@@ -237,5 +240,38 @@ console.log("closed");
       const { code } = await closed;
       assertIdentical(code, 1006);
     });
+  });
+
+  it.each([
+    [
+      "is idle for ten minutes",
+      async ({ simAws }: ServedWebSocketApi): Promise<void> => {
+        await simAws.clock().advanceBy({ minutes: 10 });
+      },
+      1001,
+    ],
+    [
+      "sends a message over 128 KB",
+      async (
+        _served: ServedWebSocketApi,
+        { socket, closed }: LocalWebSocket,
+      ): Promise<void> => {
+        socket.send("a".repeat(128 * 1024 + 1));
+        await closed;
+      },
+      1009,
+    ],
+  ])("closes a client that %s", async (_name, act, code) => {
+    // Given a client of the local server
+    const served = await servedWebSocketApi({ routeKeys: ["$disconnect"] });
+    const client = await LocalWebSocket.open(served.url);
+
+    // When it reaches a limit API Gateway puts on a connection
+    await act(served, client);
+
+    // Then its socket closes with the code for that limit
+    expect(await client.closed).toMatchObject({ code });
+    await served.srv.close();
+    assertArrayLength(served.events, 1);
   });
 });

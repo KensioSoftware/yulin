@@ -1,5 +1,5 @@
 import { SimHttpApiExecuteApiArn } from "../../api/sim-http-api-execute-api-arn.js";
-import { SimHttpApiLambdaUri } from "../../api/integration/sim-http-api-lambda-uri.js";
+import { SimWebSocketMockTarget } from "../../api/integration/sim-web-socket-mock-target.js";
 import { SimHttpApiInvokeAuthorizer } from "../../serve/auth/sim-http-api-invoke-authorizer.js";
 import type { SimApiGatewayV2Router } from "../../serve/sim-api-gateway-v2-router.js";
 import type { SimWebSocketConnection } from "../connection/sim-web-socket-connection.js";
@@ -7,7 +7,7 @@ import type { SimWebSocketRoute } from "../route/sim-web-socket-route.js";
 import type { SimWebSocketEvent } from "./sim-web-socket-event.type.js";
 
 /**
- * What came of handing an event to a route's function. `uninvokable` is a
+ * What came of handing an event to a route's integration. `uninvokable` is a
  * function that is missing or that the API has no permission to invoke, and
  * `failed` is one that ran and threw.
  */
@@ -17,9 +17,10 @@ export type SimWebSocketInvocation =
   | { readonly kind: "uninvokable" };
 
 /**
- * Invokes the Lambda function behind a WebSocket API route.
+ * Invokes the integration behind a WebSocket API route. A mock integration
+ * answers for itself.
  *
- * The permission is decided for the route the event matched, under
+ * The permission to invoke a Lambda function is decided for the route the event matched, under
  * `<api-id>/<stage>/<route-key>`. A grant for `$connect` leaves the other
  * routes closed. CDK writes the source ARN as `<api-id>/*$connect`, and the
  * wildcard covers the stage.
@@ -32,7 +33,7 @@ export class SimWebSocketIntegrationInvocation {
   }
 
   /**
-   * Invoke a route's function with an event.
+   * Invoke a route's integration with an event.
    */
   async invoke(
     connection: SimWebSocketConnection,
@@ -40,11 +41,13 @@ export class SimWebSocketIntegrationInvocation {
     event: SimWebSocketEvent,
   ): Promise<SimWebSocketInvocation> {
     const { api, stage } = connection;
-    const lambdaUri = api.integrations.find(route.integrationId)?.target;
-    const target =
-      lambdaUri instanceof SimHttpApiLambdaUri
-        ? this.#router.functionFor(lambdaUri)
-        : undefined;
+    const integrated = api.integrations.find(route.integrationId)?.target;
+
+    if (integrated instanceof SimWebSocketMockTarget) {
+      return { kind: "answered", result: integrated.answer() };
+    }
+
+    const target = this.#router.functionFor(integrated);
 
     if (target === undefined) {
       return { kind: "uninvokable" };

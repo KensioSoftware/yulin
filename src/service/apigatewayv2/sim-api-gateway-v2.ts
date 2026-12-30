@@ -10,7 +10,7 @@ import {
   SimApiGatewayV2Commands,
   type SimApiGatewayV2Properties,
 } from "./sim-api-gateway-v2-commands.js";
-import { SimApiGatewayV2CustomDomains } from "./sim-api-gateway-v2-custom-domains.js";
+import { SimApiGatewayV2RouteResponses } from "./sim-api-gateway-v2-route-responses.js";
 
 /**
  * Simulated API Gateway v2. Handles SDK commands. Emulates AWS behaviour and
@@ -24,10 +24,11 @@ import { SimApiGatewayV2CustomDomains } from "./sim-api-gateway-v2-custom-domain
  * them is addressed by ApiId on real AWS and none of them outlives the API.
  *
  * The custom domain name and API mapping operations are on
- * `SimApiGatewayV2CustomDomains`, which this extends, so a caller reaches all
+ * `SimApiGatewayV2CustomDomains`, and the route response ones are on
+ * `SimApiGatewayV2RouteResponses`. This extends both, and a caller reaches all
  * of them on one service object.
  */
-export class SimApiGatewayV2 extends SimApiGatewayV2CustomDomains {
+export class SimApiGatewayV2 extends SimApiGatewayV2RouteResponses {
   private readonly sdkRouter = new SimApiGatewayV2SdkCommandRouter(this);
   private readonly cfnFactory = new SimApiGatewayV2SkippingCfnResourceFactory({
     apiGatewayV2: this,

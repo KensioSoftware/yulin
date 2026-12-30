@@ -6,10 +6,13 @@ import { simAwsSourceIpCondition } from "../../../iam/request/sim-aws-source-ip-
 import { SimHttpApiExecuteApiArn } from "../../api/sim-http-api-execute-api-arn.js";
 import { SimApiGatewayV2Router } from "../../serve/sim-api-gateway-v2-router.js";
 import type { SimWebSocketConnection } from "../connection/sim-web-socket-connection.js";
+import { isSimWebSocketMessageTooLarge } from "../connection/sim-web-socket-message-size.js";
+import { SimWebSocketAddressResolver } from "../serve/sim-web-socket-address.js";
 import { SimWebSocketEndpoint } from "../serve/sim-web-socket-endpoint.js";
 import {
   SimWebSocketForbidden,
   SimWebSocketGone,
+  SimWebSocketPayloadTooLarge,
 } from "./sim-web-socket-management.error.js";
 
 /**
@@ -29,11 +32,12 @@ type SimWebSocketManagementMethod = "POST" | "GET" | "DELETE";
  * Which connection a request addresses, and who is asking.
  */
 export interface SimWebSocketManagementRequest {
-  /** The API the endpoint's hostname resolved to. */
+  /** The API or custom domain name the endpoint's hostname resolved to. */
   readonly target: SimAwsServiceTarget;
   /** The hostname of the endpoint, as the request addressed it. */
   readonly hostname: string;
-  readonly stageName: string;
+  /** The path of the endpoint, up to `/@connections`. */
+  readonly segments: readonly string[];
   readonly connectionId: string;
   /** Left out for a request made by whoever is running. */
   readonly caller?: SimAwsCaller | undefined;
@@ -48,26 +52,30 @@ export interface SimWebSocketManagementRequest {
  * managed, whatever Account and Region the caller is in.
  */
 export class SimWebSocketManagement {
-  readonly #simAws: SimAws;
   readonly #router: SimApiGatewayV2Router;
+  readonly #addresses: SimWebSocketAddressResolver;
   readonly #endpoint: SimWebSocketEndpoint;
   readonly #callerIdentifier = new SimIamCallerIdentifier();
 
   constructor(properties: { readonly simAws: SimAws }) {
-    this.#simAws = properties.simAws;
     this.#router = new SimApiGatewayV2Router(properties);
+    this.#addresses = new SimWebSocketAddressResolver({ router: this.#router });
     this.#endpoint = new SimWebSocketEndpoint(properties);
   }
 
   /**
    * Send a message to the client of a connection. API Gateway sends text, and
    * reads the bytes it was given as UTF-8.
+   *
+   * AWS does not document whether it looks at the size or the connection first.
    */
   post(request: SimWebSocketManagementRequest, data: Uint8Array): void {
     const connection = this.#connection(request, "POST");
 
-    connection.active(this.#simAws.now());
-    connection.post(Buffer.from(data).toString("utf8"));
+    const message = Buffer.from(data).toString("utf8");
+
+    requireSendable(message);
+    connection.post(message);
   }
 
   /**
@@ -96,17 +104,20 @@ export class SimWebSocketManagement {
     request: SimWebSocketManagementRequest,
     method: SimWebSocketManagementMethod,
   ): SimWebSocketConnection {
-    const { target, hostname, stageName, connectionId } = request;
-    const api = this.#router.routeWebSocket(target);
-    const stage = api?.stageAt(hostname, stageName);
+    const { target, hostname, segments, connectionId } = request;
+    const address = this.#addresses.resolve(target, hostname, segments);
 
-    if (api === undefined || stage === undefined) {
+    if (address === undefined || address.path.length > 0) {
       throw new SimWebSocketForbidden(
-        `Forbidden: ${hostname} serves no WebSocket API stage named ` +
-          `"${stageName}". The endpoint of a management API client is ` +
-          `https://<api-id>.execute-api.<region>.amazonaws.com/<stage>`,
+        `Forbidden: no WebSocket API stage at ${hostname}/` +
+          `${segments.join("/")}. The endpoint of a management API client is ` +
+          `https://<api-id>.execute-api.<region>.amazonaws.com/<stage>, or a ` +
+          `custom domain name with the base path mapped to the stage`,
       );
     }
+
+    const { api, stage } = address;
+    const { stageName } = stage;
 
     const resource = new SimHttpApiExecuteApiArn({
       api,
@@ -141,5 +152,19 @@ export class SimWebSocketManagement {
     }
 
     return connection;
+  }
+}
+
+/**
+ * Refuse a message over the size a WebSocket API sends. The size is that of the
+ * text the client would get. Bytes that are not valid UTF-8 grow when they are
+ * read as text.
+ */
+function requireSendable(message: string): void {
+  if (isSimWebSocketMessageTooLarge(message)) {
+    throw new SimWebSocketPayloadTooLarge(
+      `The message is ${String(Buffer.byteLength(message))} bytes, and the maximum ` +
+        `size of a WebSocket message is 128 KB`,
+    );
   }
 }

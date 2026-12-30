@@ -1,11 +1,7 @@
 /**
- * The Resource types only a WebSocket API has, none of which is simulated.
+ * The Resource types only a WebSocket API has that are not simulated.
  */
-const webSocketResourceTypeNames = new Set([
-  "Model",
-  "RouteResponse",
-  "IntegrationResponse",
-]);
+const webSocketResourceTypeNames = new Set(["Model", "IntegrationResponse"]);
 
 /**
  * Say why a Resource type is unsupported when there is more to say than that

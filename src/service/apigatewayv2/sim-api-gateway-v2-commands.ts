@@ -25,6 +25,7 @@ import { SimHttpApiAccess } from "./command/sim-http-api-access.js";
 import { SimHttpApiDomainAccess } from "./command/sim-http-api-domain-access.js";
 import { SimHttpApiStageCommands } from "./command/stage/sim-http-api-stage-commands.js";
 import { SimHttpApiDomainRegistry } from "./registry/sim-http-api-domain-registry.js";
+import { SimWebSocketRouteResponseCommands } from "./websocket/command/sim-web-socket-route-response-commands.js";
 import { SimHttpApiRegistry } from "./registry/sim-http-api-registry.js";
 
 /**
@@ -61,6 +62,7 @@ export class SimApiGatewayV2Commands {
   public readonly authorizers: SimHttpApiAuthorizerCommands;
   public readonly integrations: SimHttpApiIntegrationCommands;
   public readonly routes: SimHttpApiRouteCommands;
+  public readonly routeResponses: SimWebSocketRouteResponseCommands;
   public readonly stages: SimHttpApiStageCommands;
   public readonly domainNames: SimHttpApiDomainCommands;
   public readonly apiMappings: SimApiMappingCommands;
@@ -94,13 +96,14 @@ export class SimApiGatewayV2Commands {
       registry,
       access,
       accountRegionScope,
-      clock: background,
+      background,
       jwtIssuerKeys,
     });
     this.apiUpdates = new SimHttpApiUpdateCommands({ access });
     this.authorizers = new SimHttpApiAuthorizerCommands({ access });
     this.integrations = new SimHttpApiIntegrationCommands({ access });
     this.routes = new SimHttpApiRouteCommands({ access });
+    this.routeResponses = new SimWebSocketRouteResponseCommands({ access });
     this.stages = new SimHttpApiStageCommands({ access, clock: background });
     this.domainNames = new SimHttpApiDomainCommands({
       domains: this.domains,
