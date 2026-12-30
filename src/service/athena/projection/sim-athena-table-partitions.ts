@@ -1,6 +1,7 @@
 import {
   simAthenaPartitionFilters,
   type SimAthenaNamedTable,
+  type SimAthenaPartitionFilters,
 } from "../table/sim-athena-partition-filters.js";
 import {
   simAthenaRegisteredPartitions,
@@ -87,10 +88,7 @@ function projectedPartitions(
   const values = new Map<string, readonly string[]>();
 
   for (const column of projection.columns) {
-    values.set(
-      column.name,
-      valuesFor(column, filters.valuesFor(column.name), request.now),
-    );
+    values.set(column.name, valuesFor(column, filters, request.now));
   }
 
   return simAthenaProjectedPartitions(projection, values, location);
@@ -105,27 +103,23 @@ function projectedPartitions(
  */
 function valuesFor(
   column: SimAthenaProjectionColumn,
-  filtered: readonly string[] | undefined,
+  filters: SimAthenaPartitionFilters,
   now: Date,
 ): readonly string[] {
   const projected = simAthenaProjectedValues(column, now);
 
   if (projected === undefined) {
-    if (filtered === undefined) {
+    const named = filters.valuesFor(column.name);
+
+    if (named === undefined) {
       throw new SimAthenaProjectionError(
         `Partition column ${column.name} is projected as injected, and a ` +
           `query has to constrain it with an equality or an IN`,
       );
     }
 
-    return filtered;
+    return named;
   }
 
-  if (filtered === undefined) {
-    return projected;
-  }
-
-  const wanted = new Set(filtered);
-
-  return projected.filter((value) => wanted.has(value));
+  return projected.filter((value) => filters.allows(column.name, value));
 }

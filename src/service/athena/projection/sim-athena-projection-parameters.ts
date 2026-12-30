@@ -4,7 +4,10 @@ import { simAthenaProjectionColumnOf } from "./sim-athena-projection-column-para
 /** What a table carries for reading a projection out of. */
 export interface SimAthenaProjectedTable {
   readonly parameters: Readonly<Record<string, string>>;
-  readonly partitionKeys: readonly { Name: string }[];
+  readonly partitionKeys: readonly {
+    readonly Name: string;
+    readonly Type?: string | undefined;
+  }[];
 }
 
 /**

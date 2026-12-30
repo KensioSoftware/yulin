@@ -1,3 +1,8 @@
+import {
+  simAthenaAnyConstraint,
+  simAthenaBothConstraints,
+  type SimAthenaColumnConstraint,
+} from "./sim-athena-column-constraint.js";
 import type { SimAthenaQueryBlocks } from "./sim-athena-query-blocks.js";
 import { simAthenaAliasAt } from "./sim-athena-read-alias.js";
 import type { SimAthenaSqlToken } from "./sim-athena-sql-tokens.js";
@@ -13,8 +18,8 @@ export interface SimAthenaNamedTable {
   readonly databaseName: string;
 }
 
-/** The values each column is pinned to, by lower-cased column name. */
-export type SimAthenaColumnValues = Map<string, readonly string[]>;
+/** What the filters leave of each column, by lower-cased column name. */
+export type SimAthenaColumnConstraints = Map<string, SimAthenaColumnConstraint>;
 
 /** One place the query reads the table, and the name its filters use. */
 export interface SimAthenaTableRead {
@@ -86,16 +91,16 @@ function partCount(reference: SimAthenaTableReference): number {
  * read found, nothing is constrained.
  */
 export function simAthenaUnionOfReads(
-  reads: readonly SimAthenaColumnValues[],
-): SimAthenaColumnValues {
-  const byColumn: SimAthenaColumnValues = new Map();
+  reads: readonly SimAthenaColumnConstraints[],
+): SimAthenaColumnConstraints {
+  const byColumn: SimAthenaColumnConstraints = new Map();
   const columns = [...(reads.at(0)?.keys() ?? [])];
 
   for (const name of columns) {
     const perRead = reads.map((read) => read.get(name));
 
-    if (perRead.every((values) => values !== undefined)) {
-      byColumn.set(name, [...new Set(perRead.flat())]);
+    if (perRead.every((constraint) => constraint !== undefined)) {
+      byColumn.set(name, simAthenaAnyConstraint(perRead));
     }
   }
 
@@ -106,23 +111,17 @@ export function simAthenaUnionOfReads(
  * Add one constraint, keeping only what it and any earlier one agree on.
  */
 export function simAthenaNarrow(
-  byColumn: SimAthenaColumnValues,
+  byColumn: SimAthenaColumnConstraints,
   columnName: string,
-  values: readonly string[],
+  constraint: SimAthenaColumnConstraint,
 ): void {
   const name = columnName.toLowerCase();
   const already = byColumn.get(name);
 
-  if (already === undefined) {
-    byColumn.set(name, values);
-
-    return;
-  }
-
-  const wanted = new Set(values);
-
   byColumn.set(
     name,
-    already.filter((value) => wanted.has(value)),
+    already === undefined
+      ? constraint
+      : simAthenaBothConstraints(already, constraint),
   );
 }

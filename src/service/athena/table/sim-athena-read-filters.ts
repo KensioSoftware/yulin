@@ -1,16 +1,20 @@
+import type { SimAthenaColumnConstraint } from "./sim-athena-column-constraint.js";
 import type { SimAthenaQueryBlocks } from "./sim-athena-query-blocks.js";
 import type { SimAthenaQualifier } from "./sim-athena-read-alias.js";
 import {
   simAthenaNarrow,
-  type SimAthenaColumnValues,
+  type SimAthenaColumnConstraints,
   type SimAthenaTableRead,
 } from "./sim-athena-table-reads.js";
 
-/** One `column = 'value'` or `column IN (...)`, and the name it qualifies. */
+/** One comparison the partitions can be narrowed by, and its qualifier. */
 export interface SimAthenaColumnFilter {
   readonly column: string;
   readonly qualifier: SimAthenaQualifier | undefined;
-  readonly values: readonly string[];
+  readonly constraint: SimAthenaColumnConstraint;
+
+  /** Whether this compares to a range, and names no values. */
+  readonly range: boolean;
 }
 
 /**
@@ -23,13 +27,18 @@ export interface SimAthenaColumnFilter {
  * A qualifier naming a database (`db.t.day`) also needs the read to name that
  * database. A qualifier naming anything else (another table, another alias of
  * this one, a row column) leaves the read as wide as it was.
+ *
+ * A range narrows only the reads in its own `SELECT`. A subquery may answer
+ * with a column of the same name that is no partition key, as in
+ * `(SELECT min(day) AS day FROM t GROUP BY visitor) WHERE day >= 'x'`, and
+ * needs every partition to work it out.
  */
 export function simAthenaReadFilters(
   byBlock: ReadonlyMap<number, readonly SimAthenaColumnFilter[]>,
   blocks: SimAthenaQueryBlocks,
   read: SimAthenaTableRead,
-): SimAthenaColumnValues {
-  const byColumn: SimAthenaColumnValues = new Map();
+): SimAthenaColumnConstraints {
+  const byColumn: SimAthenaColumnConstraints = new Map();
   let cursor: number | undefined = read.block;
   let named: SimAthenaQualifier | undefined = read;
 
@@ -37,8 +46,10 @@ export function simAthenaReadFilters(
     const filters = byBlock.get(cursor) ?? [];
 
     for (const filter of filters) {
-      if (names(filter.qualifier, named)) {
-        simAthenaNarrow(byColumn, filter.column, filter.values);
+      const reaches = !filter.range || cursor === read.block;
+
+      if (reaches && names(filter.qualifier, named)) {
+        simAthenaNarrow(byColumn, filter.column, filter.constraint);
       }
     }
 

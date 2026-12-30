@@ -5,7 +5,7 @@ import {
 } from "../projection/sim-athena-projection-location.js";
 import {
   simAthenaPartitionFilters,
-  type SimAthenaNamedTable,
+  type SimAthenaFilteredTable,
   type SimAthenaPartitionFilters,
 } from "./sim-athena-partition-filters.js";
 
@@ -18,9 +18,7 @@ export interface SimAthenaCatalogPartition {
 }
 
 interface SimAthenaRegisteredPartitionsRequest {
-  readonly table: SimAthenaNamedTable & {
-    readonly partitionKeys: readonly { Name: string }[];
-  };
+  readonly table: SimAthenaFilteredTable;
   readonly registered: readonly SimAthenaCatalogPartition[];
   readonly tableLocation: string | undefined;
   readonly queryString: string;
@@ -80,9 +78,7 @@ function allows(
   filters: SimAthenaPartitionFilters,
   values: ReadonlyMap<string, string>,
 ): boolean {
-  return values
-    .entries()
-    .every(([name, value]) => filters.valuesFor(name)?.includes(value) ?? true);
+  return values.entries().every(([name, value]) => filters.allows(name, value));
 }
 
 /**

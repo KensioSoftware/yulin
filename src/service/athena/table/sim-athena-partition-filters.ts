@@ -1,6 +1,14 @@
+import {
+  simAthenaNamedValues,
+  type SimAthenaColumnConstraint,
+} from "./sim-athena-column-constraint.js";
+import { simAthenaComparedRange } from "./sim-athena-compared-range.js";
 import { simAthenaComparedValues } from "./sim-athena-compared-values.js";
 import { simAthenaDisjunctivePositions } from "./sim-athena-disjunctive-positions.js";
-import { simAthenaFilteringPositions } from "./sim-athena-filtering-positions.js";
+import {
+  simAthenaFilteringPositions,
+  simAthenaWherePositions,
+} from "./sim-athena-filtering-positions.js";
 import { simAthenaNegatedColumns } from "./sim-athena-negated-columns.js";
 import { simAthenaQualifierOf } from "./sim-athena-read-alias.js";
 import {
@@ -23,11 +31,20 @@ import {
 
 export type { SimAthenaNamedTable } from "./sim-athena-table-reads.js";
 
+/** The table a query filters, and the keys its filters can narrow. */
+export interface SimAthenaFilteredTable extends SimAthenaNamedTable {
+  readonly partitionKeys: readonly {
+    readonly Name: string;
+    readonly Type?: string | undefined;
+  }[];
+}
+
 /**
- * The partition values a query pins down for one table.
+ * The partition values a query leaves in for one table.
  *
- * Only two shapes are read, `column = 'value'` and `column IN ('a', 'b')`, and
- * only in a `WHERE` or an `ON` clause, outside any `CASE` and any function's
+ * Values are read from `column = 'value'` and `column IN ('a', 'b')`. Ranges
+ * are read from `column BETWEEN 'a' AND 'b'` and from `<`, `<=`, `>` and `>=`,
+ * on a key holding strings. Values count only in a `WHERE` or an `ON` clause, outside any `CASE` and any function's
  * arguments. A comparison in the select list picks a value out of each row
  * and leaves every row in. An `OR` leaves unread everything inside
  * the brackets it sits in (the whole `SELECT`, outside any brackets). A value
@@ -50,19 +67,27 @@ export type { SimAthenaNamedTable } from "./sim-athena-table-reads.js";
  * each read asks for. One read with no filter on a column reads every value
  * of it.
  *
+ * A range is held to more than that. It counts in a `WHERE` clause alone, and
+ * constrains only the reads directly in its own `SELECT`.
+ *
  * Not reading a filter is always safe. It leaves every projected partition in,
  * which is the answer a query with no filter gets anyway.
  */
 export class SimAthenaPartitionFilters {
-  readonly #byColumn: ReadonlyMap<string, readonly string[]>;
+  readonly #byColumn: ReadonlyMap<string, SimAthenaColumnConstraint>;
 
-  constructor(byColumn: ReadonlyMap<string, readonly string[]>) {
+  constructor(byColumn: ReadonlyMap<string, SimAthenaColumnConstraint>) {
     this.#byColumn = byColumn;
   }
 
-  /** The values this query pins one column to, where it pins any. */
+  /** The values this query names for one column, where it names any. */
   valuesFor(columnName: string): readonly string[] | undefined {
-    return this.#byColumn.get(columnName.toLowerCase());
+    return this.#byColumn.get(columnName.toLowerCase())?.values;
+  }
+
+  /** Whether this query reads the partitions holding this value. */
+  allows(columnName: string, value: string): boolean {
+    return this.#byColumn.get(columnName.toLowerCase())?.allows(value) ?? true;
   }
 }
 
@@ -71,7 +96,7 @@ export class SimAthenaPartitionFilters {
  */
 export function simAthenaPartitionFilters(
   sql: string,
-  table: SimAthenaNamedTable,
+  table: SimAthenaFilteredTable,
 ): SimAthenaPartitionFilters {
   const tokens = simAthenaSqlTokens(sql);
 
@@ -80,7 +105,7 @@ export function simAthenaPartitionFilters(
   }
 
   const blocks = simAthenaQueryBlocks(tokens);
-  const byBlock = blockFilters(tokens, blocks);
+  const byBlock = blockFilters(tokens, blocks, stringKeys(table));
   const reads = simAthenaTableReads(sql, tokens, blocks, table).map((read) =>
     simAthenaReadFilters(byBlock, blocks, read),
   );
@@ -88,13 +113,29 @@ export function simAthenaPartitionFilters(
   return new SimAthenaPartitionFilters(simAthenaUnionOfReads(reads));
 }
 
+/**
+ * The partition keys a range of string literals can narrow.
+ *
+ * A key of any other type orders its values another way, as `9` and `10` sort
+ * on an `int` key.
+ */
+function stringKeys(table: SimAthenaFilteredTable): ReadonlySet<string> {
+  return new Set(
+    table.partitionKeys
+      .filter((key) => /^\s*(string|varchar)\b/iu.test(key.Type ?? "string"))
+      .map((key) => key.Name.toLowerCase()),
+  );
+}
+
 /** The filters each `SELECT` puts on the tables it reads directly. */
 function blockFilters(
   tokens: readonly SimAthenaSqlToken[],
   blocks: SimAthenaQueryBlocks,
+  rangeColumns: ReadonlySet<string>,
 ): ReadonlyMap<number, readonly SimAthenaColumnFilter[]> {
   const byBlock = new Map<number, SimAthenaColumnFilter[]>();
   const filtering = simAthenaFilteringPositions(tokens);
+  const inWhere = simAthenaWherePositions(tokens);
   const disjunctive = simAthenaDisjunctivePositions(tokens);
 
   for (const [position, token] of tokens.entries()) {
@@ -106,9 +147,16 @@ function blockFilters(
       continue;
     }
 
+    const column = token.text.toLowerCase();
     const values = simAthenaComparedValues(tokens, position);
+    const constraint =
+      values === undefined
+        ? inWhere.has(position) && rangeColumns.has(column)
+          ? simAthenaComparedRange(tokens, position)
+          : undefined
+        : simAthenaNamedValues(values);
 
-    if (values === undefined) {
+    if (constraint === undefined) {
       continue;
     }
 
@@ -116,9 +164,10 @@ function blockFilters(
     const filters = byBlock.get(block) ?? [];
 
     filters.push({
-      column: token.text.toLowerCase(),
+      column,
       qualifier: simAthenaQualifierOf(tokens, position),
-      values,
+      constraint,
+      range: values === undefined,
     });
     byBlock.set(block, filters);
   }

@@ -4,6 +4,9 @@ import type { SimAthenaSqlToken } from "./sim-athena-sql-tokens.js";
 /** The clauses whose terms decide which rows a query reads. */
 const filteringClauses = new Set(["where", "on"]);
 
+/** The clause whose terms leave a row out whatever kind of join it is. */
+const whereClause = new Set(["where"]);
+
 /** The words that start a clause, and so end the one before them. */
 const clauseStarters = new Set([
   "except",
@@ -72,6 +75,26 @@ interface SimAthenaBracketGroup {
 export function simAthenaFilteringPositions(
   tokens: readonly SimAthenaSqlToken[],
 ): ReadonlySet<number> {
+  return positionsIn(tokens, filteringClauses);
+}
+
+/**
+ * The positions that count in a `WHERE` clause alone.
+ *
+ * The `ON` of an outer join keeps the rows of one side whether or not its
+ * terms hold, so a term there may leave no row out.
+ */
+export function simAthenaWherePositions(
+  tokens: readonly SimAthenaSqlToken[],
+): ReadonlySet<number> {
+  return positionsIn(tokens, whereClause);
+}
+
+/** The positions that count in any one of these clauses. */
+function positionsIn(
+  tokens: readonly SimAthenaSqlToken[],
+  clauses: ReadonlySet<string>,
+): ReadonlySet<number> {
   const groups: SimAthenaBracketGroup[] = [{ clause: "", excluded: false }];
   const positions = new Set<number>();
   let caseDepth = 0;
@@ -88,11 +111,7 @@ export function simAthenaFilteringPositions(
       startClause(group, token.text, tokens.at(position - 1));
     }
 
-    if (
-      caseDepth === 0 &&
-      !group.excluded &&
-      filteringClauses.has(group.clause)
-    ) {
+    if (caseDepth === 0 && !group.excluded && clauses.has(group.clause)) {
       positions.add(position);
     }
   }
