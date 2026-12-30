@@ -111,6 +111,28 @@ export function handler(event) {
     assertArrayEquals(reported, ["no-unused-vars"]);
   });
 
+  it("leaves a consumer's object-shorthand rule on", async () => {
+    // Given a consumer's config that asks for shorthand properties
+    const config = defineConfig(
+      { rules: { "object-shorthand": "error" } },
+      ...cloudFrontFunctionsJs2,
+    );
+
+    // When a function that writes a property out in full is linted
+    const reported = await lintCffJs2(
+      `export function handler(event) {
+  const uri = event.request.uri;
+
+  return { uri: uri };
+}
+`,
+      config,
+    );
+
+    // Then the rule still reports it, since JS2 supports the shorthand
+    assertArrayEquals(reported, ["object-shorthand"]);
+  });
+
   it("covers every restriction with a case", () => {
     // Given the rules the plugin publishes
     const published = Object.keys(cffJs2LintPlugin.rules);

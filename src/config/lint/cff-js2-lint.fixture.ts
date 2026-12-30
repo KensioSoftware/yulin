@@ -196,6 +196,22 @@ export const supportedCffJs2Cases: readonly {
 `,
   },
   {
+    what: "shorthand properties, computed names and method definitions",
+    source: `export function handler(event) {
+  const uri = event.request.uri;
+  const key = "method";
+
+  return {
+    uri,
+    [key]: event.request.method,
+    describe() {
+      return uri;
+    },
+  };
+}
+`,
+  },
+  {
     what: "async and await",
     source: `export async function handler(event) {
   return await Promise.resolve(event.request);
