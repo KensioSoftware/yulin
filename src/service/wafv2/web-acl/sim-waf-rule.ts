@@ -1,4 +1,7 @@
-import { SimWafUnsimulatedInputException } from "../error/sim-wafv2.error.js";
+import {
+  SimWafMissingReferenceException,
+  SimWafUnsimulatedInputException,
+} from "../error/sim-wafv2.error.js";
 import type { SimWafInspectedRequest } from "../evaluate/sim-waf-inspected-request.js";
 import type { SimWafAction } from "./sim-waf-action.js";
 import {
@@ -9,7 +12,7 @@ import {
 import { simWafRuleLabels } from "./sim-waf-rule-labels.js";
 import { compileSimWafRuleEvaluator } from "./sim-waf-rule-evaluator.js";
 import type {
-  SimWafRuleEvaluator,
+  SimWafCompiledRule,
   SimWafRuleInput,
   SimWafRuleScope,
 } from "./sim-waf-rule.type.js";
@@ -18,7 +21,7 @@ interface SimWafRuleProperties {
   readonly name: string;
   readonly priority: number;
   readonly labels: readonly string[];
-  readonly evaluate: SimWafRuleEvaluator;
+  readonly compiled: SimWafCompiledRule;
   readonly unsimulatedReason?: string | undefined;
 }
 
@@ -27,6 +30,17 @@ interface SimWafRuleProperties {
  */
 function claimsNothing(): undefined {
   // A held rule claims no request, so every request goes on to the next rule.
+}
+
+/**
+ * Whether a rule is held for the reason it could not be compiled.
+ */
+function isHeldFor(error: unknown, scope: SimWafRuleScope): error is Error {
+  return (
+    error instanceof SimWafUnsimulatedInputException ||
+    (error instanceof SimWafMissingReferenceException &&
+      scope.holdsMissingReference(error.referencedArn))
+  );
 }
 
 /**
@@ -51,13 +65,13 @@ export class SimWafRule {
   public readonly unsimulatedReason: string | undefined;
 
   readonly #labels: readonly string[];
-  readonly #evaluate: SimWafRuleEvaluator;
+  readonly #compiled: SimWafCompiledRule;
 
   private constructor(properties: SimWafRuleProperties) {
     this.name = properties.name;
     this.priority = properties.priority;
     this.#labels = properties.labels;
-    this.#evaluate = properties.evaluate;
+    this.#compiled = properties.compiled;
     this.unsimulatedReason = properties.unsimulatedReason;
   }
 
@@ -70,7 +84,11 @@ export class SimWafRule {
   static compile(input: SimWafRuleInput, scope: SimWafRuleScope): SimWafRule {
     const name = requiredSimWafRuleName(input.Name);
     const priority = requiredSimWafRulePriority(input.Priority, name);
-    const labels = simWafRuleLabels(input.RuleLabels, name);
+    const labels = simWafRuleLabels(
+      input.RuleLabels,
+      name,
+      scope.labelNamespace,
+    );
 
     try {
       refuseUnsimulatedSimWafRuleInput(input, name);
@@ -79,10 +97,10 @@ export class SimWafRule {
         name,
         priority,
         labels,
-        evaluate: compileSimWafRuleEvaluator(input, name, scope),
+        compiled: compileSimWafRuleEvaluator(input, name, scope),
       });
     } catch (error) {
-      if (!(error instanceof SimWafUnsimulatedInputException)) {
+      if (!isHeldFor(error, scope)) {
         throw error;
       }
 
@@ -90,7 +108,7 @@ export class SimWafRule {
         name,
         priority,
         labels,
-        evaluate: claimsNothing,
+        compiled: { evaluate: claimsNothing },
         unsimulatedReason: error.message,
       });
     }
@@ -103,16 +121,40 @@ export class SimWafRule {
    * A rule labels the requests it claims whatever action it goes on to take,
    * counted ones included, because a label is how a rule that runs later finds
    * out this one matched.
+   *
+   * `override` is the action a web ACL set this rule to in the rule group
+   * holding it. It replaces the rule's own.
    */
-  evaluate(request: SimWafInspectedRequest): SimWafAction | undefined {
-    const action = this.#evaluate(request);
+  evaluate(
+    request: SimWafInspectedRequest,
+    override?: SimWafAction,
+  ): SimWafAction | undefined {
+    const action = this.#compiled.evaluate(request);
 
-    if (action !== undefined) {
-      for (const label of this.#labels) {
-        request.labels.add(label);
-      }
+    if (action === undefined) {
+      return undefined;
     }
 
-    return action;
+    for (const label of this.#labels) {
+      request.labels.add(label);
+    }
+
+    return (override ?? action).resolvedFor(request);
+  }
+
+  /**
+   * The client addresses this rule is limiting now, or nothing when it is no
+   * rate limit on an address.
+   */
+  limitedAddresses(): readonly string[] | undefined {
+    return this.#compiled.limitedAddresses?.();
+  }
+
+  /**
+   * The rules of the group this rule names, as this web ACL runs them. A rule
+   * naming no rule group has none.
+   */
+  groupRules(): readonly SimWafRule[] {
+    return this.#compiled.groupRules?.() ?? [];
   }
 }

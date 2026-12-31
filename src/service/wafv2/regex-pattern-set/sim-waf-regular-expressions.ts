@@ -1,5 +1,6 @@
 import { SimWafInvalidParameterException } from "../error/sim-wafv2.error.js";
-import { simWafRegExp } from "../statement/sim-waf-regex.js";
+import type { SimWafUnsimulatedPart } from "../resource/sim-waf-unsimulated-part.js";
+import { readSimWafRegex } from "../statement/sim-waf-regex.js";
 
 /**
  * Minimal structural WAFv2 Regex.
@@ -33,17 +34,53 @@ function requiredRegexString(
 }
 
 /**
- * Compile one expression, refusing one that will not compile.
+ * The expressions of a pattern set, compiled.
  */
-export function compiledSimWafExpression(pattern: string): RegExp {
-  const expression = simWafRegExp(pattern);
+export interface SimWafCompiledExpressions {
+  readonly expressions: readonly RegExp[];
 
-  if (expression === undefined) {
-    throw new SimWafInvalidParameterException(
-      `Error reason: The regular expression is not valid, field: ` +
-        `REGULAR_EXPRESSION, parameter: ${pattern}`,
-    );
+  /** The ones holding something a JavaScript expression cannot say. */
+  readonly unsimulated: readonly SimWafUnsimulatedPart[];
+}
+
+/**
+ * Compile the expressions of a pattern set, refusing the set when WAF would
+ * refuse one of them.
+ *
+ * An expression WAF takes and this simulation cannot compile matches nothing
+ * and is reported. The rest of the set goes on matching.
+ */
+export function compiledSimWafExpressions(
+  patterns: readonly string[],
+): SimWafCompiledExpressions {
+  const expressions: RegExp[] = [];
+  const unsimulated: SimWafUnsimulatedPart[] = [];
+
+  for (const pattern of patterns) {
+    const reading = readSimWafRegex(pattern);
+
+    if (reading.outcome === "invalid") {
+      throw new SimWafInvalidParameterException(
+        `Error reason: The regular expression is not valid, field: ` +
+          `REGULAR_EXPRESSION, parameter: ${pattern}`,
+      );
+    }
+
+    if (reading.outcome === "compiled") {
+      expressions.push(reading.expression);
+    } else {
+      unsimulated.push({
+        part: `RegularExpressionList.${pattern}`,
+        reason:
+          `the construct ${reading.construct} has no equivalent in a ` +
+          `JavaScript regular expression, so this expression matches ` +
+          `nothing`,
+      });
+    }
   }
 
-  return expression;
+  return {
+    expressions,
+    unsimulated,
+  };
 }

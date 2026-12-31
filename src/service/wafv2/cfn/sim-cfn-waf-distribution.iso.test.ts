@@ -58,12 +58,17 @@ const blockAdmin = {
  * A rule blocking whole countries, which Yulin does not evaluate: every
  * request in this simulation comes from one address.
  */
-const blockCountries = {
-  Name: "block-countries",
+const blockInjection = {
+  Name: "block-injection",
   Priority: 1,
   Action: { Block: {} },
-  Statement: { GeoMatchStatement: { CountryCodes: ["CN", "RU"] } },
-  VisibilityConfig: { ...visibility, MetricName: "block-countries" },
+  Statement: {
+    SqliMatchStatement: {
+      FieldToMatch: { QueryString: {} },
+      TextTransformations: [{ Priority: 0, Type: "NONE" }],
+    },
+  },
+  VisibilityConfig: { ...visibility, MetricName: "block-injection" },
 };
 
 /**
@@ -191,7 +196,7 @@ describe("A web ACL a CloudFormation Distribution names in WebACLId", () => {
   });
 
   it("serves from a distribution whose web ACL holds a rule it does not evaluate", async () => {
-    // Given a template whose web ACL blocks whole countries, which Yulin does
+    // Given a template whose web ACL blocks SQL injection, which Yulin does
     // not evaluate, in front of the distribution serving the site.
     const simAws = new SimAws();
     await simCfSiteBucket(simAws, bucketName, {
@@ -202,7 +207,7 @@ describe("A web ACL a CloudFormation Distribution names in WebACLId", () => {
     const stack = await simAws.cloudFormation().deployTemplate({
       stackName: "rate-limited-site",
       template: siteTemplate(webAclArnReference, "CLOUDFRONT", [
-        blockCountries,
+        blockInjection,
         blockAdmin,
       ]),
     });
@@ -214,7 +219,7 @@ describe("A web ACL a CloudFormation Distribution names in WebACLId", () => {
 
     assertArrayEmpty(stack.skippedResources);
     assertResponseStatus(blocked, 403, await describeResponse(blocked));
-    assertIdentical(stack.ignoredProperties[0]?.path, "Rules.block-countries");
+    assertIdentical(stack.ignoredProperties[0]?.path, "Rules.block-injection");
   });
 
   it("refuses a distribution naming a REGIONAL scope web ACL", async () => {

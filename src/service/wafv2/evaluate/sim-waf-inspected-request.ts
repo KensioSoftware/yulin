@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 
 import { simAwsProxiedSourceIp } from "../../../serve/http/sim-aws-proxied-connection.js";
@@ -15,6 +16,9 @@ import { SimWafRequestLabels } from "./sim-waf-request-labels.js";
  * to a web ACL once they are associated with one.
  */
 export interface SimWafInspectedRequest {
+  /** The identifier WAF gave the request. */
+  readonly requestId: string;
+
   /** The request method, upper case, as WAF reports it. */
   readonly method: string;
 
@@ -23,6 +27,12 @@ export interface SimWafInspectedRequest {
 
   /** The query string with no leading `?`, undecoded. */
   readonly queryString: string;
+
+  /**
+   * The fragment of the request URL with no leading `#`, which is empty for
+   * nearly every request. Browsers and HTTP clients do not send theirs.
+   */
+  readonly uriFragment: string;
 
   readonly headers: Headers;
 
@@ -93,12 +103,14 @@ export function simWafInspectedRequest(
   const url = new URL(request.url);
 
   return {
+    requestId: randomUUID(),
     method: request.method,
     // The pathname excludes the query string and keeps its percent encoding,
     // which is the value real WAF compares a `UriPath` rule against. Decoding
     // it is what the URL_DECODE text transformation is for.
     uriPath: url.pathname,
     queryString: url.search.replace(/^\?/u, ""),
+    uriFragment: url.hash.replace(/^#/u, ""),
     headers: request.headers,
     host: simAwsRequestHostname(request),
     sourceIp,

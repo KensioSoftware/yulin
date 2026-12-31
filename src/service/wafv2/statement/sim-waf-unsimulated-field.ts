@@ -18,29 +18,12 @@ export function refuseUnsimulatedSimWafField(
 ): void {
   refuseTwoFields(field, ruleName);
 
-  if (field.JsonBody !== undefined) {
-    refuseSimWafRuleInput(
-      ruleName,
-      "the field to match JsonBody",
-      "matching inside a parsed JSON body has a path syntax of its own, and " +
-        "its own answer for a body that will not parse",
-    );
-  }
-
   if (field.HeaderOrder !== undefined) {
     refuseSimWafRuleInput(
       ruleName,
       "the field to match HeaderOrder",
       "the order headers arrived in is not something a simulated request " +
         "carries",
-    );
-  }
-
-  if (field.UriFragment !== undefined) {
-    refuseSimWafRuleInput(
-      ruleName,
-      "the field to match UriFragment",
-      "a fragment is never sent to a server, so no request here has one",
     );
   }
 

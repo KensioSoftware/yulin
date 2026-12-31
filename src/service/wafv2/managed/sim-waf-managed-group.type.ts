@@ -9,20 +9,33 @@ import type { SimWafActionInput } from "../web-acl/sim-waf-action.type.js";
  *
  * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/wafv2/Interface/ManagedRuleGroupStatement/
  */
-export interface SimWafManagedRuleGroupStatementInput {
+export interface SimWafManagedRuleGroupStatementInput extends SimWafRuleOverridesInput {
   readonly VendorName?: string | undefined;
   readonly Name?: string | undefined;
   readonly Version?: string | undefined;
   readonly ScopeDownStatement?: SimWafStatementInput | undefined;
-  readonly RuleActionOverrides?:
-    | readonly SimWafRuleActionOverrideInput[]
-    | undefined;
-  readonly ExcludedRules?: readonly unknown[] | undefined;
   readonly ManagedRuleGroupConfigs?: readonly unknown[] | undefined;
 }
 
 /**
- * One rule of a managed group set to an action of the reader's choosing.
+ * The actions a rule group statement sets some of the group's rules to.
+ */
+export interface SimWafRuleOverridesInput {
+  readonly RuleActionOverrides?:
+    | readonly SimWafRuleActionOverrideInput[]
+    | undefined;
+  readonly ExcludedRules?: readonly SimWafExcludedRuleInput[] | undefined;
+}
+
+/**
+ * Minimal structural WAFv2 ExcludedRule, which sets one rule to count.
+ */
+export interface SimWafExcludedRuleInput {
+  readonly Name?: string | undefined;
+}
+
+/**
+ * One rule of a rule group set to an action of the reader's choosing.
  */
 export interface SimWafRuleActionOverrideInput {
   readonly Name?: string | undefined;

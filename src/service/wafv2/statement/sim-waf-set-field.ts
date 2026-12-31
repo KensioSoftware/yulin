@@ -20,7 +20,8 @@ import {
 } from "./sim-waf-request-fields.js";
 import { invalidSimWafRule } from "./sim-waf-rule-refusals.js";
 
-const decoder = new TextDecoder();
+/** How many headers or cookies WAF reads. */
+const mostEntriesRead = 200;
 
 /**
  * Build the reader for the fields whose content WAF stops reading once it
@@ -57,7 +58,7 @@ export function compileSimWafSetField(
 
   return (request): SimWafFieldContent =>
     simWafFieldContent(
-      request.body === undefined ? [] : [decoder.decode(request.body)],
+      request.body === undefined ? [] : [request.body],
       oversize,
       request.bodyInspectionLimitBytes,
     );
@@ -78,14 +79,21 @@ function entriesReader(
     ruleName,
   );
 
-  return (request): SimWafFieldContent =>
-    simWafFieldContent(
+  return (request): SimWafFieldContent => {
+    const sent = entries(request);
+
+    if (oversize !== "CONTINUE" && sent.length > mostEntriesRead) {
+      return { outcome: oversize === "MATCH" ? "match" : "noMatch" };
+    }
+
+    return simWafFieldContent(
       simWafPatternCandidates({
-        entries: entries(request),
+        entries: sent.slice(0, mostEntriesRead),
         selection,
         matchScope,
       }),
       oversize,
       simWafHeaderInspectionLimitBytes,
     );
+  };
 }

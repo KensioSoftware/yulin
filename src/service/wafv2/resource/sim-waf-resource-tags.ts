@@ -5,16 +5,13 @@ import type { SimWafResource } from "./sim-waf-resource.js";
 /**
  * A resource store that can find a resource by its ARN.
  */
-interface SimWafResourcesByArn {
+export interface SimWafResourcesByArn {
   findByArn(arn: string): SimWafResource | undefined;
 }
 
 /**
- * IAM authorization that gives a policy the tags of the web ACL, IP set or
- * regex pattern set a request acts on, as `aws:ResourceTag/<key>`.
- *
- * A resource's tags are held as they were written. An entry without a string
- * `Key` is passed over.
+ * IAM authorization that gives a policy the tags of the WAFv2 resource a
+ * request acts on, as `aws:ResourceTag/<key>`.
  */
 export function simWafTagConditionIam(
   iam: SimIamInterServiceAuthZ,
@@ -26,13 +23,13 @@ export function simWafTagConditionIam(
       .map((store) => store.findByArn(resource))
       .find((candidate) => candidate !== undefined);
 
-    return found === undefined ? undefined : simWafTagRecord(found.tags);
+    return found?.tags;
   });
 }
 
 /**
- * The tags a WAFv2 request or resource holds, value by key. They are held as
- * they were written, and an entry without a string `Key` is passed over.
+ * The tags a WAFv2 request carries, value by key. An entry without a string
+ * `Key` is passed over.
  */
 export function simWafTagRecord(
   tags: readonly unknown[],

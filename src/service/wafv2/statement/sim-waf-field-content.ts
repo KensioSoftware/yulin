@@ -58,19 +58,29 @@ export function requiredSimWafOversizeHandling(
  * would have read: whole entries while they fit, and the first entry cut to
  * the limit when even one does not.
  *
+ * A body is given as its bytes. Decoding it first would measure the text, which
+ * is another size when the body has a byte order mark or is not UTF-8.
+ *
  * The limit is passed in because a body's varies with the resource type the
  * request reached, while a header set and a cookie set are always 8 KB.
  */
 export function simWafFieldContent(
-  candidates: readonly string[],
+  candidates: readonly (string | Uint8Array)[],
   oversizeHandling: SimWafOversizeHandling,
   limitBytes: number,
 ): SimWafFieldContent {
-  const encoded = candidates.map((candidate) => encoder.encode(candidate));
+  const encoded = candidates.map((candidate) =>
+    typeof candidate === "string" ? encoder.encode(candidate) : candidate,
+  );
   const total = encoded.reduce((sum, bytes) => sum + bytes.length, 0);
 
   if (total <= limitBytes) {
-    return { outcome: "inspect", candidates };
+    return {
+      outcome: "inspect",
+      candidates: candidates.map((candidate) =>
+        typeof candidate === "string" ? candidate : decoder.decode(candidate),
+      ),
+    };
   }
 
   if (oversizeHandling !== "CONTINUE") {

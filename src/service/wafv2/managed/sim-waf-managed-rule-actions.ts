@@ -8,7 +8,6 @@ import type {
 interface SimWafManagedRuleActionsProperties {
   readonly ruleName: string;
   readonly overrides: ReadonlyMap<string, SimWafAction>;
-  readonly counting: boolean;
 }
 
 /**
@@ -17,31 +16,25 @@ interface SimWafManagedRuleActionsProperties {
 export interface SimWafManagedRuleActions {
   /** The action one rule of the group takes. */
   of(rule: SimWafManagedRuleDefinition): SimWafAction;
-
-  /** The action a group answers with when its rules only counted. */
-  readonly counted: SimWafAction;
 }
 
 /**
  * Settle what the rules of a group do, where the rule naming it is compiled.
  *
  * A rule takes its own default (`Block`, or `Count` for the few AWS ships
- * counting), an action override replaces that, and a group counting as a
- * whole counts whatever its rules were set to.
+ * counting), and an action override replaces that.
  */
 export function simWafManagedRuleActions(
   properties: SimWafManagedRuleActionsProperties,
 ): SimWafManagedRuleActions {
-  const { ruleName, overrides, counting } = properties;
+  const { ruleName, overrides } = properties;
   const blocking = SimWafAction.read({ Block: {} }, ruleName, {});
   const counted = SimWafAction.read({ Count: {} }, ruleName, {});
   const ownAction = (rule: SimWafManagedRuleDefinition): SimWafAction =>
     rule.counts === true ? counted : blocking;
 
   return {
-    of: (rule): SimWafAction =>
-      counting ? counted : (overrides.get(rule.name) ?? ownAction(rule)),
-    counted,
+    of: (rule): SimWafAction => overrides.get(rule.name) ?? ownAction(rule),
   };
 }
 

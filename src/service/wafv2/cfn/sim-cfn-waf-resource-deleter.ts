@@ -2,6 +2,7 @@ import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimCfnResource } from "../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimWafIpSet } from "../ip-set/sim-waf-ip-set.js";
 import type { SimWafRegexPatternSet } from "../regex-pattern-set/sim-waf-regex-pattern-set.js";
+import type { SimWafRuleGroup } from "../rule-group/sim-waf-rule-group.js";
 import type { SimWafWebAcl } from "../web-acl/sim-waf-web-acl.js";
 import type { SimWafCfnWebAclAssociation } from "./association/sim-cfn-waf-web-acl-association.js";
 import {
@@ -11,6 +12,7 @@ import {
 import {
   wafIpSetResourceTypeName,
   wafRegexPatternSetResourceTypeName,
+  wafRuleGroupResourceTypeName,
   wafWebAclAssociationResourceTypeName,
   wafWebAclResourceTypeName,
 } from "./sim-cfn-waf-resource-types.js";
@@ -54,6 +56,14 @@ export class SimCfnWafResourceDeleter {
         await creators.association.delete(
           resource,
           created<SimWafCfnWebAclAssociation>(resource, "web ACL association"),
+          options,
+        );
+        return;
+      }
+      case wafRuleGroupResourceTypeName: {
+        await creators.ruleGroup.delete(
+          resource,
+          created<SimWafRuleGroup>(resource, "rule group"),
           options,
         );
         return;

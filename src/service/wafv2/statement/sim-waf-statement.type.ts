@@ -1,4 +1,10 @@
 import type { SimWafManagedRuleGroupStatementInput } from "../managed/sim-waf-managed-group.type.js";
+import type { SimWafRuleGroupReferenceStatementInput } from "../rule-group/sim-waf-rule-group.type.js";
+import type {
+  SimWafAsnMatchStatementInput,
+  SimWafGeoMatchStatementInput,
+  SimWafIpSetReferenceStatementInput,
+} from "./address/sim-waf-address-statements.js";
 import type { SimWafByteMatchStatementInput } from "./sim-waf-byte-match.js";
 import type { SimWafRateBasedStatementInput } from "./sim-waf-rate-based.type.js";
 import type { SimWafLabelMatchStatementInput } from "./sim-waf-label-match.js";
@@ -16,6 +22,9 @@ import type { SimWafTextTransformationInput } from "./sim-waf-text-transformatio
 export interface SimWafFieldStatementInput {
   readonly FieldToMatch?: SimWafFieldToMatchInput | undefined;
   readonly TextTransformations?:
+    | readonly SimWafTextTransformationInput[]
+    | undefined;
+  readonly PreParseTextTransformations?:
     | readonly SimWafTextTransformationInput[]
     | undefined;
 }
@@ -51,9 +60,11 @@ export interface SimWafStatementInput {
   readonly NotStatement?:
     | { readonly Statement?: SimWafStatementInput | undefined }
     | undefined;
-  readonly IPSetReferenceStatement?: unknown;
-  readonly GeoMatchStatement?: unknown;
-  readonly AsnMatchStatement?: unknown;
+  readonly IPSetReferenceStatement?:
+    | SimWafIpSetReferenceStatementInput
+    | undefined;
+  readonly GeoMatchStatement?: SimWafGeoMatchStatementInput | undefined;
+  readonly AsnMatchStatement?: SimWafAsnMatchStatementInput | undefined;
   readonly RateBasedStatement?: SimWafRateBasedStatementInput | undefined;
   readonly SqliMatchStatement?: unknown;
   readonly XssMatchStatement?: unknown;
@@ -61,5 +72,7 @@ export interface SimWafStatementInput {
   readonly ManagedRuleGroupStatement?:
     | SimWafManagedRuleGroupStatementInput
     | undefined;
-  readonly RuleGroupReferenceStatement?: unknown;
+  readonly RuleGroupReferenceStatement?:
+    | SimWafRuleGroupReferenceStatementInput
+    | undefined;
 }

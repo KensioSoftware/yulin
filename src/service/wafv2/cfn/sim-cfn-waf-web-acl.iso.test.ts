@@ -168,40 +168,6 @@ describe("AWS::WAFv2::WebACL", () => {
     assertIdentical(decisionFor(simAws, stack, "/orders"), "ALLOW");
   });
 
-  it("holds a rate limit aggregating on what it cannot read", async () => {
-    // Given a template whose rate limit counts by forwarded address, beside a
-    // rule this simulation does evaluate.
-    const simAws = new SimAws();
-    const stack = await deployWebAcl(simAws, {
-      Rules: [
-        {
-          Name: "forwarded-rate",
-          Priority: 1,
-          Action: { Block: {} },
-          Statement: {
-            RateBasedStatement: {
-              Limit: 100,
-              AggregateKeyType: "FORWARDED_IP",
-            },
-          },
-          VisibilityConfig: { ...visibility, MetricName: "forwarded-rate" },
-        },
-        blockAdmin,
-      ],
-    });
-
-    // Then the rate limit was held and recorded, and the web ACL deployed
-    // with the rule beside it still deciding requests. An unsimulated
-    // aggregation key costs the rule and nothing larger than the rule.
-    const [held] = stack.ignoredProperties;
-
-    assertNonNullable(held);
-    assertIdentical(held.path, "Rules.forwarded-rate");
-    assertStringIncludes(held.reason, "FORWARDED_IP");
-    assertArrayEmpty(stack.skippedResources);
-    assertIdentical(decisionFor(simAws, stack, "/admin/users"), "BLOCK");
-  });
-
   it("answers Fn::GetAtt with the four attributes a web ACL publishes", async () => {
     // Given a deployed web ACL whose attributes are all outputs.
     const simAws = new SimAws();
@@ -321,9 +287,8 @@ describe("AWS::WAFv2::WebACL", () => {
     assertArrayEmpty(simAws.wafV2().allWebAcls("REGIONAL"));
   });
 
-  it("deploys a web ACL holding the rule it cannot evaluate", async () => {
-    // Given a template whose rule inspects the client address, which every
-    // request in this simulation shares.
+  it("deploys a web ACL naming an IP set that is not in the simulation", async () => {
+    // Given a template whose rule names an IP set made outside it.
     const simAws = new SimAws();
     const stack = await deployWebAcl(simAws, {
       Rules: [
@@ -331,7 +296,7 @@ describe("AWS::WAFv2::WebACL", () => {
           ...blockAdmin,
           Statement: {
             IPSetReferenceStatement: {
-              ARN: "arn:aws:wafv2:us-east-1:111111111111:regional/ipset/o/1",
+              Arn: "arn:aws:wafv2:us-east-1:111111111111:regional/ipset/o/1",
             },
           },
         },
@@ -340,7 +305,7 @@ describe("AWS::WAFv2::WebACL", () => {
 
     // Then the web ACL deployed holding the rule, which claims no request, and
     // the rule is recorded under the logical id that declared it, with the
-    // statement kind Yulin does not evaluate. Best effort is covered in
+    // ARN nothing answers to. Best effort is covered in
     // sim-cfn-waf-best-effort.iso.test.ts.
     assertArrayLength(simAws.wafV2().allWebAcls("REGIONAL"), 1);
     assertIdentical(decisionFor(simAws, stack, "/admin/users"), "ALLOW");
@@ -350,8 +315,8 @@ describe("AWS::WAFv2::WebACL", () => {
     assertNonNullable(ignoredProperty);
     assertIdentical(ignoredProperty.logicalId, "OrdersAcl");
     assertIdentical(ignoredProperty.path, "Rules.block-admin");
-    assertStringIncludes(ignoredProperty.reason, "Rule block-admin");
-    assertStringIncludes(ignoredProperty.reason, "IPSetReferenceStatement");
+    assertStringIncludes(ignoredProperty.reason, "the rule block-admin");
+    assertStringIncludes(ignoredProperty.reason, "regional/ipset/o/1");
   });
 
   it("refuses a Rules property that is not a list", async () => {
