@@ -29,6 +29,10 @@ const workerResources: Record<string, SimCfnTemplateValue> = {
     Type: "AWS::ECS::TaskDefinition",
     Properties: {
       Family: "orders-worker",
+      Cpu: "256",
+      Memory: "512",
+      NetworkMode: "awsvpc",
+      RequiresCompatibilities: ["FARGATE"],
       ContainerDefinitions: [{ Name: "app", Image: imageUri }],
     },
   },
@@ -45,6 +49,9 @@ const serviceTemplate: CfnTemplateBodyRecord = {
         TaskDefinition: { Ref: "WorkerTaskDefinition" },
         DesiredCount: 2,
         LaunchType: "FARGATE",
+        NetworkConfiguration: {
+          AwsvpcConfiguration: { Subnets: ["subnet-0e1f2a3b"] },
+        },
       },
     },
   },
@@ -123,6 +130,9 @@ describe("AWS::ECS::Service", () => {
               Cluster: "orders",
               TaskDefinition: taskDefinitionArn,
               DesiredCount: 1,
+              NetworkConfiguration: {
+                AwsvpcConfiguration: { Subnets: ["subnet-0e1f2a3b"] },
+              },
             },
           },
         },

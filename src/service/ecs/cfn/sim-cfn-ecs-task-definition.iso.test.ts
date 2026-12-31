@@ -32,6 +32,9 @@ const workerContainer = {
   },
 };
 
+const executionRoleArn =
+  "arn:aws:iam::000000000000:role/orders-worker-execution";
+
 const taskDefinitionTemplate = {
   Resources: {
     WorkerTaskDefinition: {
@@ -228,7 +231,10 @@ describe("AWS::ECS::TaskDefinition", () => {
         Resources: {
           WorkerTaskDefinition: {
             Type: "AWS::ECS::TaskDefinition",
-            Properties: { ContainerDefinitions: [workerContainer] },
+            Properties: {
+              ExecutionRoleArn: executionRoleArn,
+              ContainerDefinitions: [workerContainer],
+            },
           },
         },
         Outputs: {
@@ -266,6 +272,7 @@ describe("AWS::ECS::TaskDefinition", () => {
             Properties: {
               Family: "orders-worker",
               EnableFaultInjection: true,
+              ExecutionRoleArn: executionRoleArn,
               ContainerDefinitions: [workerContainer],
             },
           },
@@ -334,6 +341,7 @@ describe("AWS::ECS::TaskDefinition", () => {
               Type: "AWS::ECS::TaskDefinition",
               Properties: {
                 Family: "orders-worker",
+                ExecutionRoleArn: executionRoleArn,
                 ContainerDefinitions: [workerContainer],
               },
             },

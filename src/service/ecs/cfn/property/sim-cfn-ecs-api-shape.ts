@@ -31,6 +31,8 @@ const renamedProperties: ReadonlyMap<string, string> = new Map([
     "fsxWindowsFileServerVolumeConfiguration",
   ],
   ["ProxyConfigurationProperties", "properties"],
+  // EventBridge capitalizes the VPC here and ECS does not.
+  ["AwsVpcConfiguration", "awsvpcConfiguration"],
 ]);
 
 /**

@@ -88,7 +88,7 @@ describe("ECS UpdateServiceCommand", () => {
     );
 
     assertIdentical(stopped.tasks?.[0]?.lastStatus, "STOPPED");
-    assertIdentical(stopped.tasks[0].stopCode, "UserInitiated");
+    assertIdentical(stopped.tasks[0].stopCode, "ServiceSchedulerInitiated");
     assertStringIncludes(stopped.tasks[0].stoppedReason ?? "", "scaling in");
   });
 

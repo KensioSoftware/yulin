@@ -13,7 +13,10 @@ import { SimFixedClock } from "../../util/clock/sim-clock.js";
 import type { JSONObject } from "../../util/type-guard/json.js";
 import { SimAws } from "../aws/sim-aws.js";
 import { simEcsClusterFactory } from "../ecs/cluster/sim-ecs-cluster.factory.js";
-import { simEcsRegisteredTaskDefinitionFactory } from "../ecs/task-definition/sim-ecs-registered-task-definition.factory.js";
+import {
+  simEcsFargateSettings,
+  simEcsRegisteredTaskDefinitionFactory,
+} from "../ecs/task-definition/sim-ecs-registered-task-definition.factory.js";
 import type { SimDescribeExecutionCommandOutput } from "./command/execution/execution.command.js";
 
 describe("A Task state waiting for a job", () => {
@@ -63,7 +66,10 @@ describe("A Task state waiting for a job", () => {
       handler: () => unknown,
     ): Promise<void> {
       await simEcsClusterFactory.make({}, simAws);
-      await simEcsRegisteredTaskDefinitionFactory.make({}, simAws);
+      await simEcsRegisteredTaskDefinitionFactory.make(
+        { settings: simEcsFargateSettings },
+        simAws,
+      );
       simAws.ecs().bindContainer({
         family: "checkout",
         containerName: "app",

@@ -29,6 +29,23 @@ export class SimEcsServiceTaskSet {
     return this.countOf("PROVISIONING");
   }
 
+  /** The tasks that are up, oldest first. */
+  running(): readonly SimEcsTask[] {
+    return this.#tasks.filter((task) => task.lastStatus === "RUNNING");
+  }
+
+  /** How many of them stopped on their own, before they were running. */
+  get failedCount(): number {
+    return this.countOf("STOPPED");
+  }
+
+  /**
+   * Give up one task, so it can be stopped.
+   */
+  take(task: SimEcsTask): void {
+    this.#tasks.splice(this.#tasks.indexOf(task), 1);
+  }
+
   /**
    * Take on a task started for the service.
    */

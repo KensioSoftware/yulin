@@ -1,5 +1,8 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import { SimEcsInvalidParameterException } from "../../error/sim-ecs.error.js";
+import { SimEcsLaunchSettings } from "../../launch/sim-ecs-launch-settings.js";
+import { SimEcsServiceTagging } from "../../service/sim-ecs-service-tagging.js";
+import { simEcsRefuseInvalidTags } from "../../tag/sim-ecs-tag-rules.js";
 import { SimEcsServiceRegistration } from "../../service/load-balancer/sim-ecs-service-registration.js";
 import { simEcsDesiredCount } from "../../service/sim-ecs-desired-count.js";
 import type { SimEcsServiceLoadBalancer } from "../../service/sim-ecs-service-detail.js";
@@ -24,6 +27,8 @@ export class SimEcsCreateServiceRequest {
   public readonly taskDefinitionId: SimEcsTaskDefinitionId;
   public readonly desiredCount: number;
   public readonly registrations: readonly SimEcsServiceRegistration[];
+  public readonly launch: SimEcsLaunchSettings;
+  public readonly tagging: SimEcsServiceTagging;
 
   constructor(
     input: SimCreateServiceCommandInput,
@@ -42,6 +47,9 @@ export class SimEcsCreateServiceRequest {
       input.loadBalancers ?? [],
       accountRegionScope,
     );
+    this.launch = new SimEcsLaunchSettings(input);
+    this.tagging = new SimEcsServiceTagging(input);
+    simEcsRefuseInvalidTags(input.tags);
   }
 
   /**

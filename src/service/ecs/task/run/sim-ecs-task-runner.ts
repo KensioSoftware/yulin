@@ -4,7 +4,9 @@ import type { SimEcsContainerBindings } from "../../bind/sim-ecs-container-bindi
 import type { SimEcsResolvedSecrets } from "./secret/sim-ecs-resolved-secrets.js";
 import type { SimEcsSecretStores } from "./secret/sim-ecs-secret-stores.js";
 import { SimEcsTaskSecrets } from "./secret/sim-ecs-task-secrets.js";
+import type { SimEcsContainerOutcome } from "./sim-ecs-container-order.js";
 import { SimEcsContainerRunner } from "./sim-ecs-container-runner.js";
+import { SimEcsContainerSequence } from "./sim-ecs-container-sequence.js";
 import type { SimEcsTaskRun } from "./sim-ecs-task-run.type.js";
 import { simEcsTaskStopOutcome } from "./sim-ecs-task-stop-outcome.js";
 
@@ -23,11 +25,9 @@ interface SimEcsTaskRunnerProperties {
  * task that has not started yet, so a test reads what ran once the simulator's
  * background work is complete.
  *
- * Containers run one after another in the order the task definition declares
- * them. Real containers of a task run alongside each other, and `dependsOn` is
- * what orders them there; running them in order here keeps what a test sees
- * deterministic, and nothing in this process gains from overlapping in-process
- * handlers.
+ * Containers run one after another, in the order their `dependsOn` and
+ * `essential` settings allow. Real containers of a task run alongside each
+ * other. One at a time keeps what a test sees in the same order on every run.
  *
  * The task's container secrets are resolved before any of that, while the task
  * is still provisioning, which is when a real task agent pulls them. A secret
@@ -59,8 +59,11 @@ export class SimEcsTaskRunner {
   }
 
   private async run(properties: SimEcsTaskRun): Promise<void> {
-    const { task, taskDefinition } = properties;
-    const secrets = await this.secrets.resolve(taskDefinition);
+    const { task, taskDefinition, overrides } = properties;
+    const secrets = await this.secrets.resolve(
+      taskDefinition,
+      overrides.executionRoleArn,
+    );
 
     if (!secrets.isResolved) {
       task.failToStart(this.background.now(), secrets.failureReason);
@@ -79,20 +82,16 @@ export class SimEcsTaskRunner {
     const { task, taskDefinition } = properties;
     const containerRunner = this.containerRunner(properties);
 
-    for (const declared of taskDefinition.containers.all()) {
-      if (task.isStopRequested) {
-        break;
-      }
-
-      // Containers run in declaration order, so this awaits inside the loop
-      // rather than starting them all at once.
-      // oxlint-disable-next-line no-await-in-loop
-      await containerRunner.run(
-        task,
-        declared,
-        secrets.forContainer(declared.name),
-      );
-    }
+    await new SimEcsContainerSequence({
+      task,
+      containers: taskDefinition.containers.all(),
+      run: async (declared): Promise<SimEcsContainerOutcome> =>
+        await containerRunner.run(
+          task,
+          declared,
+          secrets.forContainer(declared.name),
+        ),
+    }).complete();
   }
 
   /**

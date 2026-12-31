@@ -1,6 +1,9 @@
 import type { SimArn } from "../../aws/arn.js";
 import type { SimEcsCluster } from "../cluster/sim-ecs-cluster.js";
+import type { SimEcsLaunchSettings } from "../launch/sim-ecs-launch-settings.js";
+import type { SimEcsTags } from "../tag/sim-ecs-tags.js";
 import type { SimEcsTaskDefinition } from "../task-definition/sim-ecs-task-definition.js";
+import type { SimEcsTaskOverrides } from "./run/sim-ecs-task-overrides.js";
 import { SimEcsTaskArn } from "./sim-ecs-task-arn.js";
 import { SimEcsTaskContainer } from "./sim-ecs-task-container.js";
 import { SimEcsTask } from "./sim-ecs-task.js";
@@ -11,7 +14,9 @@ interface SimEcsStartingTask {
   readonly createdAt: Date;
   readonly group?: string | undefined;
   readonly startedBy?: string | undefined;
-  readonly launchType?: string | undefined;
+  readonly launch: SimEcsLaunchSettings;
+  readonly overrides: SimEcsTaskOverrides;
+  readonly tags: SimEcsTags;
   readonly serviceName?: string | undefined;
 }
 
@@ -47,7 +52,9 @@ export class SimEcsTaskFactory {
       group: starting.group ?? `family:${taskDefinition.family}`,
       containers: this.containersFor(starting, taskId, arn),
       createdAt: starting.createdAt,
-      launchType: starting.launchType,
+      launch: starting.launch,
+      overrides: starting.overrides.toOutput(taskDefinition.containers),
+      tags: starting.tags,
       startedBy: starting.startedBy,
       serviceName: starting.serviceName,
     });

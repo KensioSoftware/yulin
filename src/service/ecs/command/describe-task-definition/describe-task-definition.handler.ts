@@ -64,7 +64,7 @@ export class DescribeTaskDefinitionCommandHandler
     return {
       $metadata: {},
       taskDefinition: taskDefinition.toOutput(),
-      tags: withTags ? taskDefinition.toTagsOutput() : [],
+      tags: withTags ? taskDefinition.tags.toOutput() : [],
     };
   }
 

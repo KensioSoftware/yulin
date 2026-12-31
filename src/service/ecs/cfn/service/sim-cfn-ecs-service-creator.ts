@@ -11,7 +11,7 @@ interface SimCfnEcsServiceCreatorProperties {
 }
 
 /**
- * Creates simulated services from AWS::ECS::Service Resources.
+ * Creates, updates and deletes simulated services from AWS::ECS::Service Resources.
  *
  * The service is created through the ordinary CreateService command rather
  * than constructed directly, so a service a template deployed is the same
@@ -56,6 +56,37 @@ export class SimCfnEcsServiceCreator {
     );
 
     return this.ecs.service(serviceArn);
+  }
+
+  /**
+   * Bring a deployed service to a changed AWS::ECS::Service Resource.
+   *
+   * The change goes through UpdateService, so the service keeps its ARN and
+   * its tasks are only replaced where the change is a new deployment.
+   */
+  async update(
+    service: SimEcsService,
+    updated: SimCfnResource,
+    properties: SimCfnTemplateValueRecord,
+    options?: SimCfnResourceCallerOptions,
+  ): Promise<SimEcsService> {
+    const serviceProperties = new SimCfnEcsServiceProperties({
+      resource: updated,
+      properties,
+    });
+
+    serviceProperties.recordIgnoredProperties();
+
+    // UpdateService takes no tags. They are settled first, so the tasks a new
+    // deployment starts have the ones the template asks for.
+    service.tags.replace(serviceProperties.tags());
+
+    await this.ecs.updateService(
+      { input: serviceProperties.updateServiceInput(service) },
+      options,
+    );
+
+    return service;
   }
 
   /**

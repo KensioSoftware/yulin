@@ -75,6 +75,29 @@ export class SimCfnEcsPropertyReader {
   }
 
   /**
+   * A property that is true or false, where the template declared one.
+   *
+   * A String Parameter resolves to text, and CloudFormation takes either.
+   */
+  flag(name: string): boolean | undefined {
+    const value = this.declared(name);
+
+    if (value === undefined) {
+      return undefined;
+    }
+
+    if (value === true || value === "true") {
+      return true;
+    }
+
+    if (value === false || value === "false") {
+      return false;
+    }
+
+    throw this.refuse(`${name} is true or false`);
+  }
+
+  /**
    * A property that is a list of strings, where the template declared one.
    */
   textList(name: string): readonly string[] | undefined {

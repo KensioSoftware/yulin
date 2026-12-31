@@ -16,6 +16,10 @@ import {
 import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
 import { createFixtureIpTargetGroup } from "../../../elbv2/sim-elbv2.fixture.js";
+import {
+  simEcsFargateSettings,
+  simEcsRegisteredTaskDefinitionFactory,
+} from "../../task-definition/sim-ecs-registered-task-definition.factory.js";
 import { simEcsClusterFactory } from "../../cluster/sim-ecs-cluster.factory.js";
 
 describe("ECS CreateServiceCommand", () => {
@@ -116,7 +120,10 @@ describe("ECS CreateServiceCommand", () => {
     assertIdentical(described.tasks[0].lastStatus, "RUNNING");
     assertIdentical(described.tasks[0].desiredStatus, "RUNNING");
     assertIdentical(described.tasks[0].group, "service:checkout");
-    assertIdentical(described.tasks[0].startedBy, "ecs-svc/checkout");
+    assertIdentical(
+      described.tasks[0].startedBy,
+      ecs.service("checkout").deploymentId,
+    );
     assertIdentical(described.tasks[0].containers?.[0]?.lastStatus, "RUNNING");
     assertUndefined(described.tasks[0].containers[0].exitCode);
   });
@@ -203,15 +210,13 @@ describe("ECS CreateServiceCommand", () => {
   });
 
   it("reports the launch type the service was created with", async () => {
-    // Given a registered task definition.
+    // Given a task definition that can run on Fargate.
     const simAws = new SimAws();
     const ecs = simAws.ecs();
     await simEcsClusterFactory.make({}, simAws);
-    await ecs.registerTaskDefinition(
-      new RegisterTaskDefinitionCommand({
-        family: "checkout",
-        containerDefinitions: [{ name: "app", image: "checkout:1" }],
-      }),
+    await simEcsRegisteredTaskDefinitionFactory.make(
+      { settings: simEcsFargateSettings },
+      simAws,
     );
 
     // When a service is created on Fargate.
@@ -221,6 +226,9 @@ describe("ECS CreateServiceCommand", () => {
         taskDefinition: "checkout",
         desiredCount: 1,
         launchType: "FARGATE",
+        networkConfiguration: {
+          awsvpcConfiguration: { subnets: ["subnet-1"] },
+        },
       }),
     );
     await simAws.backgroundTasksComplete();

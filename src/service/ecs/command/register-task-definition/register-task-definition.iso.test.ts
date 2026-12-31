@@ -75,6 +75,7 @@ describe("ECS RegisterTaskDefinitionCommand", () => {
     const registered = await simEcs.registerTaskDefinition(
       new RegisterTaskDefinitionCommand({
         family: "checkout",
+        executionRoleArn: "arn:aws:iam::111111111111:role/TaskExecution",
         containerDefinitions: [
           {
             name: "app",

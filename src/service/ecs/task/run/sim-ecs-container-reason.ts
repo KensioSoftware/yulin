@@ -1,3 +1,5 @@
+import type { SimEcsContainerDependency } from "../../task-definition/container/sim-ecs-container-parts.js";
+
 /**
  * What a container with no executable binding records instead of running.
  *
@@ -34,6 +36,31 @@ export const simEcsServingContainerReason =
   "Not simulated in a run task: this container answers HTTP requests, which " +
   "reach it through a load balancer while a service is running it. Create a " +
   "service from this task definition.";
+
+/**
+ * What a container records when an essential container ended the task before
+ * its turn came.
+ */
+export function simEcsUnreachedContainerReason(ended: string): string {
+  return (
+    `This container never started. The essential container ${ended} exited ` +
+    `first, which stopped the task.`
+  );
+}
+
+/**
+ * What a container records when one it depends on did not do what it waited
+ * for.
+ */
+export function simEcsBlockedContainerReason(
+  dependency: SimEcsContainerDependency,
+): string {
+  return (
+    `This container never started. It depends on ` +
+    `${String(dependency.containerName)} reaching ` +
+    `${String(dependency.condition)}, which did not happen.`
+  );
+}
 
 /**
  * What a container reports as the reason it stopped.

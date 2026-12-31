@@ -14,7 +14,6 @@ export interface SimEcsServiceIdentityProperties {
   readonly clusterArn: SimArn;
   readonly clusterName: string;
   readonly createdAt: Date;
-  readonly launchType?: string | undefined;
   readonly createdBy?: string | undefined;
   readonly registrations?: readonly SimEcsServiceRegistration[] | undefined;
 }
@@ -22,9 +21,15 @@ export interface SimEcsServiceIdentityProperties {
 /**
  * The part of a described service that never changes.
  */
-type SimEcsServiceIdentityDetail = Omit<
+type SimEcsServiceIdentityDetail = Pick<
   SimEcsServiceDetail,
-  "status" | "desiredCount" | "runningCount" | "pendingCount" | "taskDefinition"
+  | "serviceArn"
+  | "serviceName"
+  | "clusterArn"
+  | "createdAt"
+  | "createdBy"
+  | "loadBalancers"
+  | "serviceRegistries"
 >;
 
 /**
@@ -39,7 +44,6 @@ export class SimEcsServiceIdentity {
   public readonly serviceName: string;
   public readonly clusterArn: SimArn;
   public readonly clusterName: string;
-  public readonly launchType: string | undefined;
   public readonly registrations: readonly SimEcsServiceRegistration[];
 
   private readonly declared: SimEcsServiceIdentityProperties;
@@ -50,7 +54,6 @@ export class SimEcsServiceIdentity {
     this.serviceName = declared.serviceName;
     this.clusterArn = declared.clusterArn;
     this.clusterName = declared.clusterName;
-    this.launchType = declared.launchType;
     this.registrations = declared.registrations ?? [];
   }
 
@@ -80,7 +83,6 @@ export class SimEcsServiceIdentity {
       createdAt,
       loadBalancers: this.loadBalancers,
       serviceRegistries: [],
-      ...(this.launchType !== undefined && { launchType: this.launchType }),
       ...(this.declared.createdBy !== undefined && {
         createdBy: this.declared.createdBy,
       }),

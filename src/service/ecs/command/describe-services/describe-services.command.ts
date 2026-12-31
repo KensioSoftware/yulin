@@ -17,6 +17,7 @@ export interface SimDescribeServicesCommand {
 export interface SimDescribeServicesCommandInput {
   readonly cluster?: string | undefined;
   readonly services?: readonly string[] | undefined;
+  readonly include?: readonly string[] | undefined;
 }
 
 /**

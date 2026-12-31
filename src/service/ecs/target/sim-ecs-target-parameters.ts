@@ -1,3 +1,5 @@
+import { simCfnEcsApiShape } from "../cfn/property/sim-cfn-ecs-api-shape.js";
+import type { SimRunTaskCommandInput } from "../command/run-task/run-task.command.js";
 import { isRecord } from "../../../util/type-guard/record.js";
 
 /**
@@ -16,16 +18,18 @@ export interface SimEcsTargetParametersType {
   readonly PlatformVersion?: string | undefined;
   readonly NetworkConfiguration?: unknown;
   readonly CapacityProviderStrategy?: unknown;
+  readonly Group?: string | undefined;
+  readonly PropagateTags?: string | undefined;
+  readonly EnableECSManagedTags?: boolean | undefined;
+  readonly EnableExecuteCommand?: boolean | undefined;
 }
 
 /**
  * What a target may say about the task it runs.
  *
- * The first two decide what runs and how many of it. The other four describe
- * where a real task would be placed and what it would be attached to, and there
- * is no placement and no network here, so they are taken and ignored rather
- * than refused: a target written for real AWS carries them, and refusing one
- * would make an otherwise workable target unusable.
+ * The first two decide what runs and how many of it. The rest are handed to
+ * `RunTask` as they are, and it refuses the ones the task definition could not
+ * be launched with.
  */
 const accepted: ReadonlySet<string> = new Set([
   "TaskDefinitionArn",
@@ -34,6 +38,10 @@ const accepted: ReadonlySet<string> = new Set([
   "PlatformVersion",
   "NetworkConfiguration",
   "CapacityProviderStrategy",
+  "Group",
+  "PropagateTags",
+  "EnableECSManagedTags",
+  "EnableExecuteCommand",
 ]);
 
 /**
@@ -172,5 +180,21 @@ export class SimEcsTargetParameters {
     }
 
     return value;
+  }
+
+  /**
+   * What `RunTask` is asked for besides the task definition and the count.
+   *
+   * EventBridge and Scheduler write the members of `EcsParameters` with a
+   * capital letter, where ECS itself starts them with a small one.
+   */
+  launchSettings(): SimRunTaskCommandInput {
+    const {
+      TaskDefinitionArn: _taskDefinition,
+      TaskCount: _count,
+      ...settings
+    } = this.declared;
+
+    return simCfnEcsApiShape(settings) as SimRunTaskCommandInput;
   }
 }

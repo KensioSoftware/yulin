@@ -171,15 +171,15 @@ describe("EventBridge ECS target validation", () => {
   });
 
   it("refuses an EcsParameter it does not model rather than dropping it", async () => {
-    // Given parameters that would place or tag a real task.
+    // Given parameters that would choose where a real task is placed.
     const error = await refusedTarget(
-      ecsTarget({ TaskDefinitionArn: "nightly", Group: "nightly" }),
+      ecsTarget({ TaskDefinitionArn: "nightly", PlacementStrategy: [] }),
     );
 
     // Then it is named rather than ignored, since a target that looks
     // configured and is not is the worse answer.
     assertInstanceOf(error, SimEventBridgeValidationException);
-    assertStringIncludes(error.message, "EcsParameters Group");
+    assertStringIncludes(error.message, "EcsParameters PlacementStrategy");
   });
 
   it("takes the parameters there is no placement or network for", async () => {

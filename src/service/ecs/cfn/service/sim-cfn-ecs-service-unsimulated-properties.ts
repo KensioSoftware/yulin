@@ -14,16 +14,6 @@
 export const simCfnEcsServiceUnsimulatedReasons: ReadonlyMap<string, string> =
   new Map([
     [
-      "NetworkConfiguration",
-      "there is no network here, so a subnet, a security group and a public " +
-        "IP reach nothing",
-    ],
-    [
-      "CapacityProviderStrategy",
-      "a simulated task runs in this process rather than on capacity, so " +
-        "there is nothing for a capacity provider to place it on",
-    ],
-    [
       "DeploymentConfiguration",
       "a service's tasks come up all at once and are replaced all at once, so " +
         "there is no rollout for a percentage or a circuit breaker to govern",
@@ -42,10 +32,6 @@ export const simCfnEcsServiceUnsimulatedReasons: ReadonlyMap<string, string> =
       "ServiceConnectConfiguration",
       "service discovery is not simulated, so nothing resolves a service by " +
         "name",
-    ],
-    [
-      "PlatformVersion",
-      "there is no Fargate platform here to run one version of",
     ],
     [
       "HealthCheckGracePeriodSeconds",
@@ -69,16 +55,6 @@ export const simCfnEcsServiceUnsimulatedReasons: ReadonlyMap<string, string> =
       "the service role is what registers tasks with a classic load balancer, " +
         "and nothing here registers anything",
     ],
-    [
-      "EnableExecuteCommand",
-      "there is no container process here to open a session into",
-    ],
-    [
-      "EnableECSManagedTags",
-      "a simulated service holds no tags for ECS to manage",
-    ],
-    ["PropagateTags", "a simulated service and its tasks hold no tags"],
-    ["Tags", "a simulated service holds no tags"],
     [
       "VolumeConfigurations",
       "there is no volume to attach, since a container is an in-process handler",

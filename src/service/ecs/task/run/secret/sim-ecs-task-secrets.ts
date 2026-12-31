@@ -30,13 +30,18 @@ export class SimEcsTaskSecrets {
 
   /**
    * Resolve every container's secrets, or say why the task cannot start.
+   *
+   * They are read as the execution Role the request named, where it named one,
+   * and as the task definition's otherwise.
    */
   async resolve(
     taskDefinition: SimEcsTaskDefinition,
+    executionRoleArn?: string,
   ): Promise<SimEcsResolvedSecrets> {
     const containerSecrets = new SimEcsContainerSecrets({
       stores: this.stores,
-      executionRoleArn: taskDefinition.settings.executionRoleArn,
+      executionRoleArn:
+        executionRoleArn ?? taskDefinition.settings.executionRoleArn,
     });
     const byContainer = new Map<string, Record<string, string>>();
 

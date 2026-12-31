@@ -2,7 +2,6 @@ import { BackgroundTasks } from "../../util/background/background.js";
 import type { SimAwsRunAsOwner } from "../aws/caller/sim-aws-run-as-context.js";
 import { simAwsAccountRegionScopeFactory } from "../aws/sim-aws-account-region-scope.factory.js";
 import { simIamInRegion } from "../iam/authorize/sim-iam-region-auth-z.js";
-import { simEcsTagConditionIam } from "./cluster/sim-ecs-resource-tags.js";
 import { SimEcsContainerBindings } from "./bind/sim-ecs-container-bindings.js";
 import { SimEcsUnreachableConsumerQueues } from "./service/consume/sim-ecs-consumer-queues.js";
 import { SimEcsUnreachableTargetGroups } from "./service/load-balancer/sim-ecs-target-groups.js";
@@ -21,6 +20,10 @@ import { DescribeServicesCommandHandler } from "./command/describe-services/desc
 import { DescribeTaskDefinitionCommandHandler } from "./command/describe-task-definition/describe-task-definition.handler.js";
 import { DescribeTasksCommandHandler } from "./command/describe-tasks/describe-tasks.handler.js";
 import { ListClustersCommandHandler } from "./command/list-clusters/list-clusters.handler.js";
+import { ListServicesCommandHandler } from "./command/list-services/list-services.handler.js";
+import { ListTagsForResourceCommandHandler } from "./command/list-tags-for-resource/list-tags-for-resource.handler.js";
+import { TagResourceCommandHandler } from "./command/tag-resource/tag-resource.handler.js";
+import { UntagResourceCommandHandler } from "./command/untag-resource/untag-resource.handler.js";
 import { ListTaskDefinitionFamiliesCommandHandler } from "./command/list-task-definition-families/list-task-definition-families.handler.js";
 import { ListTaskDefinitionsCommandHandler } from "./command/list-task-definitions/list-task-definitions.handler.js";
 import { ListTasksCommandHandler } from "./command/list-tasks/list-tasks.handler.js";
@@ -30,6 +33,10 @@ import { StopTaskCommandHandler } from "./command/stop-task/stop-task.handler.js
 import { UpdateServiceCommandHandler } from "./command/update-service/update-service.handler.js";
 import type { SimEcsServiceTasks } from "./service/run/sim-ecs-service-tasks.js";
 import { SimEcsServiceStore } from "./service/sim-ecs-service-store.js";
+import { SimEcsTaskEvents } from "./event/sim-ecs-task-events.js";
+import { SimEcsUnreachableEventBus } from "./event/sim-ecs-event-bus.js";
+import { simEcsTagConditionIam } from "./tag/sim-ecs-tag-condition-iam.js";
+import { SimEcsTaggedResources } from "./tag/sim-ecs-tagged-resources.js";
 import { SimEcsLookup } from "./sim-ecs-lookup.js";
 import type { SimEcsProperties } from "./sim-ecs-properties.js";
 import { SimEcsUnreachableSecretStores } from "./task/run/secret/sim-ecs-secret-stores.js";
@@ -79,12 +86,17 @@ export class SimEcsCommands {
   public readonly updateService: UpdateServiceCommandHandler;
   public readonly describeServices: DescribeServicesCommandHandler;
   public readonly deleteService: DeleteServiceCommandHandler;
+  public readonly listServices: ListServicesCommandHandler;
+  public readonly tagResource: TagResourceCommandHandler;
+  public readonly untagResource: UntagResourceCommandHandler;
+  public readonly listTagsForResource: ListTagsForResourceCommandHandler;
 
   public readonly lookup: SimEcsLookup;
 
   private readonly clusters = new SimEcsClusterStore();
   private readonly taskDefinitions = new SimEcsTaskDefinitionStore();
   private readonly services = new SimEcsServiceStore();
+  private readonly events: SimEcsTaskEvents;
   private readonly serviceTasks: SimEcsServiceTasks;
   private readonly targetGroupContainers: SimEcsTargetGroupContainers;
 
@@ -96,11 +108,22 @@ export class SimEcsCommands {
       secretStores = new SimEcsUnreachableSecretStores(),
       consumerQueues = new SimEcsUnreachableConsumerQueues(),
       targetGroups = new SimEcsUnreachableTargetGroups(),
+      eventBus = new SimEcsUnreachableEventBus(),
     } = properties;
 
+    this.events = new SimEcsTaskEvents({ bus: eventBus, background });
+    const tasks = new SimEcsTaskStore((task, version) => {
+      this.events.report(task, version);
+    });
+    const tagged = new SimEcsTaggedResources({
+      clusters: this.clusters,
+      services: this.services,
+      tasks,
+      taskDefinitions: this.taskDefinitions,
+    });
     const iam = simEcsTagConditionIam(
       simIamInRegion(properties.iam, accountRegionScope.regionName),
-      this.clusters,
+      tagged,
     );
 
     const contexts = new SimEcsCommandContexts({
@@ -110,12 +133,13 @@ export class SimEcsCommands {
       runAsOwner,
       clusters: this.clusters,
       taskDefinitions: this.taskDefinitions,
-      tasks: new SimEcsTaskStore(),
+      tasks,
       services: this.services,
       bindings: this.bindings,
       secretStores,
       consumerQueues,
       targetGroups,
+      tagged,
     });
     const { cluster, taskDefinition, task, service } = contexts;
 
@@ -152,12 +176,19 @@ export class SimEcsCommands {
     this.runTask = new RunTaskCommandHandler(contexts.runTask);
     this.describeTasks = new DescribeTasksCommandHandler(task);
     this.listTasks = new ListTasksCommandHandler(task);
-    this.stopTask = new StopTaskCommandHandler(task);
+    this.stopTask = new StopTaskCommandHandler(service);
 
     this.createService = new CreateServiceCommandHandler(service);
     this.updateService = new UpdateServiceCommandHandler(service);
     this.describeServices = new DescribeServicesCommandHandler(service);
     this.deleteService = new DeleteServiceCommandHandler(service);
+    this.listServices = new ListServicesCommandHandler(service);
+
+    this.tagResource = new TagResourceCommandHandler(contexts.tags);
+    this.untagResource = new UntagResourceCommandHandler(contexts.tags);
+    this.listTagsForResource = new ListTagsForResourceCommandHandler(
+      contexts.tags,
+    );
   }
 
   /**
@@ -175,6 +206,8 @@ export class SimEcsCommands {
    * round there is nothing running to stop.
    */
   closeServices(): void {
+    this.events.close();
+
     for (const service of this.services.active()) {
       this.serviceTasks.stopAll(service, closedReason);
     }

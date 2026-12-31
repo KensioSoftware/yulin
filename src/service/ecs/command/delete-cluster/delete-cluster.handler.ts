@@ -1,9 +1,12 @@
 import type { CommandHandler } from "../../../../command/command-handler.js";
 import type { SimEcsClusterArn } from "../../cluster/sim-ecs-cluster-arn.js";
+import type { SimEcsClusterCounts } from "../../cluster/sim-ecs-cluster-counts.js";
 import type { SimEcsCluster } from "../../cluster/sim-ecs-cluster.js";
 import type { SimEcsClusterStore } from "../../cluster/sim-ecs-cluster-store.js";
 import {
   SimEcsClientException,
+  SimEcsClusterContainsServicesException,
+  SimEcsClusterContainsTasksException,
   SimEcsClusterNotFoundException,
 } from "../../error/sim-ecs.error.js";
 import type { SimEcsClusterCommandContext } from "../sim-ecs-command-context.js";
@@ -28,11 +31,13 @@ export class DeleteClusterCommandHandler
 {
   private readonly clusters: SimEcsClusterStore;
   private readonly clusterArn: SimEcsClusterArn;
+  private readonly counts: SimEcsClusterCounts;
 
   constructor(context: SimEcsClusterCommandContext) {
     super(context, "DeleteCluster", acceptedInput);
     this.clusters = context.clusters;
     this.clusterArn = context.clusterArn;
+    this.counts = context.clusterCounts;
   }
 
   /**
@@ -40,7 +45,8 @@ export class DeleteClusterCommandHandler
    *
    * The deleted cluster is what the response reports, as real ECS reports it,
    * and it stays describable afterwards. Creating a cluster of the same name
-   * again makes a new active one.
+   * again makes a new active one. A cluster still holding services or tasks is
+   * refused.
    */
   async handle(
     command: SimDeleteClusterCommand,
@@ -62,15 +68,15 @@ export class DeleteClusterCommandHandler
     );
 
     const cluster = this.deletable(clusterName, identifier);
+    this.refuseBusy(cluster.clusterName);
     cluster.markDeleted();
 
     return {
       $metadata: {},
-      cluster: cluster.toOutput({
-        settings: true,
-        configuration: true,
-        tags: true,
-      }),
+      cluster: cluster.toOutput(
+        { settings: true, configuration: true, tags: true },
+        this.counts.of(cluster.clusterName),
+      ),
     };
   }
 
@@ -93,6 +99,22 @@ export class DeleteClusterCommandHandler
     }
 
     return cluster;
+  }
+
+  private refuseBusy(clusterName: string): void {
+    const activity = this.counts.of(clusterName);
+
+    if (activity.activeServicesCount > 0) {
+      throw new SimEcsClusterContainsServicesException(
+        "The Cluster cannot be deleted while Services are active.",
+      );
+    }
+
+    if (activity.runningTasksCount + activity.pendingTasksCount > 0) {
+      throw new SimEcsClusterContainsTasksException(
+        "The Cluster cannot be deleted while Tasks are active.",
+      );
+    }
   }
 
   private deletable(

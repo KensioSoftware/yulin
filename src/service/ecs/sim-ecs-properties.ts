@@ -3,6 +3,7 @@ import type { SimAwsRunAsOwner } from "../aws/caller/sim-aws-run-as-context.js";
 import type { SimAwsAccountRegionScope } from "../aws/sim-aws-account-region-scope.js";
 import type { SimIamInterServiceAuthZ } from "../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimSqsPollQueues } from "../sqs/poll/sim-sqs-poll-queues.js";
+import type { SimEcsEventBus } from "./event/sim-ecs-event-bus.js";
 import type { SimEcsTargetGroups } from "./service/load-balancer/sim-ecs-target-groups.js";
 import type { SimEcsSecretStores } from "./task/run/secret/sim-ecs-secret-stores.js";
 
@@ -57,4 +58,13 @@ export interface SimEcsProperties {
    * nothing.
    */
   readonly targetGroups?: SimEcsTargetGroups;
+
+  /**
+   * Where the state changes of tasks are sent as events.
+   *
+   * This is the default event bus of the surrounding simulation when ECS was
+   * built through a SimAws instance. Simulated ECS built on its own sends them
+   * nowhere.
+   */
+  readonly eventBus?: SimEcsEventBus;
 }

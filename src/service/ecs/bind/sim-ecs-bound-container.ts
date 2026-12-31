@@ -6,6 +6,7 @@ import type { SimEcsBoundQueueConsumer } from "./sim-ecs-bound-queue-consumer.js
 import type {
   SimEcsContainerBinding,
   SimEcsContainerHttpHandler,
+  SimEcsContainerRunContext,
 } from "./sim-ecs-container-binding.type.js";
 
 /**
@@ -104,7 +105,7 @@ export class SimEcsBoundContainer {
    * something else, a loop Yulin drives or a request something else brings, so
    * there is nothing here for a task to run.
    */
-  async runHandler(): Promise<void> {
+  async runHandler(context: SimEcsContainerRunContext): Promise<void> {
     const { run } = this.work;
 
     assertDefined(
@@ -114,7 +115,7 @@ export class SimEcsBoundContainer {
         "to have Yulin poll the queue or send the container a request.",
     );
 
-    await run();
+    await run(context);
   }
 
   private refuseTargetlessBinding(): void {

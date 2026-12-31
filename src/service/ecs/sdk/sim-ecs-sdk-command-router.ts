@@ -150,6 +150,38 @@ export class SimEcsSdkCommandRouter implements SimSdkCommandRouter {
             simSdkCallerOptions(context),
           ),
       ],
+      [
+        "ListServicesCommand",
+        async (command, context): Promise<unknown> =>
+          await simEcs.listServices(
+            command as simEcsCommands.SimListServicesCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "TagResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simEcs.tagResource(
+            command as simEcsCommands.SimTagResourceCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "UntagResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simEcs.untagResource(
+            command as simEcsCommands.SimUntagResourceCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ListTagsForResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simEcs.listTagsForResource(
+            command as simEcsCommands.SimListTagsForResourceCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
     ]);
   }
 

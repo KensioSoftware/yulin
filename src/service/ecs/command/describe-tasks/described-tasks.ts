@@ -1,6 +1,7 @@
 import type { SimEcsTaskArn } from "../../task/sim-ecs-task-arn.js";
 import type { SimEcsTaskStore } from "../../task/sim-ecs-task-store.js";
 import type { SimEcsTaskDetail } from "../../task/sim-ecs-task-detail.js";
+import type { SimEcsTagInclude } from "../../tag/sim-ecs-tag-include.js";
 import type { SimEcsFailure } from "../describe-clusters/describe-clusters.command.js";
 import type { SimEcsTaskCommandContext } from "../sim-ecs-command-context.js";
 
@@ -40,12 +41,13 @@ export class DescribedTasks {
   describe(
     identifiers: readonly string[],
     clusterName: string,
+    included: SimEcsTagInclude,
   ): DescribedTasksOutput {
     const tasks: SimEcsTaskDetail[] = [];
     const failures: SimEcsFailure[] = [];
 
     for (const identifier of identifiers) {
-      const described = this.describeOne(identifier, clusterName);
+      const described = this.describeOne(identifier, clusterName, included);
 
       if (described === undefined) {
         failures.push(this.failureFor(identifier, clusterName));
@@ -61,6 +63,7 @@ export class DescribedTasks {
   private describeOne(
     identifier: string,
     clusterName: string,
+    included: SimEcsTagInclude,
   ): SimEcsTaskDetail | undefined {
     const named = this.taskArn.namedTask(identifier);
 
@@ -78,7 +81,7 @@ export class DescribedTasks {
       return undefined;
     }
 
-    return task.toOutput();
+    return task.toOutput(included);
   }
 
   /**

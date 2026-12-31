@@ -1,5 +1,8 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
+import type { SimUpdateServiceCommandInput } from "../../command/update-service/update-service.command.js";
+import type { SimEcsService } from "../../service/sim-ecs-service.js";
+import type { SimEcsTag } from "../../task-definition/sim-ecs-task-definition-parts.js";
 import type { SimCreateServiceCommandInput } from "../../command/create-service/create-service.command.js";
 import type { SimEcsServiceLoadBalancer } from "../../service/sim-ecs-service-detail.js";
 import { SimCfnEcsPropertyReader } from "../property/sim-cfn-ecs-property-reader.js";
@@ -14,6 +17,8 @@ import { SimCfnEcsServicePropertyRules } from "./sim-cfn-ecs-service-property-ru
  * running rather than one scaled to nothing.
  */
 const defaultDesiredCount = 1;
+
+const capacityProviderStrategy = "CapacityProviderStrategy";
 
 interface SimCfnEcsServicePropertiesProperties {
   readonly resource: SimCfnResource;
@@ -58,7 +63,46 @@ export class SimCfnEcsServiceProperties {
       launchType: reader.text("LaunchType"),
       schedulingStrategy: reader.text("SchedulingStrategy"),
       loadBalancers: reader.apiList<SimEcsServiceLoadBalancer>("LoadBalancers"),
+      capacityProviderStrategy: reader.apiList(capacityProviderStrategy),
+      platformVersion: reader.text("PlatformVersion"),
+      networkConfiguration: reader.apiRecord("NetworkConfiguration"),
+      enableExecuteCommand: reader.flag("EnableExecuteCommand"),
+      enableECSManagedTags: reader.flag("EnableECSManagedTags"),
+      propagateTags: reader.text("PropagateTags"),
+      tags: this.tags(),
     };
+  }
+
+  /**
+   * The UpdateService input that brings a deployed service to this Resource.
+   *
+   * The template is the whole of what the service should be, so a setting it
+   * leaves out goes back to its default. The desired count is the exception.
+   * CloudFormation leaves the count of an existing service alone when the
+   * template gives none.
+   */
+  updateServiceInput(service: SimEcsService): SimUpdateServiceCommandInput {
+    const reader = this.reader;
+
+    return {
+      cluster: service.clusterName,
+      service: service.serviceName,
+      taskDefinition: reader.text("TaskDefinition"),
+      desiredCount: reader.wholeNumber("DesiredCount"),
+      capacityProviderStrategy: reader.apiList(capacityProviderStrategy) ?? [],
+      platformVersion: reader.text("PlatformVersion"),
+      networkConfiguration: reader.apiRecord("NetworkConfiguration"),
+      enableExecuteCommand: reader.flag("EnableExecuteCommand") ?? false,
+      enableECSManagedTags: reader.flag("EnableECSManagedTags") ?? false,
+      propagateTags: reader.text("PropagateTags") ?? "NONE",
+    };
+  }
+
+  /**
+   * The tags the service holds.
+   */
+  tags(): readonly SimEcsTag[] | undefined {
+    return this.reader.apiList<SimEcsTag>("Tags");
   }
 
   /**

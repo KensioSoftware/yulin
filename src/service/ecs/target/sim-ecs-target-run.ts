@@ -57,6 +57,7 @@ export class SimEcsTargetRun {
           taskDefinition: parameters.taskDefinitionArn,
           count: parameters.taskCount,
           overrides,
+          ...parameters.launchSettings(),
         },
       },
       { caller: request.caller },

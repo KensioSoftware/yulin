@@ -2,6 +2,8 @@ import type { CommandHandler } from "../../../../command/command-handler.js";
 import { simEcsAuthorizeTaggedCreate } from "../authorize/sim-ecs-tag-on-create.js";
 import { requiredSimEcsName } from "../../sim-ecs-name.js";
 import { SimEcsContainerDefinitions } from "../../task-definition/container/sim-ecs-container-definitions.js";
+import { simEcsRefuseUnrunnableDefinition } from "../../task-definition/sim-ecs-task-definition-rules.js";
+import { simEcsRefuseInvalidTags } from "../../tag/sim-ecs-tag-rules.js";
 import type { SimEcsTaskDefinitionArn } from "../../task-definition/sim-ecs-task-definition-arn.js";
 import {
   simEcsTaskDefinitionSettingNames,
@@ -79,6 +81,8 @@ export class RegisterTaskDefinitionCommandHandler
       command.input.containerDefinitions,
     );
     const settings = new SimEcsTaskDefinitionSettings(command.input);
+    simEcsRefuseUnrunnableDefinition(containers, settings);
+    simEcsRefuseInvalidTags(command.input.tags);
 
     await this.sequence();
 
@@ -86,15 +90,15 @@ export class RegisterTaskDefinitionCommandHandler
     const taskDefinitionArn = this.taskDefinitionArn.make(family, revision);
     const caller = simEcsAuthorizeTaggedCreate(
       this.authorizer,
-      "RegisterTaskDefinition",
-      taskDefinitionArn,
-      command.input.tags,
+      {
+        operation: "RegisterTaskDefinition",
+        resource: "*",
+        createdArn: taskDefinitionArn,
+        tags: command.input.tags,
+      },
       options,
     );
-    this.authorizer.authorizePassRole(
-      [settings.taskRoleArn, settings.executionRoleArn],
-      options,
-    );
+    this.authorizer.authorizePassRole(settings.roleArns, options);
 
     const familyRevisions = this.taskDefinitions.family(family);
     const taskDefinition = new SimEcsTaskDefinition({
@@ -113,7 +117,7 @@ export class RegisterTaskDefinitionCommandHandler
     return {
       $metadata: {},
       taskDefinition: taskDefinition.toOutput(),
-      tags: taskDefinition.toTagsOutput(),
+      tags: taskDefinition.tags.toOutput(),
     };
   }
 }

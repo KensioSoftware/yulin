@@ -1,4 +1,10 @@
 import type { SimArn } from "../../aws/arn.js";
+import type { SimEcsLaunchSettings } from "../launch/sim-ecs-launch-settings.js";
+import type { SimEcsLaunchSettingsType } from "../launch/sim-ecs-launch-settings.type.js";
+import type { SimEcsTagInclude } from "../tag/sim-ecs-tag-include.js";
+import { SimEcsTags } from "../tag/sim-ecs-tags.js";
+import type { SimEcsTag } from "../task-definition/sim-ecs-task-definition-parts.js";
+import { SimEcsServiceDeploymentRecord } from "./run/sim-ecs-service-deployment-record.js";
 import type { SimEcsServiceRegistration } from "./load-balancer/sim-ecs-service-registration.js";
 import type {
   SimEcsServiceDetail,
@@ -9,12 +15,25 @@ import {
   SimEcsServiceIdentity,
   type SimEcsServiceIdentityProperties,
 } from "./sim-ecs-service-identity.js";
+import type {
+  SimEcsServiceTagging,
+  SimEcsServiceTaggingType,
+} from "./sim-ecs-service-tagging.js";
 import { SimEcsServiceTaskSet } from "./sim-ecs-service-task-set.js";
 
 interface SimEcsServiceProperties extends SimEcsServiceIdentityProperties {
   readonly taskDefinitionArn: SimArn;
   readonly desiredCount: number;
+  readonly launch: SimEcsLaunchSettings;
+  readonly tagging: SimEcsServiceTagging;
+  readonly tags?: readonly SimEcsTag[] | undefined;
 }
+
+/**
+ * What an update may change about how a service launches and tags its tasks.
+ */
+export interface SimEcsServiceSettingsChanges
+  extends SimEcsLaunchSettingsType, SimEcsServiceTaggingType {}
 
 /**
  * The scheduling strategy every simulated service runs under.
@@ -42,10 +61,14 @@ export const simEcsReplicaSchedulingStrategy = "REPLICA";
  */
 export class SimEcsService {
   public readonly tasks = new SimEcsServiceTaskSet();
+  public readonly tags: SimEcsTags;
 
   #taskDefinitionArn: SimArn;
   #desiredCount: number;
   #status: SimEcsServiceStatus = "ACTIVE";
+  #launch: SimEcsLaunchSettings;
+  #tagging: SimEcsServiceTagging;
+  #deployment: SimEcsServiceDeploymentRecord;
 
   private readonly identity: SimEcsServiceIdentity;
 
@@ -53,6 +76,10 @@ export class SimEcsService {
     this.identity = new SimEcsServiceIdentity(properties);
     this.#taskDefinitionArn = properties.taskDefinitionArn;
     this.#desiredCount = properties.desiredCount;
+    this.#launch = properties.launch;
+    this.#tagging = properties.tagging;
+    this.#deployment = new SimEcsServiceDeploymentRecord(properties.createdAt);
+    this.tags = new SimEcsTags(properties.tags);
   }
 
   /** The name this service is named by within its cluster. */
@@ -70,9 +97,24 @@ export class SimEcsService {
     return this.identity.clusterName;
   }
 
-  /** The launch type this service was created with, where one was given. */
+  /** The launch type this service's tasks have, where one was given. */
   get launchType(): string | undefined {
-    return this.identity.launchType;
+    return this.#launch.launchType;
+  }
+
+  /** How this service launches its tasks. */
+  get launch(): SimEcsLaunchSettings {
+    return this.#launch;
+  }
+
+  /** Where this service's tasks take their tags from. */
+  get tagging(): SimEcsServiceTagging {
+    return this.#tagging;
+  }
+
+  /** The deployment this service's tasks belong to. */
+  get deploymentId(): string {
+    return this.#deployment.id;
   }
 
   /**
@@ -114,15 +156,25 @@ export class SimEcsService {
   /**
    * Keep this service at a different number of tasks.
    */
-  scaleTo(desiredCount: number): void {
+  scaleTo(desiredCount: number, at: Date): void {
     this.#desiredCount = desiredCount;
+    this.#deployment.touch(at);
   }
 
   /**
-   * Move this service onto another task definition revision.
+   * Change how this service launches and tags the tasks it starts from now on.
    */
-  moveTo(taskDefinitionArn: SimArn): void {
+  settleOn(changes: SimEcsServiceSettingsChanges): void {
+    this.#launch = this.#launch.updatedWith(changes);
+    this.#tagging = this.#tagging.updatedWith(changes);
+  }
+
+  /**
+   * Begin a new deployment of this service, on the revision given.
+   */
+  deploy(taskDefinitionArn: SimArn, at: Date): void {
     this.#taskDefinitionArn = taskDefinitionArn;
+    this.#deployment = new SimEcsServiceDeploymentRecord(at);
   }
 
   /**
@@ -140,10 +192,19 @@ export class SimEcsService {
 
   /**
    * This service as `DescribeServices` reports it.
+   *
+   * The `events` are empty. Real ECS writes messages there for a person to
+   * read.
    */
-  toOutput(): SimEcsServiceDetail {
+  toOutput(included?: SimEcsTagInclude): SimEcsServiceDetail {
     return {
       ...this.identity.toOutput(),
+      ...this.#tagging.toOutput(),
+      enableExecuteCommand: false,
+      ...this.#launch.toOutput(),
+      deployments: this.isActive() ? [this.#deployment.toOutput(this)] : [],
+      events: [],
+      tags: included?.tags === true ? this.tags.toOutput() : [],
       status: this.#status,
       desiredCount: this.#desiredCount,
       runningCount: this.tasks.runningCount,

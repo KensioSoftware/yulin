@@ -12,6 +12,10 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
+import {
+  simEcsFargateSettings,
+  simEcsRegisteredTaskDefinitionFactory,
+} from "../../task-definition/sim-ecs-registered-task-definition.factory.js";
 import { simEcsClusterFactory } from "../../cluster/sim-ecs-cluster.factory.js";
 
 describe("ECS RunTaskCommand", () => {
@@ -287,15 +291,13 @@ describe("ECS RunTaskCommand", () => {
   });
 
   it("records the group, launch type and starter the request gave", async () => {
-    // Given a registered task definition.
+    // Given a task definition that can run on Fargate.
     const simAws = new SimAws();
     const ecs = simAws.ecs();
     await simEcsClusterFactory.make({}, simAws);
-    await ecs.registerTaskDefinition(
-      new RegisterTaskDefinitionCommand({
-        family: "checkout",
-        containerDefinitions: [{ name: "app", image: "checkout:1" }],
-      }),
+    await simEcsRegisteredTaskDefinitionFactory.make(
+      { settings: simEcsFargateSettings },
+      simAws,
     );
 
     // When a task is run naming all three.
@@ -304,6 +306,9 @@ describe("ECS RunTaskCommand", () => {
         taskDefinition: "checkout",
         group: "nightly",
         launchType: "FARGATE",
+        networkConfiguration: {
+          awsvpcConfiguration: { subnets: ["subnet-1"] },
+        },
         startedBy: "batch-runner",
       }),
     );

@@ -87,3 +87,23 @@ export type {
   SimDeleteServiceCommandInput,
   SimDeleteServiceCommandOutput,
 } from "./delete-service/delete-service.command.js";
+export type {
+  SimListServicesCommand,
+  SimListServicesCommandInput,
+  SimListServicesCommandOutput,
+} from "./list-services/list-services.command.js";
+export type {
+  SimTagResourceCommand,
+  SimTagResourceCommandInput,
+  SimTagResourceCommandOutput,
+} from "./tag-resource/tag-resource.command.js";
+export type {
+  SimUntagResourceCommand,
+  SimUntagResourceCommandInput,
+  SimUntagResourceCommandOutput,
+} from "./untag-resource/untag-resource.command.js";
+export type {
+  SimListTagsForResourceCommand,
+  SimListTagsForResourceCommandInput,
+  SimListTagsForResourceCommandOutput,
+} from "./list-tags-for-resource/list-tags-for-resource.command.js";

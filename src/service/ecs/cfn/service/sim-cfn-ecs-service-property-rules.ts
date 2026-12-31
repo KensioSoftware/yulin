@@ -4,10 +4,6 @@ import { simCfnEcsServiceUnsimulatedReasons } from "./sim-cfn-ecs-service-unsimu
 
 /**
  * The properties a service is created with.
- *
- * `LoadBalancers` is here because the declaration is held on the service, not
- * because anything routes to it yet: a target group has to be able to read
- * which service and container answer for it before it can send one a request.
  */
 const actedOnProperties: ReadonlySet<string> = new Set([
   "Cluster",
@@ -17,6 +13,13 @@ const actedOnProperties: ReadonlySet<string> = new Set([
   "LaunchType",
   "SchedulingStrategy",
   "LoadBalancers",
+  "CapacityProviderStrategy",
+  "PlatformVersion",
+  "NetworkConfiguration",
+  "EnableExecuteCommand",
+  "EnableECSManagedTags",
+  "PropagateTags",
+  "Tags",
 ]);
 
 interface SimCfnEcsServicePropertyRulesProperties {

@@ -825,8 +825,8 @@ reading an execution that waits for one.
 
 An ECS task succeeds when its essential container has exited and every exit code is 0. A state whose
 `Count` starts several tasks waits for all of them, and fails if any one of them failed. `RunTask`
-fields that simulated ECS has no use for (`NetworkConfiguration`, `PlatformVersion` and a container
-override's `Command` among them) are left out of the request.
+fields that simulated ECS refuses (`VolumeConfigurations` and a container override's
+`EnvironmentFiles` among them) are left out of the request.
 
 Stopping an execution stops the job it is waiting for, and so does the failure of a sibling branch.
 The execution role needs permission for that (`states:StopExecution`, `ecs:StopTask` or

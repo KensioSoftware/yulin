@@ -57,10 +57,10 @@ export class SimEcsTaskLifecycle {
   }
 
   /**
-   * Whether the task has already finished.
+   * When the task stopped, where it has.
    */
-  get isStopped(): boolean {
-    return this.#lastStatus === "STOPPED";
+  get stoppedAt(): Date | undefined {
+    return this.#stoppedAt;
   }
 
   /**
@@ -83,16 +83,24 @@ export class SimEcsTaskLifecycle {
    *
    * Only the desired status changes here. The task reaches `STOPPED` when the
    * run gets to it, as it does on real ECS, where the desired status is what
-   * the request sets and the last status follows.
+   * the request sets and the last status follows. A task already stopping keeps
+   * the first reason it was given.
+   *
+   * Answers whether the request changed anything.
    */
-  requestStop(reason: string): void {
-    if (this.isStopped) {
-      return;
+  requestStop(
+    reason: string,
+    stopCode: SimEcsTaskStopCode = "UserInitiated",
+  ): boolean {
+    if (this.isStopRequested) {
+      return false;
     }
 
     this.#desiredStatus = "STOPPED";
-    this.#stopCode = "UserInitiated";
+    this.#stopCode = stopCode;
     this.#stoppedReason = reason;
+
+    return true;
   }
 
   /**

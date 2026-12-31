@@ -113,6 +113,8 @@ const stack = await simAws.cloudFormation().deployTemplate({
         Type: "AWS::ECS::TaskDefinition",
         Properties: {
           Family: "orders-api",
+          Cpu: "512",
+          Memory: "1024",
           NetworkMode: "awsvpc",
           TaskRoleArn: { "Fn::GetAtt": ["OrdersTaskRole", "Arn"] },
           ContainerDefinitions: [
@@ -139,6 +141,9 @@ const stack = await simAws.cloudFormation().deployTemplate({
           TaskDefinition: { Ref: "OrdersTaskDefinition" },
           DesiredCount: 2,
           LaunchType: "FARGATE",
+          NetworkConfiguration: {
+            AwsvpcConfiguration: { Subnets: ["subnet-0a1b2c3d"] },
+          },
           LoadBalancers: [
             {
               TargetGroupArn: { Ref: "OrdersTargetGroup" },

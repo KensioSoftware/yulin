@@ -27,9 +27,19 @@ export interface SimEcsTaskStopOutcome {
  * A task that ran nothing did not really start, so it says so rather than
  * reporting containers exiting. That is the answer a task definition with no
  * binding gives, and it is worth being loud about: the usual cause is a binding
- * that names a container the definition does not declare.
+ * that names a container the definition does not declare. A container that a
+ * failed dependency kept from starting is the other way a task fails to start.
  */
 export function simEcsTaskStopOutcome(task: SimEcsTask): SimEcsTaskStopOutcome {
+  const blocked = task.containers.find((container) => container.isBlocked);
+
+  if (blocked !== undefined) {
+    return {
+      stopCode: "TaskFailedToStart",
+      reason: `Container ${blocked.name} never started, because one it depends on failed.`,
+    };
+  }
+
   if (task.containers.some((container) => container.ran)) {
     return {
       stopCode: "EssentialContainerExited",

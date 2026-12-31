@@ -120,7 +120,7 @@ describe("Matching a simulated ECS container binding", () => {
     });
 
     // When the binding that matched is run.
-    await bindings.find("checkout", appContainer)?.runHandler();
+    await bindings.find("checkout", appContainer)?.runHandler({ command: [] });
 
     // Then it is the most recent one, so a test can rebind for one case.
     assertIdentical(ran.join(","), "second");

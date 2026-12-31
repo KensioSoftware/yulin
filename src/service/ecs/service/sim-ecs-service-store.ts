@@ -58,6 +58,15 @@ export class SimEcsServiceStore {
   }
 
   /**
+   * The active services of one cluster, in creation order.
+   */
+  inCluster(clusterName: string): readonly SimEcsService[] {
+    return this.active().filter(
+      (service) => service.clusterName === clusterName,
+    );
+  }
+
+  /**
    * The active services of this Account and Region, in creation order.
    */
   active(): readonly SimEcsService[] {

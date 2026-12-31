@@ -53,6 +53,7 @@ export class SimEcsTaskContainer {
   #lastStatus: SimEcsTaskContainerStatus = "PENDING";
   #exitCode: number | undefined;
   #reason: string | undefined;
+  #isBlocked = false;
 
   constructor(properties: SimEcsTaskContainerProperties) {
     this.containerArn = properties.containerArn;
@@ -103,6 +104,30 @@ export class SimEcsTaskContainer {
   neverStarted(reason: string): void {
     this.#lastStatus = "STOPPED";
     this.#reason = reason;
+  }
+
+  /**
+   * Mark this container stopped because its task has.
+   *
+   * One that had already finished keeps its exit code and its reason.
+   */
+  stoppedWithTask(): void {
+    this.#lastStatus = "STOPPED";
+  }
+
+  /**
+   * Whether this container was kept from starting by one it depends on.
+   */
+  get isBlocked(): boolean {
+    return this.#isBlocked;
+  }
+
+  /**
+   * Mark this container as one whose dependency did not do what it waited for.
+   */
+  blocked(reason: string): void {
+    this.#isBlocked = true;
+    this.neverStarted(reason);
   }
 
   /**

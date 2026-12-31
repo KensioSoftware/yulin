@@ -48,9 +48,9 @@ another.
 
 Cluster state lives under `cluster/`.
 
-`SimEcsCluster` is the stored resource. It reports zero for every count a described cluster carries,
-because there is nothing here to count: a simulated task runs in this process rather than on an
-instance. Deleting marks it `INACTIVE` rather than removing it, so something holding its ARN can
+`SimEcsCluster` is the stored resource. The counts a described cluster carries come from
+`SimEcsClusterCounts`, which reads the task and service stores each time. `DeleteCluster` reads the
+same counts to refuse a cluster still in use. Deleting marks it `INACTIVE` rather than removing it, so something holding its ARN can
 still find out what became of it, and creating a cluster of the same name again replaces it with a
 new active one.
 
@@ -82,6 +82,10 @@ whatever value real ECS would have defaulted it to. A setting this simulation do
 refused at the command rather than dropped, through `SimEcsUnsimulatedInput`: a registration is a
 declaration, and a declaration silently missing from the revision it made is state a test could pass
 against without it being what was asked for.
+
+`simEcsRefuseUnrunnableDefinition` holds the rules that take the containers and the settings
+together, such as secrets needing an execution Role. `dependsOn` is checked beside it, in
+`container/sim-ecs-container-dependencies.ts`.
 
 ## Binding model
 
@@ -129,10 +133,34 @@ that exited zero and one Yulin left alone.
 
 `SimEcsTaskRunner` schedules a task's containers on the simulator's background scheduler, so
 `RunTask` answers with a task that has not started, as real ECS does. Containers run one after
-another in declaration order. Real ones run alongside each other and `dependsOn` is what orders them
-there, but nothing in this process gains from overlapping in-process handlers, and running them in
-order keeps what a test sees deterministic. The runner checks the task's desired status before each
-container, which is what makes `StopTask` stop a run part way through.
+another, in the order `SimEcsContainerOrder` works out from `dependsOn` and then from the
+declaration. Real ones run alongside each other. Nothing in this process gains from overlapping
+in-process handlers, and one order keeps what a test sees deterministic. The runner checks the task's
+desired status before each container, and `StopTask` stops a run part way through that way.
+
+`SimEcsContainerSequence` runs the containers in that order. An essential container exiting ends the
+task. The containers that were free to start alongside it still run, because on real ECS they would
+have been running already. `SimEcsTaskStopOutcome` then reads the stop code from the containers.
+
+`SimEcsRunTaskTokens` remembers the `RunTask` requests that carried a client token, per cluster.
+
+## Launch settings and tags
+
+`launch/` reads the network configuration, launch type and capacity provider strategy that `RunTask`,
+`CreateService` and `UpdateService` share. It refuses settings that contradict each other or the task
+definition, and reports the rest back.
+
+`tag/` holds the tags of every ECS resource. `SimEcsTags` is a mutable set each resource owns, and
+`SimEcsTaggedResources` finds the set an ARN names for the three tagging operations. The tags a task
+starts with are worked out once by `sim-ecs-propagated-tags.ts`, for `RunTask` and for services.
+
+## Task state change events
+
+`event/` sends `ECS Task State Change` events. The task store gives each task an observer, and
+`SimEcsTaskEvents` turns each change into an event. `SimEcsEventBus` is the seam to EventBridge.
+`SimAwsEcsEventBus` looks EventBridge up when it sends, because EventBridge has ECS targets and
+neither can be built before the other. Closing the environment stops the events before it stops the
+services, or the stopped tasks would schedule work on a closed scheduler.
 
 `SimEcsContainerRunner` runs one container: it finds the binding, applies the environment, and runs
 the handler as the task Role. The task Role is applied through `simAwsRunAsContext`, exactly as a sim
@@ -171,9 +199,8 @@ is nowhere above it for an error to go: `RunTask` answered long before this happ
 `SimEcsContainerSecrets` resolves one container's entries as the task definition's
 `executionRoleArn`. Reading goes through simulated Secrets Manager's and simulated SSM's ordinary
 commands with that caller, rather than their state, so simulated IAM decides it exactly as it
-decides a call an application makes. A definition declaring secrets and no execution Role says so
-rather than reading anonymously and being denied, since forgetting it is the ordinary way to get
-here and the denial would name nobody.
+decides a call an application makes. Registration has already refused a definition that declares
+secrets and no execution Role.
 
 `parseSimEcsSecretReference` reads a `valueFrom`. It cannot use the shared `parseSimArn`, for the
 same reason ECS's own ARNs cannot: a Secrets Manager `valueFrom` carries a JSON key, a version stage
@@ -193,11 +220,8 @@ same words: `EcsParameters` names the task definition and how many tasks, and th
 the task's overrides, since a task has nowhere to receive a payload. Two copies of that would be two
 answers to what a target may ask ECS for.
 
-`SimEcsTargetParameters` refuses a parameter it does not model rather than dropping it, and takes the
-four that describe placement and networking without doing anything with them: a target written for
-real AWS carries them, and refusing one would make an otherwise workable target unusable, where
-dropping a `Group` or a `PropagateTags` would leave a target looking configured and behaving as
-though it is not.
+`SimEcsTargetParameters` refuses a parameter it does not model. The rest are translated to the names
+`RunTask` gives them and passed on with the request.
 
 `SimEcsTargetRun` runs the task through the `RunTask` command rather than through the task runner
 behind it, so a task a rule started is the same task as one a caller started: the same lookups, the
@@ -224,11 +248,15 @@ because a task it has stopped leaves the set while staying in the task store. No
 schedules anything: whatever starts and stops tasks takes them from the set to stop them.
 
 `SimEcsServiceTasks` is that whatever. It reconciles a service to its desired count, replaces every
-task when the service moves to another revision, and stops the lot when the service is deleted or the
+task when a deployment starts, and stops the lot when the service is deleted or the
 simulated environment is closed. Starting goes through `SimEcsServiceTaskStarter`, which puts a task
 in the store straight away and schedules it to reach `RUNNING` on the simulator's background
 scheduler, so a task is listed as soon as the request is answered and a service deleted in between
-brings nothing up. Stopping is immediate, because there is nothing here to drain.
+brings nothing up. Stopping is immediate, because there is nothing here to drain. A task `StopTask`
+stops is replaced there too.
+
+A service has one `SimEcsServiceDeploymentRecord` at a time. `SimEcsServiceRevision` works out what
+an update leaves the service on, and whether that is a new deployment.
 
 `SimEcsServiceContainers` brings one task's containers up, which is where a service container differs
 from a task container: no handler is run to completion. A bound container is marked running and left
@@ -357,12 +385,17 @@ command instances.
   each task it was given separately, so a policy can name one task;
 - the service operations authorize against the service's ARN, `CreateService` against the ARN the
   service is about to have, and `DescribeServices` authorizes each service it was given separately;
+- the tagging operations authorize against the ARN they are given;
 - everything else authorizes against `*`, because real ECS gives the task definition operations no
-  resource type at all, and gives `CreateCluster`, `ListClusters` and `ListTasks` none either. A
-  policy naming a task definition ARN grants none of those, here as on AWS.
+  resource type at all, and gives `CreateCluster`, `ListClusters`, `ListTasks` and `ListServices`
+  none either. A policy naming a task definition ARN grants none of those, here as on AWS.
 
-`RegisterTaskDefinition` asks a second question through the shared `SimIamPassRoleAuthorizer`,
-whether the caller may hand ECS the `taskRoleArn` and the `executionRoleArn` the registration names.
+The task and service actions go through `authorizeInCluster`, which adds the `ecs:cluster` condition
+key.
+
+`RegisterTaskDefinition`, `RunTask`, `CreateService` and an `UpdateService` naming a task definition
+ask a second question through the shared `SimIamPassRoleAuthorizer`, whether the caller may hand ECS
+the `taskRoleArn` and the `executionRoleArn` the task would run with.
 Each is its own decision, and one left out passes nothing. The refusal is ECS's own
 `AccessDeniedException`, keeping the rule above.
 
@@ -397,7 +430,9 @@ already resolved: a `Ref` to a cluster is its name and a `Ref` to a task definit
 revision the deployment registered, which is why the service pins that revision rather than following
 the family. `LoadBalancers` goes through as the `CreateService` input it is, so a template's
 registration is the same registration an SDK caller would have made, refusals included, and the rest
-of what a real service declares is recorded as ignored rather than failing the stack.
+of what a real service declares is recorded as ignored rather than failing the stack. A stack update
+goes through `UpdateService`, unless `simCfnEcsServiceReplaced` finds a changed property that
+operation does not take.
 
 The three Resource types' `Ref` and `Fn::GetAtt` answers live with the other services' value
 adapters, under `cloudformation/resource/cfn/ecs/`, as the CloudFormation engine's own design has
@@ -417,9 +452,9 @@ them.
 - `ListTaskDefinitions` refuses a `status` of `DELETE_IN_PROGRESS`, which real ECS accepts, because
   nothing deletes a task definition here for one to describe. `ListTasks` refuses a `desiredStatus`
   of `PENDING` for the same reason: a simulated task is wanted either running or stopped.
-- `RunTask` refuses everything about networking, capacity and placement, and refuses an override
-  naming a container the task definition does not declare. The last one is the refusal worth having:
-  the usual cause is a container renamed in the definition and not in the test.
+- `RunTask` checks the launch settings for shape and looks none of them up. It refuses an override
+  naming a container the task definition does not declare, since the usual cause is a container
+  renamed in the definition and not in the test.
 - A container secret's JSON key selector resolves only where the key holds a string, and a binary
   secret is refused outright. An environment variable is text, and real ECS does not document what
   text a number or a nested object would become, so choosing one here would be inventing behaviour.
@@ -440,8 +475,7 @@ them.
 - `CreateService` refuses a name an active service of the cluster already has, which is the opposite
   of what `CreateCluster` does with a name already taken. Real ECS refuses each of them that way.
 - `DeleteService` refuses a service still scaled above zero unless the request forces it, as real ECS
-  does. Deleting a cluster still holding services does not refuse, which real ECS would.
-- A service's tasks are `startedBy` `ecs-svc/` and the service name, where real ECS uses a number.
+  does.
 - `SimEcsContainerDefinitionType` carries no index signature. One would stop a real SDK
   `RegisterTaskDefinitionCommand` input being assignable to it, which is the whole point of the
   structural types. A field it does not name is stored and reported back all the same.

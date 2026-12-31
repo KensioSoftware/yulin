@@ -1,6 +1,7 @@
 import type { SimEcsServiceArn } from "../../service/sim-ecs-service-arn.js";
 import type { SimEcsServiceStore } from "../../service/sim-ecs-service-store.js";
 import type { SimEcsServiceDetail } from "../../service/sim-ecs-service-detail.js";
+import type { SimEcsTagInclude } from "../../tag/sim-ecs-tag-include.js";
 import type { SimEcsFailure } from "../describe-clusters/describe-clusters.command.js";
 import type { SimEcsServiceCommandContext } from "../sim-ecs-command-context.js";
 
@@ -43,12 +44,13 @@ export class DescribedServices {
   describe(
     identifiers: readonly string[],
     clusterName: string,
+    included: SimEcsTagInclude,
   ): DescribedServicesOutput {
     const services: SimEcsServiceDetail[] = [];
     const failures: SimEcsFailure[] = [];
 
     for (const identifier of identifiers) {
-      const described = this.describeOne(identifier, clusterName);
+      const described = this.describeOne(identifier, clusterName, included);
 
       if (described === undefined) {
         failures.push(this.failureFor(identifier, clusterName));
@@ -64,6 +66,7 @@ export class DescribedServices {
   private describeOne(
     identifier: string,
     clusterName: string,
+    included: SimEcsTagInclude,
   ): SimEcsServiceDetail | undefined {
     const named = this.serviceArn.namedService(identifier);
 
@@ -75,7 +78,9 @@ export class DescribedServices {
       return undefined;
     }
 
-    return this.services.find(clusterName, named.serviceName)?.toOutput();
+    return this.services
+      .find(clusterName, named.serviceName)
+      ?.toOutput(included);
   }
 
   /**

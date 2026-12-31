@@ -1,45 +1,42 @@
 import { SimEcsUnsimulatedInput } from "../../command/sim-ecs-unsimulated-input.js";
 import { SimEcsInvalidParameterException } from "../../error/sim-ecs.error.js";
+import type { SimEcsContainerDefinition } from "../../task-definition/container/sim-ecs-container-definition.js";
 import type { SimEcsContainerDefinitions } from "../../task-definition/container/sim-ecs-container-definitions.js";
 import type { SimEcsKeyValuePair } from "../../task-definition/container/sim-ecs-container-parts.js";
-
-/**
- * Minimal structural sim ECS container override.
- *
- * https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ContainerOverride.html
- */
-export interface SimEcsContainerOverrideType {
-  readonly name?: string | undefined;
-  readonly environment?: readonly SimEcsKeyValuePair[] | undefined;
-}
-
-/**
- * Minimal structural sim ECS task override.
- *
- * https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_TaskOverride.html
- */
-export interface SimEcsTaskOverrideType {
-  readonly taskRoleArn?: string | undefined;
-  readonly containerOverrides?:
-    | readonly SimEcsContainerOverrideType[]
-    | undefined;
-}
+import type {
+  SimEcsContainerOverrideType,
+  SimEcsTaskOverrideType,
+} from "./sim-ecs-task-override.type.js";
 
 /**
  * What a `RunTask` request may override.
  *
- * The task Role is here because it is the identity the containers' AWS calls
- * are attributed to, and the container environment because it is what the
- * running code reads. Anything else a real override carries is about resources
- * or the command an image runs, neither of which exists here, so it is refused
- * rather than accepted and ignored.
+ * The two Roles, the container environment and the container command change
+ * what a bound handler sees. The CPU, memory and storage change nothing in
+ * this process, and a described task reports them.
  */
 const acceptedOverrides: readonly string[] = [
   "taskRoleArn",
+  "executionRoleArn",
+  "cpu",
+  "memory",
+  "ephemeralStorage",
   "containerOverrides",
 ];
 
-const acceptedContainerOverrides: readonly string[] = ["name", "environment"];
+const acceptedContainerOverrides: readonly string[] = [
+  "name",
+  "command",
+  "environment",
+  "cpu",
+  "memory",
+  "memoryReservation",
+];
+
+/**
+ * How long all the overrides of one request may be, written as JSON.
+ */
+const maximumLength = 8192;
 
 /**
  * The overrides one `RunTask` request made.
@@ -51,27 +48,48 @@ const acceptedContainerOverrides: readonly string[] = ["name", "environment"];
  * doing nothing is the wrong answer.
  */
 export class SimEcsTaskOverrides {
-  public readonly taskRoleArn: string | undefined;
-
-  private readonly containerOverrides: readonly SimEcsContainerOverrideType[];
+  private readonly declared: SimEcsTaskOverrideType;
 
   constructor(declared: SimEcsTaskOverrideType | undefined) {
-    const unsimulated = new SimEcsUnsimulatedInput("RunTask overrides");
-    unsimulated.refuseUnaccepted(declared ?? {}, acceptedOverrides);
-
-    this.taskRoleArn = declared?.taskRoleArn;
     // Copied rather than held by reference, since the caller owns what it
     // passed in and the containers read it later, on background work.
-    this.containerOverrides = structuredClone(
-      declared?.containerOverrides ?? [],
+    this.declared = structuredClone(declared ?? {});
+
+    new SimEcsUnsimulatedInput("RunTask overrides").refuseUnaccepted(
+      this.declared,
+      acceptedOverrides,
     );
 
     for (const override of this.containerOverrides) {
-      new SimEcsUnsimulatedInput("RunTask containerOverrides").refuseUnaccepted(
-        override,
-        acceptedContainerOverrides,
+      SimEcsTaskOverrides.refuseInvalidOverride(override);
+    }
+
+    this.refuseOversized();
+  }
+
+  private static refuseInvalidOverride(
+    override: SimEcsContainerOverrideType,
+  ): void {
+    new SimEcsUnsimulatedInput("RunTask containerOverrides").refuseUnaccepted(
+      override,
+      acceptedContainerOverrides,
+    );
+
+    if (override.name === undefined && Object.keys(override).length > 0) {
+      throw new SimEcsInvalidParameterException(
+        "A container override needs the name of the container it applies to.",
       );
     }
+  }
+
+  /** The Role the request runs the task as, where it named one. */
+  get taskRoleArn(): string | undefined {
+    return this.declared.taskRoleArn;
+  }
+
+  /** The Role the request has the task's secrets read as, where it named one. */
+  get executionRoleArn(): string | undefined {
+    return this.declared.executionRoleArn;
   }
 
   /**
@@ -92,10 +110,49 @@ export class SimEcsTaskOverrides {
    * The environment variables overridden for one container.
    */
   environmentFor(containerName: string): readonly SimEcsKeyValuePair[] {
-    const override = this.containerOverrides.find(
+    return this.overrideFor(containerName)?.environment ?? [];
+  }
+
+  /**
+   * The command one container runs, which is its own unless it is overridden.
+   */
+  commandFor(container: SimEcsContainerDefinition): readonly string[] {
+    return this.overrideFor(container.name)?.command ?? container.command;
+  }
+
+  /**
+   * These overrides as a described task reports them.
+   *
+   * Real ECS lists every container of the task, with its name alone where the
+   * request overrode nothing.
+   */
+  toOutput(containers: SimEcsContainerDefinitions): SimEcsTaskOverrideType {
+    return structuredClone({
+      ...this.declared,
+      containerOverrides: containers
+        .all()
+        .map(({ name }) => this.overrideFor(name) ?? { name }),
+    });
+  }
+
+  private get containerOverrides(): readonly SimEcsContainerOverrideType[] {
+    return this.declared.containerOverrides ?? [];
+  }
+
+  private overrideFor(
+    containerName: string,
+  ): SimEcsContainerOverrideType | undefined {
+    return this.containerOverrides.find(
       (candidate) => candidate.name === containerName,
     );
+  }
 
-    return override?.environment ?? [];
+  private refuseOversized(): void {
+    if (JSON.stringify(this.declared).length > maximumLength) {
+      throw new SimEcsInvalidParameterException(
+        `The overrides of one request take at most ${String(maximumLength)} ` +
+          `characters as JSON.`,
+      );
+    }
   }
 }

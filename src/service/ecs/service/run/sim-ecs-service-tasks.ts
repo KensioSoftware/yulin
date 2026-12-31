@@ -1,6 +1,7 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimEcsServiceTargets } from "../load-balancer/sim-ecs-service-targets.js";
 import type { SimEcsServiceServers } from "../serve/sim-ecs-service-servers.js";
+import type { SimEcsTaskStopCode } from "../../task/sim-ecs-task-detail.js";
 import type { SimEcsTask } from "../../task/sim-ecs-task.js";
 import type { SimEcsServiceConsumers } from "../consume/sim-ecs-service-consumers.js";
 import type { SimEcsService } from "../sim-ecs-service.js";
@@ -21,7 +22,7 @@ type SimEcsServiceTasksProperties = SimEcsServiceTaskStarterProperties;
  */
 const stoppedReasons = {
   scaledIn: "Task stopped by the service scaling in.",
-  redeployed: "Task stopped by the service moving to another task definition.",
+  redeployed: "Task stopped by a new deployment of the service.",
 } as const;
 
 /**
@@ -95,6 +96,29 @@ export class SimEcsServiceTasks {
   }
 
   /**
+   * Stop one task at a caller's request, and start another in its place.
+   *
+   * The service still wants the same number of tasks, which is why stopping
+   * one of them does not leave it with fewer.
+   */
+  replace(
+    deployment: SimEcsServiceDeployment,
+    task: SimEcsTask,
+    reason: string,
+  ): void {
+    const { service } = deployment;
+
+    service.tasks.take(task);
+    this.stopEach(service, [task], reason, "UserInitiated");
+
+    if (service.tasks.count === 0) {
+      this.stopContainers(service);
+    }
+
+    this.reconcile(deployment);
+  }
+
+  /**
    * Stop every task a service is running, and give up holding them.
    *
    * The queue polling its containers were doing stops with them, the containers
@@ -118,12 +142,13 @@ export class SimEcsServiceTasks {
     service: SimEcsService,
     tasks: readonly SimEcsTask[],
     reason: string,
+    stopCode: SimEcsTaskStopCode = "ServiceSchedulerInitiated",
   ): void {
     const at = this.background.now();
 
     for (const task of tasks) {
-      task.requestStop(reason);
-      task.stop({ at, stopCode: "UserInitiated", reason });
+      task.requestStop(reason, stopCode);
+      task.stop({ at, stopCode, reason });
     }
 
     this.targets.deregisterAll(service, tasks);
