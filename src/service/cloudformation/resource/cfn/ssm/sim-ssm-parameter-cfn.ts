@@ -32,6 +32,9 @@ export class SimSsmParameterCfn implements SimCfnResourceValueAdapter {
    */
   attributeValue(attributeName: string): SimCfnTemplateValue {
     switch (attributeName) {
+      case "Arn": {
+        return this.parameter.arn.value;
+      }
       case "Type": {
         return this.parameter.type.value;
       }

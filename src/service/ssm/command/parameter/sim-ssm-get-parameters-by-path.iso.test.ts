@@ -14,6 +14,7 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
+import { SimSsmInvalidNextToken } from "../../error/sim-ssm-query.error.js";
 import { SimSsmValidationException } from "../../error/sim-ssm.error.js";
 
 async function simAwsWithHierarchy(): Promise<SimAws> {
@@ -205,7 +206,7 @@ describe("SSM GetParametersByPath", () => {
     );
 
     // Then it is refused rather than starting again from the beginning.
-    assertInstanceOf(error, SimSsmValidationException);
+    assertInstanceOf(error, SimSsmInvalidNextToken);
   });
 
   it("refuses a zero token, which no listing ever issues", async () => {
@@ -224,7 +225,7 @@ describe("SSM GetParametersByPath", () => {
 
     // Then it is refused. The first page is the one reached with no token at
     // all, so this is a token the simulation could not have issued.
-    assertInstanceOf(error, SimSsmValidationException);
+    assertInstanceOf(error, SimSsmInvalidNextToken);
   });
 
   it("requires a path", async () => {
@@ -256,25 +257,5 @@ describe("SSM GetParametersByPath", () => {
     // Then it is refused.
     assertInstanceOf(error, SimSsmValidationException);
     assertStringIncludes(error.message, "forward slash");
-  });
-
-  it("refuses parameter filters", async () => {
-    // Given a simulated AWS.
-    const simAws = new SimAws();
-
-    // When a listing asks to be filtered.
-    const error = await assertThrowsErrorAsync(async () =>
-      simAws.ssm().getParametersByPath(
-        new GetParametersByPathCommand({
-          Path: "/myapp",
-          ParameterFilters: [{ Key: "Type", Values: ["String"] }],
-        }),
-      ),
-    );
-
-    // Then it is refused rather than returning more than real Parameter Store
-    // would.
-    assertInstanceOf(error, SimSsmValidationException);
-    assertStringIncludes(error.message, "ParameterFilters");
   });
 });

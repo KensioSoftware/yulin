@@ -2,6 +2,8 @@ import type { SimAwsTagInput } from "../../aws/tag/sim-aws-resource-tags.js";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
+import type { SimSsmParameterEvents } from "../event/sim-ssm-parameter-events.js";
+import type { SimSsmParameterPolicySchedule } from "./policy/sim-ssm-parameter-policy-schedule.js";
 import { SimSsmParameter } from "./sim-ssm-parameter.js";
 import { SimSsmParameterArn } from "./sim-ssm-parameter-arn.js";
 import type { SimSsmParameterEncryption } from "./sim-ssm-parameter-encryption.js";
@@ -11,21 +13,23 @@ import type { SimSsmParameterStore } from "./sim-ssm-parameter-store.js";
 import type { SimSsmParameterType } from "./sim-ssm-parameter-type.js";
 import { SimSsmParameterValue } from "./sim-ssm-parameter-value.js";
 import type { SimSsmParameterVersion } from "./sim-ssm-parameter-version.js";
+import {
+  simSsmAcceptedConstraints,
+  type SimSsmParameterConstraints,
+} from "./sim-ssm-parameter-version-rules.js";
 
 /**
  * One write of a parameter, as PutParameter describes it.
  *
  * This is the request rather than what gets stored, which is why it does not
- * share the version's details: the two differ on the key. Here it is whatever
- * the request asked for, and on the version it is the ARN that answered.
+ * share the version's details. The version holds what the request settled on
+ * once its value was accepted.
  */
-export interface SimSsmParameterWrite {
+export interface SimSsmParameterWrite extends SimSsmParameterConstraints {
   readonly name: SimSsmParameterName;
   readonly value: string | undefined;
   readonly type: string | undefined;
   readonly overwrite: boolean | undefined;
-  readonly description: string | undefined;
-  readonly dataType: string | undefined;
   readonly lastModifiedUser: string | undefined;
 
   /**
@@ -53,6 +57,8 @@ interface SimSsmParameterWriterProperties {
   readonly encryption: SimSsmParameterEncryption;
   readonly accountRegionScope: SimAwsAccountRegionScope;
   readonly clock: SimClock;
+  readonly events: SimSsmParameterEvents;
+  readonly policies: SimSsmParameterPolicySchedule;
 }
 
 /**
@@ -66,6 +72,8 @@ export class SimSsmParameterWriter {
   private readonly encryption: SimSsmParameterEncryption;
   private readonly accountRegionScope: SimAwsAccountRegionScope;
   private readonly clock: SimClock;
+  private readonly events: SimSsmParameterEvents;
+  private readonly policies: SimSsmParameterPolicySchedule;
   private readonly overwrite = new SimSsmParameterOverwrite();
 
   constructor(properties: SimSsmParameterWriterProperties) {
@@ -73,6 +81,8 @@ export class SimSsmParameterWriter {
     this.encryption = properties.encryption;
     this.accountRegionScope = properties.accountRegionScope;
     this.clock = properties.clock;
+    this.events = properties.events;
+    this.policies = properties.policies;
   }
 
   /**
@@ -87,21 +97,35 @@ export class SimSsmParameterWriter {
     const existing = this.parameters.find(request.name.value);
     const type = this.overwrite.typeFor(request, existing);
 
-    const stored = await this.encryption.stored(
+    const constraints = simSsmAcceptedConstraints(
+      request,
       type,
-      this.arnFor(request.name),
-      submitted,
-      request.keyId,
-      request.caller,
+      submitted.value,
+      existing?.currentVersion,
     );
+    const stored = await this.encryption.stored({
+      type,
+      tier: constraints.tier,
+      parameterArn: this.arnFor(request.name),
+      submitted,
+      keyId: request.keyId,
+      caller: request.caller,
+    });
     const parameter = existing ?? this.created(request, type);
-
-    return parameter.addVersion(stored.value, this.clock.now(), {
+    const version = parameter.addVersion(stored.value, this.clock.now(), {
+      ...constraints,
       description: request.description,
-      dataType: request.dataType,
       lastModifiedUser: request.lastModifiedUser,
       keyId: stored.keyId,
     });
+
+    this.policies.start(parameter, version);
+    this.events.changed(
+      parameter,
+      existing === undefined ? "Create" : "Update",
+    );
+
+    return version;
   }
 
   /**

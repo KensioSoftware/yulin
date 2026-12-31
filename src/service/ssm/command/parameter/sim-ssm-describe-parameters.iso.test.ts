@@ -166,23 +166,22 @@ describe("SSM DescribeParameters", () => {
     assertStringIncludes(error.message, "between 1 and 50");
   });
 
-  it("refuses filters", async () => {
+  it("refuses the deprecated Filters", async () => {
     // Given a simulated AWS.
     const simAws = new SimAws();
 
-    // When a listing asks to be filtered.
+    // When a listing uses the form ParameterFilters replaced.
     const error = await assertThrowsErrorAsync(async () =>
       simAws.ssm().describeParameters(
         new DescribeParametersCommand({
-          ParameterFilters: [{ Key: "Type", Values: ["String"] }],
+          Filters: [{ Key: "Type", Values: ["String"] }],
         }),
       ),
     );
 
-    // Then it is refused rather than listing more than real Parameter Store
-    // would.
+    // Then it is refused, and the error names what to use.
     assertInstanceOf(error, SimSsmValidationException);
-    assertStringIncludes(error.message, "Filters");
+    assertStringIncludes(error.message, "Use ParameterFilters");
   });
 
   it("refuses a request for shared parameters", async () => {

@@ -1,8 +1,10 @@
+import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import {
-  SimSsmParameterNotFound,
+  SimSsmParameterVersionNotFound,
   SimSsmValidationException,
 } from "../error/sim-ssm.error.js";
 import type { SimSsmParameter } from "./sim-ssm-parameter.js";
+import { simSsmParameterNameInArn } from "./sim-ssm-parameter-arn-name.js";
 import type { SimSsmParameterVersion } from "./sim-ssm-parameter-version.js";
 
 const versionNumberPattern = /^\d+$/;
@@ -15,6 +17,9 @@ const versionNumberPattern = /^\d+$/;
  * from the selector. `name:3` names a version and `name:release` names a
  * label, which is how real Parameter Store tells the two apart: a label may
  * not start with a digit.
+ *
+ * A read also takes the parameter's full ARN in place of its name. The
+ * selector follows the ARN the way it follows a name.
  */
 export class SimSsmParameterSelector {
   /**
@@ -30,15 +35,19 @@ export class SimSsmParameterSelector {
   private readonly version: number | undefined;
   private readonly label: string | undefined;
 
-  constructor(requestedName: string) {
-    const colonIndex = requestedName.indexOf(":");
+  constructor(
+    requestedName: string,
+    accountRegionScope: SimAwsAccountRegionScope,
+  ) {
+    const named = simSsmParameterNameInArn(requestedName, accountRegionScope);
+    const colonIndex = named.indexOf(":");
 
     if (colonIndex === -1) {
-      this.name = requestedName;
+      this.name = named;
       return;
     }
 
-    const selected = requestedName.slice(colonIndex + 1);
+    const selected = named.slice(colonIndex + 1);
 
     if (selected === "") {
       throw new SimSsmValidationException(
@@ -47,7 +56,7 @@ export class SimSsmParameterSelector {
       );
     }
 
-    this.name = requestedName.slice(0, colonIndex);
+    this.name = named.slice(0, colonIndex);
     this.selector = `:${selected}`;
 
     if (versionNumberPattern.test(selected)) {
@@ -60,18 +69,11 @@ export class SimSsmParameterSelector {
   /**
    * The version of a parameter this selector names.
    *
-   * Parameter labels are refused rather than looked up. Nothing in this
-   * simulation can create one, because LabelParameterVersion is not
-   * implemented, so a label selector could only ever fail. Saying why beats
-   * reporting the parameter as missing.
+   * A label attached to no version is reported as a missing parameter version.
    */
   versionOf(parameter: SimSsmParameter): SimSsmParameterVersion {
     if (this.label !== undefined) {
-      throw new SimSsmParameterNotFound(
-        `Parameter '${this.name}' has no label '${this.label}': parameter ` +
-          `labels are not simulated, because LabelParameterVersion is not ` +
-          `implemented. Select a version number instead.`,
-      );
+      return parameter.versionNumbered(this.labelledVersion(parameter));
     }
 
     if (this.version === undefined) {
@@ -79,5 +81,19 @@ export class SimSsmParameterSelector {
     }
 
     return parameter.versionNumbered(this.version);
+  }
+
+  private labelledVersion(parameter: SimSsmParameter): number {
+    const label = String(this.label);
+    const version = parameter.labels.versionFor(label);
+
+    if (version === undefined) {
+      throw new SimSsmParameterVersionNotFound(
+        `Systems Manager could not find version ${label} of ${this.name}. ` +
+          `Verify the version and try again.`,
+      );
+    }
+
+    return version;
   }
 }

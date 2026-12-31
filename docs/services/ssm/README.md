@@ -117,6 +117,9 @@ nothing.
 Access to a path is access to everything under it. A recursive listing of `/myapp` returns
 `/myapp/prod/db-host` even where a policy explicitly denies that parameter.
 
+A policy condition can read `ssm:Overwrite` and `ssm:Policies` on `PutParameter`, and `ssm:Recursive`
+on `GetParametersByPath`. Each is `"true"` or `"false"`.
+
 ## Versions
 
 Every write makes a new version. `PutParameter` refuses a name that is already taken unless the
@@ -163,6 +166,75 @@ console.log(first.Parameter?.Selector); // ":1"
 A parameter's type cannot change. Overwriting a `String` parameter as a `StringList` fails with
 `HierarchyTypeMismatchException`, as it does on real AWS. Delete the parameter and create a new one
 instead.
+
+A parameter keeps its latest hundred versions. The next write drops the oldest one, and fails with
+`ParameterMaxVersionLimitExceeded` while the oldest one has a label.
+
+## Labels and version history
+
+`LabelParameterVersion` attaches a label to a version, or to the latest version when the request
+names none. A read selects the version with `name:label`. A label belongs to one version, and
+attaching it to another moves it.
+
+`GetParameterHistory` lists every version with its value and labels, oldest first.
+
+```typescript sim-ssm-labels-and-history
+/**
+ * Pinning a reader to a labelled version of a simulated parameter.
+ */
+
+import {
+  GetParameterCommand,
+  GetParameterHistoryCommand,
+  LabelParameterVersionCommand,
+  PutParameterCommand,
+} from "@aws-sdk/client-ssm";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const ssm = simAws.ssm();
+const name = "/myapp/prod/db-host";
+
+await ssm.putParameter(
+  new PutParameterCommand({
+    Name: name,
+    Type: "String",
+    Value: "db.internal",
+  }),
+);
+await ssm.labelParameterVersion(
+  new LabelParameterVersionCommand({ Name: name, Labels: ["release"] }),
+);
+await ssm.putParameter(
+  new PutParameterCommand({
+    Name: name,
+    Value: "db2.internal",
+    Overwrite: true,
+  }),
+);
+
+const released = await ssm.getParameter(
+  new GetParameterCommand({ Name: `${name}:release` }),
+);
+
+console.log(released.Parameter?.Value); // "db.internal"
+
+const history = await ssm.getParameterHistory(
+  new GetParameterHistoryCommand({ Name: name }),
+);
+
+console.log(history.Parameters?.map((version) => version.Labels));
+// [ [ "release" ], [] ]
+```
+
+A version holds ten labels. A label starting with a digit, `aws` or `ssm` comes back in
+`InvalidLabels`, and the valid labels in the same request are still attached.
+`UnlabelParameterVersion` takes a label off. Reading a label that no version has fails with
+`ParameterVersionNotFound`.
+
+`GetParameter`, `GetParameters` and `GetParameterHistory` also take a parameter ARN in place of its
+name.
 
 ## Reading a hierarchy
 
@@ -215,6 +287,60 @@ console.log(listed.Parameters?.map((parameter) => parameter.Name));
 ```
 
 A page holds ten parameters, as it does on real AWS. Follow `NextToken` to read the rest.
+
+## Filtering parameters
+
+`DescribeParameters` and `GetParametersByPath` take `ParameterFilters`. A parameter has to match every
+filter, and matches a filter on any one of its values.
+
+```typescript sim-ssm-parameter-filters
+/**
+ * Finding simulated parameters by path and tag.
+ */
+
+import {
+  DescribeParametersCommand,
+  PutParameterCommand,
+} from "@aws-sdk/client-ssm";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const ssm = simAws.ssm();
+
+await ssm.putParameter(
+  new PutParameterCommand({
+    Name: "/myapp/prod/db-host",
+    Type: "String",
+    Value: "db.internal",
+    Tags: [{ Key: "team", Value: "orders" }],
+  }),
+);
+await ssm.putParameter(
+  new PutParameterCommand({
+    Name: "/myapp/prod/cache-host",
+    Type: "String",
+    Value: "cache.internal",
+  }),
+);
+
+const described = await ssm.describeParameters(
+  new DescribeParametersCommand({
+    ParameterFilters: [
+      { Key: "Path", Option: "Recursive", Values: ["/myapp"] },
+      { Key: "tag:team", Values: ["orders"] },
+    ],
+  }),
+);
+
+console.log(described.Parameters?.map((parameter) => parameter.Name));
+// [ "/myapp/prod/db-host" ]
+```
+
+`DescribeParameters` filters by `Name`, `Type`, `KeyId`, `Tier`, `DataType`, `Path` and `tag:<key>`.
+`GetParametersByPath` filters by `Type`, `KeyId` and `Label`. A `Label` filter returns the version the
+label is attached to. A key or an option the operation does not take fails with `InvalidFilterKey` or
+`InvalidFilterOption`.
 
 ## Reading several parameters at once
 
@@ -406,8 +532,138 @@ Parameter names use the same validation rules as AWS. A name:
 - may not contain spaces between characters, though surrounding spaces are stripped
 - may not make an ARN longer than 1011 characters, counting the ARN prefix for the account and region
 
-A `String` or `StringList` value holds at most 4 KB, the standard tier limit. Larger configuration
-documents must be split across parameters or stored elsewhere.
+## Validating a value
+
+`AllowedPattern` is a regular expression the whole value has to match. The pattern stays with the
+parameter, and later writes are held to it until one names another pattern. A value it does not match
+fails with `ParameterPatternMismatchException`.
+
+`DataType` validates the value as a named format. `integer`, `boolean`, `url`, `ipv4-address`,
+`aws:region` and `json` are among the names Parameter Store takes. `url`, `json` and `jsonc` need the
+advanced tier. A write naming no data type stores `text`.
+
+```typescript sim-ssm-value-validation
+/**
+ * Refusing a value that breaks the pattern its simulated parameter has.
+ */
+
+import { PutParameterCommand } from "@aws-sdk/client-ssm";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const ssm = simAws.ssm();
+
+await ssm.putParameter(
+  new PutParameterCommand({
+    Name: "/myapp/prod/db-port",
+    Type: "String",
+    DataType: "integer",
+    AllowedPattern: "[0-9]{4,5}",
+    Value: "5432",
+  }),
+);
+
+try {
+  await ssm.putParameter(
+    new PutParameterCommand({
+      Name: "/myapp/prod/db-port",
+      Value: "80",
+      Overwrite: true,
+    }),
+  );
+} catch (error) {
+  console.log((error as Error).name); // "ParameterPatternMismatchException"
+}
+```
+
+## Tiers and value size
+
+A standard parameter holds a value of up to 4 KB. `Tier: "Advanced"` raises that to 8 KB and allows
+parameter policies. `Tier: "Intelligent-Tiering"` picks the advanced tier when the write needs it, and
+the standard tier otherwise. `PutParameter` returns the tier it settled on.
+
+An advanced parameter stays advanced. A write asking to put it back in the standard tier is refused.
+
+## Expiring a parameter
+
+`Policies` attaches parameter policies to an advanced parameter. `Expiration` deletes the parameter at
+an instant. `ExpirationNotification` and `NoChangeNotification` put an event on the default event bus.
+All three run on [the simulated clock](https://yulinsim.dev/time/ "Simulated time usage docs").
+
+```typescript sim-ssm-parameter-expiration
+/**
+ * Expiring a simulated parameter by moving the clock.
+ */
+
+import { PutParameterCommand } from "@aws-sdk/client-ssm";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+simAws.clock().freeze();
+await simAws.clock().setTo(new Date("2027-03-01T09:00:00.000Z"));
+
+await simAws.ssm().putParameter(
+  new PutParameterCommand({
+    Name: "/myapp/prod/trial-token",
+    Type: "String",
+    Tier: "Advanced",
+    Value: "abc123",
+    Policies: JSON.stringify([
+      {
+        Type: "Expiration",
+        Version: "1.0",
+        Attributes: { Timestamp: "2027-03-31T09:00:00.000Z" },
+      },
+    ]),
+  }),
+);
+
+await simAws.clock().advanceBy({ days: 31 });
+
+console.log(simAws.ssm().findParameter("/myapp/prod/trial-token")); // undefined
+```
+
+The policies stay with the parameter across later writes. `Policies: "[{}]"` takes them off. A
+`NoChangeNotification` counts from the latest write.
+
+## Reacting to a parameter change
+
+Parameter Store puts a `Parameter Store Change` event on the default event bus of its account and
+region when a parameter is created, updated, labelled or deleted. An EventBridge rule can send it to a
+Lambda function that reloads its configuration.
+
+```typescript sim-ssm-change-events
+/**
+ * Seeing the event a simulated parameter change puts on the default bus.
+ */
+
+import { PutParameterCommand } from "@aws-sdk/client-ssm";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+
+await simAws.ssm().putParameter(
+  new PutParameterCommand({
+    Name: "/myapp/prod/db-host",
+    Type: "String",
+    Value: "db.internal",
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+const [event] = simAws.eventBridge().eventsOn("default");
+
+console.log(event?.source); // "aws.ssm"
+console.log(event?.detailType); // "Parameter Store Change"
+console.log(event?.detail["operation"]); // "Create"
+console.log(event?.detail["name"]); // "/myapp/prod/db-host"
+```
+
+A parameter policy taking its action puts a `Parameter Store Policy Action` event there, with
+`parameter-name` and `policy-type` in its detail.
 
 ## Deploying a parameter from CloudFormation
 
@@ -416,8 +672,7 @@ account and region. The parameter is written through `PutParameter`. A template-
 the same thing an SDK caller would get, with the same name validation, the same ARN, and version 1.
 
 `Ref` on the resource gives the parameter name, as it does on real AWS, and it can be handed straight
-to `GetParameter`. `Fn::GetAtt … Type` and `Fn::GetAtt … Value` give those
-properties.
+to `GetParameter`. `Fn::GetAtt` gives `Arn`, `Type` and `Value`.
 
 ```typescript sim-ssm-cloudformation-parameter
 /**
@@ -473,8 +728,9 @@ it names itself. Parameter Store counts the ARN prefix towards the 1011 characte
 and [the CloudFormation docs](https://yulinsim.dev/services/cloudformation/#names-cloudformation-generates "Names CloudFormation generates")
 cover how the stack name and the logical ID share what is left.
 
-An IAM policy granting access to a template-created parameter needs the ARN rather than the `Ref`.
-Build it with `Fn::Sub`, remembering that the ARN drops the name's leading slash:
+An IAM policy granting access to a template-created parameter needs the ARN. `Fn::GetAtt` gives it for
+a parameter in the same template. A policy naming any other parameter builds the ARN with `Fn::Sub`,
+and drops the name's leading slash:
 
 ```yaml
 Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/myapp/prod/db-host"
@@ -482,6 +738,10 @@ Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/myapp/pro
 
 CDK does this for you. `ssm.StringParameter` with `grantRead(fn)` synthesises a template that deploys
 here without hand-editing.
+
+A stack update writes a changed `Value` to the deployed parameter as a new version. The parameter keeps
+its history and its labels. A change to `Tags` alone leaves the version as it was. A changed `Name`
+replaces the parameter.
 
 ## Reading a parameter with a dynamic reference
 
@@ -948,6 +1208,9 @@ managed key a write needs `kms:Encrypt` on the key on top of `ssm:PutParameter` 
 a decrypting read needs `kms:Decrypt` on top of `ssm:GetParameter`. A role granted one and not the
 other fails here, ahead of a deployment.
 
+An advanced tier write needs `kms:GenerateDataKey` in place of `kms:Encrypt`, because the value is
+encrypted under a data key. Its decrypting read needs `kms:Decrypt` as before.
+
 ```typescript sim-ssm-secure-string-permissions
 /**
  * A Role allowed to read a simulated SecureString but not to decrypt it.
@@ -1100,23 +1363,29 @@ const read = await simAws.ssm().getParameter(
 console.log(read.Parameter?.Value); // "hunter2"
 ```
 
-`DescribeParameters` reports the key each `SecureString` is encrypted under as `KeyId`.
+`DescribeParameters` reports the key of each `SecureString` as `KeyId`, in the form the write named
+it. A write naming no key reports `alias/aws/ssm`.
 
 ## Supported operations
 
 Simulated Parameter Store supports:
 
 - `PutParameterCommand`, creating a parameter or overwriting one
-- `GetParameterCommand`, by name, by `name:version` or by `name:label`
+- `GetParameterCommand`, by name or ARN, with a `:version` or `:label` selector
 - `GetParametersCommand`, reporting names it could not resolve in `InvalidParameters`
-- `GetParametersByPathCommand`, with and without `Recursive`
+- `GetParametersByPathCommand`, with and without `Recursive`, and with `ParameterFilters`
+- `GetParameterHistoryCommand`, `LabelParameterVersionCommand` and `UnlabelParameterVersionCommand`
 - `DeleteParameterCommand` and `DeleteParametersCommand`
-- `DescribeParametersCommand`
+- `DescribeParametersCommand`, with `ParameterFilters`
 - `AddTagsToResourceCommand`, `RemoveTagsFromResourceCommand` and `ListTagsForResourceCommand` on
   parameters, with tags reaching IAM as `aws:ResourceTag/<key>`
 - `String`, `StringList` and `SecureString` parameter types
 - `SecureString` values encrypted through simulated KMS, decrypted only with `WithDecryption`
-- The `AWS::SSM::Parameter` CloudFormation resource, including `Ref` and `Fn::GetAtt`
+- Standard, advanced and intelligent tiering, with envelope encryption of an advanced `SecureString`
+- `AllowedPattern`, and every `DataType` but `aws:ec2:image` and `aws:ssm:integration`
+- `Expiration`, `ExpirationNotification` and `NoChangeNotification` parameter policies
+- `Parameter Store Change` and `Parameter Store Policy Action` events on the default event bus
+- The `AWS::SSM::Parameter` CloudFormation resource, including `Ref`, `Fn::GetAtt` and updates in place
 - `{{resolve:ssm:...}}` dynamic references in CloudFormation resource properties, by version or by
   current value, embedded in a longer string and inside `Fn::Sub`
 - `{{resolve:ssm-secure:...}}` dynamic references, decrypting the `SecureString` through the KMS key
@@ -1127,49 +1396,40 @@ Simulated Parameter Store supports:
 - `AWS::SSM::Parameter::Value<List<String>>` and `<CommaDelimitedList>` template parameters,
   resolving `Ref` to the stored string split into a list
 - Parameter name validation, including hierarchy depth and the reserved `aws` and `ssm` prefixes
-- Authorization of every operation by simulated IAM, against the real IAM action and ARN
+- Authorization of every operation by simulated IAM, against the real IAM action and ARN, with the
+  `ssm:Overwrite`, `ssm:Policies` and `ssm:Recursive` condition keys
 - Calls made from inside a simulated Lambda handler, authorized as the function's execution role
 
 ## Limitations
 
-- Only standard tier `SecureString` encryption is simulated, which encrypts under the KMS key
-  directly. The advanced tier's envelope encryption through the AWS Encryption SDK is left out, and
-  `kms:GenerateDataKey` is never needed.
-- Parameter labels are left out. `LabelParameterVersion` is unimplemented, so a label can never be
-  created, and a `name:label` selector is refused with an error saying so.
-- `GetParameterHistory` is absent, though earlier versions stay readable by number.
-- The advanced tier is left out. `Tier: Advanced` and `Tier: Intelligent-Tiering` are refused, and
-  every parameter reports `Tier: Standard` with the 4KB standard tier value limit.
-- Parameter policies (expiration and notification) are left out. `Policies` is refused, and
-  `DescribeParameters` always reports an empty `Policies` list.
-- `AllowedPattern` is refused outright. Ignoring it would store a value it was meant to reject,
-  without complaint.
+- A parameter policy acts at the instant it is due. AWS runs policies from a periodic scan, and one can
+  act later there.
+- An expired parameter puts a `Parameter Store Policy Action` event on the bus, and no
+  `Parameter Store Change` event with it.
+- `UnlabelParameterVersion` puts no event on the bus. The AWS documentation describes none for it.
+- `AllowedPattern` is compiled as a JavaScript regular expression, where Parameter Store compiles a
+  Java one. Syntax that only Java has fails with `InvalidAllowedPatternException`.
+- A write naming no `Tier` creates a standard parameter. The account setting that changes the default
+  tier is left out.
 - `KeyId` on a `String` or `StringList` parameter is refused, since nothing would encrypt a value
   stored in the clear.
-- Reading and writing a `SecureString` under the `aws/ssm` managed key ask the caller for no KMS
-  permission, which follows that key's policy and the Parameter Store setup page. AWS's SecureString
-  encryption page documents `kms:Encrypt` and `kms:Decrypt` for either kind of key, and the two
-  disagree. A parameter under a customer managed key does need them.
-- `DataType` other than `text` is refused. Real Parameter Store validates an `aws:ec2:image` value
-  against EC2, which this simulation cannot do.
-- Filters are refused outright. `GetParametersByPath` refuses `ParameterFilters`, and
-  `DescribeParameters` refuses `Filters` and `ParameterFilters`. Parameters are listed in name order.
-- `DescribeParameters` refuses `Shared`. Parameters cannot be shared between simulated accounts, and
-  there is no resource policy support, so cross-account access to a parameter cannot be granted.
-- Every version is kept. Real Parameter Store keeps the hundred most recent versions and deletes the
-  oldest as new ones are made, which can fail with `ParameterMaxVersionLimitExceeded`.
+- The `aws:ec2:image` and `aws:ssm:integration` data types are refused. Parameter Store validates each
+  against another service. A template declaring one deploys the parameter as `text`, and records
+  `DataType` as an ignored property.
+- `DescribeParameters` refuses the deprecated `Filters`. Use `ParameterFilters`.
+- A `KeyId` filter matches the key as the parameter reports it. An alias and the ARN of the key behind
+  it are different values.
+- `DescribeParameters` refuses `Shared: true`, and a read naming the ARN of a parameter in another
+  account or region is refused. Parameters cannot be shared between simulated accounts, and there is
+  no resource policy support.
 - There is no per-account parameter count limit, so `ParameterLimitExceeded` never happens.
 - Deletion is immediate. Real Parameter Store asks for thirty seconds before a deleted name is
   reused, where here the name is free straight away.
-- `AWS::SSM::Parameter` supports `Name`, `Type`, `Value`, `Description`, `Tier` and `Tags`.
-  `AllowedPattern`, `DataType` and `Policies` reach `PutParameter`, which refuses them for the
-  reasons above. `Type: SecureString` is refused, as real CloudFormation refuses it for this
+- `AWS::SSM::Parameter` refuses `Type: SecureString`, as real CloudFormation refuses it for this
   resource type. The plaintext value would sit in the template.
 - The other `AWS::SSM::*` resource types (`Document`, `Association`, `MaintenanceWindow`,
   `PatchBaseline`, `ResourceDataSync` and the rest) are reported as unsupported and skipped.
-- Every deployment of an `AWS::SSM::Parameter` is a create. A name another stack already used is
-  refused. A stack update that changes `Value` deletes the parameter and creates it again, where
-  real CloudFormation overwrites it in place, so the parameter's version starts from 1 again.
+- Deploying an `AWS::SSM::Parameter` under a name that is already taken is refused.
 - A template parameter typed as `AWS::SSM::Parameter::Value<...>` is read once, while the
   `Parameters` section is. Real CloudFormation does the same, so a name that only exists once the
   stack has deployed resolves to a stand-in value here and fails the stack there.
@@ -1182,6 +1442,8 @@ Simulated Parameter Store supports:
   gets the same stand-in value.
 - An `ssm-secure` reference reads the stack's own account and region. A parameter in another account
   is out of reach on real CloudFormation as well.
+- A Secrets Manager secret cannot be read through Parameter Store. A name under
+  `/aws/reference/secretsmanager/` is refused like any other reserved name.
 - Public parameters under `/aws/service/...` do not exist, and names under the reserved `aws` and
   `ssm` prefixes are refused, as they are on real AWS.
 - The Parameters and Secrets Lambda extension HTTP endpoint is absent. Handler code has to use the
