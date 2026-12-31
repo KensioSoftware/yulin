@@ -3,6 +3,8 @@ import {
   SimSsmParameterNotFound,
   SimSsmParameterVersionNotFound,
 } from "../../error/sim-ssm.error.js";
+import { SimSsmSecretReference } from "../../parameter/secret/sim-ssm-secret-reference.js";
+import type { SimSsmSecretStore } from "../../parameter/secret/sim-ssm-secret-store.js";
 import type { SimSsmParameterEncryption } from "../../parameter/sim-ssm-parameter-encryption.js";
 import { SimSsmParameterName } from "../../parameter/sim-ssm-parameter-name.js";
 import { SimSsmParameterSelector } from "../../parameter/sim-ssm-parameter-selector.js";
@@ -13,12 +15,18 @@ import type {
   SimSsmParameterReadRequest,
 } from "./sim-ssm-parameter-read.js";
 import { SimSsmParameterView } from "./sim-ssm-parameter-view.js";
+import { SimSsmSecretReader } from "./sim-ssm-secret-reader.js";
 
 export interface SimSsmParameterReaderProperties {
   readonly parameters: SimSsmParameterStore;
   readonly encryption: SimSsmParameterEncryption;
   readonly authorizer: SimSsmAuthorizer;
   readonly accountRegionScope: SimAwsAccountRegionScope;
+
+  /**
+   * Finds the Secrets Manager that secret references are read from.
+   */
+  readonly secretsManager: (() => SimSsmSecretStore) | undefined;
 }
 
 /**
@@ -32,6 +40,7 @@ export class SimSsmParameterReader {
   private readonly encryption: SimSsmParameterEncryption;
   private readonly authorizer: SimSsmAuthorizer;
   private readonly accountRegionScope: SimAwsAccountRegionScope;
+  private readonly secrets: SimSsmSecretReader;
   private readonly view = new SimSsmParameterView();
 
   constructor(properties: SimSsmParameterReaderProperties) {
@@ -39,6 +48,7 @@ export class SimSsmParameterReader {
     this.encryption = properties.encryption;
     this.authorizer = properties.authorizer;
     this.accountRegionScope = properties.accountRegionScope;
+    this.secrets = new SimSsmSecretReader(properties.secretsManager);
   }
 
   /**
@@ -48,6 +58,9 @@ export class SimSsmParameterReader {
    * service sees it: a caller with no permission is refused whether or not the
    * parameter exists, rather than being told it is missing. Decrypting a
    * SecureString authorizes again, this time `kms:Decrypt` against the key.
+   *
+   * A reference to a Secrets Manager secret is authorized like any other name
+   * and then read from Secrets Manager.
    */
   async read(
     request: SimSsmParameterReadRequest,
@@ -62,6 +75,12 @@ export class SimSsmParameterReader {
       SimSsmParameterName.resourceFor(selector.name),
       request.caller,
     );
+
+    const reference = SimSsmSecretReference.in(selector);
+
+    if (reference !== undefined) {
+      return await this.secrets.read(reference, request);
+    }
 
     const parameter = this.parameters.require(selector.name);
     const version = selector.versionOf(parameter);

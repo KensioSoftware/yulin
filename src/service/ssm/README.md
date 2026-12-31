@@ -114,6 +114,19 @@ rather than one class per command, so the `SimSsm` facade stays a delegation:
 simulated EventBridge it needs, and `SimAws` supplies it as a function. Reaching EventBridge while SSM
 is being constructed would be a cycle.
 
+## Secrets Manager references
+
+`GetParameter` and `GetParameters` read `/aws/reference/secretsmanager/<secret-id>` from Secrets
+Manager. `parameter/secret/` holds `SimSsmSecretReference`, which recognises such a name and reads its
+selector, and `SimSsmSecretStore`, the slice of simulated Secrets Manager the read needs.
+`SimSsmSecretReader` makes the read and reports the secret in the shape of a parameter.
+
+`SimSsmParameterReader` authorizes the reference as a parameter first, then hands it to the secret
+reader. The secret is read as the same caller, and Secrets Manager applies its own authorization. The
+parameter store never holds a reference, which keeps it out of every listing and out of history.
+
+`SimAws` supplies Secrets Manager as a function, for the same reason it supplies EventBridge as one.
+
 ## CloudFormation
 
 `cfn/` creates parameters from `AWS::SSM::Parameter` Resources. `SimCfnSsmParameterProperties` reads

@@ -11,6 +11,12 @@ export interface SimSsmParameterOutput {
   readonly LastModifiedDate?: Date | undefined;
   readonly Name?: string | undefined;
   readonly Selector?: string | undefined;
+
+  /**
+   * The answer of the service a reference was read from, as JSON. Only a
+   * Secrets Manager secret has one.
+   */
+  readonly SourceResult?: string | undefined;
   readonly Type?: string | undefined;
   readonly Value?: string | undefined;
   readonly Version?: number | undefined;

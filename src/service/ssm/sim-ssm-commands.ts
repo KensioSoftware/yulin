@@ -15,6 +15,7 @@ import { SimSsmPutParameter } from "./command/parameter/sim-ssm-put-parameter.js
 import { SimSsmTagCommands } from "./command/parameter/sim-ssm-tag-commands.js";
 import type { SimSsmEventBus } from "./event/sim-ssm-event-bus.js";
 import { SimSsmParameterEvents } from "./event/sim-ssm-parameter-events.js";
+import type { SimSsmSecretStore } from "./parameter/secret/sim-ssm-secret-store.js";
 import { SimSsmParameterPolicySchedule } from "./parameter/policy/sim-ssm-parameter-policy-schedule.js";
 import { SimSsmParameterEncryption } from "./parameter/sim-ssm-parameter-encryption.js";
 import type { SimSsmKmsCrypto } from "./parameter/sim-ssm-kms-crypto.js";
@@ -42,6 +43,12 @@ export interface SimSsmProperties {
    * has none, and its events go nowhere.
    */
   readonly eventBridge?: () => SimSsmEventBus;
+
+  /**
+   * Finds the Secrets Manager that `/aws/reference/secretsmanager/` names are
+   * read from. A standalone SimSsm has none, and finds no secret.
+   */
+  readonly secretsManager?: () => SimSsmSecretStore;
 }
 
 /**
@@ -91,7 +98,10 @@ export class SimSsmCommands {
         policies: new SimSsmParameterPolicySchedule({ ...shared, background }),
       }),
     });
-    this.read = new SimSsmGetParameterCommands(shared);
+    this.read = new SimSsmGetParameterCommands({
+      ...shared,
+      secretsManager: properties.secretsManager,
+    });
     this.path = new SimSsmGetParametersByPath(shared);
     this.history = new SimSsmGetParameterHistory(shared);
     this.describe = new SimSsmDescribeParameters(shared);
