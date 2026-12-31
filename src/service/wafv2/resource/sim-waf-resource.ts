@@ -4,10 +4,8 @@ import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-
 import { SimWafOptimisticLockException } from "../error/sim-wafv2.error.js";
 import { type SimWafResourceKind, simWafArn } from "../sim-wafv2-arn.js";
 import type { SimWafScope } from "../scope/sim-waf-scope.js";
-import {
-  type SimWafUnsimulatedPart,
-  simWafTagsParts,
-} from "./sim-waf-unsimulated-part.js";
+import { simWafTagRecord } from "./sim-waf-resource-tags.js";
+import type { SimWafUnsimulatedPart } from "./sim-waf-unsimulated-part.js";
 
 /**
  * What every WAFv2 resource reports about itself in a listing.
@@ -29,9 +27,10 @@ export interface SimWafResourceProperties {
 }
 
 /**
- * What a web ACL, an IP set and a regex pattern set have in common.
+ * What a web ACL, a rule group, an IP set and a regex pattern set have in
+ * common.
  *
- * All three are named within a scope, carry a generated id that is part of
+ * All of them are named within a scope, carry a generated id that is part of
  * their ARN, and are written through a lock token. The token is the part worth
  * sharing rather than repeating: WAFv2 changes it on every write and refuses a
  * write made against a stale one, which is how two callers editing the same
@@ -43,9 +42,7 @@ export abstract class SimWafResource {
   public readonly id: string = randomUUID();
   public readonly arn: string;
 
-  /** The tags the resource was created with, held as they were written. */
-  public readonly tags: readonly unknown[];
-
+  #tags: Readonly<Record<string, string>>;
   #description: string | undefined;
   #lockToken: string = randomUUID();
 
@@ -56,7 +53,7 @@ export abstract class SimWafResource {
     this.name = properties.name;
     this.scope = properties.scope;
     this.#description = properties.description;
-    this.tags = properties.tags ?? [];
+    this.#tags = simWafTagRecord(properties.tags ?? []);
     this.arn = simWafArn({
       accountRegionScope: properties.accountRegionScope,
       scope: properties.scope,
@@ -76,10 +73,25 @@ export abstract class SimWafResource {
   /**
    * What this resource was written with and the simulation does not act on.
    *
-   * A web ACL adds the rules and members it holds without evaluating.
+   * Each kind of resource adds the parts it holds without evaluating.
    */
   get unsimulated(): readonly SimWafUnsimulatedPart[] {
-    return simWafTagsParts(this.tags);
+    return [];
+  }
+
+  /**
+   * The tags on this resource, value by key.
+   */
+  get tags(): Readonly<Record<string, string>> {
+    return this.#tags;
+  }
+
+  /**
+   * Put a new set of tags on this resource. Tagging takes no lock token and
+   * leaves the resource's own as it was.
+   */
+  replaceTags(tags: Readonly<Record<string, string>>): void {
+    this.#tags = tags;
   }
 
   /**

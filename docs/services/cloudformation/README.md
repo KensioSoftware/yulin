@@ -452,7 +452,7 @@ A service can claim a change for the properties real CloudFormation applies with
 The resource is then left where it is. It keeps its physical name and everything it holds, and
 every resource naming it is left standing too.
 
-Three services do this so far. For `AWS::SecretsManager::Secret`, `Name` is the only property
+Four services do this so far. For `AWS::SecretsManager::Secret`, `Name` is the only property
 real CloudFormation replaces a secret for. A change to anything else is applied to the deployed
 secret, which keeps its ARN and its versions across the update. See the
 [simulated Secrets Manager docs](https://yulinsim.dev/services/secretsmanager/ "Simulated Secrets Manager usage docs")
@@ -462,6 +462,10 @@ An `AWS::DynamoDB::Table` keeps its items across every change but its name, its 
 local secondary indexes, its `ImportSourceSpecification` and the type of an attribute it already
 defines. See
 [updating a deployed table](https://yulinsim.dev/services/dynamodb/#updating-a-deployed-table "Simulated DynamoDB usage docs").
+
+An `AWS::SSM::Parameter` is replaced for its `Name` alone. A change to its value is written as a new
+version. See the
+[simulated Parameter Store docs](https://yulinsim.dev/services/ssm/#deploying-a-parameter-from-cloudformation "Simulated SSM Parameter Store usage docs").
 
 The load balancers, target groups, listeners and rules of `AWS::ElasticLoadBalancingV2` keep their
 ARNs across every change but the few real CloudFormation replaces them for. See
@@ -1542,7 +1546,9 @@ simulated secret. See
 [reading a secret with a dynamic reference](https://yulinsim.dev/services/secretsmanager/#reading-a-secret-with-a-dynamic-reference)
 for the segments and for what a reference Secrets Manager cannot answer resolves to.
 
-`{{resolve:ssm-secure:...}}` is left in the template as written, and is not resolved yet.
+`{{resolve:ssm-secure:name}}` reads and decrypts a simulated `SecureString`, in the resource properties
+CloudFormation accepts one in. See
+[reading a SecureString with an ssm-secure reference](https://yulinsim.dev/services/ssm/#reading-a-securestring-with-an-ssm-secure-reference).
 
 ## Conditions
 
@@ -4636,7 +4642,7 @@ Each service's own docs describe what its resource types support.
   [properties a Resource was created without](#properties-a-resource-was-created-without) for what
   is still refused outright.
 - A stack update replaces a changed resource rather than updating it in place, so what the resource
-  held is lost. Secrets, DynamoDB tables and Elastic Load Balancing resources are updated where
+  held is lost. Secrets, parameters, DynamoDB tables and Elastic Load Balancing resources are updated where
   they are. See
   [changed resources are replaced](#changed-resources-are-replaced) and
   [resources a service changes where they are](#resources-a-service-changes-where-they-are).

@@ -7,9 +7,7 @@ import type {
   SimPutParameterCommand,
   SimPutParameterCommandOutput,
 } from "./parameter.command.js";
-import { standardTier } from "./sim-ssm-parameter-view.js";
 import { simSsmAuthorizePutParameter } from "./sim-ssm-put-parameter-tags.js";
-import { SimSsmUnsimulatedPutOptions } from "./sim-ssm-unsimulated-put-options.js";
 
 interface SimSsmPutParameterProperties {
   readonly writer: SimSsmParameterWriter;
@@ -33,7 +31,6 @@ export class SimSsmPutParameter {
   private readonly writer: SimSsmParameterWriter;
   private readonly authorizer: SimSsmAuthorizer;
   private readonly accountRegionScope: SimAwsAccountRegionScope;
-  private readonly unsimulatedOptions = new SimSsmUnsimulatedPutOptions();
 
   constructor(properties: SimSsmPutParameterProperties) {
     this.writer = properties.writer;
@@ -49,8 +46,6 @@ export class SimSsmPutParameter {
     options?: SimSsmPutParameterOptions,
   ): Promise<SimPutParameterCommandOutput> {
     const { input } = command;
-
-    this.unsimulatedOptions.refuseIn(input);
 
     const name = new SimSsmParameterName({
       name: input.Name,
@@ -70,6 +65,9 @@ export class SimSsmPutParameter {
       overwrite: input.Overwrite,
       description: input.Description,
       dataType: input.DataType,
+      tier: input.Tier,
+      allowedPattern: input.AllowedPattern,
+      policies: input.Policies,
       keyId: input.KeyId,
       lastModifiedUser: caller.arn,
       tags,
@@ -79,7 +77,7 @@ export class SimSsmPutParameter {
     return {
       $metadata: {},
       Version: version.version,
-      Tier: standardTier,
+      Tier: version.tier,
     };
   }
 }

@@ -28,11 +28,7 @@ const knownBadInputs = "AWSManagedRulesKnownBadInputsRuleSet";
 const adminProtection = "AWSManagedRulesAdminProtectionRuleSet";
 
 /**
- * A rule running one managed rule group, counting rather than blocking.
- *
- * Counting is what makes the whole group visible. A blocking group stops at
- * the first rule that claims the request, and a counting one runs every rule
- * and labels the request with each that matched.
+ * A rule running one managed rule group and counting what it decides.
  */
 function countingGroup(name: string): SimWafRuleInput {
   return {
@@ -77,16 +73,31 @@ describe("SimWafV2 AWS managed rule groups", () => {
   });
 
   it("evaluates a group's rules in the order AWS documents", async () => {
-    // Given the core rule set in count mode, so every rule that claims the
-    // request gets to run.
+    // Given the core rule set with two of its rules set to count, so the group
+    // runs past both.
     const waf = new SimAws().wafV2();
     const decide = await simWafWebAclDecisions(waf, [
-      countingGroup(coreRuleSet),
+      {
+        ...blockingGroup(coreRuleSet),
+        Statement: {
+          ManagedRuleGroupStatement: {
+            VendorName: "AWS",
+            Name: coreRuleSet,
+            RuleActionOverrides: [
+              { Name: "GenericLFI_URIPATH", ActionToUse: { Count: {} } },
+              {
+                Name: "RestrictedExtensions_URIPATH",
+                ActionToUse: { Count: {} },
+              },
+            ],
+          },
+        },
+      },
     ]);
 
-    // When a request claimed by two of its rules is evaluated. The path holds
-    // a traversal with an encoded slash and a restricted extension, and the
-    // extension rule runs first.
+    // When a request claimed by both is evaluated. The path holds a traversal
+    // with an encoded slash and a restricted extension, and the extension rule
+    // runs first.
     const decision = decide(
       simWafBrowserRequest("https://example.test/..%2fsecret.log"),
     );
@@ -96,6 +107,28 @@ describe("SimWafV2 AWS managed rule groups", () => {
     assertArrayEquals(decision.labels, [
       "awswaf:managed:aws:core-rule-set:RestrictedExtensions_URIPath",
       "awswaf:managed:aws:core-rule-set:GenericLFI_URIPath",
+    ]);
+  });
+
+  it("ends a counting group at the first rule that would have blocked", async () => {
+    // Given the core rule set with the group's own action set to count.
+    const waf = new SimAws().wafV2();
+    const decide = await simWafWebAclDecisions(waf, [
+      countingGroup(coreRuleSet),
+    ]);
+
+    // When the same request is evaluated.
+    const decision = decide(
+      simWafBrowserRequest("https://example.test/..%2fsecret.log"),
+    );
+
+    // Then the group ended where it would have blocked. The override changes
+    // what the web ACL does with the group's action, and the rules inside the
+    // group run as they would without it.
+    assertIdentical(decision.action, "ALLOW");
+    assertArrayLength(decision.countedRuleNames, 1);
+    assertArrayEquals(decision.labels, [
+      "awswaf:managed:aws:core-rule-set:RestrictedExtensions_URIPath",
     ]);
   });
 

@@ -81,9 +81,12 @@ describe("SimWafV2 rate based refusals", () => {
       AggregateKeyType: "SESSION",
     });
 
-    // Then it is refused, naming what this simulation does count by.
+    // Then it is refused, naming the four there are.
     assertInstanceOf(error, SimWafInvalidParameterException);
-    assertStringIncludes(error.message, "IP or CONSTANT");
+    assertStringIncludes(
+      error.message,
+      "IP, FORWARDED_IP, CUSTOM_KEYS or CONSTANT",
+    );
   });
 
   it("refuses aggregating on CONSTANT with nothing to scope it down", async () => {

@@ -5,6 +5,7 @@ import {
   requiredSimSesFromAddress,
   simSesBareAddress,
 } from "../../email/sim-ses-address.js";
+import type { SimSesRenderingFailures } from "../../email/sim-ses-rendering-failures.js";
 import { SimSesSentEmail } from "../../email/sim-ses-sent-email.js";
 import type { SimSesSentEmailDestination } from "../../email/sim-ses-sent-email.js";
 import type { SimSesSentEmailStore } from "../../email/sim-ses-sent-email-store.js";
@@ -27,6 +28,7 @@ interface SimSesSendEmailProperties {
   readonly identities: SimSesIdentityStore;
   readonly content: SimSesContentReader;
   readonly sent: SimSesSentEmailStore;
+  readonly renderingFailures: SimSesRenderingFailures;
   readonly identityCheck: SimSesVerifiedIdentityCheck;
   readonly configurationSetCheck: SimSesConfigurationSetCheck;
   readonly suppressionCheck: SimSesSuppressionCheck;
@@ -47,11 +49,16 @@ interface SimSesSendEmailProperties {
  * The suppression list refuses nothing. SES accepts a message addressed to a
  * suppressed recipient and holds it back from that recipient, so the check
  * runs last and its answer goes on the record.
+ *
+ * A template that cannot be rendered refuses nothing either. SES answers with
+ * a message id and then sends no message, so the failure is recorded apart
+ * from the messages that went out.
  */
 export class SimSesSendEmail {
   readonly #identities: SimSesIdentityStore;
   readonly #content: SimSesContentReader;
   readonly #sent: SimSesSentEmailStore;
+  readonly #renderingFailures: SimSesRenderingFailures;
   readonly #identityCheck: SimSesVerifiedIdentityCheck;
   readonly #configurationSetCheck: SimSesConfigurationSetCheck;
   readonly #suppressionCheck: SimSesSuppressionCheck;
@@ -62,6 +69,7 @@ export class SimSesSendEmail {
     this.#identities = properties.identities;
     this.#content = properties.content;
     this.#sent = properties.sent;
+    this.#renderingFailures = properties.renderingFailures;
     this.#identityCheck = properties.identityCheck;
     this.#configurationSetCheck = properties.configurationSetCheck;
     this.#suppressionCheck = properties.suppressionCheck;
@@ -110,6 +118,21 @@ export class SimSesSendEmail {
     this.#configurationSetCheck.check(configurationSetName);
 
     const messageId = randomUUID();
+
+    if (content.renderingFailure !== undefined) {
+      this.#renderingFailures.record({
+        messageId,
+        fromEmailAddress,
+        destination,
+        templateName: content.templateName,
+        templateData: content.templateData,
+        configurationSetName,
+        errorMessage: content.renderingFailure,
+        failedDate: this.#clock.now(),
+      });
+
+      return { $metadata: {}, MessageId: messageId };
+    }
 
     this.#sent.add(
       new SimSesSentEmail({

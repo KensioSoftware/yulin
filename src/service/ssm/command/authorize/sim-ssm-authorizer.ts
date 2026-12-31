@@ -71,8 +71,9 @@ export class SimSsmAuthorizer {
     action: string,
     arn: string,
     caller?: SimAwsCaller,
+    conditions?: SimIamConditions,
   ): SimAwsResolvedCaller {
-    return this.authorizeResource(action, arn, caller);
+    return this.authorizeResource(action, arn, caller, conditions);
   }
 
   /**

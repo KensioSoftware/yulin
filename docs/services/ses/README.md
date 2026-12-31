@@ -286,58 +286,78 @@ console.log(email?.templateName, email?.templateData, email?.subject);
 A message written out in full reports `undefined` for both, leaving a test able to tell the two
 kinds of send apart.
 
-### What the substitution does
+### What a template can say
 
-Real SES renders templates with Handlebars, and this simulator renders the substitution part of it,
-being `{{name}}` and dotted paths like `{{order.id}}`.
+SES renders templates with Handlebars. These parts of it are rendered here:
 
-A placeholder naming something the data lacks renders as an empty string. That is what real SES
-does, and it is much the commonest surprise in an SES template. The message goes out with a hole in
-it and nothing reports a problem. Asserting on the rendered body is how that gets caught.
+- `{{name}}`, dotted paths such as `{{order.id}}` and `{{lines.0.name}}`, `{{this}}` and `{{../name}}`
+- `{{#if}}` and `{{#unless}}`, with `{{else}}` and `{{else if}}`
+- `{{#each}}` over an array or an object, with `{{@index}}`, `{{@key}}`, `{{@first}}` and `{{@last}}`
+- `{{#with}}`
+- inline partials, defined with `{{#* inline "name"}}` and called with `{{> name}}`
+- comments, and `~` to trim whitespace
 
-`{{name}}` HTML-escapes its value where `{{{name}}}` leaves it alone, again following Handlebars.
-The escaping applies to the text part as well as the HTML one, because Handlebars renders a string
-without knowing what it is for. A plain text email carrying an ampersand comes out with `&amp;` in
-it.
+An inline partial belongs to the part that defines it. The HTML and the text each need their own.
+One defined inside a block can be called only from that block.
 
-Everything else Handlebars can do is refused where the template is written:
+Values go into the message unescaped. SES leaves HTML in template data as it is, in the HTML part as
+well as the text part, so escape anything a user typed before putting it in `TemplateData`.
 
-```typescript sim-ses-template-refusals
+Any other expression is refused by `CreateEmailTemplate` and `UpdateEmailTemplate` with
+`SimSesUnsupportedOperationException`. A block with no closing tag, or a call to a partial the part
+does not define, is refused with `BadRequestException`.
+
+### Rendering failures
+
+SES accepts a send before it renders the template. A placeholder naming something `TemplateData`
+lacks fails the render after `SendEmail` has answered with a message id, and the message is never
+delivered. The simulator does the same. The message is missing from `sentEmails` and
+`renderingFailures` says why:
+
+```typescript sim-ses-rendering-failures
 /**
- * The Handlebars this simulator will not render, refused at the template.
+ * Finding the message SES accepted and could not render.
  */
 
-import { CreateEmailTemplateCommand } from "@aws-sdk/client-sesv2";
+import { SendEmailCommand } from "@aws-sdk/client-sesv2";
 
 import { SimAws } from "@kensio/yulin";
-import { SimSesUnsupportedOperationException } from "@kensio/yulin/ses";
 
 const ses = new SimAws().sesV2();
 
-try {
-  await ses.createEmailTemplate(
-    new CreateEmailTemplateCommand({
-      TemplateName: "welcome",
-      TemplateContent: {
-        Subject: "Welcome",
-        Text: "{{#if premium}}Thanks for subscribing{{/if}}",
+ses.verifyIdentity("hello@example.com");
+ses.verifyIdentity("someone@example.org");
+
+await ses.sendEmail(
+  new SendEmailCommand({
+    FromEmailAddress: "hello@example.com",
+    Destination: { ToAddresses: ["someone@example.org"] },
+    Content: {
+      Template: {
+        TemplateContent: {
+          Subject: "Your order",
+          Text: "Hi {{name}}, order {{orderId}} is on its way.",
+        },
+        TemplateData: '{"name":"Ada"}',
       },
-    }),
-  );
-} catch (error) {
-  // true: block helpers, partials and comments are not rendered here, and a
-  // template carrying one is refused rather than sent with it still in place.
-  console.log(error instanceof SimSesUnsupportedOperationException);
-}
+    },
+  }),
+);
+
+// 0
+console.log(ses.sentEmails().length);
+
+// "Attribute 'orderId' is not present in the rendering data."
+console.log(ses.renderingFailures().at(0)?.errorMessage);
 ```
 
-Refusing at the template is deliberate. It fails where the mistake is written, and a template
-surviving into a sent message with `{{#if premium}}` still in it would make a test pass on a message
-no real SES would produce.
+Each distinct failure is also printed once with `console.warn`.
+
+A condition is different. `{{#if name}}` and `{{#each items}}` treat an absent value as false, and a
+placeholder in a branch that is not taken is never looked up. Wrap an optional value in `{{#if}}`.
 
 `TemplateData` is checked only when a send carries it. Malformed JSON, or JSON that is anything but
-an object, is refused. A send with no `TemplateData` at all is accepted and renders every
-placeholder empty, as real SES treats it.
+an object, is refused. A send with no `TemplateData` is accepted and read as an empty object.
 
 A send may name a stored template or write its wording out in `TemplateContent`, but not both.
 Naming both is refused. Which of them real SES renders is beyond what this simulator knows, and
@@ -608,8 +628,7 @@ covers a property beside `Template`, and a part inside it that is none of the fo
 catches a misspelling. `TextPart` written `Textpart` would otherwise send a message with no body and
 no explanation for it.
 
-A template carrying Handlebars this simulator leaves unrendered is a different matter, and fails the
-deploy where it would otherwise sit in the stack waiting to fail at the first send.
+A template that does not parse, or uses Handlebars the simulator does not render, fails the deploy.
 
 ### What a configuration set Resource is deployed without
 
@@ -1059,7 +1078,7 @@ time forward past the window sees the count fall the way an account's would.
 | `GetEmailIdentity`                | Reports the DKIM, MAIL FROM, feedback, configuration set and tag settings the identity holds.               |
 | `ListEmailIdentities`             | Paged with `PageSize` and `NextToken`.                                                                      |
 | `DeleteEmailIdentity`             |                                                                                                             |
-| `CreateEmailTemplate`             | Substitution only. `Tags` are refused.                                                                      |
+| `CreateEmailTemplate`             | `Tags` are refused.                                                                                         |
 | `GetEmailTemplate`                | Reports the wording with its placeholders unrendered.                                                       |
 | `UpdateEmailTemplate`             | Replaces the wording outright, keeping the creation time.                                                   |
 | `ListEmailTemplates`              | Names and creation times only, paged.                                                                       |
@@ -1091,9 +1110,12 @@ Both actions see the tags as `aws:RequestTag/<key>` and their keys as `aws:TagKe
   a per-second rate would cost real time to respect.
 - **`Content.Raw` is refused by name.** A raw MIME message would have to be parsed to say anything
   about its subject or body.
-- **Only Handlebars substitution is rendered.** Block helpers, partials and comments are refused at
-  the template. Template data holding an object where the template wants a value is refused too,
-  where real Handlebars would render `[object Object]`.
+- **Templates render the built-in Handlebars blocks and nothing else.** `lookup`, subexpressions,
+  block parameters and arguments to a partial are refused at the template.
+- **Template data holding an object where the template wants a value is refused.** Handlebars would
+  render `[object Object]`.
+- **A name an `{{#each}}` item lacks is a rendering failure**, even where the data around the item
+  has one. AWS does not document whether SES looks outside the item. `{{../name}}` asks for it.
 - **`SendBulkEmail` is absent**, along with its per-recipient replacement data.
 - **Nothing is delivered.** A test supplies a hard bounce or complaint through `recordFeedback`.
   Feedback is never generated automatically, and there are no event destinations.

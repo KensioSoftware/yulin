@@ -4,11 +4,13 @@ import type {
   SimCfnTemplateValue,
   SimCfnTemplateValueRecord,
 } from "../../cloudformation/template/value/sim-cfn-template-value.js";
+import type { SimWafRuleInput } from "../web-acl/sim-waf-rule.type.js";
+import { simCfnWafApiSpelling } from "./sim-cfn-waf-rule-spelling.js";
 import { simCfnWafResourceError } from "./sim-cfn-waf-resource-error.js";
 
 /**
- * How long a WAFv2 resource name may be, which is the same for all three of
- * the named types.
+ * How long a WAFv2 resource name may be, which is the same for every named
+ * type.
  */
 const maximumNameLength = 128;
 
@@ -18,12 +20,12 @@ export interface SimCfnWafResourceConfigProperties {
 }
 
 /**
- * What the three named WAFv2 Resource types read the same way.
+ * What the named WAFv2 Resource types read the same way.
  *
- * A web ACL, an IP set and a regex pattern set are each named within a scope
+ * A web ACL, a rule group, an IP set and a regex pattern set are each named within a scope
  * and carry an optional description, and each is created through the ordinary
  * WAFv2 command for it. What is left to a subclass is the handful of
- * properties that say which of the three it is.
+ * properties that say which of them it is.
  *
  * The scope is read as whatever the template wrote and handed straight to the
  * command, which refuses anything that is not `CLOUDFRONT` or `REGIONAL` and
@@ -47,7 +49,7 @@ export abstract class SimCfnWafResourceConfig {
   /**
    * The resource name.
    *
-   * `Name` is optional on all three types, and an unnamed resource is named
+   * `Name` is optional on every type, and an unnamed resource is named
    * after the stack and the logical ID as real CloudFormation names one. The
    * name is part of the ARN and of what `Ref` answers with, so a template that
    * leaves it out still gets something a test can predict.
@@ -80,9 +82,6 @@ export abstract class SimCfnWafResourceConfig {
   }
 
   /**
-   * One property of the Resource, whatever shape it is in.
-   */
-  /**
    * The tags the template gave the Resource, as written.
    */
   tags(): readonly unknown[] | undefined {
@@ -95,6 +94,26 @@ export abstract class SimCfnWafResourceConfig {
     return tags;
   }
 
+  /**
+   * The rules a web ACL or a rule group declares.
+   *
+   * Both can have none. A web ACL's default action then decides every request.
+   */
+  protected rules(): readonly SimWafRuleInput[] | undefined {
+    const rules = this.value("Rules");
+
+    if (rules !== undefined && !Array.isArray(rules)) {
+      this.refuse("Rules must be a list");
+    }
+
+    return rules === undefined
+      ? undefined
+      : (simCfnWafApiSpelling(rules) as readonly SimWafRuleInput[]);
+  }
+
+  /**
+   * One property of the Resource, whatever shape it is in.
+   */
   protected value(key: string): SimCfnTemplateValue | undefined {
     // oxlint-disable-next-line security/detect-object-injection
     return this.properties[key] ?? undefined;

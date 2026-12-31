@@ -1,5 +1,7 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import { SimSsmValidationException } from "../../error/sim-ssm.error.js";
+import type { SimSsmParameterEvents } from "../../event/sim-ssm-parameter-events.js";
+import type { SimSsmParameter } from "../../parameter/sim-ssm-parameter.js";
 import { SimSsmParameterName } from "../../parameter/sim-ssm-parameter-name.js";
 import type { SimSsmParameterStore } from "../../parameter/sim-ssm-parameter-store.js";
 import type { SimSsmAuthorizer } from "../authorize/sim-ssm-authorizer.js";
@@ -14,6 +16,7 @@ import { requireParameterNames } from "./sim-ssm-parameter-names.js";
 interface SimSsmDeleteParameterCommandsProperties {
   readonly parameters: SimSsmParameterStore;
   readonly authorizer: SimSsmAuthorizer;
+  readonly events: SimSsmParameterEvents;
 }
 
 interface SimSsmDeleteParameterCommandsOptions {
@@ -30,10 +33,12 @@ interface SimSsmDeleteParameterCommandsOptions {
 export class SimSsmDeleteParameterCommands {
   private readonly parameters: SimSsmParameterStore;
   private readonly authorizer: SimSsmAuthorizer;
+  private readonly events: SimSsmParameterEvents;
 
   constructor(properties: SimSsmDeleteParameterCommandsProperties) {
     this.parameters = properties.parameters;
     this.authorizer = properties.authorizer;
+    this.events = properties.events;
   }
 
   /**
@@ -52,7 +57,7 @@ export class SimSsmDeleteParameterCommands {
     }
 
     this.authorize("ssm:DeleteParameter", requested, options?.caller);
-    this.parameters.remove(this.parameters.require(requested));
+    this.remove(this.parameters.require(requested));
 
     return { $metadata: {} };
   }
@@ -83,7 +88,7 @@ export class SimSsmDeleteParameterCommands {
       if (parameter === undefined) {
         invalid.push(name);
       } else {
-        this.parameters.remove(parameter);
+        this.remove(parameter);
         deleted.push(name);
       }
     }
@@ -97,6 +102,11 @@ export class SimSsmDeleteParameterCommands {
         one.localeCompare(other),
       ),
     };
+  }
+
+  private remove(parameter: SimSsmParameter): void {
+    this.parameters.remove(parameter);
+    this.events.changed(parameter, "Delete");
   }
 
   private authorize(

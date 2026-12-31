@@ -26,6 +26,9 @@ export function ssmParameter(
       Type: "type",
       Value: "value",
       Description: "description",
+      Tier: "tier",
+      AllowedPattern: "allowed_pattern",
+      DataType: "data_type",
     }),
     ...(secure && { refused: "a property value the service refuses" }),
   };

@@ -1,13 +1,13 @@
 import { SimSsmValidationException } from "../error/sim-ssm.error.js";
 
 /**
- * The content size a standard tier parameter may hold.
+ * A value that names another parameter in double brackets, which Parameter
+ * Store refuses to store.
  *
- * This is the limit people actually hit, usually by putting a whole JSON
- * configuration blob in one parameter. The advanced tier's 8KB is not
- * simulated, so this is the only limit here.
+ * A CloudFormation dynamic reference this simulation has no resolver for is
+ * let through. The stack holding it deploys with the reference as written.
  */
-const maxValueBytes = 4096;
+const nestedParameter = /\{\{(?!resolve:)[\s\S]*\}\}/v;
 
 /**
  * The value held by one version of a simulated parameter, as it is stored.
@@ -18,9 +18,8 @@ const maxValueBytes = 4096;
  * same shape it would get from AWS.
  *
  * A `SecureString` value is stored as the base64 ciphertext KMS produced,
- * which is what a read without `WithDecryption` returns. The 4KB limit applies
- * to the plaintext a request submitted rather than to that ciphertext, so the
- * two ways of making one of these are separate.
+ * which is what a read without `WithDecryption` returns. The size limit of
+ * a tier applies to the plaintext a request submitted.
  */
 export class SimSsmParameterValue {
   public readonly value: string;
@@ -30,7 +29,7 @@ export class SimSsmParameterValue {
   }
 
   /**
-   * The value a request submitted, checked against the standard tier limit.
+   * The value a request submitted.
    */
   static submitted(value: string | undefined): SimSsmParameterValue {
     if (value === undefined || value === "") {
@@ -39,13 +38,10 @@ export class SimSsmParameterValue {
       );
     }
 
-    const byteLength = Buffer.byteLength(value, "utf8");
-
-    if (byteLength > maxValueBytes) {
+    if (nestedParameter.test(value)) {
       throw new SimSsmValidationException(
-        `Parameter value is ${String(byteLength)} bytes; a standard tier ` +
-          `parameter holds at most ${String(maxValueBytes)} bytes. The ` +
-          `advanced tier is not simulated.`,
+        'Parameter value can\'t nest another parameter. Do not use "{{}}" in ' +
+          "the value.",
       );
     }
 
@@ -55,9 +51,8 @@ export class SimSsmParameterValue {
   /**
    * The stored form of an encrypted value.
    *
-   * This is longer than the plaintext it came from and is not subject to the
-   * limit that plaintext was checked against, because Parameter Store measures
-   * the request rather than what it keeps.
+   * This is longer than the plaintext it came from. Parameter Store measures
+   * the plaintext.
    */
   static encrypted(ciphertext: string): SimSsmParameterValue {
     return new SimSsmParameterValue(ciphertext);

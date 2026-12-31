@@ -4,6 +4,7 @@ import {
   SimWafIpSet,
   requiredSimWafIpAddressVersion,
 } from "../../ip-set/sim-waf-ip-set.js";
+import type { SimWafReferences } from "../../resource/sim-waf-references.js";
 import type { SimWafResourceStore } from "../../resource/sim-waf-resource-store.js";
 import { requiredSimWafScope } from "../../scope/sim-waf-scope.js";
 import type { SimWafAuthorizer } from "../authorize/sim-wafv2-authorizer.js";
@@ -29,6 +30,7 @@ import type {
 
 interface SimWafIpSetCommandsProperties {
   readonly ipSets: SimWafResourceStore<SimWafIpSet>;
+  readonly references: SimWafReferences;
   readonly authorizer: SimWafAuthorizer;
   readonly accountRegionScope: SimAwsAccountRegionScope;
 }
@@ -42,11 +44,13 @@ interface SimWafIpSetCommandsProperties {
  */
 export class SimWafIpSetCommands {
   readonly #ipSets: SimWafResourceStore<SimWafIpSet>;
+  readonly #references: SimWafReferences;
   readonly #authorizer: SimWafAuthorizer;
   readonly #accountRegionScope: SimAwsAccountRegionScope;
 
   constructor(properties: SimWafIpSetCommandsProperties) {
     this.#ipSets = properties.ipSets;
+    this.#references = properties.references;
     this.#authorizer = properties.authorizer;
     this.#accountRegionScope = properties.accountRegionScope;
   }
@@ -163,6 +167,7 @@ export class SimWafIpSetCommands {
   ): SimDeleteIpSetCommandOutput {
     const ipSet = this.require(command.input, "wafv2:DeleteIPSet", options);
 
+    this.#references.refuseReferenced(ipSet);
     ipSet.takeLock(command.input.LockToken);
     this.#ipSets.remove(ipSet);
 

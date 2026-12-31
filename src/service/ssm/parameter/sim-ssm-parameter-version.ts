@@ -1,11 +1,10 @@
+import type { SimSsmParameterPolicy } from "./policy/sim-ssm-parameter-policy.js";
 import type { SimSsmParameterValue } from "./sim-ssm-parameter-value.js";
+import type { SimSsmParameterTierName } from "./tier/sim-ssm-parameter-tier.js";
 
 /**
- * The data type of a parameter's value.
- *
- * Only plain text is simulated. `aws:ec2:image` and `aws:ssm:integration` are
- * validated against other services by real Parameter Store, which this
- * simulation does not do.
+ * The data type of a parameter whose write names none, which validates
+ * nothing.
  */
 export const ssmTextDataType = "text";
 
@@ -18,10 +17,13 @@ export interface SimSsmParameterVersionDetails {
   readonly lastModifiedUser?: string | undefined;
 
   /**
-   * The ARN of the KMS key a SecureString value was encrypted under, and
-   * undefined for the types that are stored in the clear.
+   * The KMS key a SecureString value was encrypted under, as the write named
+   * it. Undefined for the types that are stored in the clear.
    */
   readonly keyId?: string | undefined;
+  readonly tier?: SimSsmParameterTierName | undefined;
+  readonly allowedPattern?: string | undefined;
+  readonly policies?: readonly SimSsmParameterPolicy[] | undefined;
 }
 
 interface SimSsmParameterVersionProperties extends SimSsmParameterVersionDetails {
@@ -45,6 +47,9 @@ export class SimSsmParameterVersion {
   public readonly description: string | undefined;
   public readonly keyId: string | undefined;
   public readonly dataType: string;
+  public readonly tier: SimSsmParameterTierName;
+  public readonly allowedPattern: string | undefined;
+  public readonly policies: readonly SimSsmParameterPolicy[];
 
   constructor(properties: SimSsmParameterVersionProperties) {
     this.version = properties.version;
@@ -54,5 +59,8 @@ export class SimSsmParameterVersion {
     this.description = properties.description;
     this.keyId = properties.keyId;
     this.dataType = properties.dataType ?? ssmTextDataType;
+    this.tier = properties.tier ?? "Standard";
+    this.allowedPattern = properties.allowedPattern;
+    this.policies = properties.policies ?? [];
   }
 }

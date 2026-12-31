@@ -1,3 +1,4 @@
+import { SimSsmInvalidNextToken } from "../../error/sim-ssm-query.error.js";
 import { SimSsmValidationException } from "../../error/sim-ssm.error.js";
 
 /**
@@ -84,7 +85,7 @@ export class SimSsmParameterPage<TItem> {
       startIndex >= listedCount ||
       String(startIndex) !== nextToken
     ) {
-      throw new SimSsmValidationException(
+      throw new SimSsmInvalidNextToken(
         "NextToken is not a token this simulation issued",
       );
     }

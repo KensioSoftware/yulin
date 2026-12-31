@@ -23,11 +23,6 @@ const refusedMembers = new Map<string, string>([
     "a versioned rule group is a snapshot of rules that were published on a " +
       "date, and only the current rules are carried here",
   ],
-  [
-    "ExcludedRules",
-    "AWS replaced it with RuleActionOverrides, which says which action a " +
-      "named rule takes rather than only that it takes none",
-  ],
 ]);
 
 /**
@@ -81,7 +76,8 @@ export function requiredSimWafManagedRuleGroup(
 }
 
 /**
- * Whether a rule group's own override action turns the whole group to counting.
+ * Whether a rule group's own override action turns what it decides into a
+ * count.
  *
  * `None` and `Count` are the two real WAFv2 takes, and one of them is required
  * on a rule that names a rule group. A rule with neither would be a rule with
