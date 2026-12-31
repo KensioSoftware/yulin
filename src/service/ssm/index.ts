@@ -47,4 +47,8 @@ export {
   SimSsmParameterVersionLabelLimitExceeded,
 } from "./error/sim-ssm-version.error.js";
 export type { SimSsmEventBus } from "./event/sim-ssm-event-bus.js";
+export type {
+  SimSsmSecretStore,
+  SimSsmSecretValue,
+} from "./parameter/secret/sim-ssm-secret-store.js";
 export type { SimSsmParameterTierName } from "./parameter/tier/sim-ssm-parameter-tier.js";

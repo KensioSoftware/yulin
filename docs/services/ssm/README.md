@@ -1366,6 +1366,58 @@ console.log(read.Parameter?.Value); // "hunter2"
 `DescribeParameters` reports the key of each `SecureString` as `KeyId`, in the form the write named
 it. A write naming no key reports `alias/aws/ssm`.
 
+## Reading a Secrets Manager secret
+
+`GetParameter` and `GetParameters` read a Secrets Manager secret in the same account and region when
+the name is `/aws/reference/secretsmanager/` followed by the secret's name. The read needs
+`WithDecryption: true`, and fails with `ValidationException` when it is left out.
+
+```typescript sim-ssm-secrets-manager-reference
+/**
+ * Reading a simulated Secrets Manager secret through Parameter Store.
+ */
+
+import { CreateSecretCommand } from "@aws-sdk/client-secrets-manager";
+import { GetParameterCommand } from "@aws-sdk/client-ssm";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+
+await simAws.secretsManager().createSecret(
+  new CreateSecretCommand({
+    Name: "myapp/db-password",
+    SecretString: "hunter2",
+  }),
+);
+
+const read = await simAws.ssm().getParameter(
+  new GetParameterCommand({
+    Name: "/aws/reference/secretsmanager/myapp/db-password:AWSCURRENT",
+    WithDecryption: true,
+  }),
+);
+
+console.log(read.Parameter?.Type); // "SecureString"
+console.log(read.Parameter?.Value); // "hunter2"
+console.log(read.Parameter?.Selector); // ":AWSCURRENT"
+console.log(read.Parameter?.SourceResult); // the secret and its metadata, as JSON
+```
+
+The selector after the colon is a staging label or a version id. A reference without one reads
+`AWSCURRENT`. A staging label in a reference may hold only letters, digits, `.`, `-` and `_`.
+
+The parameter's `ARN` is the secret's ARN, and its `Version` is always 0. `SourceResult` holds the
+secret's name, ARN, version id, staging labels, creation date (in epoch seconds) and value.
+
+The caller needs two permissions. The first is `ssm:GetParameter` (or `ssm:GetParameters`) on
+`parameter/aws/reference/secretsmanager/<secret-name>`. The second is `secretsmanager:GetSecretValue`
+on the secret. A secret under a customer managed key needs `kms:Decrypt` on the key as well.
+
+Parameter Store keeps no record of a secret it reads. `GetParametersByPath`, `DescribeParameters` and
+`GetParameterHistory` never report one. In a `GetParameters` batch, a secret or a version that does
+not exist comes back in `InvalidParameters`.
+
 ## Supported operations
 
 Simulated Parameter Store supports:
@@ -1373,6 +1425,8 @@ Simulated Parameter Store supports:
 - `PutParameterCommand`, creating a parameter or overwriting one
 - `GetParameterCommand`, by name or ARN, with a `:version` or `:label` selector
 - `GetParametersCommand`, reporting names it could not resolve in `InvalidParameters`
+- Secrets Manager secrets under `/aws/reference/secretsmanager/`, through `GetParameterCommand` and
+  `GetParametersCommand`
 - `GetParametersByPathCommand`, with and without `Recursive`, and with `ParameterFilters`
 - `GetParameterHistoryCommand`, `LabelParameterVersionCommand` and `UnlabelParameterVersionCommand`
 - `DeleteParameterCommand` and `DeleteParametersCommand`
@@ -1444,8 +1498,17 @@ Simulated Parameter Store supports:
   gets the same stand-in value.
 - An `ssm-secure` reference reads the stack's own account and region. A parameter in another account
   is out of reach on real CloudFormation as well.
-- A Secrets Manager secret cannot be read through Parameter Store. A name under
-  `/aws/reference/secretsmanager/` is refused like any other reserved name.
+- AWS does not document the errors a failed secret reference raises. Here a missing secret or version
+  is `ParameterNotFound`, and any other Secrets Manager refusal is `ValidationException`. Each message
+  names the Secrets Manager error. An IAM or KMS denial comes through unchanged.
+- The AWS documentation leaves out how a secret reference tells a version id from a staging label. A
+  selector of 32 to 64 characters is read as a version id here, and a staging label of that length cannot be
+  selected.
+- A secret reference takes the secret's name. A reference holding the secret's ARN finds nothing.
+- A secret holding a binary value cannot be read through Parameter Store, and the read fails with
+  `ValidationException`.
+- A `SimSsm` created on its own has no Secrets Manager, and every secret reference is
+  `ParameterNotFound`.
 - Public parameters under `/aws/service/...` do not exist, and names under the reserved `aws` and
   `ssm` prefixes are refused, as they are on real AWS.
 - The Parameters and Secrets Lambda extension HTTP endpoint is absent. Handler code has to use the
