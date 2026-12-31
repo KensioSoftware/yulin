@@ -3,6 +3,11 @@ import {
   type SimSdkCommandRoute,
   type SimSdkCommandRouter,
 } from "../../../sdk/index.js";
+import type { SimGetParameterHistoryCommand } from "../command/parameter/history.command.js";
+import type {
+  SimLabelParameterVersionCommand,
+  SimUnlabelParameterVersionCommand,
+} from "../command/parameter/label.command.js";
 import type {
   SimDeleteParameterCommand,
   SimDeleteParametersCommand,
@@ -58,6 +63,30 @@ export class SimSsmSdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simSsm.getParametersByPath(
             command as SimGetParametersByPathCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "GetParameterHistoryCommand",
+        async (command, context): Promise<unknown> =>
+          await simSsm.getParameterHistory(
+            command as SimGetParameterHistoryCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "LabelParameterVersionCommand",
+        async (command, context): Promise<unknown> =>
+          await simSsm.labelParameterVersion(
+            command as SimLabelParameterVersionCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "UnlabelParameterVersionCommand",
+        async (command, context): Promise<unknown> =>
+          await simSsm.unlabelParameterVersion(
+            command as SimUnlabelParameterVersionCommand,
             simSdkCallerOptions(context),
           ),
       ],

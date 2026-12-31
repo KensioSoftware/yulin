@@ -17,6 +17,17 @@ export interface SimSsmParameterOutput {
 }
 
 /**
+ * A policy attached to a parameter.
+ *
+ * https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_ParameterInlinePolicy.html
+ */
+export interface SimSsmParameterInlinePolicy {
+  readonly PolicyStatus?: string | undefined;
+  readonly PolicyText?: string | undefined;
+  readonly PolicyType?: string | undefined;
+}
+
+/**
  * A parameter as sim SSM reports it in a metadata-only response, which
  * carries no value.
  *
@@ -24,13 +35,14 @@ export interface SimSsmParameterOutput {
  */
 export interface SimSsmParameterMetadata {
   readonly ARN?: string | undefined;
+  readonly AllowedPattern?: string | undefined;
   readonly DataType?: string | undefined;
   readonly Description?: string | undefined;
   readonly KeyId?: string | undefined;
   readonly LastModifiedDate?: Date | undefined;
   readonly LastModifiedUser?: string | undefined;
   readonly Name?: string | undefined;
-  readonly Policies?: readonly unknown[] | undefined;
+  readonly Policies?: readonly SimSsmParameterInlinePolicy[] | undefined;
   readonly Tier?: string | undefined;
   readonly Type?: string | undefined;
   readonly Version?: number | undefined;

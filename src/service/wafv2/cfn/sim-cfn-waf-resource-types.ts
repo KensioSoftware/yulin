@@ -9,6 +9,8 @@ export const wafWebAclResourceType = "AWS::WAFv2::WebACL";
 
 export const wafWebAclAssociationResourceType = "AWS::WAFv2::WebACLAssociation";
 
+export const wafRuleGroupResourceType = "AWS::WAFv2::RuleGroup";
+
 export const wafIpSetResourceType = "AWS::WAFv2::IPSet";
 
 export const wafRegexPatternSetResourceType = "AWS::WAFv2::RegexPatternSet";
@@ -17,6 +19,8 @@ export const wafRegexPatternSetResourceType = "AWS::WAFv2::RegexPatternSet";
 export const wafWebAclResourceTypeName = "WebACL";
 
 export const wafWebAclAssociationResourceTypeName = "WebACLAssociation";
+
+export const wafRuleGroupResourceTypeName = "RuleGroup";
 
 export const wafIpSetResourceTypeName = "IPSet";
 

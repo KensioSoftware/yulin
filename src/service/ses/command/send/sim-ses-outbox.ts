@@ -6,6 +6,7 @@ import {
   simSesMailboxScenario,
 } from "../../email/sim-ses-mailbox-simulator.js";
 import type { SimSesMessageTag } from "../../email/sim-ses-message-parts.js";
+import type { SimSesRenderingFailures } from "../../email/sim-ses-rendering-failures.js";
 import type { SimSesSentEmailStore } from "../../email/sim-ses-sent-email-store.js";
 import {
   SimSesSentEmail,
@@ -32,6 +33,7 @@ export interface SimSesOutgoingMessage {
 
 interface SimSesOutboxProperties {
   readonly sent: SimSesSentEmailStore;
+  readonly renderingFailures: SimSesRenderingFailures;
   readonly suppressionCheck: SimSesSuppressionCheck;
   readonly outcomes: SimSesMessageOutcomes;
   readonly clock: SimClock;
@@ -43,15 +45,20 @@ interface SimSesOutboxProperties {
  * Every way of sending ends here. An ordinary recipient takes delivery straight
  * away. One on the suppression list, and one at the SES mailbox simulator, gets
  * the outcome real SES reports for it.
+ *
+ * A message whose template did not render still gets an id, as SES answers
+ * before it renders. It is kept apart from the messages that went out.
  */
 export class SimSesOutbox {
   readonly #sent: SimSesSentEmailStore;
+  readonly #renderingFailures: SimSesRenderingFailures;
   readonly #suppressionCheck: SimSesSuppressionCheck;
   readonly #outcomes: SimSesMessageOutcomes;
   readonly #clock: SimClock;
 
   constructor(properties: SimSesOutboxProperties) {
     this.#sent = properties.sent;
+    this.#renderingFailures = properties.renderingFailures;
     this.#suppressionCheck = properties.suppressionCheck;
     this.#outcomes = properties.outcomes;
     this.#clock = properties.clock;
@@ -77,6 +84,12 @@ export class SimSesOutbox {
       sentDate: this.#clock.now(),
     });
 
+    if (content.renderingFailure !== undefined) {
+      this.failedToRender(email, content.renderingFailure);
+
+      return email.messageId;
+    }
+
     this.#sent.add(email);
     this.#outcomes.sent(email);
 
@@ -88,6 +101,24 @@ export class SimSesOutbox {
     }
 
     return email.messageId;
+  }
+
+  /**
+   * Keep and report a message SES accepted and then could not render.
+   */
+  private failedToRender(email: SimSesSentEmail, errorMessage: string): void {
+    this.#renderingFailures.record({
+      messageId: email.messageId,
+      fromEmailAddress: email.fromEmailAddress,
+      destination: email.destination,
+      templateName: email.templateName,
+      templateData: email.templateData,
+      configurationSetName: email.configurationSetName,
+      errorMessage,
+      failedDate: email.sentDate,
+    });
+    this.#outcomes.sent(email);
+    this.#outcomes.renderingFailed(email, errorMessage);
   }
 
   /**

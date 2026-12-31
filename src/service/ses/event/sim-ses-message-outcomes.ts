@@ -58,6 +58,21 @@ export class SimSesMessageOutcomes {
   }
 
   /**
+   * The template and its data did not go together. An inline template has no
+   * name to report.
+   */
+  renderingFailed(email: SimSesSentEmail, errorMessage: string): void {
+    const { templateName } = email;
+
+    this.#publisher.publish("RENDERING_FAILURE", email, {
+      failure: {
+        errorMessage,
+        ...(templateName !== undefined && { templateName }),
+      },
+    });
+  }
+
+  /**
    * The recipients' mail systems accepted the message, all at once.
    */
   delivered(email: SimSesSentEmail, recipients: readonly string[]): void {

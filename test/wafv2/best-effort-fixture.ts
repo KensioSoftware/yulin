@@ -23,16 +23,20 @@ const visibility = {
 };
 
 /**
- * A rule blocking whole countries, which is the statement kind Yulin does not
- * evaluate that a real stack is most likely to carry. Every request in this
- * simulation comes from one address, so there is no country to read.
+ * A rule blocking SQL injection, a statement kind Yulin does not evaluate. AWS
+ * publishes no description of what it detects.
  */
-export const simWafBlockCountries = {
-  Name: "block-countries",
+export const simWafBlockInjection = {
+  Name: "block-injection",
   Priority: 0,
   Action: { Block: {} },
-  Statement: { GeoMatchStatement: { CountryCodes: ["CN", "RU"] } },
-  VisibilityConfig: { ...visibility, MetricName: "block-countries" },
+  Statement: {
+    SqliMatchStatement: {
+      FieldToMatch: { QueryString: {} },
+      TextTransformations: [{ Priority: 0, Type: "NONE" }],
+    },
+  },
+  VisibilityConfig: { ...visibility, MetricName: "block-injection" },
 };
 
 /**
@@ -63,7 +67,7 @@ export const simWafMixedAclResource = {
     Scope: "REGIONAL",
     DefaultAction: { Allow: {} },
     VisibilityConfig: visibility,
-    Rules: [simWafBlockCountries, simWafBlockAdmin],
+    Rules: [simWafBlockInjection, simWafBlockAdmin],
   },
 };
 

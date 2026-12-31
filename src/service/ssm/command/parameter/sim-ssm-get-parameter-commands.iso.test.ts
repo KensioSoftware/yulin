@@ -117,8 +117,8 @@ describe("SSM GetParameter", () => {
     assertInstanceOf(error, SimSsmParameterVersionNotFound);
   });
 
-  it("says why a label selector cannot be resolved", async () => {
-    // Given a stored parameter.
+  it("refuses a label no version has", async () => {
+    // Given a stored parameter with no labels.
     const simAws = await simAwsWithDbHost();
 
     // When it is asked for by label.
@@ -130,10 +130,42 @@ describe("SSM GetParameter", () => {
         ),
     );
 
-    // Then it says labels are not simulated, rather than reporting the
-    // parameter as missing.
-    assertInstanceOf(error, SimSsmParameterNotFound);
-    assertStringIncludes(error.message, "labels are not simulated");
+    // Then the version is what is missing, and the parameter is not.
+    assertInstanceOf(error, SimSsmParameterVersionNotFound);
+    assertStringIncludes(error.message, "could not find version release");
+  });
+
+  it("reads a parameter by its ARN", async () => {
+    // Given a stored parameter.
+    const simAws = await simAwsWithDbHost();
+    const arn = `arn:aws:ssm:${simAws.defaultRegionName}:${simAws.defaultAccountId}:parameter/myapp/prod/db-host`;
+
+    // When it is asked for by ARN, with a version after it.
+    const read = await simAws
+      .ssm()
+      .getParameter(new GetParameterCommand({ Name: `${arn}:1` }));
+
+    // Then it is the parameter of that name.
+    assertIdentical(read.Parameter?.Name, "/myapp/prod/db-host");
+    assertIdentical(read.Parameter.Selector, ":1");
+  });
+
+  it("refuses an ARN in another Account", async () => {
+    // Given a stored parameter.
+    const simAws = await simAwsWithDbHost();
+
+    // When a parameter shared from another Account is asked for.
+    const error = await assertThrowsErrorAsync(async () =>
+      simAws.ssm().getParameter(
+        new GetParameterCommand({
+          Name: `arn:aws:ssm:${simAws.defaultRegionName}:222222222222:parameter/myapp/prod/db-host`,
+        }),
+      ),
+    );
+
+    // Then it is refused by name.
+    assertInstanceOf(error, SimSsmValidationException);
+    assertStringIncludes(error.message, "shared from another Account");
   });
 
   it("refuses a name ending in a colon", async () => {

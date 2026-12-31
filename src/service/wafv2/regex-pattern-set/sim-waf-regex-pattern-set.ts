@@ -2,8 +2,10 @@ import {
   SimWafResource,
   type SimWafResourceProperties,
 } from "../resource/sim-waf-resource.js";
+import type { SimWafUnsimulatedPart } from "../resource/sim-waf-unsimulated-part.js";
 import {
-  compiledSimWafExpression,
+  compiledSimWafExpressions,
+  type SimWafCompiledExpressions,
   type SimWafRegularExpressionInput,
   simWafPatternStrings,
 } from "./sim-waf-regular-expressions.js";
@@ -21,7 +23,7 @@ interface SimWafRegexPatternSetProperties extends SimWafResourceProperties {
  */
 export class SimWafRegexPatternSet extends SimWafResource {
   #regularExpressions: readonly string[];
-  #expressions: readonly RegExp[];
+  #compiled: SimWafCompiledExpressions;
 
   constructor(properties: SimWafRegexPatternSetProperties) {
     super("regexpatternset", properties);
@@ -29,9 +31,7 @@ export class SimWafRegexPatternSet extends SimWafResource {
     this.#regularExpressions = simWafPatternStrings(
       properties.regularExpressions,
     );
-    this.#expressions = this.#regularExpressions.map((pattern) =>
-      compiledSimWafExpression(pattern),
-    );
+    this.#compiled = compiledSimWafExpressions(this.#regularExpressions);
   }
 
   /**
@@ -45,7 +45,14 @@ export class SimWafRegexPatternSet extends SimWafResource {
    * The expressions this set holds, compiled.
    */
   get expressions(): readonly RegExp[] {
-    return this.#expressions;
+    return this.#compiled.expressions;
+  }
+
+  /**
+   * The expressions this set holds and matches nothing with.
+   */
+  override get unsimulated(): readonly SimWafUnsimulatedPart[] {
+    return [...this.#compiled.unsimulated, ...super.unsimulated];
   }
 
   /**
@@ -60,14 +67,12 @@ export class SimWafRegexPatternSet extends SimWafResource {
     readonly lockToken: string | undefined;
   }): void {
     const patterns = simWafPatternStrings(properties.regularExpressions);
-    const expressions = patterns.map((pattern) =>
-      compiledSimWafExpression(pattern),
-    );
+    const compiled = compiledSimWafExpressions(patterns);
 
     this.takeLock(properties.lockToken);
     this.replaceDescription(properties.description);
     this.#regularExpressions = patterns;
-    this.#expressions = expressions;
+    this.#compiled = compiled;
   }
 }
 

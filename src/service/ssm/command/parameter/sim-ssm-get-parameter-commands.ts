@@ -1,8 +1,5 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import { SimSsmValidationException } from "../../error/sim-ssm.error.js";
-import type { SimSsmParameterEncryption } from "../../parameter/sim-ssm-parameter-encryption.js";
-import type { SimSsmParameterStore } from "../../parameter/sim-ssm-parameter-store.js";
-import type { SimSsmAuthorizer } from "../authorize/sim-ssm-authorizer.js";
 import type {
   SimGetParameterCommand,
   SimGetParameterCommandOutput,
@@ -11,13 +8,10 @@ import type {
 } from "./query.command.js";
 import { requireParameterNames } from "./sim-ssm-parameter-names.js";
 import type { SimSsmFoundParameter } from "./sim-ssm-parameter-read.js";
-import { SimSsmParameterReader } from "./sim-ssm-parameter-reader.js";
-
-interface SimSsmGetParameterCommandsProperties {
-  readonly parameters: SimSsmParameterStore;
-  readonly encryption: SimSsmParameterEncryption;
-  readonly authorizer: SimSsmAuthorizer;
-}
+import {
+  SimSsmParameterReader,
+  type SimSsmParameterReaderProperties,
+} from "./sim-ssm-parameter-reader.js";
 
 interface SimSsmGetParameterCommandsOptions {
   readonly caller?: SimAwsCaller;
@@ -33,7 +27,7 @@ interface SimSsmGetParameterCommandsOptions {
 export class SimSsmGetParameterCommands {
   private readonly reader: SimSsmParameterReader;
 
-  constructor(properties: SimSsmGetParameterCommandsProperties) {
+  constructor(properties: SimSsmParameterReaderProperties) {
     this.reader = new SimSsmParameterReader(properties);
   }
 

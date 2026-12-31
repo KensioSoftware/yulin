@@ -1,11 +1,15 @@
 import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
 import { SimSsmValidationException } from "../error/sim-ssm.error.js";
 import type { SimSsmParameter } from "./sim-ssm-parameter.js";
-import type { SimSsmKmsCrypto } from "./sim-ssm-kms-crypto.js";
+import {
+  ssmDefaultKeyAlias,
+  type SimSsmKmsCrypto,
+} from "./sim-ssm-kms-crypto.js";
 import { SimSsmParameterKms } from "./sim-ssm-parameter-kms.js";
 import type { SimSsmParameterType } from "./sim-ssm-parameter-type.js";
 import { SimSsmParameterValue } from "./sim-ssm-parameter-value.js";
 import type { SimSsmParameterVersion } from "./sim-ssm-parameter-version.js";
+import type { SimSsmParameterTierName } from "./tier/sim-ssm-parameter-tier.js";
 
 interface SimSsmParameterEncryptionProperties {
   readonly kms: SimSsmKmsCrypto;
@@ -13,10 +17,24 @@ interface SimSsmParameterEncryptionProperties {
 
 /**
  * What a SecureString value is stored as, and which key protects it.
+ *
+ * Parameter Store reports the key the way the write named it.
  */
 export interface SimSsmEncryptedValue {
   readonly value: SimSsmParameterValue;
   readonly keyId: string | undefined;
+}
+
+/**
+ * A submitted value, and the parameter and key it is stored under.
+ */
+export interface SimSsmValueToStore {
+  readonly type: SimSsmParameterType;
+  readonly tier: SimSsmParameterTierName;
+  readonly parameterArn: string;
+  readonly submitted: SimSsmParameterValue;
+  readonly keyId: string | undefined;
+  readonly caller: SimAwsCaller | undefined;
 }
 
 /**
@@ -37,30 +55,25 @@ export class SimSsmParameterEncryption {
   /**
    * The stored form of a submitted value, encrypted if the type calls for it.
    */
-  async stored(
-    type: SimSsmParameterType,
-    parameterArn: string,
-    submitted: SimSsmParameterValue,
-    keyId: string | undefined,
-    caller: SimAwsCaller | undefined,
-  ): Promise<SimSsmEncryptedValue> {
+  async stored(request: SimSsmValueToStore): Promise<SimSsmEncryptedValue> {
+    const { type, submitted } = request;
+
     if (!type.isSecure) {
-      this.refuseKeyIdWithoutSecureString(type, keyId);
+      this.refuseKeyIdWithoutSecureString(type, request.keyId);
 
       return { value: submitted, keyId: undefined };
     }
 
+    const keyId = request.keyId ?? ssmDefaultKeyAlias;
     const encrypted = await this.kms.encrypt(
-      parameterArn,
+      request.tier,
+      request.parameterArn,
       submitted.value,
       keyId,
-      caller,
+      request.caller,
     );
 
-    return {
-      value: SimSsmParameterValue.encrypted(encrypted.ciphertext),
-      keyId: encrypted.keyId,
-    };
+    return { value: SimSsmParameterValue.encrypted(encrypted), keyId };
   }
 
   /**
@@ -80,6 +93,7 @@ export class SimSsmParameterEncryption {
     }
 
     return await this.kms.decrypt(
+      version.tier,
       parameter.arn.value,
       version.value.value,
       caller,

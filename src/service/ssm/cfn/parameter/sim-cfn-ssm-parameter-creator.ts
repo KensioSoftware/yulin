@@ -16,13 +16,10 @@ interface SimCfnSsmParameterCreatorProperties {
  * The parameter is written through the ordinary PutParameter command rather
  * than constructed directly, so a parameter a template deployed is the same
  * thing an SDK caller would have got: the same name validation, the same ARN,
- * the same refusals for the options this simulation does not model.
+ * the same checks on its value.
  *
- * The write is a create rather than an overwrite. Creating a Resource is always
- * a create in sim CloudFormation, because a stack update replaces a changed
- * Resource rather than writing over it, so a name already in use fails here as
- * a second stack claiming the same parameter name fails on real
- * CloudFormation.
+ * The write is a create, and never an overwrite. A second stack claiming a
+ * parameter name already in use fails here as it fails on real CloudFormation.
  */
 export class SimCfnSsmParameterCreator {
   private readonly ssm: SimSsm;
@@ -48,14 +45,8 @@ export class SimCfnSsmParameterCreator {
     await this.ssm.putParameter(
       {
         input: {
+          ...parameterProperties.written(),
           Name: name,
-          Type: parameterProperties.type(),
-          Value: parameterProperties.value(),
-          Description: parameterProperties.description(),
-          Tier: parameterProperties.tier(),
-          AllowedPattern: parameterProperties.allowedPattern(),
-          DataType: parameterProperties.dataType(),
-          Policies: parameterProperties.policies(),
           Tags: parameterProperties.tags(),
         },
       },

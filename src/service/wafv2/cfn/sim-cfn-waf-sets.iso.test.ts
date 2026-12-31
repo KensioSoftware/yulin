@@ -3,7 +3,8 @@ import {
   UpdateStackCommand,
 } from "@aws-sdk/client-cloudformation";
 import {
-  assertArrayEquals,
+  assertArrayEmpty,
+  assertObjectEquals,
   assertArrayLength,
   assertIdentical,
   assertNonNullable,
@@ -14,6 +15,7 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
+import { simWafVisibilityConfig } from "../web-acl/sim-waf-rule.factory.js";
 import { SimAws } from "../../aws/sim-aws.js";
 import type { SimCfnDeployedStack } from "../../cloudformation/stack/sim-cfn-deployed-stack.type.js";
 import type { CfnTemplateBodyRecord } from "../../cloudformation/template/sim-cfn-template.js";
@@ -130,24 +132,87 @@ describe("AWS::WAFv2::IPSet and AWS::WAFv2::RegexPatternSet", () => {
     assertIdentical(patternSet.regularExpressions[0], "^curl/");
   });
 
-  it("holds the tags a template gives both sets and records them", async () => {
+  it("puts the tags a template gives on both sets", async () => {
     // Given a template tagging both sets.
     const simAws = new SimAws();
     const tags = [{ Key: "Team", Value: "payments" }];
     const stack = await deploySets(simAws, { Tags: tags }, { Tags: tags });
 
-    // Then each set holds them, and each Resource records them as held with
-    // nothing reading them.
+    // Then the set carries them, and nothing is recorded as left out.
     const ipSet = simAws.wafV2().findIpSetByArn(outputValue(stack, "IpSetArn"));
 
     assertNonNullable(ipSet);
-    assertArrayLength(ipSet.tags, 1);
-    assertArrayEquals(
-      stack.ignoredProperties.map(
-        ({ logicalId, path }) => `${logicalId} ${path}`,
-      ),
-      ["OfficeAddresses Tags", "BotPatterns Tags"],
-    );
+    assertObjectEquals(ipSet.tags, { Team: "payments" });
+    assertArrayEmpty(stack.ignoredProperties);
+  });
+
+  it("lets a web ACL beside the sets name them", async () => {
+    // Given a template whose web ACL blocks a user agent in one set, unless
+    // the client address is in the other.
+    const simAws = new SimAws();
+    const sets = setsTemplate();
+    const botAgent = {
+      RegexPatternSetReferenceStatement: {
+        Arn: { "Fn::GetAtt": ["BotPatterns", "Arn"] },
+        FieldToMatch: { SingleHeader: { Name: "user-agent" } },
+        TextTransformations: [{ Priority: 0, Type: "NONE" }],
+      },
+    };
+    const officeAddress = {
+      IPSetReferenceStatement: {
+        Arn: { "Fn::GetAtt": ["OfficeAddresses", "Arn"] },
+      },
+    };
+    const stack = await simAws.cloudFormation().deployTemplate({
+      stackName: "guarded",
+      template: {
+        Resources: {
+          ...sets.Resources,
+          Acl: {
+            Type: "AWS::WAFv2::WebACL",
+            Properties: {
+              Scope: "REGIONAL",
+              DefaultAction: { Allow: {} },
+              VisibilityConfig: simWafVisibilityConfig,
+              Rules: [
+                {
+                  Name: "bots",
+                  Priority: 0,
+                  Action: { Block: {} },
+                  VisibilityConfig: simWafVisibilityConfig,
+                  Statement: {
+                    AndStatement: {
+                      Statements: [
+                        botAgent,
+                        { NotStatement: { Statement: officeAddress } },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+        Outputs: { AclArn: { Value: { "Fn::GetAtt": ["Acl", "Arn"] } } },
+      },
+    });
+    await stack.waitForDeployComplete();
+
+    // When the same client asks from inside the range and from outside it.
+    const webAclArn = outputValue(stack, "AclArn");
+    const actionFrom = (sourceIp: string): string =>
+      simAws.wafV2().evaluateRequest({
+        webAclArn,
+        sourceIp,
+        request: new Request("https://example.test/", {
+          headers: { "user-agent": "curl/8" },
+        }),
+      }).action;
+
+    // Then the web ACL read both sets.
+    assertIdentical(actionFrom("192.0.2.9"), "ALLOW");
+    assertIdentical(actionFrom("203.0.113.9"), "BLOCK");
+    assertArrayEmpty(stack.ignoredProperties);
   });
 
   it("answers Ref with the physical id and Id with the id alone", async () => {

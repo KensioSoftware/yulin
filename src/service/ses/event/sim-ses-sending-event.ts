@@ -36,8 +36,10 @@ export interface SimSesEventMail {
   readonly messageId: string;
   readonly destination: readonly string[];
   readonly headersTruncated: boolean;
-  readonly headers: readonly SimSesEventHeader[];
-  readonly commonHeaders: SimSesEventCommonHeaders;
+
+  /** Absent from a rendering failure, along with the common headers. */
+  readonly headers?: readonly SimSesEventHeader[] | undefined;
+  readonly commonHeaders?: SimSesEventCommonHeaders | undefined;
   readonly tags: SimSesEventTags;
 }
 
@@ -74,6 +76,11 @@ export interface SimSesComplaintDetail {
   readonly arrivalDate?: string | undefined;
 }
 
+export interface SimSesRenderingFailureDetail {
+  readonly errorMessage: string;
+  readonly templateName?: string | undefined;
+}
+
 /**
  * The part of an event record that says what happened.
  */
@@ -82,7 +89,8 @@ export type SimSesEventDetail =
   | { readonly reject: { readonly reason: string } }
   | { readonly delivery: SimSesDeliveryDetail }
   | { readonly bounce: SimSesBounceDetail }
-  | { readonly complaint: SimSesComplaintDetail };
+  | { readonly complaint: SimSesComplaintDetail }
+  | { readonly failure: SimSesRenderingFailureDetail };
 
 /**
  * One event record, as SNS, EventBridge and Firehose carry it.

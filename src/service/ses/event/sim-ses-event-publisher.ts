@@ -119,8 +119,6 @@ export class SimSesEventPublisher {
     const identity = identities.covering(
       simSesBareAddress(email.fromEmailAddress),
     );
-    const subject = reportedSubject(type, email);
-
     return {
       timestamp: email.sentDate.toISOString(),
       source: email.fromEmailAddress,
@@ -129,11 +127,30 @@ export class SimSesEventPublisher {
       messageId: email.messageId,
       destination: email.recipients,
       headersTruncated: false,
-      headers: simSesEventHeaders(email, subject),
-      commonHeaders: simSesEventCommonHeaders(email, subject),
+      ...reportedHeaders(type, email),
       tags: simSesEventTags(email),
     };
   }
+}
+
+/**
+ * The headers an event reports. The example of a rendering failure in the SES
+ * guide has none.
+ */
+function reportedHeaders(
+  type: SimSesEventType,
+  email: SimSesSentEmail,
+): Pick<SimSesEventMail, "headers" | "commonHeaders"> {
+  if (type === "RENDERING_FAILURE") {
+    return {};
+  }
+
+  const subject = reportedSubject(type, email);
+
+  return {
+    headers: simSesEventHeaders(email, subject),
+    commonHeaders: simSesEventCommonHeaders(email, subject),
+  };
 }
 
 /**

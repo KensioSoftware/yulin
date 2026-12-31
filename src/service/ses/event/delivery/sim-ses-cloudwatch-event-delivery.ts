@@ -84,7 +84,7 @@ function dimensionValue(
 
   if (dimension.valueSource === "EMAIL_HEADER") {
     const wanted = dimension.name.toLowerCase();
-    const header = mail.headers.find(
+    const header = mail.headers?.find(
       ({ name }) => name.toLowerCase() === wanted,
     );
 

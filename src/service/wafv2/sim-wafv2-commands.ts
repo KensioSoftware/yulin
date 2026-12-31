@@ -15,6 +15,13 @@ import {
 import { SimWafAssociationAccess } from "./command/association/sim-wafv2-association-access.js";
 import { SimWafAssociationCommands } from "./command/association/sim-wafv2-association-commands.js";
 import { SimWafAuthorizer } from "./command/authorize/sim-wafv2-authorizer.js";
+import { SimWafClientOrigins } from "./address/sim-waf-client-origins.js";
+import { SimWafRateCommands } from "./command/rate/sim-wafv2-rate-commands.js";
+import { SimWafRuleGroupCommands } from "./command/rule-group/sim-wafv2-rule-group-commands.js";
+import { SimWafTagCommands } from "./command/tag/sim-wafv2-tag-commands.js";
+import { SimWafReferences } from "./resource/sim-waf-references.js";
+import type { SimWafRuleGroup } from "./rule-group/sim-waf-rule-group.js";
+import type { SimWafWebAclRuleScope } from "./web-acl/sim-waf-rule.type.js";
 import { SimWafIpSetCommands } from "./command/ip-set/sim-wafv2-ip-set-commands.js";
 import { SimWafManagedRuleGroupCommands } from "./command/managed-rule-group/sim-wafv2-managed-rule-group-commands.js";
 import { SimWafRegexPatternSetCommands } from "./command/regex-pattern-set/sim-wafv2-regex-pattern-set-commands.js";
@@ -52,6 +59,8 @@ export class SimWafCommands {
     "regex pattern set",
   );
 
+  readonly ruleGroups = new SimWafResourceStore<SimWafRuleGroup>("rule group");
+
   /**
    * The web ACLs this scope has in front of things.
    *
@@ -61,8 +70,12 @@ export class SimWafCommands {
   readonly associations = new SimWafAssociations();
 
   readonly managedRules = new SimWafManagedRules();
+  readonly clientOrigins = new SimWafClientOrigins();
 
   readonly webAclCommands: SimWafWebAclCommands;
+  readonly ruleGroupCommands: SimWafRuleGroupCommands;
+  readonly rateCommands: SimWafRateCommands;
+  readonly tagCommands: SimWafTagCommands;
   readonly associationCommands: SimWafAssociationCommands;
   readonly managedRuleGroupCommands: SimWafManagedRuleGroupCommands;
   readonly ipSetCommands: SimWafIpSetCommands;
@@ -78,48 +91,66 @@ export class SimWafCommands {
 
     const iam = simIamInRegion(properties.iam, accountRegionScope.regionName);
 
+    const stores = [
+      this.webAcls,
+      this.ruleGroups,
+      this.ipSets,
+      this.regexPatternSets,
+    ];
     const authorizer = new SimWafAuthorizer({
-      iam: simWafTagConditionIam(iam, [
-        this.webAcls,
-        this.ipSets,
-        this.regexPatternSets,
-      ]),
+      iam: simWafTagConditionIam(iam, stores),
     });
-
-    this.background = background;
-    this.webAclCommands = new SimWafWebAclCommands({
+    const request = { authorizer, accountRegionScope };
+    const references = new SimWafReferences({
       webAcls: this.webAcls,
+      ruleGroups: this.ruleGroups,
+    });
+    const ruleScope: SimWafWebAclRuleScope = {
       regexPatternSets: this.regexPatternSets,
-      associations: this.associations,
+      ipSets: this.ipSets,
+      ruleGroups: this.ruleGroups,
       managedRules: this.managedRules,
-      authorizer,
-      accountRegionScope,
+      clientOrigins: this.clientOrigins,
       // The background scheduler is this simulation's source of time as well
       // as its scheduler, and a rate-based rule counts against it.
       clock: background,
+    };
+
+    this.background = background;
+    this.webAclCommands = new SimWafWebAclCommands({
+      ...request,
+      webAcls: this.webAcls,
+      associations: this.associations,
+      ruleScope,
     });
-    this.managedRuleGroupCommands = new SimWafManagedRuleGroupCommands({
-      authorizer,
-      accountRegionScope,
+    this.ruleGroupCommands = new SimWafRuleGroupCommands({
+      ...request,
+      ruleScope,
+      references,
     });
+    this.rateCommands = new SimWafRateCommands({
+      ...request,
+      webAcls: this.webAcls,
+    });
+    this.tagCommands = new SimWafTagCommands({ stores, authorizer });
+    this.managedRuleGroupCommands = new SimWafManagedRuleGroupCommands(request);
     this.associationCommands = new SimWafAssociationCommands({
       associations: this.associations,
       access: new SimWafAssociationAccess({
         webAcls: this.webAcls,
         protectedResources,
-        authorizer,
-        accountRegionScope,
+        ...request,
       }),
     });
     this.ipSetCommands = new SimWafIpSetCommands({
+      ...request,
       ipSets: this.ipSets,
-      authorizer,
-      accountRegionScope,
+      references,
     });
     this.regexPatternSetCommands = new SimWafRegexPatternSetCommands({
+      ...request,
       regexPatternSets: this.regexPatternSets,
-      authorizer,
-      accountRegionScope,
+      references,
     });
   }
 }

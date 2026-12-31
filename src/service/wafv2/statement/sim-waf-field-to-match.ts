@@ -4,6 +4,9 @@ import type {
   SimWafFieldToMatchInput,
   SimWafNamedFieldInput,
 } from "./sim-waf-field-to-match.type.js";
+import { isOneOf } from "../../../util/type-guard/one-of.js";
+import { compileSimWafJsonBody } from "./json/sim-waf-json-body.js";
+import type { SimWafTextTransform } from "./sim-waf-text-transformation.js";
 import { compileSimWafSetField } from "./sim-waf-set-field.js";
 import {
   type SimWafNameValue,
@@ -30,6 +33,7 @@ export type SimWafFieldReader = (
 export function compileSimWafFieldToMatch(
   field: SimWafFieldToMatchInput | undefined,
   ruleName: string,
+  preParse: SimWafTextTransform = asReceived,
 ): SimWafFieldReader {
   if (field === undefined) {
     invalidSimWafRule(ruleName, "FieldToMatch is required");
@@ -37,7 +41,14 @@ export function compileSimWafFieldToMatch(
 
   refuseUnsimulatedSimWafField(field, ruleName);
 
-  return compileWholeField(field, ruleName);
+  return compileWholeField(field, ruleName, preParse);
+}
+
+/**
+ * What a rule with no pre-parse text transformation does to a query string.
+ */
+function asReceived(queryString: string): string {
+  return queryString;
 }
 
 /**
@@ -46,6 +57,7 @@ export function compileSimWafFieldToMatch(
 function compileWholeField(
   field: SimWafFieldToMatchInput,
   ruleName: string,
+  preParse: SimWafTextTransform,
 ): SimWafFieldReader {
   if (field.UriPath !== undefined) {
     return (request): SimWafFieldContent => inspect([request.uriPath]);
@@ -61,10 +73,14 @@ function compileWholeField(
 
   if (field.AllQueryArguments !== undefined) {
     return (request): SimWafFieldContent =>
-      inspect(values(simWafQueryArguments(request.queryString)));
+      inspect(values(queryArguments(request, preParse)));
   }
 
-  return compileNamedField(field, ruleName);
+  if (field.UriFragment !== undefined) {
+    return fragmentReader(field.UriFragment.FallbackBehavior, ruleName);
+  }
+
+  return compileNamedField(field, ruleName, preParse);
 }
 
 /**
@@ -73,18 +89,18 @@ function compileWholeField(
 function compileNamedField(
   field: SimWafFieldToMatchInput,
   ruleName: string,
+  preParse: SimWafTextTransform,
 ): SimWafFieldReader {
   if (field.SingleQueryArgument !== undefined) {
     const wanted = requiredName(field.SingleQueryArgument, ruleName);
 
-    return (request): SimWafFieldContent =>
-      inspect(
-        values(
-          simWafQueryArguments(request.queryString).filter(
-            (argument) => argument.name === wanted,
-          ),
-        ),
+    return (request): SimWafFieldContent => {
+      const named = queryArguments(request, preParse).filter(
+        (argument) => argument.name === wanted,
       );
+
+      return inspect(values(named));
+    };
   }
 
   if (field.SingleHeader !== undefined) {
@@ -94,7 +110,43 @@ function compileNamedField(
       inspect(headerValues(request.headers, wanted));
   }
 
-  return compileSimWafSetField(field, ruleName);
+  return field.JsonBody === undefined
+    ? compileSimWafSetField(field, ruleName)
+    : compileSimWafJsonBody(field.JsonBody, ruleName);
+}
+
+function queryArguments(
+  request: SimWafInspectedRequest,
+  preParse: SimWafTextTransform,
+): readonly SimWafNameValue[] {
+  return simWafQueryArguments(preParse(request.queryString));
+}
+
+/**
+ * Read the fragment of the request URL.
+ *
+ * Browsers and SDKs keep a fragment to themselves, and few requests have one.
+ * The fallback behaviour is what decides for a request without.
+ */
+function fragmentReader(
+  fallback: string | undefined,
+  ruleName: string,
+): SimWafFieldReader {
+  const wanted = fallback ?? "NO_MATCH";
+
+  if (!isOneOf(["MATCH", "NO_MATCH"], wanted)) {
+    invalidSimWafRule(
+      ruleName,
+      `The UriFragment fallback behavior ${wanted} is MATCH or NO_MATCH`,
+    );
+  }
+
+  const missing: SimWafFieldContent = {
+    outcome: wanted === "MATCH" ? "match" : "noMatch",
+  };
+
+  return (request): SimWafFieldContent =>
+    request.uriFragment === "" ? missing : inspect([request.uriFragment]);
 }
 
 function inspect(candidates: readonly string[]): SimWafFieldContent {

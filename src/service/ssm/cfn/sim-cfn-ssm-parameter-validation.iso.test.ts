@@ -146,30 +146,20 @@ describe("SSM CloudFormation Parameter validation", () => {
     );
   });
 
-  it("passes the options Parameter Store refuses through to PutParameter", async () => {
-    // Given templates declaring properties this simulation does not model.
-    // When each Resource is created, then PutParameter refuses it, so the
-    // refusal reads the same whether a template or an SDK caller asked.
-    const tier = await createParameterResource({
+  it("refuses a value its own AllowedPattern does not match", async () => {
+    // Given a template whose value breaks the pattern it declares.
+    // When the Resource is created, then PutParameter refuses it. The refusal
+    // reads the same whether a template or an SDK caller asked.
+    const error = await createParameterResource({
       Name: "/myapp/prod/db-host",
       Type: "String",
-      Value: "db.internal",
-      Tier: "Advanced",
-    });
-    assertStringIncludes(
-      tier.message,
-      "Parameter Tier 'Advanced' is not simulated",
-    );
-
-    const allowedPattern = await createParameterResource({
-      Name: "/myapp/prod/db-host",
-      Type: "String",
-      Value: "db.internal",
+      Value: "DB INTERNAL",
       AllowedPattern: "^[a-z.]+$",
     });
+
     assertStringIncludes(
-      allowedPattern.message,
-      "PutParameter AllowedPattern is not simulated",
+      error.message,
+      "cannot be validated against allowedPattern: ^[a-z.]+$",
     );
   });
 
@@ -259,13 +249,13 @@ describe("SSM CloudFormation Parameter validation", () => {
     assertNonNullable(resource);
 
     // When an attribute the Resource type does not have is read, then it is
-    // refused rather than resolving to nothing.
+    // refused by name.
     const error = assertThrowsError(() => {
-      resource.attributeValue("Arn");
+      resource.attributeValue("Version");
     });
     assertIdentical(
       error.message,
-      "Unsupported AWS::SSM::Parameter attribute Arn",
+      "Unsupported AWS::SSM::Parameter attribute Version",
     );
   });
 

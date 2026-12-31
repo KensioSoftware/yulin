@@ -1,11 +1,12 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
-import { SimSsmValidationException } from "../../error/sim-ssm.error.js";
 import type { SimSsmParameterEncryption } from "../../parameter/sim-ssm-parameter-encryption.js";
 import { SimSsmParameterPath } from "../../parameter/sim-ssm-parameter-path.js";
 import type { SimSsmParameter } from "../../parameter/sim-ssm-parameter.js";
 import type { SimSsmParameterStore } from "../../parameter/sim-ssm-parameter-store.js";
+import type { SimSsmParameterVersion } from "../../parameter/sim-ssm-parameter-version.js";
 import type { SimSsmAuthorizer } from "../authorize/sim-ssm-authorizer.js";
+import { simSsmPathFilters } from "../filter/sim-ssm-path-filters.js";
 import type { SimSsmParameterOutput } from "./parameter.command.js";
 import type {
   SimGetParametersByPathCommand,
@@ -29,6 +30,21 @@ interface SimSsmGetParametersByPathProperties {
 
 interface SimSsmGetParametersByPathOptions {
   readonly caller?: SimAwsCaller;
+}
+
+/**
+ * A parameter under the path, and the version of it the listing reports.
+ */
+interface SimSsmListedVersion {
+  readonly parameter: SimSsmParameter;
+  readonly version: SimSsmParameterVersion;
+}
+
+function isListed(listed: {
+  readonly parameter: SimSsmParameter;
+  readonly version: SimSsmParameterVersion | undefined;
+}): listed is SimSsmListedVersion {
+  return listed.version !== undefined;
 }
 
 /**
@@ -62,14 +78,8 @@ export class SimSsmGetParametersByPath {
   ): Promise<SimGetParametersByPathCommandOutput> {
     const { input } = command;
 
-    if (input.ParameterFilters !== undefined) {
-      throw new SimSsmValidationException(
-        "GetParametersByPath ParameterFilters are not simulated: applying " +
-          "none of them would return more parameters than real Parameter " +
-          "Store returns",
-      );
-    }
-
+    const recursive = input.Recursive === true;
+    const versionListed = simSsmPathFilters(input.ParameterFilters);
     const path = new SimSsmParameterPath({
       path: input.Path,
       accountRegionScope: this.accountRegionScope,
@@ -79,10 +89,14 @@ export class SimSsmGetParametersByPath {
       "ssm:GetParametersByPath",
       path.arn,
       options?.caller,
+      { "ssm:Recursive": String(recursive) },
     );
 
     const page = new SimSsmParameterPage(
-      this.parameters.under(path, input.Recursive === true),
+      this.parameters
+        .under(path, recursive)
+        .map((parameter) => ({ parameter, version: versionListed(parameter) }))
+        .filter((listed) => isListed(listed)),
       input,
       { operation: "GetParametersByPath", maxResults },
     );
@@ -91,7 +105,7 @@ export class SimSsmGetParametersByPath {
       $metadata: {},
       Parameters: await Promise.all(
         page.items.map(
-          async (parameter) => await this.listed(parameter, input, options),
+          async (listed) => await this.reported(listed, input, options),
         ),
       ),
       NextToken: page.nextToken,
@@ -101,12 +115,11 @@ export class SimSsmGetParametersByPath {
   /**
    * One listed parameter, decrypted if the listing asked for it.
    */
-  private async listed(
-    parameter: SimSsmParameter,
+  private async reported(
+    { parameter, version }: SimSsmListedVersion,
     input: SimGetParametersByPathCommandInput,
     options: SimSsmGetParametersByPathOptions | undefined,
   ): Promise<SimSsmParameterOutput> {
-    const version = parameter.currentVersion;
     const reportedValue = await this.encryption.reported(
       parameter,
       version,

@@ -17,6 +17,9 @@ export interface SimWafRuleOutcome {
   readonly insertedHeaders: readonly SimWafHeader[];
 }
 
+/** No rule given another action. */
+const noOverrides: ReadonlyMap<string, SimWafAction> = new Map();
+
 /**
  * Run a web ACL's rules over one request.
  *
@@ -24,16 +27,20 @@ export interface SimWafRuleOutcome {
  * matches with a terminating action decides the request. A `Count` action
  * records the match and lets the next rule have a look, which is why this
  * carries on past a match rather than answering with the first one.
+ *
+ * `overrides` holds the actions a web ACL set the rules of a rule group to, by
+ * rule name.
  */
 export function simWafEvaluateRules(
   rules: readonly SimWafRule[],
   request: SimWafInspectedRequest,
+  overrides: ReadonlyMap<string, SimWafAction> = noOverrides,
 ): SimWafRuleOutcome {
   const countedRuleNames: string[] = [];
   const insertedHeaders: SimWafHeader[] = [];
 
   for (const rule of rules) {
-    const action = rule.evaluate(request);
+    const action = rule.evaluate(request, overrides.get(rule.name));
 
     if (action === undefined) {
       continue;

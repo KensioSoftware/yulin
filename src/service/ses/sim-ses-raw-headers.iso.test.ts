@@ -181,7 +181,7 @@ describe("SES raw message headers", () => {
     const [event] = await events();
 
     assertIdentical(
-      event?.mail.headers.find(({ name }) => name === "Content-Type")?.value,
+      event?.mail.headers?.find(({ name }) => name === "Content-Type")?.value,
       contentType,
     );
   });

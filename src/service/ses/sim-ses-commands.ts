@@ -39,6 +39,7 @@ import { SimSesSuppressionCheck } from "./command/send/sim-ses-suppression-check
 import { SimSesVerifiedIdentityCheck } from "./command/send/sim-ses-verified-identities.js";
 import { SimSesSuppressionCommands } from "./command/suppression/sim-ses-suppression-commands.js";
 import { SimSesSuppressionList } from "./suppression/sim-ses-suppression-list.js";
+import { SimSesRenderingFailures } from "./email/sim-ses-rendering-failures.js";
 import { SimSesSentEmailStore } from "./email/sim-ses-sent-email-store.js";
 import { SimSesFeedbackRecorder } from "./feedback/sim-ses-feedback-recorder.js";
 import { SimSesConfigurationSetStore } from "./configuration-set/sim-ses-configuration-set-store.js";
@@ -76,6 +77,7 @@ export class SimSesCommands {
   readonly templates: SimSesTemplateStore;
   readonly configurationSets: SimSesConfigurationSetStore;
   readonly sent: SimSesSentEmailStore;
+  readonly renderingFailures = new SimSesRenderingFailures();
   readonly account: SimSesAccount;
   readonly suppression: SimSesSuppressionList;
   readonly identityCommands: SimSesIdentityCommands;
@@ -189,6 +191,7 @@ export class SimSesCommands {
     });
     const outbox = new SimSesOutbox({
       sent,
+      renderingFailures: this.renderingFailures,
       suppressionCheck: new SimSesSuppressionCheck({ suppression, active }),
       outcomes,
       clock: background,

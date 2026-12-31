@@ -5,6 +5,7 @@ import {
   compileSimWafTextTransformations,
   type SimWafTextTransformationInput,
 } from "./sim-waf-text-transformation.js";
+import { compileSimWafPreParse } from "./transform/sim-waf-pre-parse.js";
 
 /**
  * Whether one statement claims a request.
@@ -24,6 +25,7 @@ export interface SimWafFieldMatcherProperties {
   readonly transformations:
     | readonly SimWafTextTransformationInput[]
     | undefined;
+  readonly preParse: readonly SimWafTextTransformationInput[] | undefined;
   readonly ruleName: string;
   readonly test: SimWafValueTest;
 }
@@ -38,10 +40,15 @@ export interface SimWafFieldMatcherProperties {
 export function compileSimWafFieldMatcher(
   properties: SimWafFieldMatcherProperties,
 ): SimWafMatcher {
-  const read = compileSimWafFieldToMatch(properties.field, properties.ruleName);
+  const { field, ruleName } = properties;
+  const read = compileSimWafFieldToMatch(
+    field,
+    ruleName,
+    compileSimWafPreParse(properties.preParse, field, ruleName),
+  );
   const transform = compileSimWafTextTransformations(
     properties.transformations,
-    properties.ruleName,
+    ruleName,
   );
   const { test } = properties;
 

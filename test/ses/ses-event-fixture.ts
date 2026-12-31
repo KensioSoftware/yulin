@@ -33,6 +33,7 @@ export const simSesPublishedEventTypes = [
   "BOUNCE",
   "COMPLAINT",
   "DELIVERY",
+  "RENDERING_FAILURE",
 ] as const;
 
 /** A message that goes through the set the events are published from. */

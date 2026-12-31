@@ -48,17 +48,27 @@ parameter.
 `SimSsmParameterValue` holds one version's value as it is stored. A `StringList` is one
 comma-separated string here, as it is on real AWS, rather than an array: handler code that splits it
 on commas is exercising the shape AWS would give it. A `SecureString` is the base64 ciphertext,
-which is what a read without `WithDecryption` returns. It is made two ways for that reason: the 4KB
-standard tier limit applies to the plaintext a request submitted, not to the longer ciphertext kept
-in its place.
+which is what a read without `WithDecryption` returns.
 
-`SimSsmParameterEncryption` is the whole of the KMS integration. Standard tier Parameter Store
-encrypts under the key directly rather than with a data key, so this is an `Encrypt` and a `Decrypt`
-call and nothing more. Two details matter:
+`simSsmAcceptedConstraints` holds a submitted value against everything its write says about it, before
+anything is encrypted or stored. `parameter/validation/` has the allowed pattern and the data types,
+`parameter/tier/` decides the tier and its size limit, and `parameter/policy/` reads the policies. The
+size limit applies to the submitted plaintext. The ciphertext kept in its place is longer.
+
+`SimSsmParameterPolicySchedule` puts each policy on the background scheduler when its version is
+written. A later write or a deletion leaves the task in place, and the task finds that its version is
+no longer current and does nothing.
+
+`SimSsmParameterLabels` maps each label to the version number it points at. A label therefore belongs
+to one version, and a parameter at the version limit can tell whether its oldest version is held.
+
+`SimSsmParameterEncryption` is the whole of the KMS integration. A standard tier value is encrypted
+under the key itself. An advanced tier value is encrypted under a data key, and `SimSsmEnvelope` keeps
+the data key's ciphertext beside the value's. These details matter:
 
 - the calls are made as the caller rather than as the service, so under a customer managed key a
-  write needs the caller's own `kms:Encrypt` and a decrypting read needs `kms:Decrypt`, each on top
-  of the SSM permission for the parameter;
+  write needs the caller's own `kms:Encrypt` (`kms:GenerateDataKey` for the advanced tier) and a
+  decrypting read needs `kms:Decrypt`, each on top of the SSM permission for the parameter;
 - they are made through the service as well, carrying `kms:ViaService`, which is what reaches the
   `aws/ssm` managed key at all and keeps it out of reach of anything calling KMS directly. That
   key's statement allows the cryptographic actions to a wildcard principal under its two conditions,
@@ -93,15 +103,26 @@ rather than one class per command, so the `SimSsm` facade stays a delegation:
   and the shared paging
 - `command/authorize/` — the shared IAM authorizer
 
-`SimSsmUnsimulatedPutOptions` gathers every PutParameter option this simulation refuses, in one
-readable place, rather than scattering the refusals through the write path.
+`SimSsmCommands` builds the commands over the store, the encryption and the authorizer they share.
+
+`command/filter/` reads `ParameterFilters`. The two operations take different keys, and only
+`GetParametersByPath` can pick a version, through a `Label` filter.
+
+## Events
+
+`event/` puts Parameter Store's events on the default event bus. `SimSsmEventBus` is the slice of
+simulated EventBridge it needs, and `SimAws` supplies it as a function. Reaching EventBridge while SSM
+is being constructed would be a cycle.
 
 ## CloudFormation
 
 `cfn/` creates parameters from `AWS::SSM::Parameter` Resources. `SimCfnSsmParameterProperties` reads
 the template properties and `SimCfnSsmParameterCreator` hands them to PutParameter, so a
-template-created parameter is the same thing an SDK caller would get and the options this simulation
-refuses are refused in one place.
+template-created parameter is the same thing an SDK caller would get.
+
+`SimCfnSsmParameterUpdater` applies a stack update to the deployed parameter. A change to `Name`
+replaces the parameter. A change to `Tags` goes through the tag commands, and anything else is an
+overwriting PutParameter.
 
 A parameter the template does not name gets one from the stack name and the logical ID, through the
 shared `SimCfnGeneratedResourceName`. How much room the name has depends on the Account and Region,
@@ -143,21 +164,9 @@ There is no resource policy support, so cross-account access to a parameter cann
 
 ## Divergences worth knowing
 
-- Only standard tier `SecureString` encryption is simulated. The advanced tier's envelope encryption
-  through the AWS Encryption SDK is not, so `kms:GenerateDataKey` is never needed.
-- Parameter labels are refused rather than looked up. `LabelParameterVersion` is not implemented, so
-  nothing could create one, and a label selector says that instead of reporting the parameter as
-  missing.
-- The advanced tier, parameter policies, `AllowedPattern`, `KeyId` and non-text data types are
-  refused rather than ignored.
 - Tags live on the parameter, through the shared `SimAwsResourceTags`.
   `simSsmTagConditionIam` gives them to IAM as `aws:ResourceTag/` and `ssm:ResourceTag/`, and
   `simSsmAuthorizePutParameter` asks for `ssm:AddTagsToResource` when `PutParameter` carries any.
-- `GetParametersByPath` and `DescribeParameters` refuse filters rather than ignoring them.
-- Every version is kept. Real Parameter Store keeps the hundred most recent and deletes the oldest
-  as new ones are made.
-- Every deployment of an `AWS::SSM::Parameter` is a create, because sim CloudFormation has no stack
-  updates. A name another stack already used is refused rather than overwritten.
 - `{{resolve:ssm:...}}` dynamic references resolve here. `cfn/dynamic/` holds the resolver the
   CloudFormation engine reaches through `SimSsm.cfnDynamicReferenceResolver()`. The parameter is
   read through `GetParameter` as the caller deploying the Stack, and a policy denying that read
@@ -167,6 +176,7 @@ There is no resource policy support, so cross-account access to a parameter cann
   `cfn/parameter/sim-cfn-ssm-parameter-value-reader.ts` holds the reader the CloudFormation engine
   reaches through `SimSsm.cfnParameterValueReader()`, and a name this store cannot answer gets the
   same recorded stand-in value a dynamic reference does.
-- `{{resolve:ssm-secure:...}}` is still absent.
+- `AllowedPattern` is a JavaScript regular expression here and a Java one on AWS.
+- A policy acts at the instant it is due, where AWS runs policies from a periodic scan.
 
 The full list is in [docs/services/ssm](../../../docs/services/ssm/).
