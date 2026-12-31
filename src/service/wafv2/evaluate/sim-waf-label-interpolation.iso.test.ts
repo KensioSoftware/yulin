@@ -102,6 +102,7 @@ describe("SimWafV2 headers and label placeholders", () => {
                 CustomResponseBodyKey: "slow",
                 ResponseHeaders: [
                   { Name: "x-client", Value: placeholder("awswaf:ip:") },
+                  { Name: "x-id", Value: placeholder("awswaf:request_id:") },
                 ],
               },
             },
@@ -112,7 +113,7 @@ describe("SimWafV2 headers and label placeholders", () => {
         CustomResponseBodies: {
           slow: {
             ContentType: "TEXT_PLAIN",
-            Content: `Slow down ${placeholder("awswaf:ip:")}`,
+            Content: `Slow down ${placeholder("awswaf:ip:")} ${placeholder("awswaf:request_id:")}`,
           },
         },
       },
@@ -121,8 +122,10 @@ describe("SimWafV2 headers and label placeholders", () => {
     // When a request is blocked.
     const { blocked } = decide(request);
 
-    // Then the body and the header both carry the address.
-    assertIdentical(blocked?.body, "Slow down 127.0.0.1");
-    assertIdentical(blocked.headers[0]?.value, "127.0.0.1");
+    // Then the body and the headers carry the same address and identifier.
+    const [client, id] = blocked?.headers ?? [];
+
+    assertIdentical(client?.value, "127.0.0.1");
+    assertIdentical(blocked?.body, `Slow down 127.0.0.1 ${String(id?.value)}`);
   });
 });

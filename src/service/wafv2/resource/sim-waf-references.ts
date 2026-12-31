@@ -34,7 +34,7 @@ export class SimWafReferences {
       ...ruleGroups.all(resource.scope),
     ]
       .filter((user) =>
-        referencedArns(user.configuration.rules).includes(resource.arn),
+        simWafReferencedArns(user.configuration.rules).includes(resource.arn),
       )
       .map((user) => user.arn);
 
@@ -48,7 +48,23 @@ export class SimWafReferences {
   }
 }
 
-function referencedArns(
+/**
+ * What an update holds when a rule names a resource that is not here, which is
+ * what the rules it replaces already named. A resource still named cannot be
+ * deleted, so one that is missing was held before.
+ *
+ * Reading a web ACL a stack deployed and writing it back keeps its held rules,
+ * and an update naming anything new that is missing is refused.
+ */
+export function simWafHoldsAsBefore(
+  previous: readonly SimWafRuleInput[] | undefined,
+): (arn: string) => boolean {
+  const named = new Set(simWafReferencedArns(previous));
+
+  return (arn) => named.has(arn);
+}
+
+function simWafReferencedArns(
   rules: readonly SimWafRuleInput[] | undefined,
 ): readonly (string | undefined)[] {
   return (rules ?? [])

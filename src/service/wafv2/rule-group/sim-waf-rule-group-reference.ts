@@ -1,4 +1,4 @@
-import { SimWafNonexistentItemException } from "../error/sim-wafv2.error.js";
+import { requireSimWafReferencedResource } from "../resource/sim-waf-referenced-resource.js";
 import { simWafEvaluateRules } from "../evaluate/sim-waf-evaluate-rules.js";
 import { simWafGroupCountsEverything } from "../managed/sim-waf-managed-group-input.js";
 import type { SimWafOverrideActionInput } from "../managed/sim-waf-managed-group.type.js";
@@ -116,16 +116,13 @@ function requiredRuleGroup(
     invalidSimWafRule(ruleName, "A RuleGroupReferenceStatement needs an ARN");
   }
 
-  const group = scope.ruleGroups.findByArn(arn);
-
-  if (group === undefined) {
-    throw new SimWafNonexistentItemException(
-      `AWS WAF couldn't perform the operation because your resource doesn't ` +
-        `exist: the rule ${ruleName} refers to the rule group ${arn}.`,
-    );
-  }
-
-  return group;
+  return requireSimWafReferencedResource({
+    store: scope.ruleGroups,
+    arn,
+    scope: scope.scope,
+    ruleName,
+    kindLabel: "rule group",
+  });
 }
 
 /**

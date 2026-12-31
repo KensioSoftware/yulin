@@ -1,6 +1,5 @@
 import { compileSimWafManagedRuleGroup } from "../managed/sim-waf-managed-group-statement.js";
 import { compileSimWafRuleGroupReference } from "../rule-group/sim-waf-rule-group-reference.js";
-import { simWafForwardedHeaderNames } from "../statement/sim-waf-nested-statements.js";
 import type { SimWafMatcher } from "../statement/sim-waf-field-match.js";
 import { refuseJoinedSimWafRateBased } from "../statement/sim-waf-rate-based-input.js";
 import {
@@ -22,36 +21,13 @@ import type {
 } from "./sim-waf-rule.type.js";
 
 /**
- * Compile what one rule does with a request.
- *
- * A rule reading a forwarded address is not applied to a request missing the
- * header, which is decided here because it covers the whole of the rule.
- */
-export function compileSimWafRuleEvaluator(
-  input: SimWafRuleInput,
-  ruleName: string,
-  scope: SimWafRuleScope,
-): SimWafCompiledRule {
-  const compiled = compileRule(input, ruleName, scope);
-  const headerNames = simWafForwardedHeaderNames(input.Statement);
-
-  return {
-    ...compiled,
-    evaluate: (request): SimWafAction | undefined =>
-      headerNames.every((name) => request.headers.has(name))
-        ? compiled.evaluate(request)
-        : undefined,
-  };
-}
-
-/**
- * Compile a rule by which of the two kinds it is.
+ * Compile what one rule does with a request, by which of the two kinds it is.
  *
  * A rule naming a rule group is the one rule that decides by something other
  * than its own action. Real WAFv2 draws the same line: a rule carries an
  * `Action`, or it names a rule group and carries an `OverrideAction`.
  */
-function compileRule(
+export function compileSimWafRuleEvaluator(
   input: SimWafRuleInput,
   ruleName: string,
   scope: SimWafRuleScope,

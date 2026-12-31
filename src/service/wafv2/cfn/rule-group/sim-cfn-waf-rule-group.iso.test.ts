@@ -3,6 +3,7 @@ import {
   assertArrayEmpty,
   assertArrayEquals,
   assertIdentical,
+  assertInstanceOf,
   assertNonNullable,
   assertStringIncludes,
   assertThrowsErrorAsync,
@@ -15,7 +16,12 @@ import { simWafBlockAdmin } from "../../../../../test/wafv2/best-effort-fixture.
 import { SimAws } from "../../../aws/sim-aws.js";
 import type { SimCfnDeployedStack } from "../../../cloudformation/stack/sim-cfn-deployed-stack.type.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
-import { simWafVisibilityConfig } from "../../web-acl/sim-waf-rule.factory.js";
+import { SimWafNonexistentItemException } from "../../error/sim-wafv2.error.js";
+import {
+  simWafRuleFactory,
+  simWafVisibilityConfig,
+} from "../../web-acl/sim-waf-rule.factory.js";
+import type { SimWafRuleInput } from "../../web-acl/sim-waf-rule.type.js";
 
 /** A rule on an IP set that lives in another stack. */
 const outsideRule = {
@@ -129,6 +135,48 @@ describe("AWS::WAFv2::RuleGroup", () => {
     assertIdentical(output("Labels"), group.labelNamespace);
   });
 
+  it("updates a deployed group without losing the rule it holds", async () => {
+    // Given the deployed group, holding a rule on a set outside the stack.
+    const simAws = new SimAws();
+    const waf = simAws.wafV2();
+    const stack = await deploy(simAws);
+    const read = await waf.getRuleGroup({
+      input: { ARN: outputOf(stack, "Arn") },
+    });
+    const update = async (rules: readonly SimWafRuleInput[]): Promise<void> => {
+      await waf.updateRuleGroup({
+        input: {
+          Name: "shared",
+          Scope: "REGIONAL",
+          Id: read.RuleGroup?.Id,
+          LockToken: read.LockToken,
+          Rules: rules,
+          VisibilityConfig: simWafVisibilityConfig,
+        },
+      });
+    };
+
+    // When its rules are written back naming another missing set, and then as
+    // they were read.
+    const refused = await assertThrowsErrorAsync(async () => {
+      await update([
+        {
+          ...simWafRuleFactory.make(),
+          Statement: { IPSetReferenceStatement: { ARN: "arn:aws:wafv2:new" } },
+        },
+      ]);
+    });
+    await update(read.RuleGroup?.Rules ?? []);
+
+    // Then the new name is refused as AWS refuses it, and the rule the stack
+    // left held stays held.
+    assertInstanceOf(refused, SimWafNonexistentItemException);
+    assertArrayEquals(
+      waf.unsimulatedParts(outputOf(stack, "AclArn")).map(({ part }) => part),
+      ["Rules.run-group.outside"],
+    );
+  });
+
   it("deletes the group with its stack", async () => {
     // Given the deployed stack.
     const simAws = new SimAws();
@@ -145,10 +193,10 @@ describe("AWS::WAFv2::RuleGroup", () => {
     assertUndefined(simAws.wafV2().findRuleGroupByArn(arn));
   });
 
-  it("fails on a group with no capacity", async () => {
-    // When a template leaves out what AWS requires.
+  it.each([0, true, [1]])("fails on a capacity of %j", async (Capacity) => {
+    // When a template gives a capacity AWS refuses.
     const error = await assertThrowsErrorAsync(async () =>
-      deploy(new SimAws(), { Capacity: 0 }),
+      deploy(new SimAws(), { Capacity }),
     );
 
     // Then the refusal names the Resource.

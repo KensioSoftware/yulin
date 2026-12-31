@@ -22,6 +22,7 @@ import { SimAws } from "../../../aws/sim-aws.js";
 import {
   SimWafAssociatedItemException,
   SimWafInvalidParameterException,
+  SimWafNonexistentItemException,
 } from "../../error/sim-wafv2.error.js";
 import { simWafCreateRuleGroupFactory } from "../../rule-group/sim-waf-rule-group.factory.js";
 import {
@@ -164,6 +165,50 @@ describe("SimWafV2 rule group commands", () => {
     // Then both are refused.
     assertInstanceOf(capacity, SimWafInvalidParameterException);
     assertStringIncludes(nested.message, "cannot hold a rule that names");
+  });
+
+  it("reads a copy of a group in its own account and Region", async () => {
+    // Given a rule group.
+    const waf = new SimAws().wafV2();
+    const { ARN } = await createSimWafRuleGroup(waf, [
+      simWafPathRule("/admin", { Name: "admin" }),
+    ]);
+
+    // When what was read is changed, and when the ARN names another Region.
+    const read = await waf.getRuleGroup({ input: { ARN } });
+    Object.assign(read.RuleGroup?.Rules[0] ?? {}, { Name: "changed" });
+    const elsewhere = await assertThrowsErrorAsync(async () =>
+      waf.getRuleGroup({
+        input: { ARN: ARN.replace(/wafv2:[^:]+/u, "wafv2:ap-south-1") },
+      }),
+    );
+
+    // Then the group is as it was, and the other ARN is refused.
+    const again = await waf.getRuleGroup({ input: { ARN } });
+
+    assertIdentical(again.RuleGroup?.Rules[0]?.Name, "admin");
+    assertInstanceOf(elsewhere, SimWafInvalidParameterException);
+  });
+
+  it("refuses a REGIONAL group in a CLOUDFRONT web ACL", async () => {
+    // Given a REGIONAL rule group in the Region CLOUDFRONT resources are in.
+    const waf = new SimAws({ defaultRegionName: "us-east-1" }).wafV2();
+    const group = await createSimWafRuleGroup(waf, []);
+
+    // When a CLOUDFRONT web ACL runs it.
+    const error = await assertThrowsErrorAsync(async () =>
+      createSimWafWebAcl(
+        waf,
+        simWafCreateWebAclFactory.make({
+          Scope: "CLOUDFRONT",
+          Rules: [simWafRuleGroupRule(group.ARN)],
+        }),
+      ),
+    );
+
+    // Then it is refused, since a rule uses resources of its own scope.
+    assertInstanceOf(error, SimWafNonexistentItemException);
+    assertStringIncludes(error.message, "the CLOUDFRONT scope has none");
   });
 
   it("keeps what a rule still names", async () => {

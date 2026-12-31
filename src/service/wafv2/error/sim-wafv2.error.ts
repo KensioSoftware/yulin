@@ -47,6 +47,19 @@ export class SimWafNonexistentItemException extends SimWafError {
 }
 
 /**
+ * The WAFNonexistentItemException of a rule naming a resource that is not
+ * there, with the ARN it named.
+ */
+export class SimWafMissingReferenceException extends SimWafNonexistentItemException {
+  constructor(
+    public readonly referencedArn: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
  * Simulated WAFv2 WAFDuplicateItemException error.
  *
  * Names are unique within one scope, so creating a second web ACL under a name

@@ -36,7 +36,7 @@ export function simWafCssDecode(value: string): string {
  */
 export function simWafEscapeSequenceDecode(value: string): string {
   return value.replaceAll(
-    /\\(?:x([\da-f]{2})|([0-7]{1,3})|([abfnrtv])|(["'?\\]))/gu,
+    /\\(?:x([\dA-Fa-f]{2})|([0-7]{1,3})|([abfnrtv])|(["'?\\]))/gu,
     (_, hex?: string, octal?: string, letter?: string, mark?: string) =>
       numericEscape(hex, octal) ??
       letterEscapes.get(textOf(letter)) ??

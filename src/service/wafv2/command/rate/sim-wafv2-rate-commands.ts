@@ -33,7 +33,8 @@ export class SimWafRateCommands {
   }
 
   /**
-   * List the addresses a rate-based rule is limiting now.
+   * List the addresses a rate-based rule is limiting now, each as a CIDR
+   * range of one address. An IP set takes its addresses in the same form.
    *
    * A rule inside a rule group is named along with the web ACL's rule that
    * runs the group, since the group counts separately in each web ACL.
@@ -74,11 +75,15 @@ export class SimWafRateCommands {
       $metadata: {},
       ManagedKeysIPV4: {
         IPAddressVersion: "IPV4",
-        Addresses: addresses.filter((address) => isIPv4(address)),
+        Addresses: addresses
+          .filter((address) => isIPv4(address))
+          .map((address) => `${address}/32`),
       },
       ManagedKeysIPV6: {
         IPAddressVersion: "IPV6",
-        Addresses: addresses.filter((address) => !isIPv4(address)),
+        Addresses: addresses
+          .filter((address) => !isIPv4(address))
+          .map((address) => `${address}/128`),
       },
     };
   }

@@ -37,7 +37,10 @@ describe("SimWafV2 regular expressions", () => {
     ["(?:a|b)(?=c)", "bc", true],
     ["(?i:a)b", "Ab", true],
     ["(?i:a)b", "AB", false],
-    ["[:alpha:]", "p", true],
+    [String.raw`^\141\60$`, "a0", true],
+    [String.raw`^\0(?#note)12$`, "\u{0}12", true],
+    [String.raw`^\x4(?#note)1$`, "\u{4}1", true],
+    [String.raw`^[\1\8]+$`, "\u{1}8", true],
   ])("reads %s against %j", (pattern, value, expected) => {
     // Then the pattern means here what it means to AWS WAF.
     assertIdentical(found(pattern, value), expected);
@@ -45,6 +48,8 @@ describe("SimWafV2 regular expressions", () => {
 
   it.each([
     String.raw`(a)\1`,
+    `${"(a)".repeat(10)}${String.raw`\10`}`,
+    "[:alpha:]",
     "(?>a)",
     "(?(1)a)",
     "(*FAIL)",

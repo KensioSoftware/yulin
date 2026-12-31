@@ -47,8 +47,13 @@ async function afterLimit(
           Action: { Count: {} },
           RuleLabels: [{ Name: "area:api" }],
         }),
+        simWafPathRule("/api/admin", {
+          Priority: 1,
+          Action: { Count: {} },
+          RuleLabels: [{ Name: "area:admin" }],
+        }),
         {
-          ...simWafRuleFactory.make({ Priority: 1 }),
+          ...simWafRuleFactory.make({ Priority: 2 }),
           Statement: {
             RateBasedStatement: {
               Limit: 10,
@@ -152,6 +157,50 @@ describe("SimWafV2 rate limit aggregation keys", () => {
     assertIdentical(send(same), "BLOCK");
   });
 
+  it.each<[string, SimWafRateCustomKeyInput, SentRequest, SentRequest]>([
+    [
+      "LabelNamespace",
+      { LabelNamespace: { Namespace: "area:" } },
+      { path: "/api" },
+      { path: "/api/admin" },
+    ],
+    [
+      "QueryArgument",
+      { QueryArgument: { Name: "id" } },
+      { path: "/?id=1" },
+      { path: "/?id=2&id=1" },
+    ],
+    [
+      "Cookie",
+      { Cookie: { Name: "sid" } },
+      { headers: { cookie: "sid=1" } },
+      { headers: { cookie: "sid=2; sid=1" } },
+    ],
+  ])("counts each value of the %s key apart", async (_, key, one, both) => {
+    // Given a limit reached by requests with one value of the key.
+    const send = await afterLimit(
+      { CustomKeys: [key, { HTTPMethod: {} }] },
+      one,
+    );
+
+    // Then a request carrying that value and another goes over.
+    assertIdentical(send(both), "BLOCK");
+  });
+
+  it("counts a repeated value once", async () => {
+    // Given requests that each repeat one query argument value.
+    const first = { path: "/?id=1&id=1" };
+
+    // When the limit is reached, which afterLimit asserts takes ten requests.
+    const send = await afterLimit(
+      { CustomKeys: [{ QueryArgument: { Name: "id" } }] },
+      first,
+    );
+
+    // Then the eleventh goes over.
+    assertIdentical(send(first), "BLOCK");
+  });
+
   it("counts each combination of custom keys apart", async () => {
     // Given a limit on the client and the tenant together.
     const first = { sourceIp: "203.0.113.1", headers: { "x-tenant": "one" } };
@@ -191,6 +240,20 @@ describe("SimWafV2 rate limit aggregation keys", () => {
     );
     assertIdentical(send({}), "ALLOW");
     assertIdentical(send(first), "BLOCK");
+  });
+
+  it("counts an IPv6 address once however it is written", async () => {
+    // Given a limit reached by one address.
+    const from = (address: string): SentRequest => ({
+      headers: { "x-forwarded-for": address },
+    });
+    const send = await afterLimit(
+      { AggregateKeyType: "FORWARDED_IP", ForwardedIPConfig: forwarded },
+      from("2001:db8::1"),
+    );
+
+    // Then the same address written out in full goes over.
+    assertIdentical(send(from("2001:0DB8:0:0:0:0:0:1")), "BLOCK");
   });
 
   it.each([

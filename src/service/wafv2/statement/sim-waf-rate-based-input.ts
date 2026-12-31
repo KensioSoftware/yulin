@@ -6,6 +6,7 @@ import type { SimWafStatementScope } from "./sim-waf-statement.js";
 import {
   compileSimWafRateCustomKeys,
   simWafForwardedIpKey,
+  simWafSourceIpKey,
 } from "./rate/sim-waf-rate-keys.js";
 
 /**
@@ -42,12 +43,12 @@ export function refuseJoinedSimWafRateBased(
 }
 
 /**
- * Which aggregation instance one request is counted under, or nothing when the
- * rule neither counts nor limits it.
+ * Which aggregation instances one request is counted under. There are none when
+ * the rule neither counts nor limits it.
  */
 export type SimWafRateAggregation = (
   request: SimWafInspectedRequest,
-) => string | undefined;
+) => readonly string[];
 
 /** The windows AWS counts over, in seconds. */
 const evaluationWindows = new Set([60, 120, 300, 600]);
@@ -133,7 +134,7 @@ export function simWafRateAggregation(
 
   switch (keyType) {
     case "IP": {
-      return (request): string => request.sourceIp;
+      return simWafSourceIpKey;
     }
     case "FORWARDED_IP": {
       return simWafForwardedIpKey(statement.ForwardedIPConfig, ruleName);
@@ -150,7 +151,7 @@ export function simWafRateAggregation(
         );
       }
 
-      return (): string => "CONSTANT";
+      return (): readonly string[] => ["CONSTANT"];
     }
     case undefined:
     default: {

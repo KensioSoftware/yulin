@@ -5,6 +5,7 @@ import type { SimWafRegexPatternSet } from "../regex-pattern-set/sim-waf-regex-p
 import type { SimWafClientOrigins } from "../address/sim-waf-client-origins.js";
 import type { SimWafIpSet } from "../ip-set/sim-waf-ip-set.js";
 import type { SimWafRuleGroup } from "../rule-group/sim-waf-rule-group.js";
+import type { SimWafScope } from "../scope/sim-waf-scope.js";
 import type { SimWafResourceStore } from "../resource/sim-waf-resource-store.js";
 import type { SimWafInspectedRequest } from "../evaluate/sim-waf-inspected-request.js";
 import type { SimWafStatementInput } from "../statement/sim-waf-statement.type.js";
@@ -40,9 +41,6 @@ export interface SimWafWebAclRuleScope {
   readonly ipSets: SimWafResourceStore<SimWafIpSet>;
   readonly ruleGroups: SimWafResourceStore<SimWafRuleGroup>;
   readonly clientOrigins: SimWafClientOrigins;
-
-  /** Whether a rule naming a resource that is not here is held, not refused. */
-  readonly holdsMissingReferences?: boolean | undefined;
   readonly managedRules: SimWafManagedRules;
 
   /**
@@ -56,6 +54,15 @@ export interface SimWafWebAclRuleScope {
  * What a rule is compiled against.
  */
 export interface SimWafRuleScope extends SimWafWebAclRuleScope {
+  /** The scope of the web ACL or rule group the rules are in. */
+  readonly scope: SimWafScope;
+
+  /**
+   * Whether a rule naming a resource that is not here is held. It is refused
+   * otherwise.
+   */
+  readonly holdsMissingReference: (arn: string) => boolean;
+
   readonly customResponseBodies: SimWafCustomResponseBodies;
 
   /** The prefix the labels these rules add are qualified by. */

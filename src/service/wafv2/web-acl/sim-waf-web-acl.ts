@@ -9,6 +9,8 @@ import {
   SimWafResource,
   type SimWafResourceProperties,
 } from "../resource/sim-waf-resource.js";
+import { simWafHoldsAsBefore } from "../resource/sim-waf-references.js";
+import type { SimWafScope } from "../scope/sim-waf-scope.js";
 import type { SimWafUnsimulatedPart } from "../resource/sim-waf-unsimulated-part.js";
 import type { SimWafAction } from "./sim-waf-action.js";
 import { SimWafBodyInspectionLimits } from "./sim-waf-association-config.js";
@@ -23,6 +25,8 @@ import {
 
 interface SimWafWebAclProperties
   extends SimWafResourceProperties, SimWafWebAclRuleScope {
+  /** Whether a rule naming a resource that is not here is held. */
+  readonly holdsMissingReferences?: boolean | undefined;
   readonly configuration: SimWafWebAclConfiguration;
 }
 
@@ -45,7 +49,7 @@ export class SimWafWebAcl extends SimWafResource {
    */
   public readonly labelNamespace: string;
 
-  readonly #scope: SimWafWebAclRuleScope;
+  readonly #scope: SimWafWebAclRuleScope & { readonly scope: SimWafScope };
 
   #configuration: SimWafWebAclConfiguration;
   #defaultAction: SimWafAction;
@@ -62,7 +66,10 @@ export class SimWafWebAcl extends SimWafResource {
       `awswaf:${properties.accountRegionScope.accountId}:webacl:` +
       `${properties.name}:`;
     this.#defaultAction = readSimWafDefaultAction(properties.configuration);
-    this.#rules = this.compile(properties.configuration);
+    this.#rules = this.compile(
+      properties.configuration,
+      () => properties.holdsMissingReferences === true,
+    );
     this.#capacity = this.capacityOf(properties.configuration);
     this.#bodyInspectionLimits = SimWafBodyInspectionLimits.read(
       properties.configuration.associationConfig,
@@ -111,7 +118,10 @@ export class SimWafWebAcl extends SimWafResource {
     lockToken: string | undefined,
   ): void {
     const defaultAction = readSimWafDefaultAction(configuration);
-    const rules = this.compile(configuration);
+    const rules = this.compile(
+      configuration,
+      simWafHoldsAsBefore(this.#configuration.rules),
+    );
     const bodyInspectionLimits = SimWafBodyInspectionLimits.read(
       configuration.associationConfig,
     );
@@ -165,9 +175,11 @@ export class SimWafWebAcl extends SimWafResource {
 
   private compile(
     configuration: SimWafWebAclConfiguration,
+    holdsMissingReference: (arn: string) => boolean,
   ): readonly SimWafRule[] {
     return compileSimWafRules(configuration.rules, {
       ...this.#scope,
+      holdsMissingReference,
       labelNamespace: this.labelNamespace,
       customResponseBodies: configuration.customResponseBodies ?? {},
     });

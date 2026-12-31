@@ -50,20 +50,17 @@ const unmappedAsn = 0;
  * the network 0, the values AWS WAF gives an address it cannot place.
  */
 export class SimWafClientOrigins {
-  readonly #byRange = new Map<
-    string,
-    SimWafDeclaredAddressRange<SimWafClientOriginDeclaration>
-  >();
+  readonly #ranges: SimWafDeclaredAddressRange<SimWafClientOriginDeclaration>[] =
+    [];
 
   /**
    * Declare where the requests from one address or one CIDR range come from.
    *
-   * Declaring the same range again replaces it. The narrowest range holding an
-   * address decides for it.
+   * Declaring the same range again replaces it, however it is written. The
+   * narrowest range holding an address decides for it.
    */
   onAddress(range: string, declaration: SimWafClientOriginDeclaration): void {
-    this.#byRange.set(
-      range.trim(),
+    this.#ranges.push(
       SimWafDeclaredAddressRange.read(range, checkedOrigin(declaration)),
     );
   }
@@ -72,12 +69,12 @@ export class SimWafClientOrigins {
    * Where one client address comes from.
    */
   originOf(address: string): SimWafClientOrigin {
-    const declared = this.#byRange
-      .values()
+    // Two ranges as narrow as each other that hold one address are the same
+    // range, and the sort keeps the later declaration last.
+    const declared = this.#ranges
       .filter((range) => range.holds(address))
-      .toArray()
-      .toSorted((left, right) => right.prefixLength - left.prefixLength)
-      .at(0)?.declared;
+      .toSorted((left, right) => left.prefixLength - right.prefixLength)
+      .at(-1)?.declared;
 
     return {
       country: declared?.country ?? unknownPlace,

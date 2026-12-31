@@ -51,17 +51,17 @@ export function compileSimWafPreParse(
  * was. `a=1&b=2&a=3` becomes `a=1,3&b=2`.
  */
 function combineDuplicates(queryString: string): string {
-  const combined = new Map<string, string>();
+  const combined = new Map<string, readonly string[]>();
 
   for (const pair of queryString.split("&")) {
     const [name = "", ...value] = pair.split("=");
-    const already = combined.get(name);
 
-    combined.set(
-      name,
-      already === undefined ? pair : `${already},${value.join("=")}`,
-    );
+    combined.set(name, [...(combined.get(name) ?? []), value.join("=")]);
   }
 
-  return combined.values().toArray().join("&");
+  return combined
+    .entries()
+    .map(([name, values]) => `${name}=${values.join(",")}`)
+    .toArray()
+    .join("&");
 }

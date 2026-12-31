@@ -32,9 +32,9 @@ const addressKeyTypes = new Set(["IP", "FORWARDED_IP"]);
 /**
  * Compile a rule that limits how many requests one client may make.
  *
- * The statement counts the requests it sees against the aggregation instance
- * their key selects, and claims a request once the count over the evaluation
- * window has gone past `Limit`. The rule's own action then applies. A blocking
+ * The statement counts the requests it sees against the aggregation instances
+ * their keys select, and claims a request once one of those counts over the
+ * evaluation window has gone past `Limit`. The rule's own action then applies. A blocking
  * rule blocks, and a counting rule records the match and lets the next rule
  * have a look.
  *
@@ -53,7 +53,7 @@ export function compileSimWafRateBasedStatement(
   const { ruleName } = scope;
 
   const limit = simWafRateLimit(statement, ruleName);
-  const keyOf = simWafRateAggregation(statement, scope);
+  const keysOf = simWafRateAggregation(statement, scope);
   const counter = new SimWafRateCounter({
     clock: scope.clock,
     windowMilliseconds: simWafRateWindowMilliseconds(statement, ruleName),
@@ -69,9 +69,11 @@ export function compileSimWafRateBasedStatement(
         return false;
       }
 
-      const key = keyOf(request);
+      // Every instance counts the request, including those after one that is
+      // already over.
+      const counts = keysOf(request).map((key) => counter.count(key));
 
-      return key !== undefined && counter.count(key) > limit;
+      return counts.some((count) => count > limit);
     },
     limitedAddresses: addressKeyTypes.has(statement.AggregateKeyType ?? "")
       ? (): readonly string[] =>

@@ -84,10 +84,10 @@ describe("SimWafV2 GetRateBasedStatementManagedKeys", () => {
     // Then the two over the limit were listed by address version, and are
     // gone once their requests leave the window.
     assertArrayEquals(limited.ManagedKeysIPV4?.Addresses ?? [], [
-      "203.0.113.1",
+      "203.0.113.1/32",
     ]);
     assertArrayEquals(limited.ManagedKeysIPV6?.Addresses ?? [], [
-      "2001:db8::1",
+      "2001:db8::1/128",
     ]);
     assertArrayEquals(later.ManagedKeysIPV4?.Addresses ?? [], []);
   });
@@ -108,7 +108,7 @@ describe("SimWafV2 GetRateBasedStatementManagedKeys", () => {
     const limited = await keys("rate", "run-group");
 
     assertArrayEquals(limited.ManagedKeysIPV4?.Addresses ?? [], [
-      "203.0.113.1",
+      "203.0.113.1/32",
     ]);
   });
 

@@ -11,6 +11,9 @@ describe("SimWafV2 text transformations", () => {
   it.each<[string, string, string]>([
     ["BASE64_DECODE", "YXR0YWNr", "attack"],
     ["BASE64_DECODE", "YXR0*YWNr", "YXR0*YWNr"],
+    ["BASE64_DECODE", "YQ==", "a"],
+    ["BASE64_DECODE", "A", "A"],
+    ["BASE64_DECODE", "YQ=", "YQ="],
     ["BASE64_DECODE_EXT", "YXR0*YWNr", "attack"],
     ["CMD_LINE", r`C^md  "/c";DIR`, "cmd/c dir"],
     ["CMD_LINE_UNIX", r` /bin/c'a't   "X" `, "/bin/cat x"],
@@ -20,6 +23,7 @@ describe("SimWafV2 text transformations", () => {
     ["CSS_DECODE", "a\\\nb", "ab"],
     ["CSS_DECODE", r`\ff21`, "A"],
     ["ESCAPE_SEQ_DECODE", r`\x41\101\n\?\q`, `AA\n?${r`\q`}`],
+    ["ESCAPE_SEQ_DECODE", r`\x4A\x4a`, "JJ"],
     ["HEX_DECODE", "617474", "att"],
     ["HEX_DECODE", "617", "617"],
     ["HTML_ENTITY_DECODE", "&lt;&#x61;&#98;&LPAR;", "<ab("],
@@ -60,6 +64,7 @@ describe("SimWafV2 text transformations", () => {
 
   it.each([
     ["COMBINE_DUPLICATE_QUERY_ARGS_BY_COMMA", "?id=un&x=1&id=ion", "un,ion"],
+    ["COMBINE_DUPLICATE_QUERY_ARGS_BY_COMMA", "?id&id=union", ",union"],
     ["REPLACE_SEMICOLONS_WITH_AMPERSANDS", "?a=1;id=union", "union"],
     ["URL_DECODE", "?a=1%26id=union", "union"],
   ])("applies %s before the query is split", async (Type, query, value) => {

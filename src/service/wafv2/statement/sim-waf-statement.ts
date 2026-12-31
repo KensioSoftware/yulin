@@ -1,3 +1,4 @@
+import type { SimWafScope } from "../scope/sim-waf-scope.js";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import type { SimWafRegexPatternSet } from "../regex-pattern-set/sim-waf-regex-pattern-set.js";
 import type { SimWafResourceStore } from "../resource/sim-waf-resource-store.js";
@@ -32,6 +33,9 @@ import { refuseUnsimulatedSimWafStatement } from "./sim-waf-unsimulated-statemen
  * What a statement needs from the rest of the simulation to be compiled.
  */
 export interface SimWafStatementScope {
+  /** The scope of the web ACL or rule group the statement is in. */
+  readonly scope: SimWafScope;
+
   readonly regexPatternSets: SimWafResourceStore<SimWafRegexPatternSet>;
   readonly ipSets: SimWafResourceStore<SimWafIpSet>;
 
@@ -123,11 +127,7 @@ function compileAddressStatement(
   const { ruleName, clientOrigins } = scope;
 
   if (statement.IPSetReferenceStatement !== undefined) {
-    return compileSimWafIpSetMatch(
-      statement.IPSetReferenceStatement,
-      ruleName,
-      scope.ipSets,
-    );
+    return compileSimWafIpSetMatch(statement.IPSetReferenceStatement, scope);
   }
 
   if (statement.GeoMatchStatement !== undefined) {
@@ -179,7 +179,7 @@ function compileFieldStatement(
     return fieldMatcher(
       reference,
       ruleName,
-      simWafRegexPatternSetTest(reference, ruleName, scope.regexPatternSets),
+      simWafRegexPatternSetTest(reference, scope),
     );
   }
 

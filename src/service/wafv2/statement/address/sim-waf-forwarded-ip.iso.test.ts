@@ -109,8 +109,8 @@ describe("SimWafV2 statements on the client address", () => {
     );
   });
 
-  it("does not apply a rule to a request without the header", async () => {
-    // Given a rule blocking what a forwarded address does not match.
+  it("does not match a request without the header", async () => {
+    // Given a statement on a forwarded address that falls back to a match.
     const waf = new SimAws().wafV2();
     const statement: SimWafStatementInput = {
       IPSetReferenceStatement: {
@@ -122,17 +122,23 @@ describe("SimWafV2 statements on the client address", () => {
         },
       },
     };
-    const decide = await simWafClientDecisions(waf, {
+
+    // When it is a rule's whole statement, and when others surround it.
+    const alone = await simWafClientDecisions(waf, statement);
+    const inverted = await simWafClientDecisions(waf, {
       NotStatement: { Statement: statement },
     });
+    const joined = await simWafClientDecisions(waf, {
+      OrStatement: {
+        Statements: [statement, { NotStatement: { Statement: statement } }],
+      },
+    });
 
-    // Then a request without the header passes the whole rule by, where one
-    // from another address is blocked.
-    assertIdentical(decide(elsewhere).action, "ALLOW");
-    assertIdentical(
-      decide(elsewhere, { "x-forwarded-for": elsewhere }).action,
-      "BLOCK",
-    );
+    // Then the missing header is no match, and the statements around it decide
+    // from that.
+    assertIdentical(alone(elsewhere).action, "ALLOW");
+    assertIdentical(inverted(elsewhere).action, "BLOCK");
+    assertIdentical(joined(elsewhere).action, "BLOCK");
   });
 
   it.each<[string, SimWafStatementInput]>([

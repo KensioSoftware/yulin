@@ -1,3 +1,4 @@
+import { simWafCanonicalAddress } from "../../address/sim-waf-canonical-address.js";
 import type { SimWafInspectedRequest } from "../../evaluate/sim-waf-inspected-request.js";
 import {
   compileSimWafClientAddress,
@@ -32,6 +33,15 @@ const malformedAddress = "malformed";
 const mostCustomKeys = 5;
 
 /**
+ * Count by the address a request came from.
+ */
+export function simWafSourceIpKey(
+  request: SimWafInspectedRequest,
+): readonly string[] {
+  return [simWafCanonicalAddress(request.sourceIp)];
+}
+
+/**
  * Count by the address in a forwarding header.
  */
 export function simWafForwardedIpKey(
@@ -52,8 +62,10 @@ export function simWafForwardedIpKey(
 /**
  * Count by the parts of the request a rate limit lists.
  *
- * Each distinct combination of values is counted on its own. A request missing
- * any of the parts is neither counted nor limited.
+ * Each distinct combination of values is counted on its own. A part with
+ * several values, such as a repeated query argument, puts the request in one
+ * combination for each. A request missing any of the parts is neither counted
+ * nor limited.
  */
 export function compileSimWafRateCustomKeys(
   statement: SimWafRateBasedStatementInput,
@@ -67,11 +79,28 @@ export function compileSimWafRateCustomKeys(
     compileCustomKey(key, statement.ForwardedIPConfig, scope),
   );
 
-  return (request): string | undefined => {
-    const values = readers.map((read) => read(request));
+  return (request): readonly string[] =>
+    combinationsOf(readers.map((read) => read(request))).map((values) =>
+      JSON.stringify(values),
+    );
+}
 
-    return values.includes(undefined) ? undefined : JSON.stringify(values);
-  };
+/**
+ * Every way of taking one value from each key, which is none when a key has no
+ * value.
+ */
+function combinationsOf(
+  valuesByKey: readonly (readonly string[])[],
+): readonly (readonly string[])[] {
+  let combinations: readonly (readonly string[])[] = [[]];
+
+  for (const values of valuesByKey) {
+    combinations = combinations.flatMap((combination) =>
+      values.map((value) => [...combination, value]),
+    );
+  }
+
+  return combinations;
 }
 
 function refuseKeyCombination(
@@ -105,7 +134,7 @@ function compileCustomKey(
   const { ruleName } = scope;
 
   if (key.IP !== undefined) {
-    return (request): string => request.sourceIp;
+    return simWafSourceIpKey;
   }
 
   if (key.ForwardedIP !== undefined) {
@@ -113,7 +142,7 @@ function compileCustomKey(
   }
 
   if (key.HTTPMethod !== undefined) {
-    return (request): string => request.method;
+    return (request): readonly string[] => [request.method];
   }
 
   if (key.ASN !== undefined) {
@@ -121,13 +150,12 @@ function compileCustomKey(
       compileSimWafClientAddress(forwarded, ruleName),
     );
 
-    return (request): string | undefined => {
-      const address = addressOf(request);
-
-      return address === undefined || address === malformedAddress
-        ? address
-        : String(scope.clientOrigins.originOf(address).asn);
-    };
+    return (request): readonly string[] =>
+      addressOf(request).map((address) =>
+        address === malformedAddress
+          ? address
+          : String(scope.clientOrigins.originOf(address).asn),
+      );
   }
 
   if (key.LabelNamespace !== undefined) {
@@ -212,7 +240,7 @@ function componentKey(
   );
 
   return (request) =>
-    joined(valuesOf(request).map((value) => transform(value)));
+    distinct(valuesOf(request).map((value) => transform(value)));
 }
 
 function labelKey(
@@ -230,7 +258,7 @@ function labelKey(
     ? namespace
     : `${scope.labelNamespace}${namespace}`;
 
-  return (request) => joined(request.labels.within(qualified));
+  return (request) => distinct(request.labels.within(qualified));
 }
 
 function addressKey(read: SimWafFieldReader): SimWafRateAggregation {
@@ -238,10 +266,12 @@ function addressKey(read: SimWafFieldReader): SimWafRateAggregation {
     const content = read(request);
 
     if (content.outcome === "inspect") {
-      return content.candidates[0];
+      return content.candidates
+        .slice(0, 1)
+        .map((address) => simWafCanonicalAddress(address));
     }
 
-    return content.outcome === "match" ? malformedAddress : undefined;
+    return content.outcome === "match" ? [malformedAddress] : [];
   };
 }
 
@@ -255,8 +285,9 @@ function candidatesOf(
 }
 
 /**
- * The values of one key as one value, or nothing when the request had none.
+ * The values of one key with repeats dropped, since a request counts once
+ * towards each value however often it carries it.
  */
-function joined(values: readonly string[]): string | undefined {
-  return values.length === 0 ? undefined : values.join("\n");
+function distinct(values: readonly string[]): readonly string[] {
+  return [...new Set(values)];
 }

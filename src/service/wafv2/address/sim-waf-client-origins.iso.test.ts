@@ -100,6 +100,16 @@ describe("SimWafV2 client origins", () => {
     assertIdentical(origins.originOf("192.0.2.1").country, "XX");
   });
 
+  it("replaces a declaration of the same range written another way", () => {
+    // Given an address declared alone and then as a range of one.
+    const origins = new SimWafClientOrigins();
+    origins.onAddress("203.0.113.9", { country: "GB" });
+    origins.onAddress("203.0.113.9/32", { country: "FR" });
+
+    // Then the later declaration decides.
+    assertIdentical(origins.originOf("203.0.113.9").country, "FR");
+  });
+
   it.each<[string, SimWafClientOriginDeclaration]>([
     ["ISO 3166-1", { country: "gb" }],
     ["ISO 3166-2", { country: "US", region: "US-TX" }],

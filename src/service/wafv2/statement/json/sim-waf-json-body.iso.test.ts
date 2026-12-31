@@ -1,4 +1,5 @@
 import {
+  assertFalse,
   assertIdentical,
   assertInstanceOf,
   assertStringIncludes,
@@ -109,6 +110,17 @@ describe("SimWafV2 JSON body inspection", () => {
 
     // Then a large body matches with nothing in it to find.
     assertTrue(matches(`{"a":"${"x".repeat(200_000)}"}`));
+  });
+
+  it("measures the body before decoding it", async () => {
+    // Given a rule passing over a body too large to inspect, and a body that
+    // is at the limit without its byte order mark.
+    const matches = await attackIn({ OversizeHandling: "NO_MATCH" });
+    const body = '{"a":"attack"}'.padEnd(16_384, " ");
+
+    // Then the mark takes it over the limit.
+    assertTrue(matches(body));
+    assertFalse(matches(`\u{FEFF}${body}`));
   });
 
   it.each<[string, SimWafJsonBodyInput]>([

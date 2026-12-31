@@ -6,7 +6,8 @@ import type { SimWafRuleGroupOutput } from "./rule-group.command.js";
 /**
  * What GetRuleGroup reports about one rule group.
  *
- * The labels are the ones its rules add and the ones its label matches read.
+ * The rules are copies, and changing them leaves the group as it was. The
+ * labels are the ones its rules add and the ones its label matches read.
  */
 export function simWafRuleGroupOutput(
   ruleGroup: SimWafRuleGroup,
@@ -21,9 +22,9 @@ export function simWafRuleGroupOutput(
     Capacity: ruleGroup.capacity,
     LabelNamespace: labelNamespace,
     Description: ruleGroup.description,
-    Rules: rules,
-    VisibilityConfig: configuration.visibilityConfig,
-    CustomResponseBodies: configuration.customResponseBodies,
+    Rules: structuredClone(rules),
+    VisibilityConfig: structuredClone(configuration.visibilityConfig),
+    CustomResponseBodies: structuredClone(configuration.customResponseBodies),
     AvailableLabels: labelSummaries(
       rules.flatMap((rule) =>
         (rule.RuleLabels ?? []).map((label) => label.Name),

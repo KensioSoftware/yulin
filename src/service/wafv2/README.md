@@ -188,12 +188,11 @@ WAF refuses it.
 `address/sim-waf-client-origins.ts` holds the country, region and network a test declared for a range
 of addresses. AWS reads these from a location database, and the simulation has none.
 `statement/address/` compiles the three statements that read the address.
-`sim-waf-forwarded-ip.ts` picks the address, from the request or from a forwarding header.
+`sim-waf-forwarded-ip.ts` picks the address, from the request or from a forwarding header. A missing
+header is no match for the statement, and the statements around it decide from that.
 
-A rule reading a header the request does not have is skipped whole, a `NotStatement` around it
-included. `web-acl/sim-waf-rule-evaluator.ts` checks for the header before it runs the statement. AWS
-documents the case in two ways, and the "Limitations" section of the usage docs records which one is
-followed.
+AWS documents a missing header in two ways, and the "Limitations" section of the usage docs records
+which one is followed.
 
 ## Rule groups
 
@@ -219,8 +218,8 @@ the key is read. The clock is the simulation's own, reaching a rule through
 therefore all a test needs to watch a limited client be served again.
 
 `sim-waf-rate-based-input.ts` reads `Limit`, `EvaluationWindowSec` and `AggregateKeyType`, and
-`rate/sim-waf-rate-keys.ts` reads the key of a request for `FORWARDED_IP` and `CUSTOM_KEYS`. A request
-with no key is neither counted nor limited. `command/rate/` answers
+`rate/sim-waf-rate-keys.ts` reads the keys of a request for `FORWARDED_IP` and `CUSTOM_KEYS`. A request
+counts towards every combination of its values, and one with no key is neither counted nor limited. `command/rate/` answers
 `GetRateBasedStatementManagedKeys` from the same counts. `IP` reads the request's `sourceIp`. That is `127.0.0.1` (`simAwsProxiedSourceIp`) unless the
 request named another address in `x-sim-aws-source-ip`, so each named address is counted on its own.
 
@@ -332,6 +331,11 @@ at. A rule held inside a rule group is reported on every web ACL running the gro
 `SimWafRequestOptions.holdsMissingReferences` adds one more reason to hold a rule. CloudFormation sets
 it, and a rule naming a set or a rule group the simulation does not have is then held. The SDK leaves
 it unset, and the write is refused with `WAFNonexistentItemException` as AWS refuses it.
+
+An update holds the missing resources the rules it replaces already named, and refuses any other
+(`simWafHoldsAsBefore` in `resource/sim-waf-references.ts`). A web ACL a stack deployed can be read,
+changed and written back that way. `resource/sim-waf-referenced-resource.ts` finds the resource a rule
+names, in the scope of the web ACL or rule group the rule is in.
 
 `managed/sim-waf-managed-group-input.ts` stops at a managed rule group outside the six, naming the
 ones that are simulated, and at `Version`. `sim-waf-managed-group-configs.ts`

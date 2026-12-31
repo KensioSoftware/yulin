@@ -34,10 +34,17 @@ export class SimCfnWafRuleGroupConfig extends SimCfnWafResourceConfig {
 
   /**
    * The capacity, which a template can write as a number or as its digits.
+   * Anything else is no number, and creating the group refuses it.
    */
   private capacity(): number | undefined {
     const capacity = this.value("Capacity");
 
-    return capacity === undefined ? undefined : Number(capacity);
+    if (capacity === undefined) {
+      return undefined;
+    }
+
+    return typeof capacity === "string" || typeof capacity === "number"
+      ? Number(capacity)
+      : NaN;
   }
 }

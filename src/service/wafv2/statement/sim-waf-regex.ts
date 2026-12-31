@@ -41,7 +41,7 @@ const translatedEscapes = new Map<string, string>([
  * subroutines, conditionals, atomic groups, control verbs, callouts and three
  * escapes.
  */
-const refusedByWaf = /^(?:\\[1-9CKRgk]|\(\?(?:[&(+>CPR]|\d|-\d)|\(\*)/u;
+const refusedByWaf = /^(?:\\[CKRgk]|\(\?(?:[&(+>CPR]|\d|-\d)|\(\*)/u;
 
 /** Escapes with no JavaScript equivalent without the unicode flag. */
 const unsimulatedEscape = /^\\[EGHNPVXp]$/u;
@@ -51,7 +51,7 @@ const unsimulatedEscape = /^\\[EGHNPVXp]$/u;
  * between them is written the same way in both.
  */
 const constructs =
-  /\\Q[\s\S]*?(?:\\E|$)|\\x\{[\dA-Fa-f]+\}|\\[\s\S]|\[:\^?[a-z]+:\]|\[\^?\]?|\]|\(\?#[^)]*\)|\(\?[A-Za-z^-]+\)|\(\?P<(?=[A-Z_a-z])|\(\?(?:-?\d|[\s\S])|\(\*/gu;
+  /\\Q[\s\S]*?(?:\\E|$)|\\x\{[\dA-Fa-f]+\}|\\x[\dA-Fa-f]{0,2}|\\\d+|\\[\s\S]|\[:\^?[a-z]+:\]|\[\^?\]?|\]|\(\?#[^)]*\)|\(\?[A-Za-z^-]+\)|\(\?P<(?=[A-Z_a-z])|\(\?(?:-?\d|[\s\S])|\(\*/gu;
 
 /** The option letters JavaScript has too. */
 const leadingOptions = /^\(\?(?<options>[ims]+)\)/u;
@@ -101,10 +101,15 @@ export function readSimWafRegex(pattern: string): SimWafRegexReading {
 
 function translated(pattern: string): string {
   let inClass = false;
+  const mostGroups = pattern.split("(").length - 1;
 
   return pattern.replaceAll(constructs, (construct) => {
     if (construct.startsWith("[:")) {
-      return inClass ? posixClass(construct) : construct;
+      if (!inClass) {
+        throw new UnreadableRegex({ outcome: "invalid" });
+      }
+
+      return posixClass(construct);
     }
 
     if (construct.startsWith("[")) {
@@ -115,6 +120,10 @@ function translated(pattern: string): string {
       inClass = false;
 
       return construct;
+    }
+
+    if (/^\\\d/u.test(construct)) {
+      return numericEscape(construct, inClass ? undefined : mostGroups);
     }
 
     return inClass ? classConstruct(construct) : bareConstruct(construct);
@@ -130,6 +139,36 @@ function translated(pattern: string): string {
       return construct.replace("]", String.raw`\]`);
     }
   });
+}
+
+/**
+ * Read a backslash and the digits after it, which is a character by its octal
+ * code or a backreference.
+ *
+ * PCRE takes `\1` to `\9` as backreferences, and a larger number when the
+ * pattern has that many groups. A class holds no backreference, and
+ * `mostGroups` is left out for one. The character is written at a fixed width,
+ * which keeps a digit after it apart once a comment between them is gone.
+ */
+function numericEscape(
+  construct: string,
+  mostGroups: number | undefined,
+): string {
+  const digits = construct.slice(1);
+  const [octal] = /^[0-7]{1,3}/u.exec(digits) ?? [];
+  const isBackreference =
+    mostGroups !== undefined &&
+    !digits.startsWith("0") &&
+    (octal === undefined || Number(digits) <= Math.max(9, mostGroups));
+
+  if (isBackreference) {
+    throw new UnreadableRegex({ outcome: "invalid" });
+  }
+
+  return octal === undefined
+    ? construct
+    : codePoint(Number.parseInt(octal, 8), construct) +
+        digits.slice(octal.length);
 }
 
 function posixClass(construct: string): string {
@@ -183,6 +222,10 @@ function sharedConstruct(construct: string): string | undefined {
 
   if (construct.startsWith(String.raw`\x{`)) {
     return codePoint(Number.parseInt(construct.slice(3, -1), 16), construct);
+  }
+
+  if (construct.startsWith(String.raw`\x`)) {
+    return codePoint(Number.parseInt(`0${construct.slice(2)}`, 16), construct);
   }
 
   if (unsimulatedEscape.test(construct)) {

@@ -37,8 +37,6 @@ type SimWafInvalidJsonBehavior =
   | "NO_MATCH"
   | undefined;
 
-const decoder = new TextDecoder();
-
 /**
  * Build the reader for a rule inspecting the parsed JSON of a request body.
  *
@@ -60,7 +58,7 @@ export function compileSimWafJsonBody(
 
   return (request): SimWafFieldContent => {
     const read = simWafFieldContent(
-      request.body === undefined ? [] : [decoder.decode(request.body)],
+      request.body === undefined ? [] : [request.body],
       oversize,
       request.bodyInspectionLimitBytes,
     );

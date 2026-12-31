@@ -1,5 +1,5 @@
 import {
-  SimWafNonexistentItemException,
+  SimWafMissingReferenceException,
   SimWafUnsimulatedInputException,
 } from "../error/sim-wafv2.error.js";
 import type { SimWafInspectedRequest } from "../evaluate/sim-waf-inspected-request.js";
@@ -38,8 +38,8 @@ function claimsNothing(): undefined {
 function isHeldFor(error: unknown, scope: SimWafRuleScope): error is Error {
   return (
     error instanceof SimWafUnsimulatedInputException ||
-    (scope.holdsMissingReferences === true &&
-      error instanceof SimWafNonexistentItemException)
+    (error instanceof SimWafMissingReferenceException &&
+      scope.holdsMissingReference(error.referencedArn))
   );
 }
 

@@ -1,8 +1,7 @@
+import { requireSimWafReferencedResource } from "../../resource/sim-waf-referenced-resource.js";
+import type { SimWafStatementScope } from "../sim-waf-statement.js";
 import type { SimWafClientOrigins } from "../../address/sim-waf-client-origins.js";
-import { SimWafNonexistentItemException } from "../../error/sim-wafv2.error.js";
 import type { SimWafInspectedRequest } from "../../evaluate/sim-waf-inspected-request.js";
-import type { SimWafIpSet } from "../../ip-set/sim-waf-ip-set.js";
-import type { SimWafResourceStore } from "../../resource/sim-waf-resource-store.js";
 import type { SimWafMatcher } from "../sim-waf-field-match.js";
 import type { SimWafFieldReader } from "../sim-waf-field-to-match.js";
 import { invalidSimWafRule } from "../sim-waf-rule-refusals.js";
@@ -49,23 +48,22 @@ export interface SimWafAsnMatchStatementInput {
  */
 export function compileSimWafIpSetMatch(
   statement: SimWafIpSetReferenceStatementInput,
-  ruleName: string,
-  ipSets: SimWafResourceStore<SimWafIpSet>,
+  scope: Pick<SimWafStatementScope, "ipSets" | "ruleName" | "scope">,
 ): SimWafMatcher {
+  const { ruleName } = scope;
   const arn = statement.ARN;
 
   if (arn === undefined) {
     invalidSimWafRule(ruleName, "An IPSetReferenceStatement needs an ARN");
   }
 
-  const ipSet = ipSets.findByArn(arn);
-
-  if (ipSet === undefined) {
-    throw new SimWafNonexistentItemException(
-      `AWS WAF couldn't perform the operation because your resource doesn't ` +
-        `exist: the rule ${ruleName} refers to the IP set ${arn}.`,
-    );
-  }
+  const ipSet = requireSimWafReferencedResource({
+    store: scope.ipSets,
+    arn,
+    scope: scope.scope,
+    ruleName,
+    kindLabel: "IP set",
+  });
 
   return addressMatcher(
     compileSimWafIpSetAddresses(statement.IPSetForwardedIPConfig, ruleName),

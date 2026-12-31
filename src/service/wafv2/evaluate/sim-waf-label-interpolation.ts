@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { SimWafHeader } from "../web-acl/sim-waf-custom-response.type.js";
 import type { SimWafBlockedResponse } from "./sim-waf-blocked-response.js";
 import type { SimWafInspectedRequest } from "./sim-waf-inspected-request.js";
@@ -66,7 +64,7 @@ function resolved(namespace: string, request: SimWafInspectedRequest): string {
       return request.sourceIp;
     }
     case "awswaf:request_id:": {
-      return randomUUID();
+      return request.requestId;
     }
     default: {
       // The two TLS fingerprints come out empty, since no request here has one.

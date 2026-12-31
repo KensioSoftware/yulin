@@ -81,7 +81,9 @@ function containsWord(value: string, searchString: string): boolean {
       return true;
     }
 
-    from = value.indexOf(searchString, from + 1);
+    // An empty search string is found at the end of the value however far past
+    // it the search starts.
+    from = from < value.length ? value.indexOf(searchString, from + 1) : -1;
   }
 
   return false;

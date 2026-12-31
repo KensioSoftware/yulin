@@ -1,8 +1,12 @@
 /**
- * Decode a base64 value. One that is not valid base64 is left as it stands.
+ * Decode a base64 value. One that is not valid base64 is left as it stands,
+ * and so is one without its padding. RFC 4648 requires the padding, and AWS
+ * calls BASE64_DECODE_EXT the forgiving one of the two.
  */
 export function simWafBase64Decode(value: string): string {
-  return /^[\d+/A-Za-z]+={0,2}$/u.test(value) ? fromBase64(value) : value;
+  return value.length % 4 === 0 && /^[\d+/A-Za-z]+={0,2}$/u.test(value)
+    ? fromBase64(value)
+    : value;
 }
 
 /**

@@ -75,8 +75,8 @@ function readSourceIp(request: SimWafInspectedRequest): SimWafFieldContent {
  * Read the addresses a header carries at one position.
  *
  * The fallback behaviour covers a header with no valid address at the
- * position. A request without the header never gets this far, since AWS WAF
- * does not apply the rule to it.
+ * position. A request without the header does not match, whatever the fallback
+ * says, and a NotStatement around the statement turns that into a match.
  */
 function forwardedReader(
   config: SimWafForwardedIpConfigInput,
@@ -87,10 +87,15 @@ function forwardedReader(
   const fallback = requiredFallback(config.FallbackBehavior, ruleName);
 
   return (request): SimWafFieldContent => {
-    const candidates = addressesAt(
-      request.headers.get(headerName) ?? "",
-      position,
-    ).filter((address) => isIP(address) !== 0);
+    const header = request.headers.get(headerName);
+
+    if (header === null) {
+      return { outcome: "noMatch" };
+    }
+
+    const candidates = addressesAt(header, position).filter(
+      (address) => isIP(address) !== 0,
+    );
 
     return candidates.length === 0
       ? { outcome: fallback }

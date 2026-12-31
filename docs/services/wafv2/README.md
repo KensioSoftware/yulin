@@ -307,8 +307,8 @@ such as `X-Forwarded-For`. An IP set statement takes a `Position` of `FIRST`, `L
 `ANY` reads the last ten addresses. The other statements read the first. A country label read this
 way begins `awswaf:forwardedip:`.
 
-`FallbackBehavior` decides for a header holding a malformed address. A request without the header is
-outside the rule altogether, even where a `NotStatement` surrounds the statement.
+`FallbackBehavior` decides for a header holding a malformed address. A request without the header does
+not match the statement, whatever the fallback says. A `NotStatement` around it then matches.
 
 ## Rate limiting
 
@@ -410,11 +410,13 @@ what the rule counted.
   the header is neither counted nor limited.
 - `CUSTOM_KEYS` counts each combination of the values its `CustomKeys` list. A key can be a header, a
   cookie, a query argument, the query string, the path, the method, a label namespace, the network
-  or the client address. A request missing any of them is neither counted nor limited.
+  or the client address. A request missing any of them is neither counted nor limited. A request with
+  several values for a key (two labels in the namespace, say) counts towards each of them.
 - `CONSTANT` counts every request the statement sees together. AWS requires a `ScopeDownStatement`
   alongside it to say which requests those are.
 
-`GetRateBasedStatementManagedKeys` lists the addresses a rule is limiting now. It answers for `IP` and
+`GetRateBasedStatementManagedKeys` lists the addresses a rule is limiting now, as `/32` and `/128`
+ranges. It answers for `IP` and
 `FORWARDED_IP`, and refuses the other two with `WAFUnsupportedAggregateKeyTypeException` as AWS does.
 
 A `ScopeDownStatement` narrows what the rule counts. Every statement kind in
@@ -1646,8 +1648,9 @@ sets answer `Arn` and `Id`, and a rule group answers `Arn`, `Id` and `LabelNames
 `Capacity` adds up what AWS publishes for each rule. A byte match costs 2 or 10 depending on the
 match it makes, a regex match 3, a pattern set reference 25, a size constraint 1 and a label match
 1, with 10 more for reading every query argument and 10 for each text transformation other than
-`NONE`. A match on the client address costs 1, and a rate limit 2 with 30 more for each
-custom key. A rule group costs the capacity it was created with, and a managed rule group the capacity
+`NONE`. A match on the client address costs 1, with 4 more for an IP set match reading `ANY` address
+of a header. A rate limit costs 2, with 30 more for each custom key and the cost of its
+`ScopeDownStatement`. A rule group costs the capacity it was created with, and a managed rule group the capacity
 its owner gave it.
 
 The sum is an upper bound on the number AWS reports. Real WAF charges a web ACL the sum of its rules
@@ -1976,8 +1979,11 @@ Some behaviour differs from AWS, or is left out:
 
 - Logging, `GetSampledRequests` and CloudWatch metrics for a web ACL are absent.
 - An address has only the country, region and network a test declares for it.
-- AWS documents a missing forwarded address header in two ways. One page says the rule is not
-  applied, and Yulin follows it. A note on the same subject says the statement matches.
+- A transformation that decodes a value gives text. Decoded bytes that are not UTF-8 become replacement
+  characters, and a size constraint measures those.
+- AWS documents a missing forwarded address header in two ways. The developer guide says the
+  statement does not match and a `NotStatement` around it does, and Yulin follows that. The API
+  reference says the whole rule is not applied.
 - The capacity of a web ACL is an upper bound, and no maximum is enforced. A rule group is created
   even when its rules cost more than its `Capacity`.
 - An override naming a rule the group lacks is refused. AWS ignores one that names an unknown rule

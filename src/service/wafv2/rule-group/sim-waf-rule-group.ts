@@ -4,6 +4,8 @@ import {
   SimWafResource,
   type SimWafResourceProperties,
 } from "../resource/sim-waf-resource.js";
+import { simWafHoldsAsBefore } from "../resource/sim-waf-references.js";
+import type { SimWafScope } from "../scope/sim-waf-scope.js";
 import type { SimWafUnsimulatedPart } from "../resource/sim-waf-unsimulated-part.js";
 import type { SimWafRule } from "../web-acl/sim-waf-rule.js";
 import type { SimWafWebAclRuleScope } from "../web-acl/sim-waf-rule.type.js";
@@ -15,6 +17,8 @@ import type { SimWafRuleGroupConfiguration } from "./sim-waf-rule-group.type.js"
 
 interface SimWafRuleGroupProperties
   extends SimWafResourceProperties, SimWafWebAclRuleScope {
+  /** Whether a rule naming a resource that is not here is held. */
+  readonly holdsMissingReferences?: boolean | undefined;
   readonly capacity: number;
   readonly configuration: SimWafRuleGroupConfiguration;
 }
@@ -36,7 +40,7 @@ export class SimWafRuleGroup extends SimWafResource {
   /** The prefix every label a rule of this group adds is qualified by. */
   public readonly labelNamespace: string;
 
-  readonly #scope: SimWafWebAclRuleScope;
+  readonly #scope: SimWafWebAclRuleScope & { readonly scope: SimWafScope };
 
   #configuration: SimWafRuleGroupConfiguration;
   #rules: readonly SimWafRule[];
@@ -50,7 +54,10 @@ export class SimWafRuleGroup extends SimWafResource {
       `awswaf:${properties.accountRegionScope.accountId}:rulegroup:` +
       `${properties.name}:`;
     this.#configuration = properties.configuration;
-    this.#rules = this.compile(properties.configuration);
+    this.#rules = this.compile(
+      properties.configuration,
+      () => properties.holdsMissingReferences === true,
+    );
   }
 
   /**
@@ -75,10 +82,11 @@ export class SimWafRuleGroup extends SimWafResource {
   }
 
   /**
-   * Compile this group's rules for one web ACL to run.
+   * Compile this group's rules for one web ACL to run. The group has accepted
+   * them, and a rule it holds stays held.
    */
   compiledRules(): readonly SimWafRule[] {
-    return this.compile(this.#configuration);
+    return this.compile(this.#configuration, () => true);
   }
 
   /**
@@ -90,7 +98,10 @@ export class SimWafRuleGroup extends SimWafResource {
     configuration: SimWafRuleGroupConfiguration,
     lockToken: string | undefined,
   ): void {
-    const rules = this.compile(configuration);
+    const rules = this.compile(
+      configuration,
+      simWafHoldsAsBefore(this.#configuration.rules),
+    );
 
     this.takeLock(lockToken);
     this.replaceDescription(configuration.description);
@@ -100,6 +111,7 @@ export class SimWafRuleGroup extends SimWafResource {
 
   private compile(
     configuration: SimWafRuleGroupConfiguration,
+    holdsMissingReference: (arn: string) => boolean,
   ): readonly SimWafRule[] {
     const rules = configuration.rules ?? [];
 
@@ -117,6 +129,7 @@ export class SimWafRuleGroup extends SimWafResource {
 
     return compileSimWafRules(rules, {
       ...this.#scope,
+      holdsMissingReference,
       labelNamespace: this.labelNamespace,
       customResponseBodies: configuration.customResponseBodies ?? {},
     });

@@ -113,7 +113,7 @@ export class SimWafRuleGroupCommands {
     options?: SimWafRequestOptions,
   ): SimGetRuleGroupCommandOutput {
     const ruleGroup = this.require(
-      resourceInput(command.input),
+      resourceInput(command.input, this.#accountRegionScope),
       "wafv2:GetRuleGroup",
       options,
     );
@@ -212,8 +212,9 @@ function configurationOf(
   input: SimWafRuleGroupWriteInput,
 ): SimWafRuleGroupConfiguration {
   return {
-    rules: input.Rules,
-    customResponseBodies: input.CustomResponseBodies,
+    // Copied, since every web ACL that runs the group compiles them again.
+    rules: structuredClone(input.Rules),
+    customResponseBodies: structuredClone(input.CustomResponseBodies),
     visibilityConfig: input.VisibilityConfig,
     description: checkedSimWafDescription(input.Description),
   };
@@ -221,15 +222,29 @@ function configurationOf(
 
 /**
  * How a read names its rule group, taken out of the ARN when it gave one.
+ *
+ * An ARN in another account or Region is refused. Its name and id could be
+ * those of a group here.
  */
 function resourceInput(
   input: SimGetRuleGroupCommandInput,
+  { accountId, regionName }: SimAwsAccountRegionScope,
 ): SimWafResourceInput {
   const parts = simWafArnParts(input.ARN ?? "");
 
-  return parts === undefined
-    ? input
-    : { Name: parts.name, Scope: parts.scope, Id: parts.id };
+  if (parts === undefined) {
+    return input;
+  }
+
+  if (parts.accountId !== accountId || parts.regionName !== regionName) {
+    throw new SimWafInvalidParameterException(
+      `Error reason: The rule group is in ${parts.accountId} ` +
+        `${parts.regionName}, and this request was made in ${accountId} ` +
+        `${regionName}., field: RESOURCE_ARN, parameter: ${String(input.ARN)}`,
+    );
+  }
+
+  return { Name: parts.name, Scope: parts.scope, Id: parts.id };
 }
 
 function requiredCapacity(capacity: number | undefined): number {
