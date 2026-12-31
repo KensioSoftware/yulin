@@ -1,37 +1,44 @@
 import { SimSesUnsupportedOperationException } from "../../error/sim-ses.error.js";
-import type { SimSendEmailCommandInput } from "./send.command.js";
 
 /**
- * Refuse the SendEmail inputs this simulation does not model.
+ * What a send can ask for that is not simulated.
+ */
+export interface SimSesUnsimulatedSendInput {
+  readonly FromEmailAddressIdentityArn?: string | undefined;
+  readonly FeedbackForwardingEmailAddressIdentityArn?: string | undefined;
+  readonly ListManagementOptions?: object | undefined;
+  readonly ConfigurationOverrides?: object | undefined;
+  readonly EndpointId?: string | undefined;
+  readonly TenantName?: string | undefined;
+}
+
+const unsimulated: ReadonlyMap<string, string> = new Map([
+  ["FromEmailAddressIdentityArn", "Sending authorization is"],
+  ["FeedbackForwardingEmailAddressIdentityArn", "Sending authorization is"],
+  ["ListManagementOptions", "Contact lists are"],
+  ["ConfigurationOverrides", "Overriding a configuration set for a send is"],
+  ["EndpointId", "Multi-region endpoints are"],
+  ["TenantName", "Tenants are"],
+]);
+
+/**
+ * Refuse the inputs of a send that are not simulated, by name.
  *
- * A configuration set is the exception: it names something this simulator does
- * not have, but naming it changes nothing about the message, and a recorded
- * send keeps the name so a test can still assert the right one was used. The
- * rest change where a message goes or what it reports, so accepting one and
- * dropping it would let a send behave differently in an account.
+ * Each of these changes who a message is sent as, whether it is sent or how it
+ * is reported on. Dropping one would let a send pass here and behave
+ * differently in an account.
  */
 export function refuseUnsimulatedSendInput(
-  input: SimSendEmailCommandInput,
+  operation: "SendBulkEmail" | "SendEmail",
+  input: SimSesUnsimulatedSendInput,
 ): void {
-  if (input.FromEmailAddressIdentityArn !== undefined) {
-    throw new SimSesUnsupportedOperationException(
-      "Sending authorization is not simulated, so SendEmail refuses " +
-        "FromEmailAddressIdentityArn rather than sending as an identity " +
-        "whose policy it has not read",
-    );
-  }
+  for (const [member, value] of Object.entries(input)) {
+    const reason = unsimulated.get(member);
 
-  if (input.ListManagementOptions !== undefined) {
-    throw new SimSesUnsupportedOperationException(
-      "Contact lists are not simulated, so SendEmail refuses " +
-        "ListManagementOptions rather than sending to a list it cannot read",
-    );
-  }
-
-  if (input.EmailTags !== undefined && input.EmailTags.length > 0) {
-    throw new SimSesUnsupportedOperationException(
-      "Message tags are not simulated, so SendEmail refuses EmailTags " +
-        "rather than dropping the dimensions they would be reported under",
-    );
+    if (value !== undefined && reason !== undefined) {
+      throw new SimSesUnsupportedOperationException(
+        `${reason} not simulated. ${operation} refuses ${member}.`,
+      );
+    }
   }
 }

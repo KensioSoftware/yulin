@@ -6,6 +6,8 @@ import { renderSimSesTemplatePart } from "../../template/sim-ses-render.js";
 import { readSimSesTemplateContent } from "../../template/sim-ses-template-content.js";
 import type { SimSesTemplateContent } from "../../template/sim-ses-template-content.js";
 import type { SimSesTemplateStore } from "../../template/sim-ses-template-store.js";
+import { readSimSesAttachments } from "./sim-ses-attachments.js";
+import { readSimSesMessageHeaders } from "./sim-ses-message-headers.js";
 import type { SimSesReadContent } from "./sim-ses-read-content.js";
 import type { SimSesTemplate } from "./send.command.js";
 
@@ -40,13 +42,6 @@ export class SimSesTemplateSendReader {
       );
     }
 
-    if (template.Attachments !== undefined || template.Headers !== undefined) {
-      throw new SimSesUnsupportedOperationException(
-        "Attachments and custom headers are not simulated, so SendEmail " +
-          "refuses them rather than recording a message without them",
-      );
-    }
-
     const content = this.resolveContent(template);
     const data = readTemplateData(template.TemplateData);
 
@@ -56,7 +51,8 @@ export class SimSesTemplateSendReader {
         text: renderOptional(content.text, data),
         html: renderOptional(content.html, data),
       },
-      attachments: [],
+      attachments: readSimSesAttachments(template.Attachments, "template"),
+      headers: readSimSesMessageHeaders(template.Headers),
       templateName: template.TemplateName,
       templateData: data,
     };

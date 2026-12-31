@@ -56,8 +56,8 @@ for its text, and never the markup.
 ### Asserting on an attachment
 
 A simple message may carry structured attachments. The record keeps them in request order.
-`rawContent` contains a copy of the bytes from the request, and the other fields contain the supplied
-SES attachment metadata.
+`rawContent` contains a copy of the bytes from the request, and the other fields contain the
+supplied SES attachment metadata.
 
 ```typescript sim-ses-attachments
 /**
@@ -106,6 +106,70 @@ console.log(
   new TextDecoder().decode(attachment?.rawContent),
 );
 ```
+
+### Sending a raw message
+
+A send carrying `Content.Raw` is parsed as MIME, and its record reads like any other. This is the
+form Nodemailer's SES transport sends. `rawMessage` holds the bytes as they were sent.
+
+```typescript sim-ses-raw-message
+/**
+ * Sending a MIME message and asserting on its parts.
+ */
+
+import { SendEmailCommand } from "@aws-sdk/client-sesv2";
+
+import { SimAws } from "@kensio/yulin";
+
+const ses = new SimAws().sesV2();
+
+ses.verifyIdentity("example.com");
+ses.verifyIdentity("someone@example.org");
+
+const message = [
+  "From: Orders <orders@example.com>",
+  "To: someone@example.org",
+  "Subject: Your receipt",
+  "X-Order-Id: order-1",
+  "Content-Type: multipart/mixed; boundary=part",
+  "",
+  "--part",
+  "Content-Type: text/plain; charset=utf-8",
+  "",
+  "Your receipt is attached.",
+  "--part",
+  "Content-Type: application/pdf",
+  "Content-Disposition: attachment; filename=receipt.pdf",
+  "Content-Transfer-Encoding: base64",
+  "",
+  "cmVjZWlwdA==",
+  "--part--",
+].join("\r\n");
+
+await ses.sendEmail(
+  new SendEmailCommand({
+    Content: { Raw: { Data: new TextEncoder().encode(message) } },
+  }),
+);
+
+const [email] = ses.sentEmails();
+
+// "Your receipt" "Your receipt is attached." "receipt.pdf"
+console.log(email?.subject, email?.body.text, email?.attachments[0]?.fileName);
+
+// "X-Order-Id" "order-1"
+console.log(email?.headers[0]?.name, email?.headers[0]?.value);
+```
+
+The sender, recipients and reply addresses come from the message's headers where the request leaves
+them out. The `X-SES-CONFIGURATION-SET` and `X-SES-MESSAGE-TAGS` headers are read too. A value on
+the request wins over the header.
+
+### Headers and message tags
+
+`Headers` on a simple or template message are recorded as `headers`. A header that SES sets itself
+(such as `Subject`) is refused. `EmailTags` are recorded as `emailTags`, and they appear in the
+events the message publishes. A send to more than 50 recipients is refused.
 
 ## Verifying identities
 
@@ -185,6 +249,7 @@ stack declaring DKIM wrongly, and a stack that stops declaring it.
  */
 
 import {
+  CreateConfigurationSetCommand,
   CreateEmailIdentityCommand,
   GetEmailIdentityCommand,
 } from "@aws-sdk/client-sesv2";
@@ -192,6 +257,10 @@ import {
 import { SimAws } from "@kensio/yulin";
 
 const ses = new SimAws().sesV2();
+
+await ses.createConfigurationSet(
+  new CreateConfigurationSetCommand({ ConfigurationSetName: "transactional" }),
+);
 
 await ses.createEmailIdentity(
   new CreateEmailIdentityCommand({
@@ -227,6 +296,18 @@ forgetting it.
 `DkimAttributes.Status` and `MailFromAttributes.MailFromDomainStatus` both follow the identity's own
 verification. Real SES waits on separate DNS records for each, and `verifyIdentity` here stands for
 all of them at once.
+
+### Changing an identity
+
+Five commands change the settings of an identity that exists.
+
+- `PutEmailIdentityDkimAttributes` turns signing on or off.
+- `PutEmailIdentityDkimSigningAttributes` moves between Easy DKIM and a key of your own.
+- `PutEmailIdentityMailFromAttributes` sets the custom MAIL FROM domain. It has to be a subdomain of
+  the identity. A request with no domain removes it.
+- `PutEmailIdentityFeedbackAttributes` turns feedback forwarding on or off.
+- `PutEmailIdentityConfigurationSetAttributes` sets the default configuration set. A request with no
+  name removes it.
 
 ## Email templates
 
@@ -342,6 +423,69 @@ placeholder empty, as real SES treats it.
 A send may name a stored template or write its wording out in `TemplateContent`, but not both.
 Naming both is refused. Which of them real SES renders is beyond what this simulator knows, and
 recording the message under a template it was not rendered from would be worse than failing.
+
+### Sending in bulk
+
+`SendBulkEmail` sends one template to up to 50 destinations. Each entry gets its own message,
+message ID and status. `ReplacementTemplateData` is merged over the default data for that entry.
+
+```typescript sim-ses-bulk-send
+/**
+ * Sending one template to two people, with data for each.
+ */
+
+import {
+  CreateEmailTemplateCommand,
+  SendBulkEmailCommand,
+} from "@aws-sdk/client-sesv2";
+
+import { SimAws } from "@kensio/yulin";
+
+const ses = new SimAws().sesV2();
+
+ses.verifyIdentity("example.com");
+ses.verifyIdentity("example.org");
+
+await ses.createEmailTemplate(
+  new CreateEmailTemplateCommand({
+    TemplateName: "newsletter",
+    TemplateContent: { Subject: "News", Text: "Hi {{name}}" },
+  }),
+);
+
+const { BulkEmailEntryResults } = await ses.sendBulkEmail(
+  new SendBulkEmailCommand({
+    FromEmailAddress: "hello@example.com",
+    DefaultContent: {
+      Template: {
+        TemplateName: "newsletter",
+        TemplateData: '{"name":"reader"}',
+      },
+    },
+    BulkEmailEntries: [
+      {
+        Destination: { ToAddresses: ["ada@example.org"] },
+        ReplacementEmailContent: {
+          ReplacementTemplate: { ReplacementTemplateData: '{"name":"Ada"}' },
+        },
+      },
+      { Destination: { ToAddresses: ["grace@example.org"] } },
+    ],
+  }),
+);
+
+// ["SUCCESS", "SUCCESS"]
+console.log(BulkEmailEntryResults?.map(({ Status }) => Status));
+
+// ["Hi Ada", "Hi reader"]
+console.log(ses.sentEmails().map((email) => email.body.text));
+```
+
+The request succeeds when an entry is refused. That entry's result carries a `Status` such as
+`MESSAGE_REJECTED` or `TEMPLATE_NOT_FOUND` and an `Error`, and the other entries are sent. Code that
+only checks for a thrown error misses these.
+
+`ReplacementTags` and `ReplacementHeaders` replace the defaults they share a name with.
 
 ## Configuration sets
 
@@ -468,26 +612,29 @@ await ses.sendEmail(
 console.log(ses.sentEmails()[0]?.configurationSetName);
 ```
 
-A name that `CreateConfigurationSet` never created is accepted on both paths, and the record keeps
-it. Real SES refuses one. Refusing here would fail a test over a set the developer left out of their
-local setup. A test that wants the strict reading asks `findConfigurationSet` for the set and finds
-nothing.
+A send through a missing set is refused with `BadRequestException`. That includes a set
+that was deleted while an identity still names it. `CreateEmailIdentity` refuses a missing set with
+`NotFoundException`.
 
-A set created with `SendingOptions.SendingEnabled` set to `false` refuses every send made through
-it, with `SendingPausedException`. That switch is a declaration the developer wrote deliberately, and
-a send through the set honours it. The refusal reaches a send that named the set and a send that
-picked it up off its identity.
+A set with `SendingOptions.SendingEnabled` set to `false` refuses every send made through it, with
+`SendingPausedException`. That covers a send that named the set and a send that picked it up off its
+identity.
 
-Sets are managed with `CreateConfigurationSet`, `GetConfigurationSet`, `ListConfigurationSets` and
-`DeleteConfigurationSet`. There is no update. Real SES changes a set through a `Put` command per
-group of options, and none of those is here yet. A set holds what it was created with.
+### Changing a configuration set
+
+`PutConfigurationSetSuppressionOptions`, `PutConfigurationSetSendingOptions`,
+`PutConfigurationSetDeliveryOptions` and `PutConfigurationSetReputationOptions` each replace one
+group of options. The other groups keep their values, and the next send sees the change.
+
+A switch left out of its request is off. `PutConfigurationSetSendingOptions` with no
+`SendingEnabled` pauses the set.
 
 `ListConfigurationSets` answers names alone, as real SES does. A caller after the settings reads one
 set at a time.
 
-`TrackingOptions` and `VdmOptions` are refused by name. Open and click tracking needs a redirect
-domain and the events that report a click. The Virtual Deliverability Manager reports on engagement,
-which this simulation never measures.
+`TrackingOptions`, `VdmOptions` and `ArchivingOptions` are refused by name. Open and click tracking
+needs a redirect domain and the events that report a click. The Virtual Deliverability Manager
+reports on engagement, which this simulation never measures.
 
 A set's suppression reasons override the account reasons when `recordFeedback` records a hard bounce
 or complaint for a message sent through it. A set with no suppression options falls back to the
@@ -499,11 +646,233 @@ seconds from 300 to 50400, the five minutes to fourteen hours real SES attempts 
 is letters, digits, dashes and underscores. All of it is validated in the command, so a template and
 an SDK caller hear the same answer.
 
+## Event destinations
+
+An event destination publishes what happens to each message sent through a configuration set. It
+publishes to an SNS topic, the default EventBridge bus, a Data Firehose stream or CloudWatch.
+`CreateConfigurationSetEventDestination` adds one to a set.
+
+```typescript sim-ses-event-destination
+/**
+ * Publishing bounces to a queue, through an SNS topic.
+ */
+
+import {
+  CreateConfigurationSetCommand,
+  CreateConfigurationSetEventDestinationCommand,
+  SendEmailCommand,
+} from "@aws-sdk/client-sesv2";
+import { CreateTopicCommand, SubscribeCommand } from "@aws-sdk/client-sns";
+import { CreateQueueCommand, ReceiveMessageCommand } from "@aws-sdk/client-sqs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws({ defaultAccountId: "111111111111" });
+const ses = simAws.sesV2();
+const topicArn = "arn:aws:sns:us-east-1:111111111111:bounces";
+const queueArn = "arn:aws:sqs:us-east-1:111111111111:bounces";
+
+const allow = (service: string, action: string, resource: string): string =>
+  JSON.stringify({
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Effect: "Allow",
+        Principal: { Service: service },
+        Action: action,
+        Resource: resource,
+      },
+    ],
+  });
+
+// SES can publish to the topic, and the topic can write to the queue.
+await simAws.sns().createTopic(
+  new CreateTopicCommand({
+    Name: "bounces",
+    Attributes: {
+      Policy: allow("ses.amazonaws.com", "sns:Publish", topicArn),
+    },
+  }),
+);
+
+const { QueueUrl } = await simAws.sqs().createQueue(
+  new CreateQueueCommand({
+    QueueName: "bounces",
+    Attributes: {
+      Policy: allow("sns.amazonaws.com", "sqs:SendMessage", queueArn),
+    },
+  }),
+);
+
+await simAws.sns().subscribe(
+  new SubscribeCommand({
+    TopicArn: topicArn,
+    Protocol: "sqs",
+    Endpoint: queueArn,
+    Attributes: { RawMessageDelivery: "true" },
+  }),
+);
+
+await ses.createConfigurationSet(
+  new CreateConfigurationSetCommand({ ConfigurationSetName: "transactional" }),
+);
+await ses.createConfigurationSetEventDestination(
+  new CreateConfigurationSetEventDestinationCommand({
+    ConfigurationSetName: "transactional",
+    EventDestinationName: "bounces",
+    EventDestination: {
+      Enabled: true,
+      MatchingEventTypes: ["BOUNCE"],
+      SnsDestination: { TopicArn: topicArn },
+    },
+  }),
+);
+
+ses.verifyIdentity("example.com");
+
+await ses.sendEmail(
+  new SendEmailCommand({
+    FromEmailAddress: "hello@example.com",
+    Destination: { ToAddresses: ["bounce@simulator.amazonses.com"] },
+    ConfigurationSetName: "transactional",
+    Content: {
+      Simple: {
+        Subject: { Data: "Welcome" },
+        Body: { Text: { Data: "Hi there" } },
+      },
+    },
+  }),
+);
+
+await simAws.backgroundTasksComplete();
+
+const { Messages } = await simAws
+  .sqs()
+  .receiveMessage(new ReceiveMessageCommand({ QueueUrl }));
+
+const event = JSON.parse(Messages?.[0]?.Body ?? "{}") as {
+  eventType: string;
+  bounce: { bounceType: string };
+};
+
+// "Bounce" "Permanent"
+console.log(event.eventType, event.bounce.bounceType);
+```
+
+Events are published in the background. Await `simAws.backgroundTasksComplete()` before asserting on
+one.
+
+A destination is disabled until its `Enabled` is `true`. The four commands that manage destinations
+are `CreateConfigurationSetEventDestination`, `GetConfigurationSetEventDestinations`,
+`UpdateConfigurationSetEventDestination` and `DeleteConfigurationSetEventDestination`. A set holds
+up to ten.
+
+### Which events are published
+
+| Event       | Published when                                                                |
+| ----------- | ----------------------------------------------------------------------------- |
+| `SEND`      | SES accepts a message.                                                        |
+| `DELIVERY`  | The message reaches its recipients. This follows every send that is not held. |
+| `BOUNCE`    | A test records one, or a recipient is suppressed.                             |
+| `COMPLAINT` | A test records one.                                                           |
+| `REJECT`    | An attachment holds the EICAR test file.                                      |
+
+The [mailbox simulator](https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html)
+addresses publish the outcome they are named for, as they do on AWS. They are `success`, `bounce`,
+`ooto`, `complaint` and `suppressionlist`, at `simulator.amazonses.com`. A label after a `+` is
+allowed. These addresses need no verification in the sandbox and do not count towards the quota.
+
+For any other address, call [`recordFeedback`](#recording-a-bounce-or-complaint). The delivery event
+has already been published by then.
+
+`OPEN`, `CLICK`, `DELIVERY_DELAY`, `SUBSCRIPTION` and `RENDERING_FAILURE` can be named on a
+destination. Yulin never publishes them.
+
+### Permission to publish
+
+Each destination needs the permission it needs on AWS.
+
+- An SNS topic's policy has to let `ses.amazonaws.com` call `sns:Publish`. `aws:SourceArn` is the
+  configuration set's ARN and `aws:SourceAccount` is the account.
+- A Firehose destination names a Role. `ses.amazonaws.com` has to be able to assume it, and the Role
+  needs `firehose:PutRecordBatch`. Creating the destination needs `iam:PassRole`.
+
+The sender hears nothing of a failed event. `ses.eventDeliveryFailures()` lists each one with its
+reason.
+
+```typescript sim-ses-event-failures
+/**
+ * Finding out why an event never arrived.
+ */
+
+import {
+  CreateConfigurationSetCommand,
+  CreateConfigurationSetEventDestinationCommand,
+  SendEmailCommand,
+} from "@aws-sdk/client-sesv2";
+import { CreateTopicCommand } from "@aws-sdk/client-sns";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const ses = simAws.sesV2();
+
+// This topic has the default policy. It does not admit SES.
+const { TopicArn } = await simAws
+  .sns()
+  .createTopic(new CreateTopicCommand({ Name: "sends" }));
+
+await ses.createConfigurationSet(
+  new CreateConfigurationSetCommand({ ConfigurationSetName: "transactional" }),
+);
+await ses.createConfigurationSetEventDestination(
+  new CreateConfigurationSetEventDestinationCommand({
+    ConfigurationSetName: "transactional",
+    EventDestinationName: "sends",
+    EventDestination: {
+      Enabled: true,
+      MatchingEventTypes: ["SEND"],
+      SnsDestination: { TopicArn },
+    },
+  }),
+);
+
+ses.verifyIdentity("example.com");
+
+await ses.sendEmail(
+  new SendEmailCommand({
+    FromEmailAddress: "hello@example.com",
+    Destination: { ToAddresses: ["success@simulator.amazonses.com"] },
+    ConfigurationSetName: "transactional",
+    Content: {
+      Simple: {
+        Subject: { Data: "Welcome" },
+        Body: { Text: { Data: "Hi there" } },
+      },
+    },
+  }),
+);
+
+await simAws.backgroundTasksComplete();
+
+const [failure] = ses.eventDeliveryFailures();
+
+// "sends" "SEND"
+console.log(failure?.eventDestinationName, failure?.eventType);
+```
+
+### Events as CloudWatch metrics
+
+A CloudWatch destination counts each event in the `AWS/SES` namespace, under a metric named after
+the event. Each dimension takes its value from a message tag or an email header, and falls back to
+its default. An event whose dimension value has a disallowed character is dropped.
+
 ## Deploying SES resources with CloudFormation
 
-`AWS::SES::EmailIdentity`, `AWS::SES::Template` and `AWS::SES::ConfigurationSet` deploy into
-simulated SES. A project that declares them in CDK or CloudFormation can deploy the same template
-its application deploys, with no hand-written test setup.
+`AWS::SES::EmailIdentity`, `AWS::SES::Template`, `AWS::SES::ConfigurationSet` and
+`AWS::SES::ConfigurationSetEventDestination` deploy into simulated SES. A project that declares them
+in CDK or CloudFormation can deploy the same template its application deploys, with no hand-written
+test setup.
 
 ```typescript sim-ses-cloudformation
 /**
@@ -572,13 +941,16 @@ all, so reading one fails the deploy rather than answering something AWS would n
 [the CloudFormation docs](https://yulinsim.dev/services/cloudformation/#names-cloudformation-generates "Names CloudFormation generates")
 describe.
 
-Deleting the stack removes all three.
+`Ref` on an event destination, and its `Id` attribute, return the configuration set's name and the
+destination's name joined with a `|`. AWS leaves the format undocumented.
+
+Deleting the stack removes all four.
 
 ### DKIM tokens
 
 `Fn::GetAtt` on an identity reads the six DKIM token attributes, and this simulator answers them
-with tokens it made up. They are derived from the identity's own name, and come out the same on every
-run. They are invented, and no message here is signed.
+with tokens it made up. They are derived from the identity's own name, and come out the same on
+every run. They are invented, and no message here is signed.
 
 They exist because `ses.Identity.publicHostedZone()` in CDK emits three `AWS::Route53::RecordSet`
 Resources reading exactly these attributes. Refusing them would take an ordinary CDK stack down over
@@ -614,13 +986,17 @@ deploy where it would otherwise sit in the stack waiting to fail at the first se
 ### What a configuration set Resource is deployed without
 
 `Name`, `SuppressionOptions`, `SendingOptions`, `DeliveryOptions` and `ReputationOptions` are acted
-on. `TrackingOptions` and `VdmOptions` are recorded as ignored and the set is created without them. That
-is the same split the identity Resource has. The SDK path refuses both by name, and a template
-is a whole document one property should leave standing.
+on. An event destination that publishes to Amazon Pinpoint is skipped, and the stack lists it under
+`skippedResources`. `TrackingOptions` and `VdmOptions` are recorded as ignored and the set is
+created without them. That is the same split the identity Resource has. The SDK path refuses both by
+name, and a template is a whole document one property should leave standing.
 
 A set naming a suppression reason or a TLS policy SES has no meaning for does fail the deploy. The
 Resource is created through `CreateConfigurationSet`. The validation is the command's, and there is
 one answer whoever asked.
+
+An identity whose `ConfigurationSetAttributes` name a missing set fails the deploy. A
+`Ref` to the set makes CloudFormation create it first.
 
 ## The sandbox
 
@@ -750,12 +1126,15 @@ carries the answer. `suppressedRecipients` names who was held back and why,
 and `isFullySuppressed` is the narrower question of whether the message reached nobody. A message to
 two recipients with one of them suppressed went to the other.
 
-### Recording a hard bounce or complaint
+### Recording a bounce or complaint
 
-`recordFeedback` takes the message id of an accepted message, one of its recipient addresses and a
-`BOUNCE` or `COMPLAINT` reason. Active feedback adds or updates the account suppression entry at the
-current simulated time. The existing suppression commands and `suppressedDestinations()` read the
-result.
+`recordFeedback` takes the message ID of an accepted message, one of its recipient addresses and a
+`BOUNCE` or `COMPLAINT` reason. It publishes the event to the message's event destinations. A hard
+bounce or a complaint also puts the address on the account suppression list, at the current
+simulated time.
+
+A `bounceType` of `Transient` records a soft bounce. It publishes an event and suppresses nothing.
+`bounceSubType` sets the subtype, such as `MailboxFull`.
 
 ```typescript sim-ses-feedback-suppression
 /**
@@ -883,8 +1262,9 @@ pool kept. Both services recorded it, and each block says what that service hold
 
 ## Permissions
 
-Every command uses simulated IAM. A send authorizes against the sender identity, not the recipient
-addresses.
+Every command uses simulated IAM. A send is authorized against the sender's identity, and against
+its configuration set and stored template where it has them. In the sandbox it is also authorized
+against the identities of its recipients.
 
 ```typescript sim-ses-permissions
 /**
@@ -968,6 +1348,22 @@ case the send authorizes against `identity/hello@example.com` instead.
 verified domain. A display name does not change the value. For example, `Welcome team
 <hello@example.com>` supplies `hello@example.com` to IAM.
 
+The action depends on what is sent.
+
+| Send                                | Action                       |
+| ----------------------------------- | ---------------------------- |
+| `SendEmail` with `Content.Simple`   | `ses:SendEmail`              |
+| `SendEmail` with `Content.Raw`      | `ses:SendRawEmail`           |
+| `SendEmail` with `Content.Template` | `ses:SendTemplatedEmail`     |
+| `SendBulkEmail`                     | `ses:SendBulkTemplatedEmail` |
+
+The [Service Authorization Reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonses.html)
+lists these actions for the two operations. The mapping to each kind of content is inferred from
+the names of the actions.
+
+`ses:Recipients`, `ses:FromDisplayName`, `ses:FeedbackAddress` and `ses:ApiVersion` are supplied as
+condition keys alongside `ses:FromAddress`.
+
 `ses:ListEmailIdentities`, `ses:GetAccount` and `ses:PutAccountDetails` have no resource type at all
 on real SES, and only a policy written against `*` allows them. A policy scoped to identity ARNs
 allows none of the three. Not even one written against `identity/*`, the intuitive reading and the
@@ -1050,31 +1446,49 @@ The quota figures are the real sandbox and production ones, and both are reporte
 enforced. `SentLast24Hours` counts what was actually sent, on the simulated clock. A test that moves
 time forward past the window sees the count fall the way an account's would.
 
+`PutAccountSendingAttributes` pauses sending for the account. Every send is then refused with
+`SendingPausedException` until it is turned back on.
+
 ## Simulated commands
 
-| Command                           | Notes                                                                                                       |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `SendEmail`                       | `Content.Simple`, including structured attachments, and `Content.Template`. Recorded rather than delivered. |
-| `CreateEmailIdentity`             | Starts unverified. `Tags`, `DkimSigningAttributes` and `ConfigurationSetName` are held and reported back.   |
-| `GetEmailIdentity`                | Reports the DKIM, MAIL FROM, feedback, configuration set and tag settings the identity holds.               |
-| `ListEmailIdentities`             | Paged with `PageSize` and `NextToken`.                                                                      |
-| `DeleteEmailIdentity`             |                                                                                                             |
-| `CreateEmailTemplate`             | Substitution only. `Tags` are refused.                                                                      |
-| `GetEmailTemplate`                | Reports the wording with its placeholders unrendered.                                                       |
-| `UpdateEmailTemplate`             | Replaces the wording outright, keeping the creation time.                                                   |
-| `ListEmailTemplates`              | Names and creation times only, paged.                                                                       |
-| `DeleteEmailTemplate`             |                                                                                                             |
-| `CreateConfigurationSet`          | `TrackingOptions`, `VdmOptions` and `Tags` are refused.                                                     |
-| `GetConfigurationSet`             | Reports applied defaults and preserves whether suppression options were absent.                             |
-| `ListConfigurationSets`           | Names only, paged with `PageSize` and `NextToken`.                                                          |
-| `DeleteConfigurationSet`          |                                                                                                             |
-| `GetAccount`                      | Reports `SuppressionAttributes` alongside the quota.                                                        |
-| `PutAccountDetails`               | `MailType` and `WebsiteURL` are required, as on real SES.                                                   |
-| `PutAccountSuppressionAttributes` | No reasons at all turns the suppression list off.                                                           |
-| `PutSuppressedDestination`        | Accepted in the sandbox, which real SES refuses.                                                            |
-| `GetSuppressedDestination`        |                                                                                                             |
-| `ListSuppressedDestinations`      | Paged, and narrowed by `Reasons`, `StartDate` and `EndDate`.                                                |
-| `DeleteSuppressedDestination`     | Removing an address that is not on the list succeeds.                                                       |
+| Command                                      | Notes                                                                                                     |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `SendEmail`                                  | `Content.Simple`, `Content.Template` and `Content.Raw`. Recorded rather than delivered.                   |
+| `SendBulkEmail`                              | Up to 50 entries, with a status for each.                                                                 |
+| `CreateEmailIdentity`                        | Starts unverified. `Tags`, `DkimSigningAttributes` and `ConfigurationSetName` are held and reported back. |
+| `GetEmailIdentity`                           | Reports the DKIM, MAIL FROM, feedback, configuration set and tag settings the identity holds.             |
+| `ListEmailIdentities`                        | Paged with `PageSize` and `NextToken`.                                                                    |
+| `DeleteEmailIdentity`                        |                                                                                                           |
+| `PutEmailIdentityDkimAttributes`             |                                                                                                           |
+| `PutEmailIdentityDkimSigningAttributes`      | `AWS_SES` and `EXTERNAL` origins. The private key is not kept.                                            |
+| `PutEmailIdentityMailFromAttributes`         |                                                                                                           |
+| `PutEmailIdentityFeedbackAttributes`         |                                                                                                           |
+| `PutEmailIdentityConfigurationSetAttributes` |                                                                                                           |
+| `CreateEmailTemplate`                        | Substitution only. `Tags` are refused.                                                                    |
+| `GetEmailTemplate`                           | Reports the wording with its placeholders unrendered.                                                     |
+| `UpdateEmailTemplate`                        | Replaces the wording outright, keeping the creation time.                                                 |
+| `ListEmailTemplates`                         | Names and creation times only, paged.                                                                     |
+| `DeleteEmailTemplate`                        |                                                                                                           |
+| `CreateConfigurationSet`                     | `TrackingOptions`, `VdmOptions`, `ArchivingOptions` and `Tags` are refused.                               |
+| `GetConfigurationSet`                        | Reports applied defaults and preserves whether suppression options were absent.                           |
+| `ListConfigurationSets`                      | Names only, paged with `PageSize` and `NextToken`.                                                        |
+| `DeleteConfigurationSet`                     |                                                                                                           |
+| `PutConfigurationSetSuppressionOptions`      | `SuppressionScope` and `ValidationOptions` are refused.                                                   |
+| `PutConfigurationSetSendingOptions`          |                                                                                                           |
+| `PutConfigurationSetDeliveryOptions`         | `SharedPoolDeliveryMode` is refused.                                                                      |
+| `PutConfigurationSetReputationOptions`       |                                                                                                           |
+| `CreateConfigurationSetEventDestination`     | SNS, EventBridge, Firehose and CloudWatch. `PinpointDestination` is refused.                              |
+| `GetConfigurationSetEventDestinations`       |                                                                                                           |
+| `UpdateConfigurationSetEventDestination`     | Replaces the whole definition.                                                                            |
+| `DeleteConfigurationSetEventDestination`     |                                                                                                           |
+| `GetAccount`                                 | Reports `SuppressionAttributes` alongside the quota.                                                      |
+| `PutAccountDetails`                          | `MailType` and `WebsiteURL` are required, as on real SES.                                                 |
+| `PutAccountSendingAttributes`                |                                                                                                           |
+| `PutAccountSuppressionAttributes`            | No reasons at all turns the suppression list off.                                                         |
+| `PutSuppressedDestination`                   | Accepted in the sandbox, which real SES refuses.                                                          |
+| `GetSuppressedDestination`                   |                                                                                                           |
+| `ListSuppressedDestinations`                 | Paged, and narrowed by `Reasons`, `StartDate` and `EndDate`.                                              |
+| `DeleteSuppressedDestination`                | Removing an address that is not on the list succeeds.                                                     |
 
 Anything else refuses on send with `SimSdkUnsupportedCommandError`.
 
@@ -1089,41 +1503,34 @@ Both actions see the tags as `aws:RequestTag/<key>` and their keys as `aws:TagKe
 - **Production access is granted on request.** Real SES has a human review it first.
 - **Send quotas are reported, not enforced.** A send past the daily figure still succeeds, and
   a per-second rate would cost real time to respect.
-- **`Content.Raw` is refused by name.** A raw MIME message would have to be parsed to say anything
-  about its subject or body.
 - **Only Handlebars substitution is rendered.** Block helpers, partials and comments are refused at
   the template. Template data holding an object where the template wants a value is refused too,
   where real Handlebars would render `[object Object]`.
-- **`SendBulkEmail` is absent**, along with its per-recipient replacement data.
-- **Nothing is delivered.** A test supplies a hard bounce or complaint through `recordFeedback`.
-  Feedback is never generated automatically, and there are no event destinations.
-- **A configuration set acts on one send.** `SendingEnabled` refuses a send made through the set.
-  Suppression reasons act on explicit feedback. Delivery options and the reputation switch are held
-  and read back.
-- **A set name nothing created is still accepted.** Real SES refuses one on an identity and on a
-  send. Both stand here and the name is recorded, because a test failing over a set missing from a
-  local setup fails for a reason unrelated to what it asserts.
-- **A configuration set holds what it was created with.** The `Put` commands that change one group
-  of options are absent. A set cannot be changed once it exists.
-- **Feedback is explicit.** Hard bounces and complaints update the suppression list only when a test
-  calls `recordFeedback`. Soft bounces are absent.
+- **Nothing is delivered.** Every recipient outside the mailbox simulator accepts its message at
+  once. A bounce or complaint comes from `recordFeedback` or a mailbox simulator address.
+- **Some event types are never published.** Opens and clicks need link and image tracking. Delivery
+  delays, subscription changes and rendering failures are left out too.
+- **Events have the message tags the sender gave, and SES's own for the set, sender domain and
+  caller.** The `ses:source-ip` and `ses:outgoing-ip` tags are absent.
+- **A topic is first checked when an event is published.** AWS sends the topic a test
+  notification. A topic that is missing or not permitted shows up in `eventDeliveryFailures()`.
+- **Delivery and reputation options are held and read back.** They change nothing about a send.
+- **Some inputs of a send are refused by name.** They are `ListManagementOptions`,
+  `ConfigurationOverrides`, `EndpointId`, `TenantName` and the two identity ARNs for sending
+  authorization.
 - **Tenant-level suppression lists are left out.** A suppression command carrying `TenantName` is
   refused rather than answered from the account-level list.
 - **`PutSuppressedDestination` works in the sandbox.** Real SES refuses it until an account has
   production access.
 - **DKIM tokens are made up.** They are stable per identity so a test can assert on them, and they
   prove no ownership of anything.
-- **Only `AWS::SES::EmailIdentity`, `AWS::SES::Template` and `AWS::SES::ConfigurationSet` deploy.**
-  `AWS::SES::ConfigurationSetEventDestination`, `AWS::SES::ContactList`, `AWS::SES::ReceiptRule` and
-  the rest are left out.
+- **Four resource types deploy.** `AWS::SES::ContactList`, `AWS::SES::ReceiptRule` and the rest are
+  left out.
 - **SES v2 only.** The older `@aws-sdk/client-ses` API is absent.
 - **DKIM and MAIL FROM domains are recorded, never performed.** An identity reports the signing and
-  envelope sender settings it was created with. No message is signed, no signature is checked, and
+  envelope sender settings it was given. No message is signed, no signature is checked, and
   no MX record is looked for. Deliverability is decided outside AWS, where a test process cannot
   follow.
-- **The commands that change an identity's settings are absent.** `PutEmailIdentityDkimAttributes`,
-  `PutEmailIdentityMailFromAttributes` and `PutEmailIdentityFeedbackAttributes` have no counterpart
-  here. A CloudFormation deploy sets all three, and `CreateEmailIdentity` sets the rest.
 - **Sending authorization policies are left out.** A Cognito user pool sending through an identity
   is checked only for that identity being verified, where real Cognito needs a policy on the
   identity allowing it as well.

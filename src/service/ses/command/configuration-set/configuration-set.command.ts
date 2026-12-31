@@ -6,6 +6,8 @@ import type { SimResponseMetadata } from "../../../aws/metadata/response-metadat
  */
 export interface SimSesSuppressionOptions {
   readonly SuppressedReasons?: readonly string[] | undefined;
+  readonly SuppressionScope?: string | undefined;
+  readonly ValidationOptions?: object | undefined;
 }
 
 /**
@@ -22,6 +24,7 @@ export interface SimSesDeliveryOptions {
   readonly TlsPolicy?: string | undefined;
   readonly SendingPoolName?: string | undefined;
   readonly MaxDeliverySeconds?: number | undefined;
+  readonly SharedPoolDeliveryMode?: string | undefined;
 }
 
 /**
@@ -48,6 +51,7 @@ export interface SimCreateConfigurationSetCommandInput {
   readonly ReputationOptions?: SimSesReputationOptions | undefined;
   readonly TrackingOptions?: object | undefined;
   readonly VdmOptions?: object | undefined;
+  readonly ArchivingOptions?: object | undefined;
   readonly Tags?: readonly unknown[] | undefined;
 }
 

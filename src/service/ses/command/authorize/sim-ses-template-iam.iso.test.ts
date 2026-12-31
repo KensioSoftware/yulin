@@ -2,6 +2,7 @@ import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
 import {
   CreateEmailTemplateCommand,
   ListEmailTemplatesCommand,
+  PutAccountDetailsCommand,
   SendEmailCommand,
 } from "@aws-sdk/client-sesv2";
 import {
@@ -125,33 +126,60 @@ describe("SES template IAM authorization", () => {
     assertInstanceOf(error, SimIamAccessDenied);
   });
 
-  it("authorizes a template send against the identity, not the template", async () => {
-    // Given a Role allowed to send from one identity and to do nothing at all
-    // with templates.
+  it("authorizes a template send against the identity and the template", async () => {
+    // Given a Role allowed to send templated email from one identity, and no
+    // word in its policy about templates.
+    const identity = `arn:aws:ses:us-east-1:${accountIdOneOnes}:identity/example.com`;
     const simAws = await simAwsWithRole({
-      Action: "ses:SendEmail",
-      Resource: `arn:aws:ses:us-east-1:${accountIdOneOnes}:identity/example.com`,
+      Action: "ses:SendTemplatedEmail",
+      Resource: identity,
     });
     const ses = simAws.sesV2();
 
     ses.verifyIdentity("example.com");
-    ses.verifyIdentity("example.org");
+    await ses.putAccountDetails(
+      new PutAccountDetailsCommand({
+        MailType: "TRANSACTIONAL",
+        WebsiteURL: "https://example.com",
+        ProductionAccessEnabled: true,
+      }),
+    );
     await ses.createEmailTemplate(welcome);
 
-    // When it sends from the template.
-    await ses.sendEmail(
-      new SendEmailCommand({
-        FromEmailAddress: "hello@example.com",
-        Destination: { ToAddresses: ["someone@example.org"] },
-        Content: {
-          Template: { TemplateName: "welcome", TemplateData: '{"name":"Ada"}' },
-        },
-      }),
-      asRole,
-    );
+    const send = new SendEmailCommand({
+      FromEmailAddress: "hello@example.com",
+      Destination: { ToAddresses: ["someone@example.org"] },
+      Content: {
+        Template: { TemplateName: "welcome", TemplateData: '{"name":"Ada"}' },
+      },
+    });
 
-    // Then the send is allowed. Real SES gives SendEmail no template resource
-    // type, so a caller that may send may send from any template it can name.
+    // When it sends from the template.
+    const error = await assertThrowsErrorAsync(async () => {
+      await ses.sendEmail(send, asRole);
+    });
+
+    // Then IAM refuses it over the template.
+    assertInstanceOf(error, SimIamAccessDenied);
+    assertStringIncludes(error.message, "template/welcome");
+
+    // And a policy that names the template as well allows it.
+    await simAws.iam().putRolePolicy(
+      new PutRolePolicyCommand({
+        RoleName: "SignUpFunctionRole",
+        PolicyName: "ManageTemplates",
+        PolicyDocument: simIamPolicyDocumentFactory.make({
+          Statement: {
+            Action: "ses:SendTemplatedEmail",
+            Resource: [
+              identity,
+              `arn:aws:ses:us-east-1:${accountIdOneOnes}:template/welcome`,
+            ],
+          },
+        }),
+      }),
+    );
+    await ses.sendEmail(send, asRole);
     assertArrayLength(ses.sentEmails(), 1);
   });
 });

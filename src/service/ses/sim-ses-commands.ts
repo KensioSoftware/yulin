@@ -13,7 +13,25 @@ import { SimSesAccountCommands } from "./command/account/sim-ses-account-command
 import { SimSesAuthorizer } from "./command/authorize/sim-ses-authorizer.js";
 import { SimSesConfigurationSetCommands } from "./command/configuration-set/sim-ses-configuration-set-commands.js";
 import { SimSesIdentityCommands } from "./command/identity/sim-ses-identity-commands.js";
-import { SimSesConfigurationSetCheck } from "./command/send/sim-ses-configuration-set-check.js";
+import { SimSesConfigurationSetOptionCommands } from "./command/configuration-set/sim-ses-configuration-set-option-commands.js";
+import { SimSesEventDestinationCommands } from "./command/event-destination/sim-ses-event-destination-commands.js";
+import { SimSesEventDestinationReader } from "./command/event-destination/sim-ses-event-destination-reader.js";
+import { SimSesIdentityAttributeCommands } from "./command/identity/sim-ses-identity-attribute-commands.js";
+import { SimSesSendAuthorizer } from "./command/authorize/sim-ses-send-authorizer.js";
+import { SimSesMessageAcceptance } from "./command/send/sim-ses-message-acceptance.js";
+import { SimSesOutbox } from "./command/send/sim-ses-outbox.js";
+import { SimSesSendBulkEmail } from "./command/send/sim-ses-send-bulk-email.js";
+import { SimSesSendingCheck } from "./command/send/sim-ses-sending-check.js";
+import { SimIamPassRoleAuthorizer } from "../iam/authorize/pass-role/sim-iam-pass-role-authorizer.js";
+import {
+  type SimSesEventDeliveries,
+  SimSesUnattachedEventDeliveries,
+} from "./event/delivery/sim-ses-event-deliveries.js";
+import { simSesServicePrincipal } from "./event/delivery/sim-ses-event-service-principal.js";
+import { SimSesEventFailures } from "./event/sim-ses-event-failures.js";
+import { SimSesEventPublisher } from "./event/sim-ses-event-publisher.js";
+import { SimSesMessageOutcomes } from "./event/sim-ses-message-outcomes.js";
+import { SimSesActiveSuppression } from "./suppression/sim-ses-active-suppression.js";
 import { SimSesContentReader } from "./command/send/sim-ses-content.js";
 import { SimSesSendEmail } from "./command/send/sim-ses-send-email.js";
 import { SimSesServiceSend } from "./command/send/sim-ses-service-send.js";
@@ -37,6 +55,12 @@ export interface SimSesV2Properties {
    * Where each accepted message is announced, for a serving layer to print.
    */
   readonly messageLog?: SimAwsMessageLog;
+
+  /**
+   * How sending events reach the services they are published to. SES on its own
+   * has none to reach.
+   */
+  readonly eventDeliveries?: SimSesEventDeliveries;
 }
 
 /**
@@ -57,7 +81,12 @@ export class SimSesCommands {
   readonly identityCommands: SimSesIdentityCommands;
   readonly templateCommands: SimSesTemplateCommands;
   readonly configurationSetCommands: SimSesConfigurationSetCommands;
+  readonly configurationSetOptionCommands: SimSesConfigurationSetOptionCommands;
+  readonly eventDestinationCommands: SimSesEventDestinationCommands;
+  readonly identityAttributeCommands: SimSesIdentityAttributeCommands;
+  readonly eventFailures = new SimSesEventFailures();
   readonly sendEmail: SimSesSendEmail;
+  readonly sendBulkEmail: SimSesSendBulkEmail;
   readonly feedback: SimSesFeedbackRecorder;
 
   /**
@@ -74,6 +103,7 @@ export class SimSesCommands {
       accountRegionScope = simAwsAccountRegionScopeFactory.make(),
       background = new BackgroundTasks(),
       messageLog = new SimAwsMessageLog(),
+      eventDeliveries = new SimSesUnattachedEventDeliveries(),
     } = properties;
 
     const identities = new SimSesIdentityStore({ accountRegionScope });
@@ -100,6 +130,7 @@ export class SimSesCommands {
     this.suppression = suppression;
     this.identityCommands = new SimSesIdentityCommands({
       identities,
+      configurationSets,
       authorizer,
       clock: background,
     });
@@ -113,44 +144,83 @@ export class SimSesCommands {
       authorizer,
     });
 
+    this.configurationSetOptionCommands =
+      new SimSesConfigurationSetOptionCommands({
+        configurationSets,
+        authorizer,
+      });
+    this.eventDestinationCommands = new SimSesEventDestinationCommands({
+      configurationSets,
+      authorizer,
+      passRole: new SimIamPassRoleAuthorizer({
+        iam,
+        passedToService: simSesServicePrincipal,
+      }),
+      reader: new SimSesEventDestinationReader(accountRegionScope),
+    });
+    this.identityAttributeCommands = new SimSesIdentityAttributeCommands({
+      identities,
+      configurationSets,
+      authorizer,
+    });
+
     const identityCheck = new SimSesVerifiedIdentityCheck({
       identities,
       account,
       accountRegionScope,
     });
 
-    const suppressionCheck = new SimSesSuppressionCheck({
-      suppression,
+    const sendingCheck = new SimSesSendingCheck({
       account,
-    });
-
-    const configurationSetCheck = new SimSesConfigurationSetCheck({
       identities,
       configurationSets,
     });
-
-    this.sendEmail = new SimSesSendEmail({
-      identities,
-      content: new SimSesContentReader({ templates }),
-      sent,
-      identityCheck,
-      configurationSetCheck,
-      suppressionCheck,
-      authorizer,
+    const active = new SimSesActiveSuppression({ account, configurationSets });
+    const outcomes = new SimSesMessageOutcomes({
+      publisher: new SimSesEventPublisher({
+        accountRegionScope,
+        identities,
+        configurationSets,
+        deliveries: eventDeliveries,
+        failures: this.eventFailures,
+        background,
+      }),
       clock: background,
+    });
+    const outbox = new SimSesOutbox({
+      sent,
+      suppressionCheck: new SimSesSuppressionCheck({ suppression, active }),
+      outcomes,
+      clock: background,
+    });
+    const sending = {
+      content: new SimSesContentReader({ templates }),
+      sendingCheck,
+      acceptance: new SimSesMessageAcceptance({
+        identityCheck,
+        sendingCheck,
+        outbox,
+      }),
+      authorizer: new SimSesSendAuthorizer({
+        authorizer,
+        identities,
+        account,
+        accountRegionScope,
+      }),
+    };
+
+    this.sendEmail = new SimSesSendEmail(sending);
+    this.sendBulkEmail = new SimSesSendBulkEmail(sending);
+    this.serviceSend = new SimSesServiceSend({
+      identityCheck,
+      sendingCheck,
+      outbox,
     });
     this.feedback = new SimSesFeedbackRecorder({
       sent,
-      configurationSets,
-      account,
+      active,
       suppression,
-      clock: background,
-    });
-    this.serviceSend = new SimSesServiceSend({
-      sent,
-      identityCheck,
-      configurationSetCheck,
-      suppressionCheck,
+      outcomes,
       clock: background,
     });
     this.accountCommands = new SimSesAccountCommands({

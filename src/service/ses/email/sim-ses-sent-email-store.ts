@@ -1,3 +1,4 @@
+import { isSimSesMailboxSimulator } from "./sim-ses-mailbox-simulator.js";
 import { SimAwsMessageLog } from "../../aws/message/sim-aws-message-log.js";
 import { SimSesFeedbackError } from "../error/sim-ses.error.js";
 import type { SimSesSentEmail } from "./sim-ses-sent-email.js";
@@ -86,7 +87,10 @@ export class SimSesSentEmailStore {
   }
 
   /**
-   * How many messages were accepted in the 24 hours up to an instant.
+   * How many recipients were sent to in the 24 hours up to an instant.
+   *
+   * SES counts a message once for each recipient, and leaves out the addresses
+   * of its mailbox simulator.
    *
    * This is what `GetAccount` reports as `SentLast24Hours`. It is counted from
    * the simulated clock rather than the host's, so a test that moves time
@@ -95,7 +99,9 @@ export class SimSesSentEmailStore {
   countSentSince(now: Date): number {
     const windowStart = now.getTime() - hoursInADay * millisecondsInAnHour;
 
-    return this.#sent.filter((email) => email.sentDate.getTime() > windowStart)
-      .length;
+    return this.#sent
+      .filter((email) => email.sentDate.getTime() > windowStart)
+      .flatMap((email) => email.recipients)
+      .filter((recipient) => !isSimSesMailboxSimulator(recipient)).length;
   }
 }
