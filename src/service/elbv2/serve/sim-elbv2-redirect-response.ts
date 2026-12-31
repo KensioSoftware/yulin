@@ -1,6 +1,6 @@
+import { simAwsRequestHostname } from "../../../serve/http/url/sim-aws-request-hostname.js";
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimElbV2Action } from "../action/sim-elbv2-action.js";
-import { simElbV2MatchableRequest } from "../listener/rule/match/sim-elbv2-matchable-request.js";
 import type { SimElbV2Listener } from "../listener/sim-elbv2-listener.js";
 import {
   SimElbV2RedirectLocation,
@@ -59,14 +59,14 @@ export class SimElbV2RedirectResponse {
    * a URL can name a scheme the listener does not speak.
    */
   private uri(input: SimElbV2RedirectInput): SimElbV2RequestUri {
-    const { host, path } = simElbV2MatchableRequest(input.request);
+    const url = new URL(input.request.url);
 
     return {
       protocol: input.listener.protocol,
-      host,
+      host: simAwsRequestHostname(input.request),
       port: String(input.listener.port),
-      path,
-      query: new URL(input.request.url).search.replace(/^\?/u, ""),
+      path: url.pathname,
+      query: url.search.replace(/^\?/u, ""),
     };
   }
 }

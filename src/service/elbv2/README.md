@@ -56,11 +56,15 @@ rather than when a request arrives.
 
 A condition is read once, when the rule is written, and what comes out of it is a
 `SimElbV2ConditionMatcher` under `listener/rule/match/`, one implementation per field. That is why
-nothing branches on which field a condition was written on once the rule exists, and why a field this
-does not match on is refused there rather than stored: a rule that looks configured and never claims
-a request is the worst of the three outcomes. `SimElbV2WildcardPattern` is the whole of ELB's pattern
-language, which is `*` and `?` compared against the whole value, and keeping it in one class is what
-makes the case sensitivity the only difference between a host name and a path.
+nothing branches on which field a condition was written on once the rule exists.
+`SimElbV2WildcardPattern` holds ELB's pattern language, `*` and `?` compared against the whole value.
+`SimElbV2RegexPattern` holds the other form, and `regex/sim-elbv2-regex.ts` refuses what ELB's
+expressions leave out. `sim-elbv2-condition-limits.ts` counts values and wildcards across a rule,
+since ELB limits the rule and a matcher knows only itself.
+
+`SimElbV2Forward` reads a forward action's target groups, weights and stickiness into one form,
+whichever of the two members the action named them in. `SimElbV2RuleTransforms` under
+`listener/rule/transform/` rewrites a request the rule has claimed.
 
 A listener's certificates are a `SimElbV2CertificateList` under `listener/certificate/` rather than
 the list a request sent. Everything that can be asked about a certificate depends on whether it is
@@ -134,10 +138,11 @@ is refused at runtime with an explanation rather than by the type checker with n
   target and are written by the load balancer itself, which is why a listener holding one serves with
   nothing registered behind it. `sim-elbv2-redirect-location.ts` is separate because building the URI
   is where the reserved keywords and the components a redirect leaves alone live.
-- `sim-elbv2-forward-target.ts` gets from a `forward` action to the target group it names. What it
-  cannot carry out, which is a weighted forward to several groups, is refused here rather than
-  answered with something else, because a load balancer that quietly sends a request somewhere its
-  configuration did not say is worse than one that says it cannot.
+- `sim-elbv2-forward-performer.ts` carries out a `forward` action. It applies the rule's transforms,
+  chooses a target group and puts the stickiness cookies on the response.
+- `sim-elbv2-forward-target.ts` gets from a `forward` action to one target group. The draw comes from
+  `SimAws.random`, which a test can seed. `sim-elbv2-sticky-target-group.ts` reads and writes the
+  cookies that keep a client on a group.
 - `sim-elbv2-target-invocations.ts` picks how the group is reached, which is the one place anything
   branches on the target type: a `lambda` group holds a function to invoke and an `ip` group holds
   the addresses of an ECS service's tasks.
@@ -247,9 +252,10 @@ There is no resource policy support here, and none to add: ELBv2 has none on rea
 - A listener or rule takes exactly one action. Real ELB takes one routing action with an optional
   authentication action before it, and neither authentication action is simulated, so a longer list
   is refused rather than half honoured.
-- Only `host-header` and `path-pattern` conditions exist here. The other four fields real ELB has are
-  refused when the rule is written, since a stored condition nothing matches would leave a rule that
-  looks configured and never claims a request.
+- Regular expressions are compiled as JavaScript ones, after refusing the syntax ELB documents as
+  unsupported.
+- An `http-header` condition sees a repeated header as one joined value, because the Fetch API has
+  already joined it.
 - A rule is matched against the request's own Host header, falling back to the host name in the URL,
   with the Yulin-local suffix and the local server's port taken off. On real AWS the header and the
   URL are the same thing, because DNS is what brought the request to the load balancer. Here a

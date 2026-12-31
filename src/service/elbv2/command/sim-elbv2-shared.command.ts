@@ -66,10 +66,21 @@ export interface SimElbV2TargetGroupTuple {
 }
 
 /**
+ * Minimal structural sim ELBv2 target group stickiness configuration.
+ */
+export interface SimElbV2TargetGroupStickinessConfig {
+  readonly Enabled?: boolean | undefined;
+  readonly DurationSeconds?: number | undefined;
+}
+
+/**
  * Minimal structural sim ELBv2 forward action configuration.
  */
 export interface SimElbV2ForwardActionConfig {
   readonly TargetGroups?: readonly SimElbV2TargetGroupTuple[] | undefined;
+  readonly TargetGroupStickinessConfig?:
+    | SimElbV2TargetGroupStickinessConfig
+    | undefined;
 }
 
 /**

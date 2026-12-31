@@ -1,7 +1,4 @@
-import {
-  simAwsProxiedSourceIp,
-  simAwsProxiedTraceId,
-} from "../../../serve/http/sim-aws-proxied-connection.js";
+import { simAwsProxiedTraceId } from "../../../serve/http/sim-aws-proxied-connection.js";
 import { simAwsRequestHostname } from "../../../serve/http/url/sim-aws-request-hostname.js";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import type { SimElbV2Listener } from "../listener/sim-elbv2-listener.js";
@@ -15,6 +12,8 @@ interface SimElbV2ForwardedRequestProperties {
 interface SimElbV2ForwardedRequestInput {
   readonly request: Request;
   readonly listener: SimElbV2Listener;
+  /** The address of the client that connected to the load balancer. */
+  readonly sourceIp: string;
 }
 
 /**
@@ -51,7 +50,7 @@ export class SimElbV2ForwardedRequest {
       port: listener.port,
       protocol: listener.protocol,
       traceId: simAwsProxiedTraceId(this.clock.now()),
-      sourceIp: simAwsProxiedSourceIp,
+      sourceIp: input.sourceIp,
     });
 
     for (const [name, value] of Object.entries(headers)) {

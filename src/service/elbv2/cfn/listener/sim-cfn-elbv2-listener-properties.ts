@@ -1,9 +1,9 @@
 import type { SimCreateListenerCommandInput } from "../../command/listener/listener.command.js";
 import type {
-  SimElbV2ActionInput,
   SimElbV2Certificate,
   SimElbV2Tag,
 } from "../../command/sim-elbv2-shared.command.js";
+import { simCfnElbV2DeclaredActions } from "../property/sim-cfn-elbv2-declared-actions.js";
 import type { SimCfnElbV2DeclaredResource } from "../property/sim-cfn-elbv2-declared-resource.js";
 import { SimCfnElbV2PropertyReader } from "../property/sim-cfn-elbv2-property-reader.js";
 import { SimCfnElbV2PropertyRules } from "../property/sim-cfn-elbv2-property-rules.js";
@@ -84,8 +84,7 @@ export class SimCfnElbV2ListenerProperties {
       Port: this.reader.number("Port"),
       SslPolicy: this.reader.text("SslPolicy"),
       Certificates: this.reader.structures<SimElbV2Certificate>("Certificates"),
-      DefaultActions:
-        this.reader.structures<SimElbV2ActionInput>("DefaultActions"),
+      DefaultActions: simCfnElbV2DeclaredActions(this.reader, "DefaultActions"),
       Tags: this.reader.structures<SimElbV2Tag>("Tags"),
     };
   }

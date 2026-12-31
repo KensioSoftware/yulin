@@ -7,10 +7,7 @@ import {
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
-import {
-  SimElbV2UnsimulatedInputException,
-  SimElbV2ValidationError,
-} from "../../error/sim-elbv2.error.js";
+import { SimElbV2ValidationError } from "../../error/sim-elbv2.error.js";
 import { SimElbV2RuleCondition } from "./sim-elbv2-rule-condition.js";
 
 describe("sim ELBv2 rule conditions", () => {
@@ -76,25 +73,6 @@ describe("sim ELBv2 rule conditions", () => {
     assertStringIncludes(error.message, "at least one value");
   });
 
-  it("refuses a field real ELB has and nothing here matches on", () => {
-    // Given conditions on each of the fields ELB has and this does not.
-    for (const field of [
-      "http-header",
-      "http-request-method",
-      "query-string",
-      "source-ip",
-    ]) {
-      const error = assertThrowsError(() => {
-        SimElbV2RuleCondition.read({ Field: field, Values: ["anything"] });
-      });
-
-      // Then each is refused when the rule is written. Storing one would leave
-      // a rule that looks configured and never claims a request.
-      assertInstanceOf(error, SimElbV2UnsimulatedInputException);
-      assertStringIncludes(error.message, "is not simulated");
-    }
-  });
-
   it("refuses a field ELB does not have at all", () => {
     // Given a condition with no field, and one on a field ELB never had.
     const noField = assertThrowsError(() => {
@@ -107,8 +85,7 @@ describe("sim ELBv2 rule conditions", () => {
       SimElbV2RuleCondition.read({ Field: "user-agent", Values: ["curl"] });
     });
 
-    // Then both are a validation failure rather than something unsimulated,
-    // because the request is wrong rather than ahead of this simulation.
+    // Then both are a validation failure.
     assertInstanceOf(unknown, SimElbV2ValidationError);
     assertStringIncludes(noField.message, "requires a Field");
     assertStringIncludes(unknown.message, "is not a listener rule condition");

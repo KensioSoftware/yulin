@@ -8,6 +8,8 @@ export interface SimElbV2TargetInvocationInput {
   readonly listener: SimElbV2Listener;
   readonly targetGroup: SimElbV2TargetGroup;
   readonly request: Request;
+  /** The address of the client that connected to the load balancer. */
+  readonly sourceIp: string;
 }
 
 /**

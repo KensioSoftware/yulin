@@ -5,7 +5,7 @@ import type {
 import { SimAws } from "../../aws/sim-aws.js";
 import { SimElbV2ConnectionRefusedError } from "../error/sim-elbv2.error.js";
 import { SimElbV2ActionPerformer } from "./sim-elbv2-action-performer.js";
-import { SimElbV2TargetInvocations } from "./sim-elbv2-target-invocations.js";
+import { SimElbV2ForwardPerformer } from "./sim-elbv2-forward-performer.js";
 import { requireSimElbV2Listener } from "./sim-elbv2-listener-match.js";
 import {
   type SimElbV2LoadBalancerRoute,
@@ -33,14 +33,8 @@ export class SimElbV2ServiceController implements SimAwsServiceController {
   constructor(properties: SimElbV2ServiceControllerProperties = {}) {
     const { simAws = new SimAws() } = properties;
     this.router = properties.router ?? new SimElbV2Router({ simAws });
-    // The clock is taken from the router rather than from properties, so a
-    // supplied router and the forwarded timestamps belong to the same
-    // simulation.
     this.actions = new SimElbV2ActionPerformer(
-      new SimElbV2TargetInvocations({
-        router: this.router,
-        clock: this.router.simAws,
-      }),
+      new SimElbV2ForwardPerformer(this.router),
     );
   }
 
@@ -57,21 +51,27 @@ export class SimElbV2ServiceController implements SimAwsServiceController {
       );
     }
 
-    return await this.answer(route, serviceRequest.request);
+    return await this.answer(route, serviceRequest);
   }
 
   private async answer(
     route: SimElbV2LoadBalancerRoute,
-    request: Request,
+    serviceRequest: SimAwsServiceRequest,
   ): Promise<Response> {
     const { elbV2 } = route;
+    const { request, sourceIp } = serviceRequest;
     const listener = requireSimElbV2Listener(route, request);
 
     return await this.actions.perform({
-      matched: new SimElbV2RuleEvaluation(elbV2).actionFor(listener, request),
+      matched: new SimElbV2RuleEvaluation(elbV2).actionFor(
+        listener,
+        request,
+        sourceIp,
+      ),
       listener,
       elbV2,
       request,
+      sourceIp,
     });
   }
 }
