@@ -90,6 +90,7 @@ export class SimElbV2LambdaTargetInvocation implements SimElbV2TargetInvocation 
         port: listener.port,
         protocol: listener.protocol,
         isMultiValue,
+        sourceIp: input.sourceIp,
       });
 
       return this.responseBuilder.build(

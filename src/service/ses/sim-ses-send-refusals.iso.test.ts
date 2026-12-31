@@ -123,26 +123,6 @@ describe("SimSesV2 SendEmail refusals", () => {
     assertInstanceOf(error, SimSesBadRequestException);
   });
 
-  it("refuses raw MIME content by name", async () => {
-    // Given a simulated SES that would otherwise accept the message.
-    const ses = await sendingSes();
-
-    // When a message is sent as raw MIME.
-    const error = await assertThrowsErrorAsync(async () => {
-      await ses.sendEmail(
-        new SendEmailCommand({
-          ...welcome,
-          Content: { Raw: { Data: new TextEncoder().encode("From: a@b.com") } },
-        }),
-      );
-    });
-
-    // Then it says which branch it was rather than recording a message it has
-    // not read.
-    assertInstanceOf(error, SimSesUnsupportedOperationException);
-    assertStringIncludes(error.message, "Content.Raw");
-  });
-
   it("refuses an attachment with no raw content", async () => {
     // Given a simulated SES that would otherwise accept the message.
     const ses = await sendingSes();
@@ -191,23 +171,6 @@ describe("SimSesV2 SendEmail refusals", () => {
 
     assertInstanceOf(error, SimSesBadRequestException);
     assertStringIncludes(error.message, "fileName");
-  });
-
-  it("refuses message tags, which are not simulated", async () => {
-    // Given a simulated SES that would otherwise accept the message.
-    const ses = await sendingSes();
-
-    // When a message carries message tags.
-    const error = await assertThrowsErrorAsync(async () => {
-      await ses.sendEmail(
-        new SendEmailCommand({
-          ...welcome,
-          EmailTags: [{ Name: "campaign", Value: "welcome" }],
-        }),
-      );
-    });
-
-    assertInstanceOf(error, SimSesUnsupportedOperationException);
   });
 
   it("refuses sending authorization by another identity's ARN", async () => {

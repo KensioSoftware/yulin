@@ -9,6 +9,7 @@ import {
   SimElbV2ValidationError,
 } from "../error/sim-elbv2.error.js";
 import { requireSimElbV2FixedResponseConfig } from "./sim-elbv2-fixed-response-config.js";
+import { SimElbV2Forward } from "./sim-elbv2-forward.js";
 import { requireSimElbV2RedirectConfig } from "./sim-elbv2-redirect-config.js";
 
 /**
@@ -23,21 +24,6 @@ import { requireSimElbV2RedirectConfig } from "./sim-elbv2-redirect-config.js";
 const simulatedActionTypes = new Set(["forward", "fixed-response", "redirect"]);
 
 /**
- * The target groups a forward action names, whichever form it names them in.
- */
-function forwardTargetGroupArns(input: SimElbV2ActionInput): readonly string[] {
-  const tupleArns = (input.ForwardConfig?.TargetGroups ?? [])
-    .map((tuple) => tuple.TargetGroupArn)
-    .filter((arn) => arn !== undefined);
-
-  if (input.TargetGroupArn === undefined) {
-    return tupleArns;
-  }
-
-  return [input.TargetGroupArn, ...tupleArns];
-}
-
-/**
  * One action on a simulated listener or listener rule.
  *
  * Actions are held rather than performed: choosing one and answering a request
@@ -48,11 +34,12 @@ function forwardTargetGroupArns(input: SimElbV2ActionInput): readonly string[] {
 export class SimElbV2Action {
   public readonly type: string;
   public readonly order: number | undefined;
-  public readonly targetGroupArns: readonly string[];
+  /** Where a forward action sends requests, on an action that forwards. */
+  public readonly forward: SimElbV2Forward | undefined;
 
   private readonly input: SimElbV2ActionInput;
 
-  private constructor(input: SimElbV2ActionInput, type: string) {
+  private constructor(input: SimElbV2ActionInput, type: string, field: string) {
     // Copied, so that a caller mutating the command input it sent cannot
     // change where a listener or rule forwards afterwards. Real ELB reads the
     // request off the wire, and nothing a caller does to its own objects
@@ -60,7 +47,8 @@ export class SimElbV2Action {
     this.input = structuredClone(input);
     this.type = type;
     this.order = input.Order;
-    this.targetGroupArns = forwardTargetGroupArns(input);
+    this.forward =
+      type === "forward" ? new SimElbV2Forward(input, field) : undefined;
   }
 
   /**
@@ -109,11 +97,16 @@ export class SimElbV2Action {
       );
     }
 
-    const action = new SimElbV2Action(input, type);
+    const action = new SimElbV2Action(input, type, field);
 
     action.validate(field);
 
     return action;
+  }
+
+  /** The target groups a forward action names, and none on any other. */
+  get targetGroupArns(): readonly string[] {
+    return this.forward?.targetGroups.map((group) => group.arn) ?? [];
   }
 
   /** What a fixed-response action answers with. */
@@ -141,25 +134,10 @@ export class SimElbV2Action {
   }
 
   private validate(field: string): void {
-    if (this.type === "forward") {
-      this.validateForward(field);
-      return;
-    }
-
     if (this.type === "fixed-response") {
       requireSimElbV2FixedResponseConfig(this.fixedResponse, field);
-      return;
-    }
-
-    requireSimElbV2RedirectConfig(this.redirect, field);
-  }
-
-  private validateForward(field: string): void {
-    if (this.targetGroupArns.length === 0) {
-      throw new SimElbV2ValidationError(
-        `${field} forward action requires a TargetGroupArn or a ` +
-          `ForwardConfig naming at least one target group`,
-      );
+    } else if (this.type === "redirect") {
+      requireSimElbV2RedirectConfig(this.redirect, field);
     }
   }
 }

@@ -1,8 +1,12 @@
 /**
  * Minimal structural sim ELBv2 rule condition configuration holding values.
+ *
+ * `RegexValues` belongs to the host header and path pattern configurations. The
+ * request method and source IP ones have `Values` alone.
  */
 export interface SimElbV2ConditionValues {
   readonly Values?: readonly string[] | undefined;
+  readonly RegexValues?: readonly string[] | undefined;
 }
 
 /**
@@ -11,6 +15,7 @@ export interface SimElbV2ConditionValues {
 export interface SimElbV2HttpHeaderConditionConfig {
   readonly HttpHeaderName?: string | undefined;
   readonly Values?: readonly string[] | undefined;
+  readonly RegexValues?: readonly string[] | undefined;
 }
 
 /**
@@ -39,6 +44,7 @@ export interface SimElbV2QueryStringConditionConfig {
 export interface SimElbV2RuleConditionInput {
   readonly Field?: string | undefined;
   readonly Values?: readonly string[] | undefined;
+  readonly RegexValues?: readonly string[] | undefined;
   readonly HostHeaderConfig?: SimElbV2ConditionValues | undefined;
   readonly PathPatternConfig?: SimElbV2ConditionValues | undefined;
   readonly HttpRequestMethodConfig?: SimElbV2ConditionValues | undefined;

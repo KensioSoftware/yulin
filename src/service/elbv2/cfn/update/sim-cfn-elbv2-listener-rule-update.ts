@@ -53,6 +53,10 @@ export async function simCfnElbV2UpdateListenerRule(
         RuleArn: rule.arn,
         Conditions: input.Conditions,
         Actions: input.Actions,
+        // ModifyRule leaves alone the transforms it is not given.
+        ...(input.Transforms === undefined
+          ? { ResetTransforms: true }
+          : { Transforms: input.Transforms }),
       },
     },
     options,

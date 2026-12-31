@@ -41,6 +41,8 @@ export type {
   SimPutAccountDetailsCommand,
   SimPutAccountDetailsCommandInput,
   SimPutAccountDetailsCommandOutput,
+  SimPutAccountSendingAttributesCommand,
+  SimPutAccountSendingAttributesCommandOutput,
   SimPutAccountSuppressionAttributesCommand,
   SimPutAccountSuppressionAttributesCommandInput,
   SimPutAccountSuppressionAttributesCommandOutput,
@@ -101,3 +103,38 @@ export type {
   SimSesSendingOptions,
   SimSesSuppressionOptions,
 } from "./configuration-set/configuration-set.command.js";
+export type {
+  SimSendBulkEmailCommand,
+  SimSendBulkEmailCommandInput,
+  SimSendBulkEmailCommandOutput,
+  SimSesBulkEmailContent,
+  SimSesBulkEmailEntry,
+  SimSesBulkEmailEntryResult,
+  SimSesBulkEmailStatus,
+} from "./send/bulk-send.command.js";
+export type {
+  SimPutConfigurationSetDeliveryOptionsCommand,
+  SimPutConfigurationSetOptionsCommandOutput,
+  SimPutConfigurationSetReputationOptionsCommand,
+  SimPutConfigurationSetSendingOptionsCommand,
+  SimPutConfigurationSetSuppressionOptionsCommand,
+} from "./configuration-set/configuration-set-options.command.js";
+export type {
+  SimCreateConfigurationSetEventDestinationCommand,
+  SimDeleteConfigurationSetEventDestinationCommand,
+  SimGetConfigurationSetEventDestinationsCommand,
+  SimGetConfigurationSetEventDestinationsCommandOutput,
+  SimSesEventDestinationChangeOutput,
+  SimSesEventDestinationDefinition,
+  SimSesReportedEventDestination,
+  SimUpdateConfigurationSetEventDestinationCommand,
+} from "./event-destination/event-destination.command.js";
+export type {
+  SimPutEmailIdentityAttributesCommandOutput,
+  SimPutEmailIdentityConfigurationSetAttributesCommand,
+  SimPutEmailIdentityDkimAttributesCommand,
+  SimPutEmailIdentityDkimSigningAttributesCommand,
+  SimPutEmailIdentityDkimSigningAttributesCommandOutput,
+  SimPutEmailIdentityFeedbackAttributesCommand,
+  SimPutEmailIdentityMailFromAttributesCommand,
+} from "./identity/identity-attributes.command.js";

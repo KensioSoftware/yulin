@@ -111,8 +111,12 @@ describe("SimSesV2 email identity settings", () => {
   });
 
   it("holds the tags and configuration set a request names", async () => {
-    // Given a simulated SES.
+    // Given a simulated SES with a configuration set.
     const ses = new SimAws().sesV2();
+
+    await ses.createConfigurationSet({
+      input: { ConfigurationSetName: "transactional" },
+    });
 
     // When an identity is created with tags and a default configuration set.
     const identity = await created(ses, {

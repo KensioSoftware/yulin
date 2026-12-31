@@ -72,6 +72,21 @@ export interface SimPutAccountDetailsCommandOutput {
 }
 
 /**
+ * Minimal structural sim SES v2 PutAccountSendingAttributes command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/sesv2/command/PutAccountSendingAttributesCommand/
+ */
+export interface SimPutAccountSendingAttributesCommand {
+  readonly input?:
+    | { readonly SendingEnabled?: boolean | undefined }
+    | undefined;
+}
+
+export interface SimPutAccountSendingAttributesCommandOutput {
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
  * Minimal structural sim SES v2 PutAccountSuppressionAttributes command.
  *
  * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/sesv2/command/PutAccountSuppressionAttributesCommand/

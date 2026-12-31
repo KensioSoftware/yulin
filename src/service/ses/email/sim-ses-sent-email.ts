@@ -1,3 +1,8 @@
+import type {
+  SimSesMessageHeader,
+  SimSesMessageTag,
+} from "./sim-ses-message-parts.js";
+
 /**
  * Who a recorded message was addressed to, kept apart the way the request
  * carried it: a test asserting a bcc was a bcc needs the three lists to stay
@@ -66,6 +71,11 @@ interface SimSesSentEmailProperties {
   readonly configurationSetName: string | undefined;
   readonly suppressedRecipients: readonly SimSesSuppressedRecipient[];
   readonly sentDate: Date;
+  readonly headers?: readonly SimSesMessageHeader[] | undefined;
+  readonly emailTags?: readonly SimSesMessageTag[] | undefined;
+  readonly callerIdentity?: string | undefined;
+  readonly feedbackForwardingEmailAddress?: string | undefined;
+  readonly rawMessage?: Uint8Array | undefined;
 }
 
 /**
@@ -128,6 +138,24 @@ export class SimSesSentEmail {
 
   public readonly sentDate: Date;
 
+  /**
+   * The headers the sender added, beyond the ones this message reports as
+   * properties of their own.
+   */
+  public readonly headers: readonly SimSesMessageHeader[];
+
+  /** The tags the sender put on the message for its sending events. */
+  public readonly emailTags: readonly SimSesMessageTag[];
+
+  /** The name of the IAM user or role that sent it. */
+  public readonly callerIdentity: string | undefined;
+
+  /** Where the sender asked for bounces and complaints to be forwarded. */
+  public readonly feedbackForwardingEmailAddress: string | undefined;
+
+  /** The MIME message as it was sent, where the send was a raw one. */
+  public readonly rawMessage: Uint8Array | undefined;
+
   constructor(properties: SimSesSentEmailProperties) {
     this.messageId = properties.messageId;
     this.fromEmailAddress = properties.fromEmailAddress;
@@ -141,6 +169,12 @@ export class SimSesSentEmail {
     this.configurationSetName = properties.configurationSetName;
     this.suppressedRecipients = properties.suppressedRecipients;
     this.sentDate = properties.sentDate;
+    this.headers = properties.headers ?? [];
+    this.emailTags = properties.emailTags ?? [];
+    this.callerIdentity = properties.callerIdentity;
+    this.feedbackForwardingEmailAddress =
+      properties.feedbackForwardingEmailAddress;
+    this.rawMessage = properties.rawMessage;
   }
 
   /**

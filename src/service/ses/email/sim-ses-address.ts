@@ -31,3 +31,18 @@ export function requiredSimSesFromAddress(fromEmailAddress?: string): string {
 
   return address;
 }
+
+/**
+ * The name in front of an address written as `Display Name <address>`, without
+ * the quotes and escapes it may be written with. An address on its own has none.
+ */
+export function simSesDisplayName(address: string): string | undefined {
+  const bracket = address.lastIndexOf("<");
+  const name = address
+    .slice(0, Math.max(bracket, 0))
+    .trim()
+    .replace(/^"(.*)"$/su, "$1")
+    .replaceAll(/\\(.)/gsu, "$1");
+
+  return name.length === 0 ? undefined : name;
+}

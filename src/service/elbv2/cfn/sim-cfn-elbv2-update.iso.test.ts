@@ -202,6 +202,40 @@ describe("Updating a stack of ELBv2 Resources", () => {
     assertResponseStatus(response, 503, await describeResponse(response));
   });
 
+  it("changes a rule's transforms and takes off the ones left out", async () => {
+    // Given a deployed rule that rewrites the path.
+    const simAws = new SimAws();
+    const rewritingTo = (Replace: string): SimCfnElbV2Properties => ({
+      Transforms: [
+        {
+          Type: "url-rewrite",
+          UrlRewriteConfig: { Rewrites: [{ Regex: "^/orders", Replace }] },
+        },
+      ],
+    });
+    const stack = await deploySimCfnElbV2Shop(simAws, {
+      rule: rewritingTo("/v1"),
+    });
+    const before = simCfnElbV2Identities(stack);
+    const replacement = async (): Promise<string | undefined> => {
+      const { Rules: rules } = await simAws.elbV2().describeRules({
+        input: { RuleArns: [simCfnElbV2Output(stack, "Rule")] },
+      });
+
+      return rules?.[0]?.Transforms[0]?.UrlRewriteConfig?.Rewrites?.[0]
+        ?.Replace;
+    };
+
+    // When a new template changes the rewrite.
+    await updateSimCfnElbV2Shop(simAws, { rule: rewritingTo("/v2") });
+
+    // Then the same rule has the new one, and none once the template drops it.
+    assertArrayEquals(simCfnElbV2Identities(stack), before);
+    assertIdentical(await replacement(), "/v2");
+    await updateSimCfnElbV2Shop(simAws, {});
+    assertUndefined(await replacement());
+  });
+
   it("fails an update that swaps the priorities of two rules", async () => {
     // Given two deployed rules.
     const simAws = new SimAws();

@@ -5,6 +5,8 @@ import type { SimSesAuthorizer } from "../authorize/sim-ses-authorizer.js";
 import type { SimSesRequestOptions } from "../sim-ses-request-options.js";
 import { requiredSimSesSuppressionReasons } from "../../suppression/sim-ses-suppression-reason.js";
 import type {
+  SimPutAccountSendingAttributesCommand,
+  SimPutAccountSendingAttributesCommandOutput,
   SimGetAccountCommandOutput,
   SimPutAccountDetailsCommand,
   SimPutAccountDetailsCommandOutput,
@@ -24,7 +26,7 @@ interface SimSesAccountCommandsProperties {
 /**
  * The commands that read and change what a whole SES account may do.
  *
- * All three authorize against `*`, because real SES gives none of them a
+ * All of them authorize against `*`, because real SES gives none of them a
  * resource type: only a policy written against every resource allows them, and
  * one naming an identity ARN allows none.
  */
@@ -70,6 +72,22 @@ export class SimSesAccountCommands {
       readSimSesAccountDetails(command.input),
       command.input.ProductionAccessEnabled ?? false,
     );
+
+    return { $metadata: {} };
+  }
+
+  /**
+   * Turn sending on or off for the whole account.
+   */
+  putAccountSendingAttributes(
+    command?: SimPutAccountSendingAttributesCommand,
+    options?: SimSesRequestOptions,
+  ): SimPutAccountSendingAttributesCommandOutput {
+    this.#authorizer.authorizeNoResource(
+      "ses:PutAccountSendingAttributes",
+      options?.caller,
+    );
+    this.#account.putSendingEnabled(command?.input?.SendingEnabled ?? false);
 
     return { $metadata: {} };
   }

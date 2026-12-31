@@ -1,6 +1,7 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimSesAccount } from "../../account/sim-ses-account.js";
 import { simSesBareAddress } from "../../email/sim-ses-address.js";
+import { isSimSesMailboxSimulator } from "../../email/sim-ses-mailbox-simulator.js";
 import { SimSesMessageRejected } from "../../error/sim-ses.error.js";
 import type { SimSesIdentityStore } from "../../identity/sim-ses-identity-store.js";
 
@@ -60,7 +61,12 @@ export class SimSesVerifiedIdentityCheck {
    */
   refusal(send: SimSesCheckedSend): string | undefined {
     const checked = this.#account.isInSandbox
-      ? [send.fromEmailAddress, ...send.recipients]
+      ? [
+          send.fromEmailAddress,
+          ...send.recipients.filter(
+            (recipient) => !isSimSesMailboxSimulator(recipient),
+          ),
+        ]
       : [send.fromEmailAddress];
 
     const failed = checked
