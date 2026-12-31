@@ -4,6 +4,7 @@ import {
   type PutParameterCommandInput,
 } from "@aws-sdk/client-ssm";
 import {
+  assertArrayEquals,
   assertIdentical,
   assertInstanceOf,
   assertStringIncludes,
@@ -110,5 +111,23 @@ describe("SSM parameter tiers", () => {
 
     // Then it is refused.
     assertStringIncludes(error.message, "Tier 'Premium'");
+  });
+
+  it("keeps the advanced tier across overlapping writes", async () => {
+    // Given a standard parameter.
+    const simAws = new SimAws();
+    await putTier(simAws, {});
+
+    // When one write asks for the advanced tier while another names none.
+    const tiers = await Promise.all([
+      putTier(simAws, { Overwrite: true, Tier: "Advanced" }),
+      putTier(simAws, { Overwrite: true, Value: "other" }),
+    ]);
+
+    // Then the later one is written on top of the earlier.
+    assertArrayEquals(tiers, ["Advanced", "Advanced"]);
+    const parameter = simAws.ssm().findParameter("/myapp/config");
+    assertIdentical(parameter?.currentVersion.tier, "Advanced");
+    assertIdentical(parameter.currentVersion.version, 3);
   });
 });

@@ -226,4 +226,22 @@ describe("SSM parameter labels", () => {
     assertInstanceOf(error, SimIamAccessDenied);
     assertStringIncludes(error.message, "ssm:LabelParameterVersion");
   });
+
+  it("counts a repeated label towards the ten a request may name", async () => {
+    // Given a parameter.
+    const simAws = await simAwsWithTwoVersions();
+
+    // When a request names one label eleven times.
+    const error = await assertThrowsErrorAsync(async () =>
+      simAws.ssm().labelParameterVersion(
+        new LabelParameterVersionCommand({
+          Name: name,
+          Labels: Array.from({ length: 11 }, () => "release"),
+        }),
+      ),
+    );
+
+    // Then it is refused.
+    assertInstanceOf(error, SimSsmValidationException);
+  });
 });

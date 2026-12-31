@@ -4,6 +4,7 @@ import type {
   SimCfnTemplateValueRecord,
 } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimPutParameterCommandInput } from "../../command/parameter/parameter.command.js";
+import { simSsmIsJavaOnlyPattern } from "../../parameter/validation/sim-ssm-allowed-pattern.js";
 import { simSsmUnsimulatedDataTypes } from "../../parameter/validation/sim-ssm-data-type-check.js";
 import { simCfnSsmGeneratedParameterName } from "./sim-cfn-ssm-generated-parameter-name.js";
 
@@ -51,7 +52,7 @@ export class SimCfnSsmParameterProperties {
       Value: this.value(),
       Description: this.named("Description"),
       Tier: this.named("Tier"),
-      AllowedPattern: this.named("AllowedPattern"),
+      AllowedPattern: this.allowedPattern(),
       DataType: this.dataType(),
       Policies: this.named("Policies"),
     };
@@ -114,6 +115,27 @@ export class SimCfnSsmParameterProperties {
     }
 
     return value;
+  }
+
+  /**
+   * The pattern the value has to match.
+   *
+   * One in Java syntax that JavaScript lacks is recorded as ignored, and the
+   * parameter is deployed without it.
+   */
+  private allowedPattern(): string | undefined {
+    const pattern = this.named("AllowedPattern");
+
+    if (pattern === undefined || !simSsmIsJavaOnlyPattern(pattern)) {
+      return pattern;
+    }
+
+    this.resource.ignoreProperty(
+      "AllowedPattern",
+      `${pattern} uses Java regular expression syntax, which is not simulated`,
+    );
+
+    return undefined;
   }
 
   /**

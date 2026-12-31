@@ -120,7 +120,7 @@ export class SimSsmLabelCommands {
   private requestedLabels(
     input: SimLabelParameterVersionCommandInput,
   ): readonly string[] {
-    const labels = [...new Set(input.Labels)];
+    const labels = input.Labels ?? [];
 
     if (labels.length === 0 || labels.length > maxLabels) {
       throw new SimSsmValidationException(
@@ -134,7 +134,7 @@ export class SimSsmLabelCommands {
       );
     }
 
-    return labels;
+    return [...new Set(labels)];
   }
 
   private authorizedParameter(

@@ -161,4 +161,35 @@ describe("SSM DescribeParameters filters", () => {
     assertInstanceOf(contains, SimSsmInvalidFilterOption);
     assertInstanceOf(noValues, SimSsmInvalidFilterValue);
   });
+
+  it("checks the option of a tag filter naming no values", async () => {
+    // Given parameters with tags.
+    const simAws = await simAwsWithParameters();
+
+    // When a tag filter asks for an option tags do not take.
+    const error = await assertThrowsErrorAsync(async () =>
+      namesMatching(simAws, { Key: "tag:team", Option: "Contains" }),
+    );
+
+    // Then the option is refused.
+    assertInstanceOf(error, SimSsmInvalidFilterOption);
+  });
+
+  it("takes filter values of up to 1024 characters", async () => {
+    // Given a parameter.
+    const simAws = await simAwsWithParameters();
+
+    // When a filter value is at the limit, and when one is past it.
+    const names = await namesMatching(simAws, {
+      Key: "Name",
+      Values: ["x".repeat(1024)],
+    });
+    const error = await assertThrowsErrorAsync(async () =>
+      namesMatching(simAws, { Key: "Name", Values: ["x".repeat(1025)] }),
+    );
+
+    // Then only the longer one is refused.
+    assertArrayEquals(names, []);
+    assertInstanceOf(error, SimSsmInvalidFilterValue);
+  });
 });

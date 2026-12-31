@@ -5,6 +5,7 @@ import {
   SimSsmInvalidPolicyTypeException,
 } from "../../error/sim-ssm-policy.error.js";
 import { SimSsmParameterPolicy } from "./sim-ssm-parameter-policy.js";
+import { simSsmPolicyTimestamp } from "./sim-ssm-policy-timestamp.js";
 
 const hourMilliseconds = 60 * 60 * 1000;
 
@@ -12,14 +13,6 @@ const unitMilliseconds: ReadonlyMap<unknown, number> = new Map([
   ["Hours", hourMilliseconds],
   ["Days", 24 * hourMilliseconds],
 ]);
-
-/**
- * ISO_INSTANT or ISO_OFFSET_DATE_TIME, the two formats an expiration takes.
- */
-const timestampPattern =
-  // The optional parts each start with a different character.
-  // oxlint-disable-next-line security/detect-unsafe-regex
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+\-]\d{2}:\d{2})$/v;
 
 /**
  * Read one policy object out of a PutParameter request.
@@ -71,12 +64,9 @@ export function simSsmParameterPolicyFrom(
 }
 
 function timestamp(value: unknown): number {
-  const milliseconds =
-    typeof value === "string" && timestampPattern.test(value)
-      ? Date.parse(value)
-      : NaN;
+  const milliseconds = simSsmPolicyTimestamp(value);
 
-  if (Number.isNaN(milliseconds)) {
+  if (milliseconds === undefined) {
     throw new SimSsmInvalidPolicyAttributeException(
       "An Expiration policy needs a Timestamp in ISO_INSTANT or " +
         "ISO_OFFSET_DATE_TIME format, such as 2030-01-31T09:00:00.000Z",

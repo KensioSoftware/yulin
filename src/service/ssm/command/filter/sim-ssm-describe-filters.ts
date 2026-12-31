@@ -83,6 +83,8 @@ function tagFilter(
   const key = simSsmTagFilterKey(tagKey);
 
   if (filter.Values === undefined) {
+    simSsmFilterOption(filter, key.options);
+
     return (parameter) =>
       key.read(parameter, parameter.currentVersion) !== undefined;
   }

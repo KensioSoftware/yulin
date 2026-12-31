@@ -1408,7 +1408,9 @@ Simulated Parameter Store supports:
   `Parameter Store Change` event with it.
 - `UnlabelParameterVersion` puts no event on the bus. The AWS documentation describes none for it.
 - `AllowedPattern` is compiled as a JavaScript regular expression, where Parameter Store compiles a
-  Java one. Syntax that only Java has fails with `InvalidAllowedPatternException`.
+  Java one. Syntax that only Java has (`\A`, `\p{Alpha}`, `(?i)`) fails with
+  `InvalidAllowedPatternException`. A template declaring such a pattern deploys the parameter without
+  it, and records `AllowedPattern` as an ignored property.
 - A write naming no `Tier` creates a standard parameter. The account setting that changes the default
   tier is left out.
 - `KeyId` on a `String` or `StringList` parameter is refused, since nothing would encrypt a value

@@ -79,4 +79,45 @@ describe("SSM AllowedPattern", () => {
     assertStringIncludes(nested.message, "can't nest another parameter");
     assertStringIncludes(description.message, "1024 characters");
   });
+
+  it.for([
+    String.raw`\A\d+\z`,
+    String.raw`\p{Digit}+`,
+    "[a-z&&[^b]]+",
+    "(?i)abc",
+    "(?>a+)b",
+    String.raw`\d++`,
+  ])("refuses the Java syntax in %s", async (pattern) => {
+    // Given a simulated AWS.
+    const simAws = new SimAws();
+
+    // When a pattern uses syntax JavaScript lacks or reads another way.
+    const error = await assertThrowsErrorAsync(async () =>
+      simSsmParameterFactory.make(
+        { Value: "123", AllowedPattern: pattern },
+        simAws,
+      ),
+    );
+
+    // Then it is refused by name, whatever the value.
+    assertInstanceOf(error, SimSsmInvalidAllowedPatternException);
+    assertStringIncludes(error.message, "Java regular expression syntax");
+  });
+
+  it("takes escaped backslashes and punctuation", async () => {
+    // Given a simulated AWS.
+    const simAws = new SimAws();
+
+    // When a pattern matches a backslash followed by a letter.
+    const parameter = await simSsmParameterFactory.make(
+      {
+        Value: String.raw`C:\App-1`,
+        AllowedPattern: String.raw`[A-Z]:\\App\-[\d*+]`,
+      },
+      simAws,
+    );
+
+    // Then the value is accepted.
+    assertIdentical(parameter?.currentVersion.version, 1);
+  });
 });

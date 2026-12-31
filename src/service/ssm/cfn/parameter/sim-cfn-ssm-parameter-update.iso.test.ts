@@ -9,6 +9,7 @@ import {
   assertNonNullable,
   assertObjectEquals,
   assertStringIncludes,
+  assertThrowsErrorAsync,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -194,5 +195,89 @@ describe("SSM CloudFormation Parameter update", () => {
     );
     assertArrayLength(ignored, 1);
     assertStringIncludes(jsonStringify(ignored), "aws:ec2:image");
+  });
+
+  it("replaces the parameter when a template parameter renames it", async () => {
+    // Given a parameter named through a template parameter.
+    const simAws = new SimAws();
+    const named = {
+      Parameters: { Host: { Type: "String" } },
+      ...template({ Name: { Ref: "Host" } }),
+    };
+    const stack = await simAws.cloudFormation().deployTemplate({
+      stackName,
+      template: named,
+      parameters: { Host: "/myapp/one" },
+    });
+    await stack.waitForDeployComplete();
+
+    // When the same template is deployed with another value for it.
+    await simAws.cloudFormation().updateStack({
+      input: {
+        StackName: stackName,
+        TemplateBody: jsonStringify(named),
+        Parameters: [{ ParameterKey: "Host", ParameterValue: "/myapp/two" }],
+      },
+    });
+    await simAws.cloudFormation().waitForStackUpdateComplete(stackName);
+
+    // Then a new parameter took the place of the old one.
+    assertUndefined(simAws.ssm().findParameter("/myapp/one"));
+    assertNonNullable(simAws.ssm().findParameter("/myapp/two"));
+  });
+
+  it("puts the deployed value back when the tags cannot be changed", async () => {
+    // Given a deployed parameter in an Account that may not tag one.
+    const simAws = await deployedSimAws();
+    simAws.organizations().attachServiceControlPolicy(simAws.defaultAccountId, {
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Deny",
+        Action: "ssm:AddTagsToResource",
+        Resource: "*",
+      },
+    });
+
+    // When the Stack changes the value and a tag.
+    await assertThrowsErrorAsync(async () =>
+      update(simAws, { Value: "two", Tags: { team: "platform" } }),
+    );
+
+    // Then the parameter has the value and the tags it was deployed with.
+    const parameter = simAws.ssm().findParameter(properties.Name);
+    assertIdentical(parameter?.currentVersion.value.value, "one");
+    assertObjectEquals(parameter.tags.record(), properties.Tags);
+  });
+
+  it("changes nothing when the new tags are malformed", async () => {
+    // Given a deployed parameter.
+    const simAws = await deployedSimAws();
+
+    // When the Stack changes the value and declares Tags as a list.
+    await assertThrowsErrorAsync(async () =>
+      update(simAws, { Value: "two", Tags: [] }),
+    );
+
+    // Then the parameter is at the version it was deployed at.
+    assertIdentical(
+      simAws.ssm().findParameter(properties.Name)?.currentVersion.version,
+      1,
+    );
+  });
+
+  it("deploys without a pattern only Java compiles, and records it", async () => {
+    // Given a template whose AllowedPattern uses a Java character class.
+    // When it is deployed.
+    const simAws = await deployedSimAws({
+      AllowedPattern: String.raw`\p{Lower}+`,
+    });
+
+    // Then the parameter is there, with the property recorded.
+    const ignored =
+      simAws.cloudFormation().getStackByName(stackName)?.getResource("DbHost")
+        ?.ignoredProperties ?? [];
+    assertNonNullable(simAws.ssm().findParameter(properties.Name));
+    assertArrayLength(ignored, 1);
+    assertStringIncludes(jsonStringify(ignored), "AllowedPattern");
   });
 });

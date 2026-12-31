@@ -91,17 +91,22 @@ export class SimSsmParameterWriter {
    * Everything is validated and encrypted before anything is stored, so a
    * request refused for its value, or for a key the caller may not encrypt
    * with, leaves no half-made parameter behind.
+   *
+   * Another write can land while this one is being encrypted. The tier and the
+   * policies come from the version before, and this write starts again from the
+   * version the other one left.
    */
   async write(request: SimSsmParameterWrite): Promise<SimSsmParameterVersion> {
     const submitted = SimSsmParameterValue.submitted(request.value);
     const existing = this.parameters.find(request.name.value);
+    const previous = existing?.currentVersion;
     const type = this.overwrite.typeFor(request, existing);
 
     const constraints = simSsmAcceptedConstraints(
       request,
       type,
       submitted.value,
-      existing?.currentVersion,
+      previous,
     );
     const stored = await this.encryption.stored({
       type,
@@ -111,6 +116,11 @@ export class SimSsmParameterWriter {
       keyId: request.keyId,
       caller: request.caller,
     });
+
+    if (this.parameters.find(request.name.value)?.currentVersion !== previous) {
+      return await this.write(request);
+    }
+
     const parameter = existing ?? this.created(request, type);
     const version = parameter.addVersion(stored.value, this.clock.now(), {
       ...constraints,

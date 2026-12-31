@@ -10,6 +10,7 @@ import type {
 } from "./sim-ssm-parameter-filter-keys.js";
 
 const maxValues = 50;
+const maxValueLength = 1024;
 
 /**
  * Refuse a filter key the operation cannot filter by.
@@ -52,10 +53,14 @@ export function simSsmFilterValues(
 ): readonly string[] {
   const values = filter.Values ?? [];
 
-  if (values.length === 0 || values.length > maxValues || values.includes("")) {
+  if (
+    values.length === 0 ||
+    values.length > maxValues ||
+    values.some((value) => value === "" || value.length > maxValueLength)
+  ) {
     throw new SimSsmInvalidFilterValue(
       `Filter key '${filter.Key ?? ""}' needs between 1 and ` +
-        `${String(maxValues)} values`,
+        `${String(maxValues)} values, of 1 to ${String(maxValueLength)} characters`,
     );
   }
 

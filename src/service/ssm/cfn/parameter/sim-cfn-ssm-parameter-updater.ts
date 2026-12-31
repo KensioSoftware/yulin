@@ -29,6 +29,9 @@ export class SimCfnSsmParameterUpdater {
 
   /**
    * Apply the new Resource definition to the deployed parameter.
+   *
+   * The deployed value is written back when the tags cannot be changed after
+   * it. A Stack rolling back leaves alone the Resource whose update failed.
    */
   async update(
     current: SimCfnResource,
@@ -48,21 +51,45 @@ export class SimCfnSsmParameterUpdater {
       properties: context.updatedResolvedProperties,
     });
 
-    if (
-      simCfnSsmParameterWritten(
-        context.currentResolvedProperties,
-        context.updatedResolvedProperties,
-      )
-    ) {
-      await this.ssm.putParameter(
-        { input: { ...properties.written(), Name: name, Overwrite: true } },
-        options,
-      );
+    const tags = properties.tags() ?? [];
+    const written = simCfnSsmParameterWritten(
+      context.currentResolvedProperties,
+      context.updatedResolvedProperties,
+    );
+
+    if (written) {
+      await this.overwrite(name, properties, options);
     }
 
-    await this.retag(parameter, properties.tags() ?? [], options);
+    try {
+      await this.retag(parameter, tags, options);
+    } catch (error) {
+      if (written) {
+        await this.overwrite(
+          name,
+          new SimCfnSsmParameterProperties({
+            resource: current,
+            properties: context.currentResolvedProperties,
+          }),
+          options,
+        );
+      }
+
+      throw error;
+    }
 
     return parameter;
+  }
+
+  private async overwrite(
+    name: string,
+    properties: SimCfnSsmParameterProperties,
+    options: SimCfnResourceCallerOptions | undefined,
+  ): Promise<void> {
+    await this.ssm.putParameter(
+      { input: { ...properties.written(), Name: name, Overwrite: true } },
+      options,
+    );
   }
 
   /**
@@ -83,16 +110,16 @@ export class SimCfnSsmParameterUpdater {
     );
     const changed = tags.filter((tag) => held[tag.Key] !== tag.Value);
 
-    if (removed.length > 0) {
-      await this.ssm.removeTagsFromResource(
-        { input: { ...resource, TagKeys: removed } },
+    if (changed.length > 0) {
+      await this.ssm.addTagsToResource(
+        { input: { ...resource, Tags: changed } },
         options,
       );
     }
 
-    if (changed.length > 0) {
-      await this.ssm.addTagsToResource(
-        { input: { ...resource, Tags: changed } },
+    if (removed.length > 0) {
+      await this.ssm.removeTagsFromResource(
+        { input: { ...resource, TagKeys: removed } },
         options,
       );
     }
