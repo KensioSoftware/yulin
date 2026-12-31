@@ -61,7 +61,12 @@ export class SimCfnSesIdentityCreator {
       resource.logicalId,
       async () => {
         await this.#ses.createEmailIdentity(
-          { input: { EmailIdentity: emailIdentity } },
+          {
+            input: {
+              EmailIdentity: emailIdentity,
+              ConfigurationSetName: settings.configurationSetName,
+            },
+          },
           options,
         );
 

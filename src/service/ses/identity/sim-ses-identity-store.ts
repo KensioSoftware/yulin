@@ -108,6 +108,15 @@ export class SimSesIdentityStore {
   }
 
   /**
+   * The verified identity an address sends as, or nothing where it has none.
+   */
+  verifying(address: string): SimSesIdentity | undefined {
+    return [this.find(address), this.find(simSesIdentityDomain(address))].find(
+      (identity) => identity?.isVerified === true,
+    );
+  }
+
+  /**
    * Whether SES would accept mail from or to an address.
    *
    * An address is verified if an identity for the address itself is, or if one
@@ -117,10 +126,7 @@ export class SimSesIdentityStore {
    * verified.
    */
   isAddressVerified(address: string): boolean {
-    return (
-      this.find(address)?.isVerified === true ||
-      this.find(simSesIdentityDomain(address))?.isVerified === true
-    );
+    return this.verifying(address) !== undefined;
   }
 
   /**

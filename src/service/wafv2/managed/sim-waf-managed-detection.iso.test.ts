@@ -18,9 +18,8 @@ const encoder = new TextEncoder();
  * Run one managed rule group over requests and answer with the rules that
  * claimed each of them.
  *
- * The group counts rather than blocks, so every rule in it gets to run and the
- * labels name each rule that matched. A test about detection is asking which
- * rules claim a request, and the labels are the only place that is said.
+ * The group stops at the first of its rules to claim the request, and the label
+ * that rule adds is where a test reads which one it was.
  */
 async function labelsFrom(
   group: string,
@@ -208,13 +207,9 @@ describe("AWS managed rule detection", () => {
       ),
     );
 
-    // Then the metadata rule claimed it first. The address is a URL with an
-    // IPv4 host as well, so the remote file inclusion rule claims it too, and
-    // a blocking group would have stopped at the first of them.
-    assertArrayEquals(ssrf, [
-      "EC2MetaDataSSRF_QueryArguments",
-      "GenericRFI_QueryArguments",
-    ]);
+    // Then the metadata rule claimed it. The address is a URL with an IPv4 host
+    // as well, which the remote file inclusion rule after it looks for.
+    assertArrayEquals(ssrf, ["EC2MetaDataSSRF_QueryArguments"]);
   });
 
   it("claims a JNDI lookup wherever it arrives", async () => {

@@ -1,9 +1,11 @@
-import type { SimWafRegexPatternSet } from "../regex-pattern-set/sim-waf-regex-pattern-set.js";
-import type { SimWafResourceStore } from "../resource/sim-waf-resource-store.js";
+import { requireSimWafReferencedResource } from "../resource/sim-waf-referenced-resource.js";
+import type { SimWafStatementScope } from "./sim-waf-statement.js";
 import type { SimWafValueTest } from "./sim-waf-field-match.js";
-import { simWafRegExp } from "./sim-waf-regex.js";
-import { invalidSimWafRule } from "./sim-waf-rule-refusals.js";
-import { SimWafNonexistentItemException } from "../error/sim-wafv2.error.js";
+import { readSimWafRegex } from "./sim-waf-regex.js";
+import {
+  invalidSimWafRule,
+  refuseSimWafRuleInput,
+} from "./sim-waf-rule-refusals.js";
 
 /**
  * Minimal structural WAFv2 RegexMatchStatement.
@@ -32,16 +34,27 @@ export function simWafRegexTest(
     invalidSimWafRule(ruleName, "RegexMatchStatement needs a RegexString");
   }
 
-  const expression = simWafRegExp(pattern);
+  const reading = readSimWafRegex(pattern);
 
-  if (expression === undefined) {
-    invalidSimWafRule(
-      ruleName,
-      `The regular expression ${pattern} is not valid`,
-    );
+  switch (reading.outcome) {
+    case "compiled": {
+      return (value): boolean => reading.expression.test(value);
+    }
+    case "unsimulated": {
+      refuseSimWafRuleInput(
+        ruleName,
+        `the regular expression construct ${reading.construct}`,
+        "it has no equivalent in a JavaScript regular expression",
+      );
+    }
+    // oxlint-disable-next-line no-fallthrough -- refusing never returns
+    case "invalid": {
+      invalidSimWafRule(
+        ruleName,
+        `The regular expression ${pattern} is not valid`,
+      );
+    }
   }
-
-  return (value): boolean => expression.test(value);
 }
 
 /**
@@ -54,9 +67,9 @@ export function simWafRegexTest(
  */
 export function simWafRegexPatternSetTest(
   statement: SimWafRegexPatternSetReferenceInput,
-  ruleName: string,
-  regexPatternSets: SimWafResourceStore<SimWafRegexPatternSet>,
+  scope: Pick<SimWafStatementScope, "regexPatternSets" | "ruleName" | "scope">,
 ): SimWafValueTest {
+  const { ruleName } = scope;
   const arn = statement.ARN;
 
   if (arn === undefined) {
@@ -66,14 +79,13 @@ export function simWafRegexPatternSetTest(
     );
   }
 
-  const patternSet = regexPatternSets.findByArn(arn);
-
-  if (patternSet === undefined) {
-    throw new SimWafNonexistentItemException(
-      `AWS WAF couldn't perform the operation because your resource doesn't ` +
-        `exist: the rule ${ruleName} refers to the regex pattern set ${arn}.`,
-    );
-  }
+  const patternSet = requireSimWafReferencedResource({
+    store: scope.regexPatternSets,
+    arn,
+    scope: scope.scope,
+    ruleName,
+    kindLabel: "regex pattern set",
+  });
 
   return (value): boolean =>
     patternSet.expressions.some((expression) => expression.test(value));

@@ -55,6 +55,7 @@ export {
   SimElbV2DuplicateTargetGroupNameException,
   SimElbV2Error,
   SimElbV2InvalidConfigurationRequestException,
+  SimElbV2InvalidLoadBalancerActionException,
   SimElbV2InvalidTargetException,
   SimElbV2ListenerNotFoundException,
   SimElbV2LoadBalancerNotFoundException,

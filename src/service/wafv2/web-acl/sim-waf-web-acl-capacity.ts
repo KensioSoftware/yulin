@@ -1,4 +1,6 @@
 import { findSimWafManagedRuleGroup } from "../managed/sim-waf-managed-rule-groups.js";
+import type { SimWafResourceStore } from "../resource/sim-waf-resource-store.js";
+import type { SimWafRuleGroup } from "../rule-group/sim-waf-rule-group.js";
 import type { SimWafStatementInput } from "../statement/sim-waf-statement.type.js";
 import type { SimWafRuleInput } from "./sim-waf-rule.type.js";
 import { simWafMatchCapacity } from "./sim-waf-statement-capacity.js";
@@ -6,8 +8,11 @@ import { simWafMatchCapacity } from "./sim-waf-statement-capacity.js";
 /** What AWS charges for counting requests, before any scope-down statement. */
 const rateBasedBaseCost = 2;
 
+/** What each custom key a rate limit counts by adds. */
+const customKeyCost = 30;
+
 /**
- * What a web ACL's rules add up to in capacity units.
+ * What the rules of a web ACL or a rule group add up to in capacity units.
  *
  * The costs are the ones AWS publishes for each statement kind, along with the
  * surcharges for inspecting every query argument and for each text
@@ -18,13 +23,30 @@ const rateBasedBaseCost = 2;
  * publishes no description of when it shares any. Nothing here enforces the
  * 5,000 unit maximum on a web ACL or the 1,500 units the base price covers.
  */
-export function simWafWebAclCapacity(
+export function simWafRulesCapacity(
   rules: readonly SimWafRuleInput[] | undefined,
+  ruleGroups: SimWafResourceStore<SimWafRuleGroup>,
 ): number {
   return (rules ?? []).reduce(
-    (total, rule) => total + statementCapacity(rule.Statement),
+    (total, rule) =>
+      total +
+      statementCapacity(rule.Statement) +
+      ruleGroupCapacity(rule.Statement, ruleGroups),
     0,
   );
+}
+
+/**
+ * What a rule naming a rule group costs, which is the capacity the group was
+ * created with. AWS charges that much whatever the group holds.
+ */
+function ruleGroupCapacity(
+  statement: SimWafStatementInput | undefined,
+  ruleGroups: SimWafResourceStore<SimWafRuleGroup>,
+): number {
+  const arn = statement?.RuleGroupReferenceStatement?.ARN ?? "";
+
+  return ruleGroups.findByArn(arn)?.capacity ?? 0;
 }
 
 /**
@@ -56,7 +78,9 @@ function rateBasedCapacity(statement: SimWafStatementInput): number {
 
   return rateBased === undefined
     ? 0
-    : rateBasedBaseCost + statementCapacity(rateBased.ScopeDownStatement);
+    : rateBasedBaseCost +
+        (rateBased.CustomKeys ?? []).length * customKeyCost +
+        statementCapacity(rateBased.ScopeDownStatement);
 }
 
 /**

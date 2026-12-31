@@ -29,8 +29,8 @@ interface SimSsmKmsOptions {
 /**
  * The narrow slice of simulated KMS that SecureString parameters need.
  *
- * Standard tier Parameter Store encrypts under the key directly rather than
- * through a data key, so Encrypt and Decrypt are the whole of it.
+ * A standard tier value is encrypted under the key itself. An advanced tier
+ * value is encrypted under a data key that KMS generates.
  * SimKms structurally implements this interface.
  */
 export interface SimSsmKmsCrypto {
@@ -46,6 +46,20 @@ export interface SimSsmKmsCrypto {
   ): Promise<{
     CiphertextBlob?: Uint8Array | undefined;
     KeyId?: string | undefined;
+  }>;
+
+  generateDataKey(
+    command: {
+      input: {
+        KeyId?: string | undefined;
+        KeySpec?: string | undefined;
+        EncryptionContext?: Readonly<Record<string, string>> | undefined;
+      };
+    },
+    options?: SimSsmKmsOptions,
+  ): Promise<{
+    Plaintext?: Uint8Array | undefined;
+    CiphertextBlob?: Uint8Array | undefined;
   }>;
 
   decrypt(

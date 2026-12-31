@@ -21,30 +21,59 @@ import {
 } from "./error/sim-ses.error.js";
 
 describe("SimSesV2 template refusals", () => {
-  it("refuses a template containing a block helper", async () => {
+  it.each([
+    "{{uppercase name}}",
+    "{{#list items}}{{this}}{{/list}}",
+    "{{#if}}Hi{{/if}}",
+    "{{#each items as |item|}}{{item}}{{/each}}",
+    "{{#* helper}}Hi{{/helper}}",
+    "{{> (lookup . 'name')}}",
+    "{{order.[first line]}}",
+  ])("refuses %s, which is not simulated", async (text) => {
     // Given a simulated SES.
     const ses = new SimAws().sesV2();
 
-    // When a template uses Handlebars beyond plain substitution.
+    // When a template uses Handlebars that is not rendered here.
     const error = await assertThrowsErrorAsync(async () => {
       await ses.createEmailTemplate(
         new CreateEmailTemplateCommand({
           TemplateName: "welcome",
-          TemplateContent: {
-            Subject: "Welcome",
-            Text: "{{#if premium}}Thanks for subscribing{{/if}}",
-          },
+          TemplateContent: { Subject: "Welcome", Text: text },
         }),
       );
     });
 
-    // Then it is refused where the template is written, rather than left in
-    // place to survive into a sent message no real SES would produce.
+    // Then it is refused where the template is written, ahead of any send.
     assertInstanceOf(error, SimSesUnsupportedOperationException);
-    assertStringIncludes(error.message, "block helper");
+    assertStringIncludes(error.message, "is not simulated");
   });
 
-  it("refuses an update that introduces a block helper", async () => {
+  it.each([
+    ["{{#if name}}Hi", "the end of the part"],
+    ["{{#if name}}Hi{{/each}}", "{{/each}}"],
+    ["{{#if name}}Hi{{else}}Bye{{else}}{{/if}}", "{{else}}"],
+    ["Hi{{/if}}", "{{/if}} closes nothing"],
+    ["{{> signature}}", "signature"],
+  ])("refuses %s as malformed", async (html, problem) => {
+    // Given a simulated SES.
+    const ses = new SimAws().sesV2();
+
+    // When a template is created with wording that does not parse.
+    const error = await assertThrowsErrorAsync(async () => {
+      await ses.createEmailTemplate(
+        new CreateEmailTemplateCommand({
+          TemplateName: "welcome",
+          TemplateContent: { Subject: "Welcome", Html: html },
+        }),
+      );
+    });
+
+    // Then the error says what is wrong with it.
+    assertInstanceOf(error, SimSesBadRequestException);
+    assertStringIncludes(error.message, problem);
+  });
+
+  it("refuses an update to wording it cannot render", async () => {
     // Given a template that renders.
     const ses = new SimAws().sesV2();
 
@@ -62,7 +91,7 @@ describe("SimSesV2 template refusals", () => {
           TemplateName: "welcome",
           TemplateContent: {
             Subject: "Welcome",
-            Text: "{{#each items}}{{this}}{{/each}}",
+            Text: "{{uppercase name}}",
           },
         }),
       );

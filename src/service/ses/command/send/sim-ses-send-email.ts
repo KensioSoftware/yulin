@@ -1,72 +1,60 @@
-import { randomUUID } from "node:crypto";
-
-import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import {
   requiredSimSesFromAddress,
   simSesBareAddress,
 } from "../../email/sim-ses-address.js";
-import { SimSesSentEmail } from "../../email/sim-ses-sent-email.js";
-import type { SimSesSentEmailDestination } from "../../email/sim-ses-sent-email.js";
-import type { SimSesSentEmailStore } from "../../email/sim-ses-sent-email-store.js";
 import { SimSesBadRequestException } from "../../error/sim-ses.error.js";
-import type { SimSesIdentityStore } from "../../identity/sim-ses-identity-store.js";
-import type { SimSesAuthorizer } from "../authorize/sim-ses-authorizer.js";
+import { simSesCallerIdentity } from "../../event/sim-ses-event-tags.js";
+import type {
+  SimSesSendAction,
+  SimSesSendAuthorizer,
+} from "../authorize/sim-ses-send-authorizer.js";
 import type { SimSesRequestOptions } from "../sim-ses-request-options.js";
 import type {
   SimSendEmailCommand,
+  SimSendEmailCommandInput,
   SimSendEmailCommandOutput,
-  SimSesDestination,
+  SimSesEmailContent,
 } from "./send.command.js";
-import type { SimSesConfigurationSetCheck } from "./sim-ses-configuration-set-check.js";
 import type { SimSesContentReader } from "./sim-ses-content.js";
-import type { SimSesSuppressionCheck } from "./sim-ses-suppression-check.js";
+import {
+  readSimSesDestination,
+  requiredSimSesRecipients,
+} from "./sim-ses-destination.js";
+import type { SimSesMessageAcceptance } from "./sim-ses-message-acceptance.js";
+import { readSimSesMessageTags } from "./sim-ses-message-tags.js";
+import type { SimSesOutgoingMessage } from "./sim-ses-outbox.js";
+import { SimSesRawMessageReader } from "./sim-ses-raw-message.js";
+import type { SimSesSendingCheck } from "./sim-ses-sending-check.js";
 import { refuseUnsimulatedSendInput } from "./sim-ses-unsimulated-send-input.js";
-import type { SimSesVerifiedIdentityCheck } from "./sim-ses-verified-identities.js";
 
 interface SimSesSendEmailProperties {
-  readonly identities: SimSesIdentityStore;
   readonly content: SimSesContentReader;
-  readonly sent: SimSesSentEmailStore;
-  readonly identityCheck: SimSesVerifiedIdentityCheck;
-  readonly configurationSetCheck: SimSesConfigurationSetCheck;
-  readonly suppressionCheck: SimSesSuppressionCheck;
-  readonly authorizer: SimSesAuthorizer;
-  readonly clock: SimClock;
+  readonly sendingCheck: SimSesSendingCheck;
+  readonly acceptance: SimSesMessageAcceptance;
+  readonly authorizer: SimSesSendAuthorizer;
 }
+
+/** Everything about a message but what it says and who sent it. */
+type SimSesEnvelope = Omit<SimSesOutgoingMessage, "callerIdentity" | "content">;
 
 /**
  * The SendEmail command.
  *
- * Nothing is delivered, so what this does is decide whether SES would have
- * accepted the message and, if it would, keep what it would have sent. The
- * order matters and follows real SES: IAM decides the request before the
- * service looks at it, then the identity check, then the configuration set's
- * sending switch, then the message is recorded. A caller with no permission is
- * therefore refused whether or not its identities are verified.
- *
- * The suppression list refuses nothing. SES accepts a message addressed to a
- * suppressed recipient and holds it back from that recipient, so the check
- * runs last and its answer goes on the record.
+ * The message goes to the outbox, where a test can read it. IAM decides the
+ * request before the service looks at it, as it does on real SES. A caller with
+ * no permission is refused whether or not its identities are verified.
  */
 export class SimSesSendEmail {
-  readonly #identities: SimSesIdentityStore;
   readonly #content: SimSesContentReader;
-  readonly #sent: SimSesSentEmailStore;
-  readonly #identityCheck: SimSesVerifiedIdentityCheck;
-  readonly #configurationSetCheck: SimSesConfigurationSetCheck;
-  readonly #suppressionCheck: SimSesSuppressionCheck;
-  readonly #authorizer: SimSesAuthorizer;
-  readonly #clock: SimClock;
+  readonly #sendingCheck: SimSesSendingCheck;
+  readonly #acceptance: SimSesMessageAcceptance;
+  readonly #authorizer: SimSesSendAuthorizer;
 
   constructor(properties: SimSesSendEmailProperties) {
-    this.#identities = properties.identities;
     this.#content = properties.content;
-    this.#sent = properties.sent;
-    this.#identityCheck = properties.identityCheck;
-    this.#configurationSetCheck = properties.configurationSetCheck;
-    this.#suppressionCheck = properties.suppressionCheck;
+    this.#sendingCheck = properties.sendingCheck;
+    this.#acceptance = properties.acceptance;
     this.#authorizer = properties.authorizer;
-    this.#clock = properties.clock;
   }
 
   /**
@@ -76,81 +64,103 @@ export class SimSesSendEmail {
     command: SimSendEmailCommand,
     options?: SimSesRequestOptions,
   ): SimSendEmailCommandOutput {
-    const input = command.input;
-    const fromEmailAddress = requiredSimSesFromAddress(input.FromEmailAddress);
-    const bareFromAddress = simSesBareAddress(fromEmailAddress);
+    const { input } = command;
 
-    refuseUnsimulatedSendInput(input);
+    refuseUnsimulatedSendInput("SendEmail", input);
 
-    this.#authorizer.authorizeSendEmail(
-      this.#identities.covering(bareFromAddress),
-      bareFromAddress,
+    const raw = rawMessage(input.Content);
+    const envelope = this.envelope(input, raw);
+    const caller = this.#authorizer.authorize(
+      {
+        action: sendAction(input.Content),
+        fromEmailAddress: envelope.fromEmailAddress,
+        recipients: requiredSimSesRecipients(envelope.destination),
+        configurationSetName: envelope.configurationSetName,
+        templateName: input.Content?.Template?.TemplateName,
+        feedbackForwardingEmailAddress: envelope.feedbackForwardingEmailAddress,
+      },
       options?.caller,
     );
 
-    const destination = readDestination(input.Destination);
-    const recipients = allRecipients(destination);
+    refuseMixedContent(input.Content);
 
-    if (recipients.length === 0) {
-      throw new SimSesBadRequestException(
-        "1 validation error detected: Value at 'destination' failed to " +
-          "satisfy constraint: Member must have at least one recipient",
-      );
-    }
-
-    const content = this.#content.read(input.Content);
-
-    this.#identityCheck.check({ fromEmailAddress, recipients });
-
-    const configurationSetName = this.#configurationSetCheck.applying({
-      fromEmailAddress,
-      configurationSetName: input.ConfigurationSetName,
+    const messageId = this.#acceptance.accept({
+      ...envelope,
+      callerIdentity: simSesCallerIdentity(caller),
+      content: raw?.content ?? this.#content.read(input.Content),
     });
 
-    this.#configurationSetCheck.check(configurationSetName);
-
-    const messageId = randomUUID();
-
-    this.#sent.add(
-      new SimSesSentEmail({
-        messageId,
-        fromEmailAddress,
-        destination,
-        replyToAddresses: [...(input.ReplyToAddresses ?? [])],
-        subject: content.subject,
-        body: content.body,
-        attachments: content.attachments,
-        templateName: content.templateName,
-        templateData: content.templateData,
-        configurationSetName,
-        suppressedRecipients: this.#suppressionCheck.withheldFrom(recipients),
-        sentDate: this.#clock.now(),
-      }),
-    );
-
     return { $metadata: {}, MessageId: messageId };
+  }
+
+  /**
+   * Who the message is from and to, and how it is sent.
+   *
+   * A MIME message says these in its headers. What the request says wins.
+   */
+  private envelope(
+    input: SimSendEmailCommandInput,
+    raw: SimSesRawMessageReader | undefined,
+  ): SimSesEnvelope {
+    const fromEmailAddress = requiredSimSesFromAddress(
+      input.FromEmailAddress ?? raw?.fromEmailAddress,
+    );
+    const feedbackAddress =
+      input.FeedbackForwardingEmailAddress ?? raw?.returnPath;
+
+    return {
+      fromEmailAddress,
+      destination:
+        raw !== undefined && input.Destination === undefined
+          ? raw.destination
+          : readSimSesDestination(input.Destination),
+      replyToAddresses: [
+        ...(input.ReplyToAddresses ?? raw?.replyToAddresses ?? []),
+      ],
+      configurationSetName: this.#sendingCheck.applying({
+        fromEmailAddress,
+        configurationSetName:
+          input.ConfigurationSetName ?? raw?.configurationSetName,
+      }),
+      emailTags:
+        raw !== undefined && input.EmailTags === undefined
+          ? raw.emailTags
+          : readSimSesMessageTags(input.EmailTags),
+      feedbackForwardingEmailAddress:
+        feedbackAddress === undefined
+          ? undefined
+          : simSesBareAddress(feedbackAddress),
+    };
   }
 }
 
 /**
- * Who the message is addressed to, with the three lists kept apart.
+ * Refuse content of more than one kind.
  */
-function readDestination(
-  destination: SimSesDestination | undefined,
-): SimSesSentEmailDestination {
-  return {
-    toAddresses: [...(destination?.ToAddresses ?? [])],
-    ccAddresses: [...(destination?.CcAddresses ?? [])],
-    bccAddresses: [...(destination?.BccAddresses ?? [])],
-  };
+function refuseMixedContent(content: SimSesEmailContent | undefined): void {
+  const kinds = [content?.Simple, content?.Raw, content?.Template];
+
+  if (kinds.filter((kind) => kind !== undefined).length > 1) {
+    throw new SimSesBadRequestException(
+      "Content must specify only one of Simple, Raw or Template.",
+    );
+  }
 }
 
-function allRecipients(
-  destination: SimSesSentEmailDestination,
-): readonly string[] {
-  return [
-    ...destination.toAddresses,
-    ...destination.ccAddresses,
-    ...destination.bccAddresses,
-  ];
+function rawMessage(
+  content: SimSesEmailContent | undefined,
+): SimSesRawMessageReader | undefined {
+  return content?.Raw === undefined
+    ? undefined
+    : new SimSesRawMessageReader(content.Raw);
+}
+
+function sendAction(content: SimSesEmailContent | undefined): SimSesSendAction {
+  if (content?.Raw !== undefined) {
+    return "ses:SendRawEmail";
+  }
+
+  return content?.Template === undefined
+    ? "ses:SendEmail"
+    : "ses:SendTemplatedEmail";
 }

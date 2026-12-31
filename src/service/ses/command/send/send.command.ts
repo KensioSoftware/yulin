@@ -9,6 +9,18 @@ export interface SimSesContent {
   readonly Charset?: string | undefined;
 }
 
+/** One custom header, as a request carries it. */
+export interface SimSesMessageHeaderInput {
+  readonly Name?: string | undefined;
+  readonly Value?: string | undefined;
+}
+
+/** One message tag, as a request carries it. */
+export interface SimSesMessageTagInput {
+  readonly Name?: string | undefined;
+  readonly Value?: string | undefined;
+}
+
 export interface SimSesBody {
   readonly Text?: SimSesContent | undefined;
   readonly Html?: SimSesContent | undefined;
@@ -31,7 +43,7 @@ export interface SimSesAttachment {
 export interface SimSesMessage {
   readonly Subject?: SimSesContent | undefined;
   readonly Body?: SimSesBody | undefined;
-  readonly Headers?: readonly unknown[] | undefined;
+  readonly Headers?: readonly SimSesMessageHeaderInput[] | undefined;
   readonly Attachments?: readonly SimSesAttachment[] | undefined;
 }
 
@@ -51,8 +63,8 @@ export interface SimSesTemplate {
   readonly TemplateArn?: string | undefined;
   readonly TemplateContent?: SimSesEmailTemplateContent | undefined;
   readonly TemplateData?: string | undefined;
-  readonly Headers?: readonly unknown[] | undefined;
-  readonly Attachments?: readonly unknown[] | undefined;
+  readonly Headers?: readonly SimSesMessageHeaderInput[] | undefined;
+  readonly Attachments?: readonly SimSesAttachment[] | undefined;
 }
 
 export interface SimSesEmailContent {
@@ -83,9 +95,12 @@ export interface SimSendEmailCommandInput {
   readonly ReplyToAddresses?: readonly string[] | undefined;
   readonly FeedbackForwardingEmailAddress?: string | undefined;
   readonly Content?: SimSesEmailContent | undefined;
-  readonly EmailTags?: readonly unknown[] | undefined;
+  readonly EmailTags?: readonly SimSesMessageTagInput[] | undefined;
   readonly ConfigurationSetName?: string | undefined;
-  readonly ListManagementOptions?: unknown;
+  readonly ListManagementOptions?: object | undefined;
+  readonly FeedbackForwardingEmailAddressIdentityArn?: string | undefined;
+  readonly TenantName?: string | undefined;
+  readonly ConfigurationOverrides?: object | undefined;
 }
 
 export interface SimSendEmailCommandOutput {

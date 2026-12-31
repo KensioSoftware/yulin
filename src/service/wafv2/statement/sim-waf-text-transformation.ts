@@ -1,5 +1,28 @@
 import { refuseSimWafRuleInput } from "./sim-waf-rule-refusals.js";
 import { simWafUrlDecode } from "./sim-waf-url-decode.js";
+import {
+  simWafCommandLine,
+  simWafCompressWhitespace,
+  simWafLowerCase,
+  simWafNormalizePath,
+  simWafNormalizeWindowsPath,
+  simWafUnixCommandLine,
+  simWafWindowsCommandLine,
+} from "./transform/sim-waf-clean-text.js";
+import {
+  simWafBase64Decode,
+  simWafBase64DecodeExtended,
+  simWafHexDecode,
+  simWafSqlHexDecode,
+} from "./transform/sim-waf-encoded-decode.js";
+import {
+  simWafCssDecode,
+  simWafEscapeSequenceDecode,
+  simWafJsDecode,
+  simWafJsDecodeExtended,
+  simWafUrlDecodeUnicode,
+} from "./transform/sim-waf-escape-decode.js";
+import { simWafHtmlEntityDecode } from "./transform/sim-waf-html-entities.js";
 
 /**
  * Minimal structural WAFv2 text transformation.
@@ -14,36 +37,69 @@ export interface SimWafTextTransformationInput {
  */
 export type SimWafTextTransform = (value: string) => string;
 
-const namedEntities = new Map<string, string>([
-  ["quot", '"'],
-  ["nbsp", " "],
-  ["amp", "&"],
-  ["lt", "<"],
-  ["gt", ">"],
-]);
+/**
+ * Every whitespace character a WAF transformation knows, one at a time.
+ */
+const whitespace = /[\f\n\r\t\v\u{20}\u{A0}]/gu;
 
 const transforms = new Map<string, SimWafTextTransform>([
   ["NONE", (value): string => value],
-  ["LOWERCASE", (value): string => value.toLowerCase()],
+  ["BASE64_DECODE", simWafBase64Decode],
+  ["BASE64_DECODE_EXT", simWafBase64DecodeExtended],
+  ["CMD_LINE", simWafCommandLine],
+  ["CMD_LINE_UNIX", simWafUnixCommandLine],
+  ["CMD_LINE_WIN", simWafWindowsCommandLine],
+  ["COMPRESS_WHITE_SPACE", simWafCompressWhitespace],
+  ["CSS_DECODE", simWafCssDecode],
+  ["ESCAPE_SEQ_DECODE", simWafEscapeSequenceDecode],
+  ["HEX_DECODE", simWafHexDecode],
+  ["HTML_ENTITY_DECODE", simWafHtmlEntityDecode],
+  ["JS_DECODE", simWafJsDecode],
+  ["JS_DECODE_EXT", simWafJsDecodeExtended],
+  ["LOWERCASE", simWafLowerCase],
+  ["NORMALIZE_PATH", simWafNormalizePath],
+  ["NORMALIZE_PATH_WIN", simWafNormalizeWindowsPath],
+  ["REMOVE_COMMENTS_CHAR", replacing(/\/\*|\*\/|--|#/gu, "")],
+  ["REMOVE_NULLS", replacing(/\0/gu, "")],
+  ["REMOVE_WHITESPACE", replacing(whitespace, "")],
+  ["REPLACE_COMMENTS", replacing(/\/\*[\s\S]*?(?:\*\/|$)/gu, " ")],
+  ["REPLACE_NULLS", replacing(/\0/gu, " ")],
+  ["SQL_HEX_DECODE", simWafSqlHexDecode],
+  ["TRIM", (value): string => value.trim()],
+  ["TRIM_LEFT", (value): string => value.trimStart()],
+  ["TRIM_RIGHT", (value): string => value.trimEnd()],
+  ["UPPERCASE", upperCase],
   ["URL_DECODE", simWafUrlDecode],
-  ["COMPRESS_WHITE_SPACE", compressWhitespace],
-  ["HTML_ENTITY_DECODE", htmlEntityDecode],
+  ["URL_DECODE_UNI", simWafUrlDecodeUnicode],
 ]);
 
 /**
  * Build the transformation a rule applies to every field it reads.
- *
- * WAF applies them in ascending `Priority` rather than in the order they were
- * written, so lowercasing after decoding is a different rule from decoding
- * after lowercasing however the list is arranged.
  */
 export function compileSimWafTextTransformations(
   transformations: readonly SimWafTextTransformationInput[] | undefined,
   ruleName: string,
 ): SimWafTextTransform {
+  return compileSimWafTransformations(transformations, transforms, ruleName);
+}
+
+/**
+ * Build one transformation out of the ones a rule lists.
+ *
+ * WAF applies them in ascending `Priority` rather than in the order they were
+ * written, so lowercasing after decoding is a different rule from decoding
+ * after lowercasing however the list is arranged.
+ */
+export function compileSimWafTransformations(
+  transformations: readonly SimWafTextTransformationInput[] | undefined,
+  known: ReadonlyMap<string, SimWafTextTransform>,
+  ruleName: string,
+): SimWafTextTransform {
   const ordered = (transformations ?? [])
     .toSorted((left, right) => (left.Priority ?? 0) - (right.Priority ?? 0))
-    .map((transformation) => compileOne(transformation, ruleName));
+    .map((transformation) =>
+      requiredTransform(transformation, known, ruleName),
+    );
 
   return (value): string => {
     let transformed = value;
@@ -56,62 +112,37 @@ export function compileSimWafTextTransformations(
   };
 }
 
-function compileOne(
+/**
+ * Find a transformation, stopping the rule at one that is not simulated.
+ *
+ * `MD5` and `SHA256` give raw bytes, and a rule here compares text.
+ * AWS does not document what `UTF8_TO_UNICODE` writes.
+ */
+function requiredTransform(
   transformation: SimWafTextTransformationInput,
+  known: ReadonlyMap<string, SimWafTextTransform>,
   ruleName: string,
 ): SimWafTextTransform {
-  const transform = transforms.get(transformation.Type ?? "");
+  const transform = known.get(transformation.Type ?? "");
 
   if (transform === undefined) {
     refuseSimWafRuleInput(
       ruleName,
       `the text transformation ${String(transformation.Type)}`,
-      "only NONE, LOWERCASE, URL_DECODE, COMPRESS_WHITE_SPACE and " +
-        "HTML_ENTITY_DECODE are simulated",
+      `the simulated ones are ${known.keys().toArray().join(", ")}`,
     );
   }
 
   return transform;
 }
 
-/**
- * Replace every whitespace character with a space and collapse runs of them.
- *
- * The set is WAF's own, which includes the non-breaking space that a plain
- * `\s` leaves alone.
- */
-function compressWhitespace(value: string): string {
-  return value.replaceAll(/[\f\n\r\t\v\u{20}\u{A0}]+/gu, " ");
+function replacing(
+  characters: RegExp,
+  replacement: string,
+): SimWafTextTransform {
+  return (value): string => value.replaceAll(characters, () => replacement);
 }
 
-/**
- * Decode the HTML entities WAF's HTML_ENTITY_DECODE decodes, named and
- * numbered alike.
- */
-function htmlEntityDecode(value: string): string {
-  return value.replaceAll(
-    /&(#x[\da-f]+|#\d+|[a-z]+);?/giu,
-    (entity: string, body: string) =>
-      decodeEntity(body.toLowerCase()) ?? entity,
-  );
-}
-
-function decodeEntity(body: string): string | undefined {
-  if (body.startsWith("#x")) {
-    return fromCodePoint(Number.parseInt(body.slice(2), 16));
-  }
-
-  if (body.startsWith("#")) {
-    return fromCodePoint(Number(body.slice(1)));
-  }
-
-  return namedEntities.get(body);
-}
-
-function fromCodePoint(codePoint: number): string | undefined {
-  return Number.isSafeInteger(codePoint) &&
-    codePoint >= 0 &&
-    codePoint <= 0x10_ff_ff
-    ? String.fromCodePoint(codePoint)
-    : undefined;
+function upperCase(value: string): string {
+  return value.replaceAll(/[a-z]+/gu, (letters) => letters.toUpperCase());
 }

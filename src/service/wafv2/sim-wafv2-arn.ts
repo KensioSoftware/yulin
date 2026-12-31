@@ -2,10 +2,14 @@ import type { SimAwsAccountRegionScope } from "../aws/sim-aws-account-region-sco
 import { type SimWafScope, simWafScopePath } from "./scope/sim-waf-scope.js";
 
 /**
- * The three WAFv2 resource types this simulation holds, spelled as their ARNs
+ * The four WAFv2 resource types this simulation holds, spelled as their ARNs
  * spell them.
  */
-export type SimWafResourceKind = "webacl" | "ipset" | "regexpatternset";
+export type SimWafResourceKind =
+  | "webacl"
+  | "rulegroup"
+  | "ipset"
+  | "regexpatternset";
 
 /**
  * The start of every WAFv2 ARN in one account, region and scope.

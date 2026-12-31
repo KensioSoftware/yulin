@@ -19,6 +19,10 @@ import {
   elbV2QueryValues,
 } from "./sim-elbv2-query-input.js";
 import { elbV2QueryNextMarker } from "./sim-elbv2-query-result.js";
+import {
+  elbV2QueryTransformMembers,
+  elbV2QueryTransforms,
+} from "./sim-elbv2-query-transform.js";
 
 /**
  * The rule operations simulated ELBv2 serves over the Query protocol.
@@ -33,6 +37,7 @@ export function simElbV2QueryRuleOperations(): SimQueryOperations {
           Priority: elbV2QueryNumber(fields, "Priority"),
           Conditions: elbV2QueryConditions(fields),
           Actions: elbV2QueryActions(fields, "Actions"),
+          Transforms: elbV2QueryTransforms(fields),
           Tags: elbV2QueryTags(fields),
         }),
         result: ruleListing,
@@ -57,6 +62,8 @@ export function simElbV2QueryRuleOperations(): SimQueryOperations {
           RuleArn: fields.text("RuleArn"),
           Conditions: elbV2QueryConditions(fields),
           Actions: elbV2QueryActions(fields, "Actions"),
+          Transforms: elbV2QueryTransforms(fields),
+          ResetTransforms: fields.flag("ResetTransforms"),
         }),
         result: ruleListing,
       },
@@ -92,6 +99,7 @@ function ruleListing(output: SimQueryOutput): string {
     (rule) =>
       queryMembers(rule, ["RuleArn", "Priority", "IsDefault"]) +
       queryList(rule, "Conditions", elbV2QueryConditionMembers) +
-      queryList(rule, "Actions", elbV2QueryActionMembers),
+      queryList(rule, "Actions", elbV2QueryActionMembers) +
+      queryList(rule, "Transforms", elbV2QueryTransformMembers),
   );
 }

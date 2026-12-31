@@ -13,6 +13,13 @@ import type { SimCreateConfigurationSetCommandInput } from "./configuration-set.
 export function refuseUnsimulatedConfigurationSetInput(
   input: SimCreateConfigurationSetCommandInput,
 ): void {
+  if (input.ArchivingOptions !== undefined) {
+    throw new SimSesUnsupportedOperationException(
+      "Mail Manager archives are not simulated. CreateConfigurationSet " +
+        "refuses ArchivingOptions.",
+    );
+  }
+
   if (input.TrackingOptions !== undefined) {
     throw new SimSesUnsupportedOperationException(
       "Open and click tracking is not simulated, so CreateConfigurationSet " +

@@ -10,7 +10,10 @@ import type {
 } from "../../routing/sim-event-bridge-inbound-events.js";
 import type { SimEventBridgeRouter } from "../../routing/sim-event-bridge-router.js";
 import type { SimEventBridgeBusAccess } from "../bus/sim-event-bridge-bus-access.js";
-import { SimEventBusName } from "../../bus/sim-event-bus-name.js";
+import {
+  defaultEventBusName,
+  SimEventBusName,
+} from "../../bus/sim-event-bus-name.js";
 import type { SimEventBridgeRequestOptions } from "../sim-event-bridge-request-options.js";
 import { refusePartnerBus } from "./sim-event-bridge-partner-bus-refusal.js";
 
@@ -20,6 +23,21 @@ interface SimEventBridgeEntryBusesProperties {
   readonly access: SimEventBridgeBusAccess;
   readonly router: SimEventBridgeRouter;
   readonly elsewhere?: SimEventBridgeElsewhere | undefined;
+}
+
+/**
+ * Whether an AWS service is putting an event of its own on the default bus.
+ *
+ * It does so without being granted anything, and a policy that denies the
+ * Account's own principals leaves it alone.
+ */
+function isServiceOnDefaultBus(
+  busName: SimEventBusName,
+  options: SimEventBridgeRequestOptions,
+): boolean {
+  return (
+    busName.value === defaultEventBusName && options.caller?.kind === "service"
+  );
 }
 
 /**
@@ -57,7 +75,10 @@ export class SimEventBridgeEntryBuses {
     const busName = this.access.requestedName(requested);
 
     refusePartnerBus(busName);
-    this.access.authorizeName(putEvents, busName, options);
+
+    if (!isServiceOnDefaultBus(busName, options)) {
+      this.access.authorizeName(putEvents, busName, options);
+    }
 
     return (event) => {
       this.router.deliver(busName.value, event);

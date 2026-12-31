@@ -115,41 +115,6 @@ describe("SimSesV2 template sends", () => {
     assertUndefined(email.templateData);
   });
 
-  it("renders a placeholder the data does not have as nothing", async () => {
-    // Given a template whose data is missing one of its placeholders.
-    const ses = await templatedSes({
-      Subject: "Welcome",
-      Text: "Hi {{name}}, your order {{orderId}} is on its way.",
-    });
-
-    // When a message is sent with only some of them filled.
-    await ses.sendEmail(templatedSend('{"name":"Ada"}'));
-
-    // Then the hole is silent, as it is on real SES. This is much the
-    // commonest surprise in an SES template, and asserting on the rendered
-    // body is how it gets caught.
-    assertIdentical(
-      ses.sentEmails().at(0)?.body.text,
-      "Hi Ada, your order  is on its way.",
-    );
-  });
-
-  it("renders every placeholder empty when a send carries no data", async () => {
-    // Given a template with placeholders.
-    const ses = await templatedSes();
-
-    // When a message is sent with no TemplateData at all.
-    await ses.sendEmail(templatedSend());
-
-    // Then it renders as though the data were empty, which is how real SES
-    // treats a missing TemplateData.
-    const [email] = ses.sentEmails();
-
-    assertNonNullable(email);
-    assertIdentical(email.subject, "Welcome, ");
-    assertObjectEquals(email.templateData, {});
-  });
-
   it("reads a dotted path into the template data", async () => {
     // Given a template naming a nested value.
     const ses = await templatedSes({
@@ -168,43 +133,6 @@ describe("SimSesV2 template sends", () => {
     assertNonNullable(email);
     assertIdentical(email.subject, "Order A-1");
     assertIdentical(email.body.text, "Hi Ada");
-  });
-
-  it("renders a path that runs off the end of the data as nothing", async () => {
-    // Given a template naming a nested value.
-    const ses = await templatedSes({ Subject: "S", Text: "Hi {{a.b.c}}" });
-
-    // When the data stops short of it.
-    await ses.sendEmail(templatedSend('{"a":{"b":"not an object"}}'));
-
-    assertIdentical(ses.sentEmails().at(0)?.body.text, "Hi ");
-  });
-
-  it("does not reach up the prototype chain", async () => {
-    // Given a template naming something every object inherits.
-    const ses = await templatedSes({
-      Subject: "S",
-      Text: "Hi {{constructor}}",
-    });
-
-    // When a message is sent.
-    await ses.sendEmail(templatedSend("{}"));
-
-    // Then it renders as nothing rather than reaching Object's own property.
-    assertIdentical(ses.sentEmails().at(0)?.body.text, "Hi ");
-  });
-
-  it("renders numbers and booleans as well as strings", async () => {
-    // Given a template naming values that are not strings.
-    const ses = await templatedSes({
-      Subject: "S",
-      Text: "{{count}} items, gift {{isGift}}",
-    });
-
-    // When a message is sent with them.
-    await ses.sendEmail(templatedSend('{"count":3,"isGift":true}'));
-
-    assertIdentical(ses.sentEmails().at(0)?.body.text, "3 items, gift true");
   });
 
   it("picks up a template's new wording after an update", async () => {

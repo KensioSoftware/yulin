@@ -1,6 +1,7 @@
 import type { CommandHandler } from "../../../../command/command-handler.js";
 import { SimElbV2Action } from "../../action/sim-elbv2-action.js";
 import type { SimElbV2ActionTargets } from "../../action/sim-elbv2-action-targets.js";
+import { requireSimElbV2ListenerActions } from "../../action/sim-elbv2-listener-actions.js";
 import { SimElbV2ValidationError } from "../../error/sim-elbv2.error.js";
 import type { SimElbV2CertificateResolver } from "../../listener/certificate/sim-elbv2-certificate-resolver.js";
 import type { SimElbV2ListenerChanges } from "../../listener/sim-elbv2-listener.js";
@@ -87,6 +88,13 @@ export class ModifyListenerCommandHandler
 
     const listener = this.stores.listeners.requireByArn(input.ListenerArn);
 
+    // Its rules stay on it, so a new protocol has to suit their actions too.
+    requireSimElbV2ListenerActions(changes.protocol ?? listener.protocol, [
+      ...(changes.defaultActions ?? listener.defaultActions),
+      ...this.stores.rules
+        .forListener(listener.arn)
+        .flatMap((rule) => rule.actions),
+    ]);
     this.actionTargets.requireTargetGroups(changes.defaultActions ?? []);
 
     if (changes.port !== undefined) {

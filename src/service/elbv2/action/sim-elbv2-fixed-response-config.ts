@@ -25,6 +25,11 @@ const contentTypes = new Set([
 ]);
 
 /**
+ * The longest message body real ELB takes.
+ */
+const maximumBodyLength = 1024;
+
+/**
  * Check a fixed-response configuration, refusing one ELB would not take.
  */
 export function requireSimElbV2FixedResponseConfig(
@@ -46,6 +51,15 @@ export function requireSimElbV2FixedResponseConfig(
     throw new SimElbV2ValidationError(
       `${field} fixed-response action ContentType '${contentType}' is not ` +
         `one ELB sends. The content types are ${[...contentTypes].join(", ")}.`,
+    );
+  }
+
+  const bodyLength = config?.MessageBody?.length ?? 0;
+
+  if (bodyLength > maximumBodyLength) {
+    throw new SimElbV2ValidationError(
+      `${field} fixed-response action MessageBody is ${String(bodyLength)} ` +
+        `characters, and ELB takes at most ${String(maximumBodyLength)}`,
     );
   }
 }

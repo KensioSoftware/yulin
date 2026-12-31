@@ -6,6 +6,12 @@ import type { SimWafValueTest } from "./sim-waf-field-match.js";
  */
 export interface SimWafByteMatchStatementInput {
   readonly SearchString?: Uint8Array | string | undefined;
+
+  /**
+   * The search string encoded in base64, which a CloudFormation template can
+   * give in place of `SearchString`. The API has no such member.
+   */
+  readonly SearchStringBase64?: string | undefined;
   readonly PositionalConstraint?: string | undefined;
 }
 
@@ -28,7 +34,7 @@ export function simWafByteMatchTest(
   statement: SimWafByteMatchStatementInput,
   ruleName: string,
 ): SimWafValueTest {
-  const searchString = readSearchString(statement.SearchString, ruleName);
+  const searchString = readSearchString(statement, ruleName);
   const constraint = statement.PositionalConstraint ?? "";
 
   switch (constraint) {
@@ -75,7 +81,9 @@ function containsWord(value: string, searchString: string): boolean {
       return true;
     }
 
-    from = value.indexOf(searchString, from + 1);
+    // An empty search string is found at the end of the value however far past
+    // it the search starts.
+    from = from < value.length ? value.indexOf(searchString, from + 1) : -1;
   }
 
   return false;
@@ -86,9 +94,15 @@ function isBoundary(character: string | undefined): boolean {
 }
 
 function readSearchString(
-  searchString: Uint8Array | string | undefined,
+  statement: SimWafByteMatchStatementInput,
   ruleName: string,
 ): string {
+  const { SearchString: searchString, SearchStringBase64: encoded } = statement;
+
+  if (searchString === undefined && encoded !== undefined) {
+    return Buffer.from(encoded, "base64").toString("utf8");
+  }
+
   if (searchString === undefined) {
     invalidSimWafRule(ruleName, "ByteMatchStatement needs a SearchString");
   }

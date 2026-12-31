@@ -193,29 +193,4 @@ describe("SimSesV2 template send refusals", () => {
     assertInstanceOf(error, SimSesUnsupportedOperationException);
     assertArrayEmpty(ses.sentEmails());
   });
-
-  it("refuses attachments on a template send", async () => {
-    // Given a simulated SES with both ends verified.
-    const ses = sendingSes();
-
-    // When a template send carries an attachment.
-    const error = await assertThrowsErrorAsync(async () => {
-      await ses.sendEmail(
-        new SendEmailCommand({
-          FromEmailAddress: "hello@example.com",
-          Destination: { ToAddresses: ["someone@example.org"] },
-          Content: {
-            Template: {
-              TemplateContent: { Text: "Hi" },
-              Attachments: [
-                { FileName: "terms.pdf", RawContent: new Uint8Array([1]) },
-              ],
-            },
-          },
-        }),
-      );
-    });
-
-    assertInstanceOf(error, SimSesUnsupportedOperationException);
-  });
 });

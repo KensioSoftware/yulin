@@ -1,11 +1,12 @@
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
+import { SimSsmEnvelope } from "./sim-ssm-envelope.js";
 import { reportingKeyProblems } from "./sim-ssm-kms-key-problems.js";
 import {
-  ssmDefaultKeyAlias,
   ssmKmsViaService,
   type SimSsmKmsCrypto,
 } from "./sim-ssm-kms-crypto.js";
+import type { SimSsmParameterTierName } from "./tier/sim-ssm-parameter-tier.js";
 
 /**
  * The encryption context key Parameter Store binds every SecureString value
@@ -18,12 +19,9 @@ import {
 const parameterArnContextKey = "PARAMETER_ARN";
 
 /**
- * What KMS produced for one parameter value.
+ * The data key an advanced tier value is encrypted under.
  */
-export interface SimSsmParameterCiphertext {
-  readonly ciphertext: string;
-  readonly keyId: string | undefined;
-}
+const dataKeySpec = "AES_256";
 
 interface SimSsmParameterKmsProperties {
   readonly kms: SimSsmKmsCrypto;
@@ -47,8 +45,9 @@ interface SimSsmParameterKmsProperties {
  * Account fails the `kms:CallerAccount` condition, and a caller reaching KMS
  * directly carries no `kms:ViaService` for the policy to match.
  *
- * Standard tier Parameter Store encrypts under the key directly rather than
- * through a data key, so this is one Encrypt and one Decrypt and nothing more.
+ * An advanced tier value goes through envelope encryption. Its write needs
+ * `kms:GenerateDataKey` on the key in place of `kms:Encrypt`, and its read
+ * needs `kms:Decrypt` as before.
  */
 export class SimSsmParameterKms {
   private readonly kms: SimSsmKmsCrypto;
@@ -61,17 +60,55 @@ export class SimSsmParameterKms {
    * Encrypt a parameter value, bound to the ARN of the parameter holding it.
    */
   async encrypt(
+    tier: SimSsmParameterTierName,
     parameterArn: string,
     plaintext: string,
-    keyId: string | undefined,
+    keyId: string,
     caller: SimAwsCaller | undefined,
-  ): Promise<SimSsmParameterCiphertext> {
+  ): Promise<string> {
+    return tier === "Advanced"
+      ? await this.sealed(parameterArn, plaintext, keyId, caller)
+      : await this.encrypted(parameterArn, plaintext, keyId, caller);
+  }
+
+  /**
+   * Decrypt a parameter value, which needs the same binding it was made with.
+   */
+  async decrypt(
+    tier: SimSsmParameterTierName,
+    parameterArn: string,
+    stored: string,
+    caller: SimAwsCaller | undefined,
+  ): Promise<string> {
+    if (tier === "Advanced") {
+      const envelope = SimSsmEnvelope.from(stored);
+
+      return envelope.open(
+        await this.decrypted(parameterArn, envelope.dataKeyCiphertext, caller),
+      );
+    }
+
+    const plaintext = await this.decrypted(
+      parameterArn,
+      Buffer.from(stored, "base64"),
+      caller,
+    );
+
+    return Buffer.from(plaintext).toString("utf8");
+  }
+
+  private async encrypted(
+    parameterArn: string,
+    plaintext: string,
+    keyId: string,
+    caller: SimAwsCaller | undefined,
+  ): Promise<string> {
     const encrypted = await reportingKeyProblems(
       async () =>
         await this.kms.encrypt(
           {
             input: {
-              KeyId: keyId ?? ssmDefaultKeyAlias,
+              KeyId: keyId,
               Plaintext: Buffer.from(plaintext, "utf8"),
               EncryptionContext: this.contextFor(parameterArn),
             },
@@ -85,26 +122,56 @@ export class SimSsmParameterKms {
       `Simulated KMS encrypted ${parameterArn} to nothing`,
     );
 
-    return {
-      ciphertext: Buffer.from(encrypted.CiphertextBlob).toString("base64"),
-      keyId: encrypted.KeyId,
-    };
+    return Buffer.from(encrypted.CiphertextBlob).toString("base64");
   }
 
-  /**
-   * Decrypt a parameter value, which needs the same binding it was made with.
-   */
-  async decrypt(
+  private async sealed(
     parameterArn: string,
-    ciphertext: string,
+    plaintext: string,
+    keyId: string,
     caller: SimAwsCaller | undefined,
   ): Promise<string> {
+    const dataKey = await reportingKeyProblems(
+      async () =>
+        await this.kms.generateDataKey(
+          {
+            input: {
+              KeyId: keyId,
+              KeySpec: dataKeySpec,
+              EncryptionContext: this.contextFor(parameterArn),
+            },
+          },
+          { caller, viaService: ssmKmsViaService },
+        ),
+    );
+
+    assertDefined(
+      dataKey.Plaintext,
+      `Simulated KMS generated no data key for ${parameterArn}`,
+    );
+    assertDefined(
+      dataKey.CiphertextBlob,
+      `Simulated KMS encrypted no data key for ${parameterArn}`,
+    );
+
+    return SimSsmEnvelope.seal(
+      plaintext,
+      dataKey.Plaintext,
+      dataKey.CiphertextBlob,
+    ).stored;
+  }
+
+  private async decrypted(
+    parameterArn: string,
+    ciphertext: Uint8Array,
+    caller: SimAwsCaller | undefined,
+  ): Promise<Uint8Array> {
     const decrypted = await reportingKeyProblems(
       async () =>
         await this.kms.decrypt(
           {
             input: {
-              CiphertextBlob: Buffer.from(ciphertext, "base64"),
+              CiphertextBlob: ciphertext,
               EncryptionContext: this.contextFor(parameterArn),
             },
           },
@@ -117,7 +184,7 @@ export class SimSsmParameterKms {
       `Simulated KMS decrypted ${parameterArn} to nothing`,
     );
 
-    return Buffer.from(decrypted.Plaintext).toString("utf8");
+    return decrypted.Plaintext;
   }
 
   private contextFor(parameterArn: string): Readonly<Record<string, string>> {

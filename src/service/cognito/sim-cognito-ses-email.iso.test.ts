@@ -67,6 +67,9 @@ describe("sim Cognito user pool email through simulated SES", () => {
     });
     const ses = sesIn(pool, "us-east-1");
 
+    await ses.createConfigurationSet({
+      input: { ConfigurationSetName: "transactional" },
+    });
     ses.verifyIdentity("example.com");
     ses.verifyIdentity(applicant);
 

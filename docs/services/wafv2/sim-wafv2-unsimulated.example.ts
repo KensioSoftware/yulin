@@ -22,18 +22,13 @@ const created = await waf.createWebAcl(
     VisibilityConfig: visibility,
     Rules: [
       {
-        Name: "bot-control",
+        Name: "block-injection",
         Priority: 0,
-        OverrideAction: { Count: {} },
+        Action: { Block: {} },
         Statement: {
-          ManagedRuleGroupStatement: {
-            VendorName: "AWS",
-            Name: "AWSManagedRulesBotControlRuleSet",
-            ManagedRuleGroupConfigs: [
-              {
-                AWSManagedRulesBotControlRuleSet: { InspectionLevel: "COMMON" },
-              },
-            ],
+          SqliMatchStatement: {
+            FieldToMatch: { QueryString: {} },
+            TextTransformations: [{ Priority: 0, Type: "URL_DECODE" }],
           },
         },
         VisibilityConfig: visibility,
@@ -44,9 +39,9 @@ const created = await waf.createWebAcl(
 
 const [part] = waf.unsimulatedParts(created.Summary!.ARN);
 
-// "Rules.bot-control"
+// "Rules.block-injection"
 console.log(part?.part);
 
-// "Rule bot-control uses the rule group member ManagedRuleGroupConfigs,
+// "Rule block-injection uses the statement kind SqliMatchStatement,
 //  which Yulin does not simulate: ..."
 console.log(part?.reason);

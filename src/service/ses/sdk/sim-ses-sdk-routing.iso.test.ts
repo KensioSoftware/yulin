@@ -13,7 +13,7 @@ import {
   ListEmailIdentitiesCommand,
   ListEmailTemplatesCommand,
   PutAccountDetailsCommand,
-  SendBulkEmailCommand,
+  CreateContactListCommand,
   SendEmailCommand,
   SESv2Client,
   UpdateEmailTemplateCommand,
@@ -73,7 +73,7 @@ describe("SimSesSdkCommandRouter", () => {
     const route = simAws
       .sesV2()
       .sdkCommandRouter()
-      .route("SendBulkEmailCommand");
+      .route("CreateContactListCommand");
 
     // Then there is no route for it.
     assertUndefined(route);
@@ -309,18 +309,13 @@ describe("SES SDK interception", () => {
     // When a Command outside what is simulated is sent.
     const error = await assertThrowsErrorAsync(async () => {
       await client.send(
-        new SendBulkEmailCommand({
-          DefaultContent: { Template: { TemplateName: "welcome" } },
-          BulkEmailEntries: [
-            { Destination: { ToAddresses: ["someone@example.org"] } },
-          ],
-        }),
+        new CreateContactListCommand({ ContactListName: "newsletter" }),
       );
     });
 
     // Then it is refused on send, naming the Command, rather than reaching the
     // network or quietly doing nothing.
     assertInstanceOf(error, SimSdkUnsupportedCommandError);
-    assertStringIncludes(error.message, "SendBulkEmailCommand");
+    assertStringIncludes(error.message, "CreateContactListCommand");
   });
 });

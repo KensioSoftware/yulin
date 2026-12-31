@@ -93,9 +93,9 @@ describe("A web ACL rule Yulin cannot evaluate", () => {
     const property = simWafIgnoredProperty(stack);
 
     assertIdentical(property.logicalId, "OrdersAcl");
-    assertIdentical(property.path, "Rules.block-countries");
-    assertStringIncludes(property.reason, "Rule block-countries");
-    assertStringIncludes(property.reason, "GeoMatchStatement");
+    assertIdentical(property.path, "Rules.block-injection");
+    assertStringIncludes(property.reason, "Rule block-injection");
+    assertStringIncludes(property.reason, "SqliMatchStatement");
     assertStringIncludes(property.reason, "which Yulin does not simulate");
   });
 
@@ -137,12 +137,12 @@ describe("A web ACL rule Yulin cannot evaluate", () => {
     assertResponseStatus(blocked, 403, await describeResponse(blocked));
     assertResponseStatus(allowed, 200, await describeResponse(allowed));
     assertIdentical(await allowed.text(), "orders");
-    assertIdentical(simWafIgnoredProperty(stack).path, "Rules.block-countries");
+    assertIdentical(simWafIgnoredProperty(stack).path, "Rules.block-injection");
   });
 
   it("records a web ACL member it has no behaviour for", async () => {
     // Given a template whose web ACL configures the CAPTCHA action, which
-    // needs a browser to answer it, and carries tags.
+    // needs a browser to answer it.
     const simAws = simAwsInEuWest2();
     const stack = await simAws.cloudFormation().deployTemplate({
       stackName: "captcha",
@@ -154,7 +154,6 @@ describe("A web ACL rule Yulin cannot evaluate", () => {
               ...simWafMixedAclResource.Properties,
               Rules: [simWafBlockAdmin],
               CaptchaConfig: { ImmunityTimeProperty: { ImmunityTime: 300 } },
-              Tags: [{ Key: "Team", Value: "payments" }],
             },
           },
         },
@@ -162,12 +161,12 @@ describe("A web ACL rule Yulin cannot evaluate", () => {
     });
     await stack.waitForDeployComplete();
 
-    // Then the web ACL deployed holding it and the tags the template gave it,
-    // and the record says neither does anything here.
+    // Then the web ACL deployed holding it, and the record says it does
+    // nothing here.
     assertArrayLength(simAws.wafV2().allWebAcls("REGIONAL"), 1);
     assertArrayEquals(
       stack.ignoredProperties.map(({ path }) => path),
-      ["CaptchaConfig", "Tags"],
+      ["CaptchaConfig"],
     );
     assertStringIncludes(
       simWafIgnoredProperty(stack).reason,

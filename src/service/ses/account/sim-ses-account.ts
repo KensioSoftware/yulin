@@ -54,6 +54,7 @@ export interface SimSesAccountContactDetails {
  */
 export class SimSesAccount {
   #productionAccessEnabled = false;
+  #sendingEnabled = true;
   #contactDetails: SimSesAccountContactDetails | undefined;
   #suppressedReasons: readonly SimSesSuppressionReason[] = [
     "BOUNCE",
@@ -73,6 +74,18 @@ export class SimSesAccount {
    */
   get isInSandbox(): boolean {
     return !this.#productionAccessEnabled;
+  }
+
+  /**
+   * Whether the account is sending at all. Pausing it stops every send, and it
+   * can be paused in production and in the sandbox alike.
+   */
+  get sendingEnabled(): boolean {
+    return this.#sendingEnabled;
+  }
+
+  putSendingEnabled(sendingEnabled: boolean): void {
+    this.#sendingEnabled = sendingEnabled;
   }
 
   get sendQuota(): SimSesSendQuota {

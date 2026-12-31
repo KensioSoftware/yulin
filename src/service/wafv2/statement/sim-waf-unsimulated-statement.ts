@@ -1,11 +1,6 @@
 import { refuseSimWafRuleInput } from "./sim-waf-rule-refusals.js";
 import type { SimWafStatementInput } from "./sim-waf-statement.type.js";
 
-const oneClientAddress =
-  "every request in this simulation reports a source address of 127.0.0.1, " +
-  "so a rule on where a request came from would see one client for the " +
-  "whole simulation";
-
 const undocumentedDetection =
   "AWS does not document the detection it runs, so a simulation of it would " +
   "agree with real WAF by coincidence or not at all";
@@ -15,15 +10,8 @@ const undocumentedDetection =
  * why a rule using one is held unevaluated.
  */
 const refusedStatements = new Map<string, string>([
-  ["IPSetReferenceStatement", oneClientAddress],
-  ["GeoMatchStatement", oneClientAddress],
-  ["AsnMatchStatement", oneClientAddress],
   ["SqliMatchStatement", undocumentedDetection],
   ["XssMatchStatement", undocumentedDetection],
-  [
-    "RuleGroupReferenceStatement",
-    "a rule group is a resource in its own right, and none is simulated",
-  ],
 ]);
 
 /**

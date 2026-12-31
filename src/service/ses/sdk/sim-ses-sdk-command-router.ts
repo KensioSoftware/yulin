@@ -20,6 +20,7 @@ import type {
   SimGetConfigurationSetCommand,
   SimListConfigurationSetsCommand,
 } from "../command/configuration-set/configuration-set.command.js";
+import type { SimSendBulkEmailCommand } from "../command/send/bulk-send.command.js";
 import type { SimSendEmailCommand } from "../command/send/send.command.js";
 import type {
   SimDeleteSuppressedDestinationCommand,
@@ -35,6 +36,7 @@ import type {
   SimUpdateEmailTemplateCommand,
 } from "../command/template/template.command.js";
 import type { SimSesV2 } from "../sim-ses-v2.js";
+import { simSesConfigurationRoutes } from "./sim-ses-configuration-routes.js";
 
 /**
  * Routes intercepted SDK Commands to one scoped simulated SES.
@@ -44,6 +46,15 @@ export class SimSesSdkCommandRouter implements SimSdkCommandRouter {
 
   constructor(simSes: SimSesV2) {
     this.#routes = new Map<string, SimSdkCommandRoute>([
+      ...simSesConfigurationRoutes(simSes),
+      [
+        "SendBulkEmailCommand",
+        async (command, context): Promise<unknown> =>
+          await simSes.sendBulkEmail(
+            command as SimSendBulkEmailCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
       [
         "CreateEmailIdentityCommand",
         async (command, context): Promise<unknown> =>

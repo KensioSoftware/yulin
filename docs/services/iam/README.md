@@ -1047,7 +1047,7 @@ same key is the one evaluated.
 | ECS             | cluster                                 | `ecs:ResourceTag/`            |
 | ACM             | certificate                             |                               |
 | SES             | email identity                          |                               |
-| WAFv2           | web ACL, IP set and regex pattern set   |                               |
+| WAFv2           | web ACL, rule group, IP and regex set   |                               |
 
 A resource the request names before it exists, such as the table a `CreateTable` makes, carries no
 tags.
@@ -1079,7 +1079,7 @@ empty tag list asks for no tagging.
 | ECS             | `CreateCluster`, `RegisterTaskDefinition`                     | `ecs:TagResource`                        |
 | ACM             | `RequestCertificate`                                          | `acm:AddTagsToCertificate`               |
 | SES             | `CreateEmailIdentity`                                         | `ses:TagResource`                        |
-| WAFv2           | `CreateWebACL`, `CreateIPSet`, `CreateRegexPatternSet`        | `wafv2:TagResource`                      |
+| WAFv2           | every create, `TagResource`, `UntagResource`                  | `wafv2:TagResource`                      |
 
 The tag action is authorized against the resource being created. ECS also supplies the create
 action's name as `ecs:CreateAction`, so a statement can allow `ecs:TagResource` only while a cluster
@@ -2568,7 +2568,7 @@ Sim IAM models the policy behaviour that multi-service tests most commonly need.
   of those fails to match, and `Null` or an `...IfExists` operator treats it as absent
 - S3 supplies bucket tags only once ABAC is enabled on the bucket, which is absent, and reads object
   tags as `s3:ExistingObjectTag/`
-- ECS, ACM, SES, WAFv2 and Kinesis take tags only when a resource is created.
+- ECS, ACM, SES and Kinesis take tags only when a resource is created.
   Their tag commands are not simulated
 - A KMS key's tags reach its key policy as well as IAM policies. Real KMS supplies
   `aws:ResourceTag/` to IAM policies only

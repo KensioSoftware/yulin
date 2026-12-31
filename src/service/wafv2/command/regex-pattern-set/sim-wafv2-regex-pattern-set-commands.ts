@@ -1,6 +1,7 @@
 import { simWafAuthorizeCreate } from "../authorize/sim-wafv2-authorize-create.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import { SimWafRegexPatternSet } from "../../regex-pattern-set/sim-waf-regex-pattern-set.js";
+import type { SimWafReferences } from "../../resource/sim-waf-references.js";
 import type { SimWafResourceStore } from "../../resource/sim-waf-resource-store.js";
 import { requiredSimWafScope } from "../../scope/sim-waf-scope.js";
 import type { SimWafAuthorizer } from "../authorize/sim-wafv2-authorizer.js";
@@ -26,6 +27,7 @@ import type {
 
 interface SimWafRegexPatternSetCommandsProperties {
   readonly regexPatternSets: SimWafResourceStore<SimWafRegexPatternSet>;
+  readonly references: SimWafReferences;
   readonly authorizer: SimWafAuthorizer;
   readonly accountRegionScope: SimAwsAccountRegionScope;
 }
@@ -39,11 +41,13 @@ interface SimWafRegexPatternSetCommandsProperties {
  */
 export class SimWafRegexPatternSetCommands {
   readonly #regexPatternSets: SimWafResourceStore<SimWafRegexPatternSet>;
+  readonly #references: SimWafReferences;
   readonly #authorizer: SimWafAuthorizer;
   readonly #accountRegionScope: SimAwsAccountRegionScope;
 
   constructor(properties: SimWafRegexPatternSetCommandsProperties) {
     this.#regexPatternSets = properties.regexPatternSets;
+    this.#references = properties.references;
     this.#authorizer = properties.authorizer;
     this.#accountRegionScope = properties.accountRegionScope;
   }
@@ -182,6 +186,7 @@ export class SimWafRegexPatternSetCommands {
       options,
     );
 
+    this.#references.refuseReferenced(patternSet);
     patternSet.takeLock(command.input.LockToken);
     this.#regexPatternSets.remove(patternSet);
 

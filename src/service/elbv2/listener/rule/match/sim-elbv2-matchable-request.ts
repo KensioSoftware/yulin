@@ -1,17 +1,26 @@
 import { simAwsRequestHostname } from "../../../../../serve/http/url/sim-aws-request-hostname.js";
+import {
+  type SimElbV2QueryParameter,
+  simElbV2QueryParameters,
+} from "../../../request/sim-elbv2-query-parameters.js";
 
 /**
  * The parts of a request a listener rule is matched against.
  *
  * A rule is matched against the request rather than against the load balancer
- * it reached, so this is everything the two simulated condition fields need and
- * nothing else.
+ * it reached, so this is everything the condition fields need and nothing
+ * else.
  */
 export interface SimElbV2MatchableRequest {
   /** The host name the request named, with any port taken off. */
   readonly host: string;
   /** The path of the request URL, which is not its query string. */
   readonly path: string;
+  readonly method: string;
+  readonly query: readonly SimElbV2QueryParameter[];
+  readonly headers: Headers;
+  /** The address of the client that connected to the load balancer. */
+  readonly sourceIp: string;
 }
 
 /**
@@ -32,11 +41,18 @@ export interface SimElbV2MatchableRequest {
  */
 export function simElbV2MatchableRequest(
   request: Request,
+  sourceIp: string,
 ): SimElbV2MatchableRequest {
+  const url = new URL(request.url);
+
   return {
     host: simAwsRequestHostname(request),
     // The pathname excludes the query string, which is what real ELB compares
     // a path pattern against.
-    path: new URL(request.url).pathname,
+    path: url.pathname,
+    method: request.method,
+    query: simElbV2QueryParameters(url),
+    headers: request.headers,
+    sourceIp,
   };
 }

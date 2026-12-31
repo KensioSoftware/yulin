@@ -1,4 +1,5 @@
 import { SimElbV2Action } from "../../action/sim-elbv2-action.js";
+import { requireSimElbV2ListenerActions } from "../../action/sim-elbv2-listener-actions.js";
 import { SimElbV2ValidationError } from "../../error/sim-elbv2.error.js";
 import { SimElbV2Listener } from "../../listener/sim-elbv2-listener.js";
 import { simElbV2Port, simElbV2Protocol } from "../../sim-elbv2-protocol.js";
@@ -51,6 +52,8 @@ export class SimElbV2CreateListenerRequest {
       input.DefaultActions,
       "DefaultActions",
     );
+
+    requireSimElbV2ListenerActions(this.protocol, this.defaultActions);
   }
 
   /**

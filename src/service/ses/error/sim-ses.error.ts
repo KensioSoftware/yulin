@@ -119,3 +119,38 @@ export class SimSesSendingPausedException extends SimSesError {
 export class SimSesFeedbackError extends SimSesError {
   public override readonly name = "SimSesFeedbackError";
 }
+
+/**
+ * SES reports the whole account being paused with the same exception as one
+ * configuration set being paused. A bulk send tells the two apart.
+ */
+export class SimSesAccountSendingPausedException extends SimSesSendingPausedException {
+  constructor() {
+    super("Email sending is disabled for this account.");
+  }
+}
+
+/**
+ * Simulated SES LimitExceededException error.
+ *
+ * A configuration set reports it for an event destination past the tenth.
+ */
+export class SimSesLimitExceededException extends SimSesError {
+  public override readonly name = "LimitExceededException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * A send through a configuration set that does not exist.
+ *
+ * The request is a bad one, where asking for the set itself would be a set not
+ * found.
+ */
+export class SimSesMissingConfigurationSetException extends SimSesBadRequestException {
+  constructor(configurationSetName: string) {
+    super(`Configuration set <${configurationSetName}> does not exist.`);
+  }
+}

@@ -14,6 +14,17 @@ export {
   type SimWafResourceKind,
 } from "./sim-wafv2-arn.js";
 export { SimWafSets } from "./sim-wafv2-sets.js";
+export { SimWafRuleGroups } from "./sim-wafv2-rule-groups.js";
+export {
+  type SimWafClientOrigin,
+  type SimWafClientOriginDeclaration,
+  SimWafClientOrigins,
+} from "./address/sim-waf-client-origins.js";
+export { SimWafRuleGroup } from "./rule-group/sim-waf-rule-group.js";
+export type {
+  SimWafRuleGroupConfiguration,
+  SimWafRuleGroupReferenceStatementInput,
+} from "./rule-group/sim-waf-rule-group.type.js";
 export { SimWafAssociations } from "./association/sim-waf-associations.js";
 export {
   simWafApiGatewayResourceType,
@@ -75,6 +86,7 @@ export type { SimWafManagedRuleReport } from "./managed/sim-waf-managed-rule-rep
 export type { SimWafManagedRuleTier } from "./managed/sim-waf-managed-rule.type.js";
 export type {
   SimWafManagedRuleGroupStatementInput,
+  SimWafExcludedRuleInput,
   SimWafOverrideActionInput,
   SimWafRuleActionOverrideInput,
 } from "./managed/sim-waf-managed-group.type.js";
@@ -107,4 +119,5 @@ export {
   SimWafOptimisticLockException,
   SimWafUnavailableEntityException,
   SimWafUnsimulatedInputException,
+  SimWafUnsupportedAggregateKeyTypeException,
 } from "./error/sim-wafv2.error.js";
