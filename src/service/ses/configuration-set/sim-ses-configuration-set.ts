@@ -1,4 +1,5 @@
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
+import { SimSesEventDestinationStore } from "./event-destination/sim-ses-event-destination-store.js";
 import { simSesConfigurationSetArn } from "../sim-ses-arn.js";
 
 /**
@@ -68,36 +69,52 @@ export class SimSesConfigurationSet {
 
   public readonly arn: string;
 
-  /**
-   * The reasons that would put a recipient on the account suppression list.
-   *
-   * Undefined where the set declares no `SuppressionOptions`, which makes a
-   * send fall back to the account setting. An empty list is an explicit
-   * override that disables suppression for feedback recorded for a message
-   * sent through this set.
-   */
-  public readonly suppressedReasons:
-    | readonly SimSesSuppressedReason[]
-    | undefined;
+  /** Where the sending events of messages sent through this set go. */
+  public readonly eventDestinations: SimSesEventDestinationStore;
 
-  /** Whether SES would accept a send made through this set. */
-  public readonly sendingEnabled: boolean;
-
-  public readonly deliveryOptions: SimSesConfigurationSetDeliveryOptions;
-
-  public readonly reputationOptions: SimSesConfigurationSetReputationOptions;
+  #options: SimSesConfigurationSetOptions;
 
   constructor(properties: SimSesConfigurationSetProperties) {
-    const { options } = properties;
-
     this.configurationSetName = properties.configurationSetName;
     this.arn = simSesConfigurationSetArn(
       properties.accountRegionScope,
       properties.configurationSetName,
     );
-    this.suppressedReasons = options.suppressedReasons;
-    this.sendingEnabled = options.sendingEnabled;
-    this.deliveryOptions = options.deliveryOptions;
-    this.reputationOptions = options.reputationOptions;
+    this.eventDestinations = new SimSesEventDestinationStore(
+      properties.configurationSetName,
+    );
+    this.#options = properties.options;
+  }
+
+  /**
+   * The reasons a recipient is suppressed for on a message sent through this
+   * set.
+   *
+   * Undefined where the set declares no `SuppressionOptions`, and the account
+   * setting applies. An empty list overrides that setting and turns suppression
+   * off.
+   */
+  get suppressedReasons(): readonly SimSesSuppressedReason[] | undefined {
+    return this.#options.suppressedReasons;
+  }
+
+  /** Whether SES would accept a send made through this set. */
+  get sendingEnabled(): boolean {
+    return this.#options.sendingEnabled;
+  }
+
+  get deliveryOptions(): SimSesConfigurationSetDeliveryOptions {
+    return this.#options.deliveryOptions;
+  }
+
+  get reputationOptions(): SimSesConfigurationSetReputationOptions {
+    return this.#options.reputationOptions;
+  }
+
+  /**
+   * Replace some of the options, leaving the others as they were.
+   */
+  configure(options: Partial<SimSesConfigurationSetOptions>): void {
+    this.#options = { ...this.#options, ...options };
   }
 }

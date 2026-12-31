@@ -16,7 +16,10 @@ import {
 import { describe, it } from "vitest";
 
 import { SimAws } from "../aws/sim-aws.js";
-import { SimSesSendingPausedException } from "./error/sim-ses.error.js";
+import {
+  SimSesBadRequestException,
+  SimSesSendingPausedException,
+} from "./error/sim-ses.error.js";
 import type { SimSesV2 } from "./sim-ses-v2.js";
 
 /** The smallest send that SES would accept, naming no configuration set. */
@@ -163,24 +166,36 @@ describe("SimSesV2 sending through a configuration set", () => {
     assertUndefined(email.configurationSetName);
   });
 
-  it("accepts a set name that was never created", async () => {
-    // Given a sending identity attached to a set nobody made.
+  it("refuses a set that does not exist", async () => {
+    // Given a sending identity whose default set has since been deleted.
     const ses = await sendingSes();
 
-    await attachedSender(ses, "hello@example.com", "never-created");
+    await attachedSender(ses, "hello@example.com", "transactional");
+    await ses.deleteConfigurationSet({
+      input: { ConfigurationSetName: "transactional" },
+    });
 
-    // When a message is sent through it.
-    await ses.sendEmail(new SendEmailCommand(welcome));
+    // When a message is sent through it, and another names a set outright.
+    const errors = [
+      await assertThrowsErrorAsync(async () => {
+        await ses.sendEmail(new SendEmailCommand(welcome));
+      }),
+      await assertThrowsErrorAsync(async () => {
+        await ses.sendEmail(
+          new SendEmailCommand({
+            ...welcome,
+            ConfigurationSetName: "never-created",
+          }),
+        );
+      }),
+    ];
 
-    // Then the send stands and the name is on the record. Real SES refuses
-    // one, and refusing here would fail a test over a set the developer left
-    // out of their local setup. A test wanting the strict reading asks the
-    // simulator for the set instead.
-    const [email] = ses.sentEmails();
+    // Then both are bad requests, and nothing was sent.
+    for (const error of errors) {
+      assertInstanceOf(error, SimSesBadRequestException);
+    }
 
-    assertNonNullable(email);
-    assertIdentical(email.configurationSetName, "never-created");
-    assertUndefined(ses.findConfigurationSet("never-created"));
+    assertArrayEmpty(ses.sentEmails());
   });
 
   it("refuses a send through a set with sending switched off", async () => {

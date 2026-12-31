@@ -3,8 +3,7 @@ import {
   CreateEmailIdentityCommand,
   GetAccountCommand,
   ListEmailIdentitiesCommand,
-  ListSuppressedDestinationsCommand,
-  PutSuppressedDestinationCommand,
+  PutAccountDetailsCommand,
   SendEmailCommand,
   type SendEmailCommandInput,
 } from "@aws-sdk/client-sesv2";
@@ -21,6 +20,7 @@ import { describe, it } from "vitest";
 import { SimAws } from "../../../aws/sim-aws.js";
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import { simIamPolicyDocumentFactory } from "../../../iam/policy/sim-iam-policy-document.factory.js";
+import type { SimSesV2 } from "../../sim-ses-v2.js";
 
 const accountIdOneOnes = "111111111111";
 
@@ -58,6 +58,20 @@ async function simAwsWithRole(policyStatement?: object): Promise<SimAws> {
   return simAws;
 }
 
+/**
+ * Take the account out of the sandbox, where SES also asks IAM about every
+ * recipient.
+ */
+async function leaveTheSandbox(ses: SimSesV2): Promise<void> {
+  await ses.putAccountDetails(
+    new PutAccountDetailsCommand({
+      MailType: "TRANSACTIONAL",
+      WebsiteURL: "https://example.com",
+      ProductionAccessEnabled: true,
+    }),
+  );
+}
+
 /** The request options that make a call arrive as the Role. */
 const asRole = {
   caller: {
@@ -86,6 +100,7 @@ describe("SES IAM authorization", () => {
     });
     const ses = simAws.sesV2();
 
+    await leaveTheSandbox(ses);
     ses.verifyIdentity("example.com");
     ses.verifyIdentity("example.org");
 
@@ -107,6 +122,7 @@ describe("SES IAM authorization", () => {
     });
     const ses = simAws.sesV2();
 
+    await leaveTheSandbox(ses);
     ses.verifyIdentity("example.com");
     ses.verifyIdentity("example.org");
 
@@ -199,8 +215,9 @@ describe("SES IAM authorization", () => {
     assertStringIncludes(error.message, "identity/hello@example.com");
   });
 
-  it("authorizes a send against the sender, not the recipients", async () => {
-    // Given a Role allowed to send from one address.
+  it("asks about the recipients' identities in the sandbox only", async () => {
+    // Given a Role allowed to send from one address, in a sandboxed account
+    // that has verified the recipient's domain too.
     const simAws = await simAwsWithRole({
       Action: "ses:SendEmail",
       Resource: `arn:aws:ses:us-east-1:${accountIdOneOnes}:identity/hello@example.com`,
@@ -210,11 +227,18 @@ describe("SES IAM authorization", () => {
     ses.verifyIdentity("hello@example.com");
     ses.verifyIdentity("example.org");
 
-    // When it sends to an address its policy says nothing about.
-    await ses.sendEmail(new SendEmailCommand(welcome), asRole);
+    // When it sends in the sandbox.
+    const error = await assertThrowsErrorAsync(async () => {
+      await ses.sendEmail(new SendEmailCommand(welcome), asRole);
+    });
 
-    // Then the send is allowed: recipients never enter into the authorization,
-    // which is worth knowing when a policy looks like it should cover a send.
+    // Then IAM refuses it over the recipient's identity.
+    assertInstanceOf(error, SimIamAccessDenied);
+    assertStringIncludes(error.message, "identity/example.org");
+
+    // And the same send is allowed once the account has left the sandbox.
+    await leaveTheSandbox(ses);
+    await ses.sendEmail(new SendEmailCommand(welcome), asRole);
     assertArrayLength(ses.sentEmails(), 1);
   });
 
@@ -338,47 +362,6 @@ describe("SES IAM authorization", () => {
 
     // Then it is refused: GetAccount has no resource type, so only a policy
     // written against `*` allows it.
-    assertInstanceOf(error, SimIamAccessDenied);
-  });
-
-  it("needs a policy on every resource to suppress an address", async () => {
-    // Given a Role allowed to suppress an address on `*`. The only resource
-    // type real SES gives the suppression commands is a tenant, which is not
-    // simulated.
-    const simAws = await simAwsWithRole({
-      Action: "ses:PutSuppressedDestination",
-      Resource: "*",
-    });
-
-    // When it puts an address on the suppression list.
-    await simAws.sesV2().putSuppressedDestination(
-      new PutSuppressedDestinationCommand({
-        EmailAddress: "someone@example.org",
-        Reason: "BOUNCE",
-      }),
-      asRole,
-    );
-
-    assertArrayLength(simAws.sesV2().suppressedDestinations(), 1);
-  });
-
-  it("refuses a suppression listing to a policy naming an identity", async () => {
-    // Given a Role whose policy names an identity ARN.
-    const simAws = await simAwsWithRole({
-      Action: "ses:ListSuppressedDestinations",
-      Resource: `arn:aws:ses:us-east-1:${accountIdOneOnes}:identity/example.com`,
-    });
-
-    // When it reads the suppression list.
-    const error = await assertThrowsErrorAsync(async () => {
-      await simAws
-        .sesV2()
-        .listSuppressedDestinations(
-          new ListSuppressedDestinationsCommand({}),
-          asRole,
-        );
-    });
-
     assertInstanceOf(error, SimIamAccessDenied);
   });
 });

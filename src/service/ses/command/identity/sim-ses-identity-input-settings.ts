@@ -10,6 +10,7 @@ import type {
   SimSesDkimSigningAttributes,
   SimSesTagInput,
 } from "./identity.command.js";
+import { readSimSesSigningKeyLength } from "./sim-ses-identity-attribute-input.js";
 
 /**
  * Read the settings a CreateEmailIdentity request configures an identity with.
@@ -76,13 +77,14 @@ function inputDkimSettings(
   }
 
   const selector = signingAttributes.DomainSigningSelector;
+  const nextSigningKeyLength = readSimSesSigningKeyLength(
+    signingAttributes.NextSigningKeyLength,
+  );
 
   return {
     signingEnabled: identityType === "DOMAIN",
     signingOrigin: selector === undefined ? "AWS_SES" : "EXTERNAL",
     ...(selector !== undefined && { domainSigningSelector: selector }),
-    ...(signingAttributes.NextSigningKeyLength !== undefined && {
-      nextSigningKeyLength: signingAttributes.NextSigningKeyLength,
-    }),
+    ...(nextSigningKeyLength !== undefined && { nextSigningKeyLength }),
   };
 }

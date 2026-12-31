@@ -32,6 +32,7 @@ import { SimRekognition } from "../../rekognition/index.js";
 import { SimS3 } from "../../s3/sim-s3.js";
 import { SimScheduler } from "../../scheduler/index.js";
 import { SimSecretsManager } from "../../secretsmanager/index.js";
+import { SimAwsSesEventDeliveries } from "../../ses/event/delivery/sim-aws-ses-event-deliveries.js";
 import { SimSesV2 } from "../../ses/index.js";
 import { SimStepFunctions } from "../../stepfunctions/index.js";
 import { SimS3StatesDefinitionStore } from "../../stepfunctions/definition/store/sim-s3-states-definition-store.js";
@@ -285,6 +286,10 @@ export class SimAwsAccountRegionServiceBuilder {
     return new SimSesV2({
       ...this.scoped(scope),
       messageLog: this.messageLog,
+      eventDeliveries: new SimAwsSesEventDeliveries({
+        simAws: this.simAws,
+        accountRegionScope: scope.accountRegionScope,
+      }),
     });
   }
 

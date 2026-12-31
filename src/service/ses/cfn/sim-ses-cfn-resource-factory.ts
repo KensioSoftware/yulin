@@ -12,10 +12,12 @@ import {
 import type { SimCfnTemplateValueRecord } from "../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { SimSesV2 } from "../sim-ses-v2.js";
 import { SimCfnSesConfigurationSetCreator } from "./configuration-set/sim-cfn-ses-configuration-set-creator.js";
+import { SimCfnSesEventDestinationCreator } from "./event-destination/sim-cfn-ses-event-destination-creator.js";
 import { SimCfnSesIdentityCreator } from "./identity/sim-cfn-ses-identity-creator.js";
 import {
   sesConfigurationSetResourceTypeName,
   sesEmailIdentityResourceTypeName,
+  sesEventDestinationResourceTypeName,
   sesTemplateResourceTypeName,
 } from "./sim-cfn-ses-resource-types.js";
 import { SimCfnSesTemplateCreator } from "./template/sim-cfn-ses-template-creator.js";
@@ -46,8 +48,8 @@ interface SimCfnSesResourceHandler {
 /**
  * CloudFormation Resource factory for simulated SES resources.
  *
- * Email identities, templates and configuration sets are the AWS::SES::*
- * Resource types this simulation models. Contact lists and receipt rules need
+ * Email identities, templates, configuration sets and their event destinations
+ * are the AWS::SES::* Resource types this simulation models. Contact lists and receipt rules need
  * machinery it does not have, so a template declaring one is reported as
  * unsupported rather than quietly treated as deployed.
  */
@@ -71,6 +73,13 @@ export class SimSesCfnResourceFactory implements SimCfnServiceResourceFactory {
         handler(
           new SimCfnSesConfigurationSetCreator({ ses }),
           "configuration set",
+        ),
+      ],
+      [
+        sesEventDestinationResourceTypeName,
+        handler(
+          new SimCfnSesEventDestinationCreator({ ses }),
+          "event destination",
         ),
       ],
     ]);

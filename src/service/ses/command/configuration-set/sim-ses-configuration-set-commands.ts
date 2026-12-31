@@ -31,9 +31,8 @@ interface SimSesConfigurationSetCommandsProperties {
  * set's ARN, so a policy can allow a caller to manage one set and not the
  * others.
  *
- * There is no update command here. Real SES changes a set through a `Put`
- * command per group of options, and none of those is simulated yet, so a set
- * holds what it was created with.
+ * Real SES has no update command. It changes a set through a `Put` command per
+ * group of options, and `SimSesConfigurationSetOptionCommands` holds those.
  */
 export class SimSesConfigurationSetCommands {
   readonly #configurationSets: SimSesConfigurationSetStore;

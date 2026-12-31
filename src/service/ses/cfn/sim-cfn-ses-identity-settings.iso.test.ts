@@ -29,6 +29,10 @@ async function deployIdentity(
     stackName: "orders",
     template: {
       Resources: {
+        Transactional: {
+          Type: "AWS::SES::ConfigurationSet",
+          Properties: { Name: "transactional" },
+        },
         SenderIdentity: {
           Type: "AWS::SES::EmailIdentity",
           Properties: properties,
@@ -51,7 +55,9 @@ describe("AWS::SES::EmailIdentity settings", () => {
         BehaviorOnMxFailure: "REJECT_MESSAGE",
       },
       FeedbackAttributes: { EmailForwardingEnabled: false },
-      ConfigurationSetAttributes: { ConfigurationSetName: "transactional" },
+      ConfigurationSetAttributes: {
+        ConfigurationSetName: { Ref: "Transactional" },
+      },
       Tags: [{ Key: "team", Value: "orders" }],
     });
 
@@ -175,7 +181,9 @@ describe("AWS::SES::EmailIdentity settings", () => {
     // `configurationSet` prop writes one.
     const { simAws, stack } = await deployIdentity({
       EmailIdentity: "example.com",
-      ConfigurationSetAttributes: { ConfigurationSetName: "transactional" },
+      ConfigurationSetAttributes: {
+        ConfigurationSetName: { Ref: "Transactional" },
+      },
     });
     const ses = simAws.sesV2();
 
