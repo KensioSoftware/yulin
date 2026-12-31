@@ -44,20 +44,8 @@ const byteMatch = (fieldToMatch: object): SimWafStatementInput => ({
   },
 });
 
-const arn = "arn:aws:wafv2:eu-west-2:111111111111:regional";
-
 describe("SimWafV2 input it does not simulate", () => {
   it.each<[string, SimWafRuleInput, string]>([
-    [
-      "an IP set",
-      blockingRule({ IPSetReferenceStatement: { ARN: `${arn}/ipset/x/y` } }),
-      "127.0.0.1",
-    ],
-    [
-      "a country",
-      blockingRule({ GeoMatchStatement: { CountryCodes: ["CN"] } }),
-      "127.0.0.1",
-    ],
     [
       "SQL injection detection",
       blockingRule({ SqliMatchStatement: uriPath }),
@@ -69,42 +57,15 @@ describe("SimWafV2 input it does not simulate", () => {
       "XssMatchStatement",
     ],
     [
-      "a rule group of the reader's own",
-      blockingRule({
-        RuleGroupReferenceStatement: { ARN: `${arn}/rulegroup/x/y` },
-      }),
-      "RuleGroupReferenceStatement",
-    ],
-    [
-      "a rate limit on the forwarded address",
-      blockingRule({
-        RateBasedStatement: { Limit: 100, AggregateKeyType: "FORWARDED_IP" },
-      }),
-      "FORWARDED_IP",
-    ],
-    [
-      "a rate limit on custom keys",
+      "a rate limit on a TLS fingerprint",
       blockingRule({
         RateBasedStatement: {
           Limit: 100,
           AggregateKeyType: "CUSTOM_KEYS",
-          CustomKeys: [{ Header: { Name: "x-tenant" } }],
+          CustomKeys: [{ JA4Fingerprint: { FallbackBehavior: "MATCH" } }],
         },
       }),
-      "CustomKeys",
-    ],
-    [
-      "a parsed JSON body",
-      blockingRule(
-        byteMatch({
-          JsonBody: {
-            MatchPattern: { All: {} },
-            MatchScope: "VALUE",
-            OversizeHandling: "CONTINUE",
-          },
-        }),
-      ),
-      "JsonBody",
+      "JA4Fingerprint",
     ],
     [
       "a TLS fingerprint",
@@ -121,13 +82,6 @@ describe("SimWafV2 input it does not simulate", () => {
       "HeaderOrder",
     ],
     [
-      "a URI fragment",
-      blockingRule(
-        byteMatch({ UriFragment: { FallbackBehavior: "NO_MATCH" } }),
-      ),
-      "UriFragment",
-    ],
-    [
       "a JA3 fingerprint",
       blockingRule(
         byteMatch({ JA3Fingerprint: { FallbackBehavior: "NO_MATCH" } }),
@@ -141,10 +95,10 @@ describe("SimWafV2 input it does not simulate", () => {
           SearchString: "/",
           PositionalConstraint: "CONTAINS",
           FieldToMatch: { UriPath: {} },
-          TextTransformations: [{ Priority: 0, Type: "BASE64_DECODE" }],
+          TextTransformations: [{ Priority: 0, Type: "MD5" }],
         },
       }),
-      "BASE64_DECODE",
+      "MD5",
     ],
     [
       "a CAPTCHA action",

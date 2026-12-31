@@ -1,8 +1,9 @@
 # Simulated WAFv2 implementation
 
-This directory contains the simulated AWS WAFv2 implementation. It holds web ACLs, IP sets and
-regex pattern sets, and it evaluates a request against a web ACL's rules to reach a decision. Three
-of the AWS managed rule groups are carried here, approximated to a tier each rule declares.
+This directory contains the simulated AWS WAFv2 implementation. It holds web ACLs, rule
+groups, IP sets and regex pattern sets, and it evaluates a request against a web ACL's rules to reach
+a decision. Six of the AWS managed rule groups are carried here, approximated to a tier each rule
+declares.
 
 `SimWafV2.evaluateRequest` is the entry point a fronting service calls once it has a web ACL ARN to
 hand. An API Gateway REST API stage and a Cognito user pool both reach it through
@@ -15,7 +16,8 @@ request to a distribution whose `WebACLId` names one.
 - `sim-wafv2-commands.ts` is the wiring behind it, held apart because the facade grows by one method
   per SDK operation and the two would otherwise compete for room in one file.
 - `sim-wafv2-sets.ts` is the half of the facade holding the IP set and regex pattern set
-  operations, for the same reason.
+  operations, for the same reason. `sim-wafv2-rule-groups.ts` extends it with the rule group, tag and
+  rate limit operations and the client origin accessor.
 - `index.ts` exports the public WAFv2 simulator API for `@kensio/yulin/wafv2`.
 
 The service is scoped to an Account and Region, and within that to `CLOUDFRONT` or `REGIONAL`. The
@@ -24,7 +26,7 @@ reachable from `us-east-1` because CloudFront is global and its web ACLs live th
 
 ## The resource model
 
-`resource/sim-waf-resource.ts` is what the three resource types share. Each is named within a scope,
+`resource/sim-waf-resource.ts` is what the four resource types share. Each is named within a scope,
 carries a generated id that is part of its ARN, and is written through a lock token. WAFv2 changes
 the token on every write and refuses a write made against a stale one. That is how two callers
 editing the same rules find out about each other, and reproducing it means a caller that keeps a
@@ -34,13 +36,19 @@ token from an earlier read fails here the way it fails on AWS.
 scope, and a read takes the name and the id together, because a name can have belonged to more than
 one resource over time.
 
-`command/sim-wafv2-input.ts` holds the input checks the three types share. `Description` is the one
+`resource/sim-waf-references.ts` finds the web ACLs and rule groups naming a set or a rule group. A
+delete asks it first, and is refused with `WAFAssociatedItemException` while anything does.
+
+`command/tag/` reads and writes the tags of all four types by ARN. The tags live on the resource, and
+IAM reads them from there as `aws:ResourceTag/<key>`.
+
+`command/sim-wafv2-input.ts` holds the input checks the four types share. `Description` is the one
 with two constraints, a length and a pattern, and WAFv2 reports both failures of an empty string in
-one `ValidationException`. All six writes that take a description go through
+one `ValidationException`. All eight writes that take a description go through
 `checkedSimWafDescription`. An empty description reaches AWS from code that reads a resource and
 writes every field back, and taking it here would leave that failure for the account.
 
-`command/sim-wafv2-resource-lookup.ts` covers the reads, updates and deletes of all three types with
+`command/sim-wafv2-resource-lookup.ts` covers the reads, updates and deletes of all four types with
 one function. Authorizing happens before the lookup. That keeps a denial and a missing resource
 apart. A caller with no permission for a web ACL learns only about the permission.
 
@@ -65,8 +73,14 @@ request as it found it. A test staging a rule before turning it on asserts again
 `evaluate/sim-waf-request-labels.ts` is the labels one request collected. They belong to the request
 being evaluated because that is where AWS puts them. A rule adds its labels when it matches, and the
 rules after it can match on them. `statement/sim-waf-label-match.ts` is the reading side, and
-`web-acl/sim-waf-rule-labels.ts` is a rule's own labels. A label added by a rule of the web ACL's
-own carries no prefix, where a label from a rule group is qualified by the group it came from.
+`web-acl/sim-waf-rule-labels.ts` is a rule's own labels. Every label is stored under its full name. The
+prefix is the `labelNamespace` of the web ACL or the rule group the rule was compiled for, and it
+reaches the rule through `SimWafRuleScope`. A label match key with no `awswaf:` prefix is read within
+that same namespace.
+
+`evaluate/sim-waf-label-interpolation.ts` fills in the `${namespace:}` placeholders of inserted headers
+and custom responses. `SimWafAction.resolvedFor` calls it once the rule has matched and added its
+labels.
 
 `web-acl/sim-waf-custom-response.ts` keeps the two header readers apart, and the difference is
 easy to get wrong. WAF prefixes an inserted request header with `x-amzn-waf-` as it adds it to what
@@ -135,7 +149,9 @@ been compiled into something that can answer about it. A rule using something ou
 simulation stops compiling there, and `web-acl/sim-waf-rule.ts` holds it as a rule that claims no
 request (see [Held input](#held-input)).
 
-The pieces underneath it each answer one question about a statement:
+The compiler also holds `address/`, `json/`, `rate/` and `transform/`, one directory for each part of
+the work that takes more than a file. The pieces beside them each answer one question about a
+statement:
 
 - `sim-waf-field-to-match.ts` and `sim-waf-set-field.ts` read the part of the request the statement
   inspects. A field can hold more than one string (all the query arguments, the headers a pattern
@@ -153,13 +169,41 @@ The pieces underneath it each answer one question about a statement:
   whole web ACL for a one-statement `OrStatement`, and a simulation that evaluated it would
   pass a shape no deployment takes (#907).
 
-`sim-waf-field-content.ts` is where the inspection limit lives. WAF stops reading a body, a header
-set or a cookie set at 8 KB, and the rule says what content past that point counts as. `MATCH` and
+`sim-waf-field-content.ts` is where the inspection limit lives. WAF stops reading a header set
+or a cookie set at 8 KB or 200 entries and a body at 16 KB, unless `AssociationConfig` raises the body
+limit. The rule says what content past that point counts as. `MATCH` and
 `NO_MATCH` settle the statement without looking. `CONTINUE` inspects as much as WAF would have
 read.
 
 Matching is case sensitive throughout, as it is on AWS. A rule that means to ignore case says so
 with a `LOWERCASE` transformation and a lower case search string.
+
+`sim-waf-regex.ts` reads an expression written in WAF's subset of PCRE. JavaScript spells some of it
+another way and gives the same characters another meaning (`\A` is the letter A). The reader
+translates what it can, reports a construct with no equivalent, and calls an expression invalid when
+WAF refuses it.
+
+## The client address
+
+`address/sim-waf-client-origins.ts` holds the country, region and network a test declared for a range
+of addresses. AWS reads these from a location database, and the simulation has none.
+`statement/address/` compiles the three statements that read the address.
+`sim-waf-forwarded-ip.ts` picks the address, from the request or from a forwarding header.
+
+A rule reading a header the request does not have is skipped whole, a `NotStatement` around it
+included. `web-acl/sim-waf-rule-evaluator.ts` checks for the header before it runs the statement. AWS
+documents the case in two ways, and the "Limitations" section of the usage docs records which one is
+followed.
+
+## Rule groups
+
+`rule-group/sim-waf-rule-group.ts` is a resource holding rules compiled as a web ACL's are.
+`sim-waf-rule-group-reference.ts` compiles the rule that runs one. It compiles the group's rules again
+for each web ACL, which gives each its own rate limit counts, and once more after an
+`UpdateRuleGroup`.
+
+A group stops at its first terminating rule. An `OverrideAction` of `Count` turns that result into a
+count, and the rules after it stay unevaluated. The managed rule groups follow the same rule.
 
 ## Rate limiting
 
@@ -175,8 +219,9 @@ the key is read. The clock is the simulation's own, reaching a rule through
 therefore all a test needs to watch a limited client be served again.
 
 `sim-waf-rate-based-input.ts` reads `Limit`, `EvaluationWindowSec` and `AggregateKeyType`, and
-`sim-waf-unsimulated-rate-based.ts` beside it stops at the two aggregation key types that need
-something this simulation has none of. `IP` reads the request's `sourceIp`. That is `127.0.0.1` (`simAwsProxiedSourceIp`) unless the
+`rate/sim-waf-rate-keys.ts` reads the key of a request for `FORWARDED_IP` and `CUSTOM_KEYS`. A request
+with no key is neither counted nor limited. `command/rate/` answers
+`GetRateBasedStatementManagedKeys` from the same counts. `IP` reads the request's `sourceIp`. That is `127.0.0.1` (`simAwsProxiedSourceIp`) unless the
 request named another address in `x-sim-aws-source-ip`, so each named address is counted on its own.
 
 A rate-based statement is compiled at the rule level (`web-acl/sim-waf-rule-evaluator.ts`) for the
@@ -259,10 +304,12 @@ is reported instead, by `SimWafV2.unsimulatedParts(webAclArn)`, one `SimWafUnsim
 part with its path and its reason. A test can then deploy the web ACL it ships and still find out
 how far the simulated one is from it.
 
-Four files say what a rule can use that sits outside the simulation, one per level.
+These files say what a rule can use that sits outside the simulation.
 
 - `statement/sim-waf-unsimulated-statement.ts` for the statement kinds.
-- `statement/sim-waf-unsimulated-rate-based.ts` for the parts of a rate-based statement.
+- `statement/rate/sim-waf-rate-keys.ts` for the custom keys of a rate-based statement.
+- `statement/sim-waf-text-transformation.ts` and `statement/sim-waf-regex.ts` for the transformations
+  and the expressions.
 - `statement/sim-waf-unsimulated-field.ts` for the field-to-match kinds.
 - `web-acl/sim-waf-rule-input.ts` for the members of a rule.
 
@@ -274,55 +321,47 @@ the check for two rules at one priority.
 
 The unit is the whole rule, as #823 settled for CloudFormation. A held rule keeps its `Action` or
 `OverrideAction` as written and never matches. That is what AWS does with a request the rule would
-not have claimed, and a request it would have claimed goes on to the next rule. An allow list (a
-`NotStatement` around an `IPSetReferenceStatement`) is the sharpest case, where AWS blocks every
-address outside the list and the simulation blocks none.
+not have claimed, and a request it would have claimed goes on to the next rule. A `NotStatement`
+around the unsimulated part is the sharpest case, since AWS applies that rule to nearly every request.
 
 The message names the rule and what in it was left out, because a web ACL is a list of rules that
 all look alike from the outside and the name is the only thing that says which one to go and look
-at. The reasons are worth knowing. `IPSetReferenceStatement`, `GeoMatchStatement` and
-`AsnMatchStatement` are not evaluated yet. A request carries `sourceIp` (read from
-`x-sim-aws-source-ip` at the HTTP boundary, `127.0.0.1` otherwise), and an IP set could be matched
-against it. A country or an ASN would need an address database as well. AWS publishes no description of the detection
-`SqliMatchStatement` and `XssMatchStatement` run. A rule group of the reader's own
-(`RuleGroupReferenceStatement`) is a resource in its own right, and none is simulated.
+at. A rule held inside a rule group is reported on every web ACL running the group, as
+`Rules.<rule>.<rule in the group>`.
 
-`statement/sim-waf-unsimulated-rate-based.ts` holds two more, for the same one-client-address reason
-and for scope. `FORWARDED_IP` and `ForwardedIPConfig` read the address from a forwarding header.
-`CUSTOM_KEYS` and `CustomKeys` aggregate on headers, cookies and query arguments (feasible, and not
-part of this).
+`SimWafRequestOptions.holdsMissingReferences` adds one more reason to hold a rule. CloudFormation sets
+it, and a rule naming a set or a rule group the simulation does not have is then held. The SDK leaves
+it unset, and the write is refused with `WAFNonexistentItemException` as AWS refuses it.
 
 `managed/sim-waf-managed-group-input.ts` stops at a managed rule group outside the six, naming the
-ones that are simulated, and at `Version` and `ExcludedRules`. `sim-waf-managed-group-configs.ts`
+ones that are simulated, and at `Version`. `sim-waf-managed-group-configs.ts`
 beside it stops at any `ManagedRuleGroupConfigs` other than Bot Control at `COMMON`.
 
 The web ACL holds the rest of what sits outside the simulation. `command/web-acl/sim-wafv2-unsimulated-web-acl-input.ts`
 lists the members (`CaptchaConfig`, `ChallengeConfig`, `TokenDomains`, `DataProtectionConfig`,
 `OnSourceDDoSProtectionConfig` and `ApplicationConfig`), which are stored in the configuration and
 returned by `GetWebACL`. `web-acl/sim-waf-association-config.ts` keeps a body inspection limit set
-for a resource type no simulated request passes through. `resource/sim-waf-resource.ts` keeps the
-tags any of the three resources is created with, for a `ListTagsForResource` Yulin leaves out.
+for a resource type no simulated request passes through.
 `SimWafAssociations.unsimulatedFor` adds the associations with a `SimWafUnsimulatedResource`.
 
-An IP set is held and reported, and no rule reads one, for the same reason
-`IPSetReferenceStatement` is held. A stack that creates one still deploys, and a test can
-read back what it created.
+A regex pattern set reports each expression it cannot match with, and the others go on working.
 
 `DescribeManagedRuleGroup` is the one place that still refuses a group outside the six. It has
 no stored input to hand back, and an answer would be invented.
 
 ## CloudFormation
 
-`cfn/` builds the four `AWS::WAFv2::*` Resource types this simulation deploys. The arrangement is
+`cfn/` builds the five `AWS::WAFv2::*` Resource types this simulation deploys. The arrangement is
 the one every other service uses. A factory dispatches on the Resource type name, and each type has
 a directory holding its creator and the config that reads its properties.
 
 ```text
 SimWafCfnResourceFactory        create, dispatching on the Resource type name
 ├── SimCfnWafResourceDeleter    delete, called by the factory
-├── SimCfnWafResourceConfig     name, scope and description, shared by the three named types
+├── SimCfnWafResourceConfig     name, scope and description, shared by the four named types
 ├── web-acl/                    AWS::WAFv2::WebACL
 ├── association/                AWS::WAFv2::WebACLAssociation
+├── rule-group/                 AWS::WAFv2::RuleGroup
 ├── ip-set/                     AWS::WAFv2::IPSet
 └── regex-pattern-set/          AWS::WAFv2::RegexPatternSet
 ```
@@ -362,10 +401,11 @@ property of the Distribution and skipping it would take the site with it.
 `cloudfront/cfn/distro/sim-cfn-cf-distro-web-acl.ts` drops the `WebACLId` and records it instead, so
 the Distribution deploys and serves.
 
-Two shapes differ between a template and the API. `SearchString` is plain text in a template and
+Three shapes differ between a template and the API. A statement naming a set or a rule group has an
+`Arn` in a template and an `ARN` in the SDK, and `sim-cfn-waf-rule-spelling.ts` renames it. `SearchString` is plain text in a template and
 bytes in the SDK, and `RegularExpressionList` is a list of strings in a template and a list of
-`RegexString` objects in the SDK. The first needs no work, since `sim-waf-byte-match.ts` already
-reads either. The second is wrapped in `regex-pattern-set/sim-cfn-waf-regex-set-config.ts`.
+`RegexString` objects in the SDK. `SearchString` needs no work, since `sim-waf-byte-match.ts` already
+reads either. The expressions are wrapped in `regex-pattern-set/sim-cfn-waf-regex-set-config.ts`.
 
 `SimWafWebAcl` gained `capacity` and `labelNamespace` for the attributes `Fn::GetAtt` publishes, and
 `GetWebACL` reports both. `web-acl/sim-waf-web-acl-capacity.ts` walks the rules and
@@ -382,7 +422,7 @@ resource's ARN. The id in the ARN is generated. A policy that names a resource t
 wildcard where the id goes, as WAFv2 policies do on AWS
 (`arn:aws:wafv2:us-east-1:111111111111:regional/webacl/api-acl/*`).
 
-The three listings have no resource type on real WAFv2. They authorize against `*`, and a policy
+The four listings have no resource type on real WAFv2. They authorize against `*`, and a policy
 scoped to web ACL ARNs allows none of them, however broadly those ARNs are written.
 
 ## Testing

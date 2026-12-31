@@ -24,6 +24,12 @@ export interface SimWafInspectedRequest {
   /** The query string with no leading `?`, undecoded. */
   readonly queryString: string;
 
+  /**
+   * The fragment of the request URL with no leading `#`, which is empty for
+   * nearly every request. Browsers and HTTP clients do not send theirs.
+   */
+  readonly uriFragment: string;
+
   readonly headers: Headers;
 
   /**
@@ -99,6 +105,7 @@ export function simWafInspectedRequest(
     // it is what the URL_DECODE text transformation is for.
     uriPath: url.pathname,
     queryString: url.search.replace(/^\?/u, ""),
+    uriFragment: url.hash.replace(/^#/u, ""),
     headers: request.headers,
     host: simAwsRequestHostname(request),
     sourceIp,

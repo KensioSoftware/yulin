@@ -1,5 +1,5 @@
 import { SimWafDeclarationError } from "../error/sim-wafv2.error.js";
-import { SimWafDeclaredAddressRange } from "./sim-waf-managed-address-range.js";
+import { SimWafDeclaredAddressRange } from "../address/sim-waf-address-range.js";
 import type { SimWafDeclared } from "./sim-waf-managed-declaration.js";
 import {
   requiredSimWafManagedRule,
@@ -25,7 +25,10 @@ export interface SimWafManagedAddressDeclaration {
  * request from inside two declared ranges is flagged by the rules of both.
  */
 export class SimWafDeclaredAddresses {
-  readonly #byRange = new Map<string, SimWafDeclaredAddressRange>();
+  readonly #byRange = new Map<
+    string,
+    SimWafDeclaredAddressRange<ReadonlySet<string>>
+  >();
 
   /**
    * Declare the rules that flag the requests from one address or CIDR range.
@@ -53,7 +56,7 @@ export class SimWafDeclaredAddresses {
     const byAddress = this.#byRange
       .values()
       .filter((range) => range.holds(sourceIp))
-      .flatMap((range) => range.matches)
+      .flatMap((range) => range.declared)
       .toArray();
 
     if (byAddress.length === 0) {

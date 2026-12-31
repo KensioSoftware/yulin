@@ -19,6 +19,10 @@ const regexMatchBaseCost = 3;
 const regexPatternSetBaseCost = 25;
 const sizeConstraintBaseCost = 1;
 const labelMatchCost = 1;
+const addressMatchCost = 1;
+
+/** What reading every address in a forwarding header adds to an IP set. */
+const anyForwardedAddressCost = 4;
 
 /** What inspecting every query argument adds to a statement's base cost. */
 const allQueryArgumentsCost = 10;
@@ -31,8 +35,7 @@ const textTransformationCost = 10;
  *
  * Only the kinds this simulation evaluates are counted. A rule using any
  * other kind is held unevaluated and contributes nothing, so a web ACL holding
- * one reports less than AWS would charge. Doubling the base cost for a JSON
- * body never applies here for the same reason.
+ * one reports less than AWS would charge.
  */
 export function simWafMatchCapacity(statement: SimWafStatementInput): number {
   return (
@@ -43,8 +46,27 @@ export function simWafMatchCapacity(statement: SimWafStatementInput): number {
       regexPatternSetBaseCost,
     ) +
     fieldCapacity(statement.SizeConstraintStatement, sizeConstraintBaseCost) +
-    (statement.LabelMatchStatement === undefined ? 0 : labelMatchCost)
+    (statement.LabelMatchStatement === undefined ? 0 : labelMatchCost) +
+    addressCapacity(statement)
   );
+}
+
+/**
+ * What a statement deciding by the client address costs.
+ */
+function addressCapacity(statement: SimWafStatementInput): number {
+  const ipSet = statement.IPSetReferenceStatement;
+  const matched = [
+    ipSet,
+    statement.GeoMatchStatement,
+    statement.AsnMatchStatement,
+  ].filter((kind) => kind !== undefined);
+  const surcharge =
+    ipSet?.IPSetForwardedIPConfig?.Position === "ANY"
+      ? anyForwardedAddressCost
+      : 0;
+
+  return matched.length * addressMatchCost + surcharge;
 }
 
 /**
@@ -74,15 +96,21 @@ function fieldCapacity(
     return 0;
   }
 
-  const transformed = (statement.TextTransformations ?? []).filter(
-    (transformation) => transformation.Type !== "NONE",
-  );
+  // Parsing a body as JSON doubles what looking through it costs.
+  const inspectionCost =
+    statement.FieldToMatch?.JsonBody === undefined ? baseCost : baseCost * 2;
+  const transformed = [
+    ...(statement.TextTransformations ?? []),
+    ...(statement.PreParseTextTransformations ?? []),
+  ].filter((transformation) => transformation.Type !== "NONE");
   const queryArguments =
     statement.FieldToMatch?.AllQueryArguments === undefined
       ? 0
       : allQueryArgumentsCost;
 
   return (
-    baseCost + queryArguments + transformed.length * textTransformationCost
+    inspectionCost +
+    queryArguments +
+    transformed.length * textTransformationCost
   );
 }

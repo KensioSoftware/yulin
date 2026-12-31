@@ -10,7 +10,11 @@ import type { SimWafUnsimulatedPart } from "./resource/sim-waf-unsimulated-part.
 import type { SimWafStatementInput } from "./statement/sim-waf-statement.type.js";
 import type { SimWafRuleInput } from "./web-acl/sim-waf-rule.type.js";
 import type { SimWafV2 } from "./sim-wafv2.js";
-import { simWafRuleFactory } from "./web-acl/sim-waf-rule.factory.js";
+import { simWafCreateRuleGroupFactory } from "./rule-group/sim-waf-rule-group.factory.js";
+import {
+  simWafManagedRuleFactory,
+  simWafRuleFactory,
+} from "./web-acl/sim-waf-rule.factory.js";
 
 /**
  * Create a web ACL and answer with what CreateWebACL reported about it.
@@ -95,6 +99,102 @@ export async function simWafWebAclDecisions(
 
   return (request, body): SimWafDecision =>
     simWaf.evaluateRequest({ webAclArn, request, body });
+}
+
+/**
+ * Create a web ACL whose one rule blocks whatever a statement claims, and
+ * answer with what it decides about a request from one client address.
+ */
+export async function simWafClientDecisions(
+  simWaf: SimWafV2,
+  statement: SimWafStatementInput,
+): Promise<
+  (sourceIp: string, headers?: Record<string, string>) => SimWafDecision
+> {
+  const { ARN: webAclArn } = await createSimWafWebAcl(
+    simWaf,
+    simWafCreateWebAclFactory.make({
+      Rules: [
+        { ...simWafRuleFactory.make({ Name: "client" }), Statement: statement },
+      ],
+    }),
+  );
+
+  return (sourceIp, headers = {}): SimWafDecision =>
+    simWaf.evaluateRequest({
+      webAclArn,
+      sourceIp,
+      request: new Request("https://example.test/", { headers }),
+    });
+}
+
+/**
+ * Create a rule group holding some rules, and answer with what CreateRuleGroup
+ * reported about it.
+ */
+export async function createSimWafRuleGroup(
+  simWaf: SimWafV2,
+  rules: readonly SimWafRuleInput[],
+): Promise<SimWafSummaryOutput> {
+  const created = await simWaf.createRuleGroup({
+    input: { ...simWafCreateRuleGroupFactory.make(), Rules: rules },
+  });
+
+  assertDefined(created.Summary, "Simulated WAFv2 reported no rule group");
+
+  return created.Summary;
+}
+
+/**
+ * A rule running a rule group with nothing overridden.
+ */
+export function simWafRuleGroupRule(ruleGroupArn: string): SimWafRuleInput {
+  return {
+    ...simWafManagedRuleFactory.make(),
+    Statement: { RuleGroupReferenceStatement: { ARN: ruleGroupArn } },
+  };
+}
+
+/**
+ * A rule claiming the requests whose path starts one way.
+ */
+export function simWafPathRule(
+  path: string,
+  rule: Partial<SimWafRuleInput> = {},
+): SimWafRuleInput {
+  return {
+    ...simWafRuleFactory.make(),
+    ...rule,
+    Statement: {
+      ByteMatchStatement: {
+        SearchString: path,
+        PositionalConstraint: "STARTS_WITH",
+        FieldToMatch: { UriPath: {} },
+        TextTransformations: [{ Priority: 0, Type: "NONE" }],
+      },
+    },
+  };
+}
+
+/**
+ * Create an IP set and answer with its ARN.
+ */
+export async function createSimWafIpSet(
+  simWaf: SimWafV2,
+  addresses: readonly string[],
+): Promise<string> {
+  const created = await simWaf.createIpSet({
+    input: {
+      Name: `set-${crypto.randomUUID()}`,
+      Scope: "REGIONAL",
+      IPAddressVersion: "IPV4",
+      Addresses: addresses,
+    },
+  });
+
+  assertDefined(created.Summary, "Simulated WAFv2 reported no IP set");
+
+  return created.Summary.ARN;
 }
 
 /**

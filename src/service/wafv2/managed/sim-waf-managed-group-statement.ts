@@ -1,5 +1,6 @@
 import { compileSimWafStatement } from "../statement/sim-waf-statement.js";
-import type { SimWafAction } from "../web-acl/sim-waf-action.js";
+import { SimWafAction } from "../web-acl/sim-waf-action.js";
+import type { SimWafHeader } from "../web-acl/sim-waf-custom-response.type.js";
 import type {
   SimWafRuleEvaluator,
   SimWafRuleScope,
@@ -36,10 +37,10 @@ interface SimWafManagedRuleGroupProperties {
  * pattern work: the group runs in count mode, labels what it would have
  * blocked, and a rule of the reader's own blocks on the label.
  *
- * The two overrides stack in one direction. `RuleActionOverrides` sets what a
- * named rule does, and a group override action of `Count` then holds the whole
- * group to counting whatever its rules were set to, so an overridden group
- * cannot decide a request.
+ * The two overrides act at different points. `RuleActionOverrides` sets what a
+ * named rule does. An override action of `Count` leaves the group to run as it
+ * would and turns the action it ends on into a count. The first rule to block
+ * still ends the group, and the rules after it add no labels.
  */
 export function compileSimWafManagedRuleGroup(
   properties: SimWafManagedRuleGroupProperties,
@@ -54,14 +55,16 @@ export function compileSimWafManagedRuleGroup(
       ruleName,
       scope.customResponseBodies,
     ),
-    counting: simWafGroupCountsEverything(properties.overrideAction, ruleName),
   });
+  const isCounting = simWafGroupCountsEverything(
+    properties.overrideAction,
+    ruleName,
+  );
   const scopeDown =
     statement.ScopeDownStatement === undefined
       ? undefined
       : compileSimWafStatement(statement.ScopeDownStatement, {
-          regexPatternSets: scope.regexPatternSets,
-          clock: scope.clock,
+          ...scope,
           ruleName,
         });
 
@@ -76,7 +79,8 @@ export function compileSimWafManagedRuleGroup(
 
     const parts = simWafManagedRequestParts(request);
     const declared = managedRules.declared(request);
-    let matched = false;
+    const countedHeaders: SimWafHeader[] = [];
+    let hasMatched = false;
 
     simWafAddGroupLabels(
       request,
@@ -94,15 +98,21 @@ export function compileSimWafManagedRuleGroup(
         ...(rule.labels ?? []),
       ]);
 
-      const action = actions.of(rule);
+      const action = actions.of(rule).resolvedFor(request);
+
+      hasMatched = true;
 
       if (action.isTerminating) {
-        return action;
+        // The group ends here whichever way its result is taken. A group set
+        // to count only changes what the web ACL does with the action.
+        return isCounting
+          ? SimWafAction.counted(countedHeaders)
+          : action.inserting([...countedHeaders, ...action.insertHeaders]);
       }
 
-      matched = true;
+      countedHeaders.push(...action.insertHeaders);
     }
 
-    return matched ? actions.counted : undefined;
+    return hasMatched ? SimWafAction.counted(countedHeaders) : undefined;
   };
 }

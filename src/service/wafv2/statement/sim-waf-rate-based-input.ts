@@ -2,7 +2,11 @@ import type { SimWafInspectedRequest } from "../evaluate/sim-waf-inspected-reque
 import type { SimWafRateBasedStatementInput } from "./sim-waf-rate-based.type.js";
 import type { SimWafStatementInput } from "./sim-waf-statement.type.js";
 import { invalidSimWafRule } from "./sim-waf-rule-refusals.js";
-import { refuseUnsimulatedSimWafRateKeyType } from "./sim-waf-unsimulated-rate-based.js";
+import type { SimWafStatementScope } from "./sim-waf-statement.js";
+import {
+  compileSimWafRateCustomKeys,
+  simWafForwardedIpKey,
+} from "./rate/sim-waf-rate-keys.js";
 
 /**
  * What a rule joining a rate limit to anything else is refused with.
@@ -38,9 +42,12 @@ export function refuseJoinedSimWafRateBased(
 }
 
 /**
- * Which aggregation instance one request is counted under.
+ * Which aggregation instance one request is counted under, or nothing when the
+ * rule neither counts nor limits it.
  */
-export type SimWafRateAggregation = (request: SimWafInspectedRequest) => string;
+export type SimWafRateAggregation = (
+  request: SimWafInspectedRequest,
+) => string | undefined;
 
 /** The windows AWS counts over, in seconds. */
 const evaluationWindows = new Set([60, 120, 300, 600]);
@@ -109,9 +116,9 @@ export function simWafRateWindowMilliseconds(
  *
  * `IP` counts each client address on its own. A request comes from
  * `127.0.0.1` unless it states another address with `x-sim-aws-source-ip`, so
- * a test that states none has one client for the whole simulation. That is
- * the case a rate limiting test is usually written about: one client, sending
- * until the rule trips.
+ * a test that states none has one client for the whole simulation.
+ * `FORWARDED_IP` reads the address from a header, and `CUSTOM_KEYS` counts by
+ * the parts of the request it lists.
  *
  * `CONSTANT` counts every request the statement sees together, and AWS asks
  * for a scope-down statement alongside it to say which requests those are. A
@@ -119,31 +126,39 @@ export function simWafRateWindowMilliseconds(
  */
 export function simWafRateAggregation(
   statement: SimWafRateBasedStatementInput,
-  ruleName: string,
+  scope: SimWafStatementScope,
 ): SimWafRateAggregation {
+  const { ruleName } = scope;
   const keyType = statement.AggregateKeyType;
 
-  refuseUnsimulatedSimWafRateKeyType(keyType, ruleName);
+  switch (keyType) {
+    case "IP": {
+      return (request): string => request.sourceIp;
+    }
+    case "FORWARDED_IP": {
+      return simWafForwardedIpKey(statement.ForwardedIPConfig, ruleName);
+    }
+    case "CUSTOM_KEYS": {
+      return compileSimWafRateCustomKeys(statement, scope);
+    }
+    case "CONSTANT": {
+      if (statement.ScopeDownStatement === undefined) {
+        invalidSimWafRule(
+          ruleName,
+          "A RateBasedStatement aggregating on CONSTANT needs a " +
+            "ScopeDownStatement to say which requests it counts",
+        );
+      }
 
-  if (keyType === "IP") {
-    return (request): string => request.sourceIp;
-  }
-
-  if (keyType === "CONSTANT") {
-    if (statement.ScopeDownStatement === undefined) {
+      return (): string => "CONSTANT";
+    }
+    case undefined:
+    default: {
       invalidSimWafRule(
         ruleName,
-        "A RateBasedStatement aggregating on CONSTANT needs a " +
-          "ScopeDownStatement to say which requests it counts",
+        `A RateBasedStatement AggregateKeyType is IP, FORWARDED_IP, ` +
+          `CUSTOM_KEYS or CONSTANT, and this one is ${String(keyType)}`,
       );
     }
-
-    return (): string => "CONSTANT";
   }
-
-  invalidSimWafRule(
-    ruleName,
-    `A RateBasedStatement AggregateKeyType is IP or CONSTANT, and this one ` +
-      `is ${String(keyType)}`,
-  );
 }

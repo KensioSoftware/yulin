@@ -174,6 +174,78 @@ export class SimWafSdkCommandRouter implements SimSdkCommandRouter {
             simSdkCallerOptions(context),
           ),
       ],
+      [
+        "CreateRuleGroupCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.createRuleGroup(
+            command as simWafCommands.SimCreateRuleGroupCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "GetRuleGroupCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.getRuleGroup(
+            command as simWafCommands.SimGetRuleGroupCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "UpdateRuleGroupCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.updateRuleGroup(
+            command as simWafCommands.SimUpdateRuleGroupCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ListRuleGroupsCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.listRuleGroups(
+            command as simWafCommands.SimListRuleGroupsCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "DeleteRuleGroupCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.deleteRuleGroup(
+            command as simWafCommands.SimDeleteRuleGroupCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "GetRateBasedStatementManagedKeysCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.getRateBasedStatementManagedKeys(
+            command as simWafCommands.SimGetRateBasedStatementManagedKeysCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ListTagsForResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.listTagsForResource(
+            command as simWafCommands.SimWafListTagsForResourceCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "TagResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.tagResource(
+            command as simWafCommands.SimWafTagResourceCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "UntagResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simWaf.untagResource(
+            command as simWafCommands.SimWafUntagResourceCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
     ]);
   }
 

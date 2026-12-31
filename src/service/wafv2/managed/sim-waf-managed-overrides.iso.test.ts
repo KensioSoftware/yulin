@@ -108,6 +108,20 @@ describe("SimWafV2 managed rule group overrides", () => {
     ]);
   });
 
+  it("sets a rule to count with the older ExcludedRules", async () => {
+    // Given the core rule set excluding the user agent rule.
+    const decide = await coreRuleSet({
+      ExcludedRules: [{ Name: "NoUserAgent_HEADER" }],
+    });
+
+    // When a request with no User-Agent header is evaluated.
+    const decision = decide(new Request("https://example.test/health"));
+
+    // Then the rule counted, as an override to Count makes it.
+    assertIdentical(decision.action, "ALLOW");
+    assertArrayEquals(decision.countedRuleNames, ["core"]);
+  });
+
   it("leaves the rules it did not name alone", async () => {
     // Given the core rule set with only the user agent rule set to count.
     const decide = await coreRuleSet({
@@ -240,20 +254,14 @@ describe("SimWafV2 managed rule group overrides", () => {
   });
 
   it("holds the rule group members this simulation does not model", async () => {
-    // When a rule group names a published version, excludes rules the
-    // deprecated way, or configures one of the groups that is not simulated.
+    // When a rule group names a published version, or configures one of the groups that is not simulated.
     const version = await heldReasonForGroup({ Version: "Version_1.9" });
-    const excluded = await heldReasonForGroup({
-      ExcludedRules: [{ Name: "NoUserAgent_HEADER" }],
-    });
     const configs = await heldReasonForGroup({
       ManagedRuleGroupConfigs: [{ LoginPath: "/login" }],
     });
 
-    // Then each rule is held and reported by member, and the exclusion says
-    // what replaced it.
+    // Then each rule is held and reported by member.
     assertStringIncludes(version, "Version");
-    assertStringIncludes(excluded, "RuleActionOverrides");
     assertStringIncludes(configs, "ManagedRuleGroupConfigs");
   });
 
@@ -286,6 +294,6 @@ describe("SimWafV2 managed rule group overrides", () => {
     // Then it is refused, as real WAFv2 refuses it. A scope-down statement is
     // how a group is narrowed to some of the traffic.
     assertInstanceOf(error, SimWafInvalidParameterException);
-    assertStringIncludes(error.message, "ManagedRuleGroupStatement");
+    assertStringIncludes(error.message, "A rule group statement");
   });
 });

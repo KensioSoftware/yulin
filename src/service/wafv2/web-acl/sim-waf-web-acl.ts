@@ -14,8 +14,8 @@ import type { SimWafAction } from "./sim-waf-action.js";
 import { SimWafBodyInspectionLimits } from "./sim-waf-association-config.js";
 import type { SimWafRule } from "./sim-waf-rule.js";
 import type { SimWafWebAclRuleScope } from "./sim-waf-rule.type.js";
-import { compileSimWafWebAclRules } from "./sim-waf-rules.js";
-import { simWafWebAclCapacity } from "./sim-waf-web-acl-capacity.js";
+import { compileSimWafRules, unsimulatedSimWafRules } from "./sim-waf-rules.js";
+import { simWafRulesCapacity } from "./sim-waf-web-acl-capacity.js";
 import {
   readSimWafDefaultAction,
   type SimWafWebAclConfiguration,
@@ -40,10 +40,8 @@ export class SimWafWebAcl extends SimWafResource {
   /**
    * The prefix every label a rule of this web ACL adds is qualified by.
    *
-   * AWS writes it `awswaf:<account ID>:webacl:<web ACL name>:`, and a
-   * `LabelMatchStatement` in another web ACL is written against it. Nothing
-   * here prefixes a label with it, because a rule matching a label of its own
-   * web ACL matches the unqualified name.
+   * AWS writes it `awswaf:<account ID>:webacl:<web ACL name>:`. A
+   * `LabelMatchStatement` in the same web ACL can leave it out.
    */
   public readonly labelNamespace: string;
 
@@ -60,18 +58,15 @@ export class SimWafWebAcl extends SimWafResource {
 
     this.#scope = properties;
     this.#configuration = properties.configuration;
-    this.#defaultAction = readSimWafDefaultAction(properties.configuration);
-    this.#rules = compileSimWafWebAclRules(
-      properties.configuration,
-      this.#scope,
-    );
-    this.#capacity = simWafWebAclCapacity(properties.configuration.rules);
-    this.#bodyInspectionLimits = SimWafBodyInspectionLimits.read(
-      properties.configuration.associationConfig,
-    );
     this.labelNamespace =
       `awswaf:${properties.accountRegionScope.accountId}:webacl:` +
       `${properties.name}:`;
+    this.#defaultAction = readSimWafDefaultAction(properties.configuration);
+    this.#rules = this.compile(properties.configuration);
+    this.#capacity = this.capacityOf(properties.configuration);
+    this.#bodyInspectionLimits = SimWafBodyInspectionLimits.read(
+      properties.configuration.associationConfig,
+    );
   }
 
   /**
@@ -90,11 +85,7 @@ export class SimWafWebAcl extends SimWafResource {
    */
   override get unsimulated(): readonly SimWafUnsimulatedPart[] {
     return [
-      ...this.#rules.flatMap(({ name, unsimulatedReason }) =>
-        unsimulatedReason === undefined
-          ? []
-          : { part: `Rules.${name}`, reason: unsimulatedReason },
-      ),
+      ...unsimulatedSimWafRules(this.#rules),
       ...unsimulatedSimWafWebAclMembers(this.#configuration.heldMembers ?? {}),
       ...this.#bodyInspectionLimits.unsimulated,
       ...super.unsimulated,
@@ -120,7 +111,7 @@ export class SimWafWebAcl extends SimWafResource {
     lockToken: string | undefined,
   ): void {
     const defaultAction = readSimWafDefaultAction(configuration);
-    const rules = compileSimWafWebAclRules(configuration, this.#scope);
+    const rules = this.compile(configuration);
     const bodyInspectionLimits = SimWafBodyInspectionLimits.read(
       configuration.associationConfig,
     );
@@ -130,8 +121,15 @@ export class SimWafWebAcl extends SimWafResource {
     this.#configuration = configuration;
     this.#defaultAction = defaultAction;
     this.#rules = rules;
-    this.#capacity = simWafWebAclCapacity(configuration.rules);
+    this.#capacity = this.capacityOf(configuration);
     this.#bodyInspectionLimits = bodyInspectionLimits;
+  }
+
+  /**
+   * The rules of this web ACL, in the order they are evaluated.
+   */
+  get rules(): readonly SimWafRule[] {
+    return this.#rules;
   }
 
   /**
@@ -150,13 +148,32 @@ export class SimWafWebAcl extends SimWafResource {
    */
   evaluate(request: SimWafInspectedRequest): SimWafDecision {
     const outcome = simWafEvaluateRules(this.#rules, request);
+    const defaultAction = this.#defaultAction.resolvedFor(request);
 
     return simWafDecision({
       ...outcome,
-      action: outcome.action ?? this.#defaultAction,
+      action: outcome.action ?? defaultAction,
+      insertedHeaders:
+        outcome.action === undefined
+          ? [...outcome.insertedHeaders, ...defaultAction.insertHeaders]
+          : outcome.insertedHeaders,
       webAclName: this.name,
       webAclArn: this.arn,
       labels: request.labels.all(),
     });
+  }
+
+  private compile(
+    configuration: SimWafWebAclConfiguration,
+  ): readonly SimWafRule[] {
+    return compileSimWafRules(configuration.rules, {
+      ...this.#scope,
+      labelNamespace: this.labelNamespace,
+      customResponseBodies: configuration.customResponseBodies ?? {},
+    });
+  }
+
+  private capacityOf(configuration: SimWafWebAclConfiguration): number {
+    return simWafRulesCapacity(configuration.rules, this.#scope.ruleGroups);
   }
 }

@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 import type { SimWafMatcher } from "./sim-waf-field-match.js";
 import {
   simWafRateAggregation,
@@ -10,7 +12,22 @@ import {
   compileSimWafStatement,
   type SimWafStatementScope,
 } from "./sim-waf-statement.js";
-import { refuseUnsimulatedSimWafRateMembers } from "./sim-waf-unsimulated-rate-based.js";
+
+/**
+ * A compiled rate limit.
+ */
+export interface SimWafRateLimit {
+  readonly matches: SimWafMatcher;
+
+  /**
+   * The client addresses over the limit now. A rule counting by anything but
+   * an address has none to report.
+   */
+  readonly limitedAddresses: (() => readonly string[]) | undefined;
+}
+
+/** The two keys that are a client address and nothing else. */
+const addressKeyTypes = new Set(["IP", "FORWARDED_IP"]);
 
 /**
  * Compile a rule that limits how many requests one client may make.
@@ -32,13 +49,11 @@ import { refuseUnsimulatedSimWafRateMembers } from "./sim-waf-unsimulated-rate-b
 export function compileSimWafRateBasedStatement(
   statement: SimWafRateBasedStatementInput,
   scope: SimWafStatementScope,
-): SimWafMatcher {
+): SimWafRateLimit {
   const { ruleName } = scope;
 
-  refuseUnsimulatedSimWafRateMembers(statement, ruleName);
-
   const limit = simWafRateLimit(statement, ruleName);
-  const keyOf = simWafRateAggregation(statement, ruleName);
+  const keyOf = simWafRateAggregation(statement, scope);
   const counter = new SimWafRateCounter({
     clock: scope.clock,
     windowMilliseconds: simWafRateWindowMilliseconds(statement, ruleName),
@@ -48,11 +63,19 @@ export function compileSimWafRateBasedStatement(
       ? undefined
       : compileSimWafStatement(statement.ScopeDownStatement, scope);
 
-  return (request): boolean => {
-    if (scopeDown !== undefined && !scopeDown(request)) {
-      return false;
-    }
+  return {
+    matches: (request): boolean => {
+      if (scopeDown !== undefined && !scopeDown(request)) {
+        return false;
+      }
 
-    return counter.count(keyOf(request)) > limit;
+      const key = keyOf(request);
+
+      return key !== undefined && counter.count(key) > limit;
+    },
+    limitedAddresses: addressKeyTypes.has(statement.AggregateKeyType ?? "")
+      ? (): readonly string[] =>
+          counter.keysOver(limit).filter((key) => isIP(key) !== 0)
+      : undefined,
   };
 }

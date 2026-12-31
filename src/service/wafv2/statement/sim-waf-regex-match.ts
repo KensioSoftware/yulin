@@ -1,8 +1,11 @@
 import type { SimWafRegexPatternSet } from "../regex-pattern-set/sim-waf-regex-pattern-set.js";
 import type { SimWafResourceStore } from "../resource/sim-waf-resource-store.js";
 import type { SimWafValueTest } from "./sim-waf-field-match.js";
-import { simWafRegExp } from "./sim-waf-regex.js";
-import { invalidSimWafRule } from "./sim-waf-rule-refusals.js";
+import { readSimWafRegex } from "./sim-waf-regex.js";
+import {
+  invalidSimWafRule,
+  refuseSimWafRuleInput,
+} from "./sim-waf-rule-refusals.js";
 import { SimWafNonexistentItemException } from "../error/sim-wafv2.error.js";
 
 /**
@@ -32,16 +35,27 @@ export function simWafRegexTest(
     invalidSimWafRule(ruleName, "RegexMatchStatement needs a RegexString");
   }
 
-  const expression = simWafRegExp(pattern);
+  const reading = readSimWafRegex(pattern);
 
-  if (expression === undefined) {
-    invalidSimWafRule(
-      ruleName,
-      `The regular expression ${pattern} is not valid`,
-    );
+  switch (reading.outcome) {
+    case "compiled": {
+      return (value): boolean => reading.expression.test(value);
+    }
+    case "unsimulated": {
+      refuseSimWafRuleInput(
+        ruleName,
+        `the regular expression construct ${reading.construct}`,
+        "it has no equivalent in a JavaScript regular expression",
+      );
+    }
+    // oxlint-disable-next-line no-fallthrough -- refusing never returns
+    case "invalid": {
+      invalidSimWafRule(
+        ruleName,
+        `The regular expression ${pattern} is not valid`,
+      );
+    }
   }
-
-  return (value): boolean => expression.test(value);
 }
 
 /**

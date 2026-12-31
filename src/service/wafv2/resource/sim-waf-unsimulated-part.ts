@@ -19,16 +19,3 @@ export interface SimWafUnsimulatedPart {
   /** Why the simulation does not act on it. */
   readonly reason: string;
 }
-
-const tagsReason =
-  "the tags are held and IAM reads them as aws:ResourceTag, but " +
-  "ListTagsForResource is not simulated";
-
-/**
- * What a resource's tags leave out, which is nothing when it has none.
- */
-export function simWafTagsParts(
-  tags: readonly unknown[],
-): readonly SimWafUnsimulatedPart[] {
-  return tags.length === 0 ? [] : [{ part: "Tags", reason: tagsReason }];
-}

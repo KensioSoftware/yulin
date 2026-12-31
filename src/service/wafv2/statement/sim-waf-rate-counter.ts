@@ -33,13 +33,30 @@ export class SimWafRateCounter {
    * window holds for that key once it has been counted.
    */
   count(key: string): number {
-    const now = this.#clock.now().getTime();
-    const since = now - this.#windowMilliseconds;
-    const within = (this.#counted.get(key) ?? []).filter((at) => at > since);
+    const within = this.within(key);
 
-    within.push(now);
+    within.push(this.#clock.now().getTime());
     this.#counted.set(key, within);
 
     return within.length;
+  }
+
+  /**
+   * The aggregation keys the window holds more than a limit for.
+   */
+  keysOver(limit: number): readonly string[] {
+    return this.#counted
+      .keys()
+      .filter((key) => this.within(key).length > limit)
+      .toArray();
+  }
+
+  /**
+   * The instants counted for a key that are still inside the window.
+   */
+  private within(key: string): number[] {
+    const since = this.#clock.now().getTime() - this.#windowMilliseconds;
+
+    return (this.#counted.get(key) ?? []).filter((at) => at > since);
   }
 }

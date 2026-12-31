@@ -1,6 +1,7 @@
 # Simulated WAFv2
 
-Yulin simulates AWS WAFv2 web ACLs, IP sets and regex pattern sets for tests and local development.
+Yulin simulates AWS WAFv2 web ACLs, rule groups, IP sets and regex pattern sets for tests and local
+development.
 You can evaluate a `Request` directly or associate a web ACL with a simulated API Gateway REST API,
 Cognito user pool or CloudFront distribution. Each request is checked against the web ACL before
 the protected service handles it.
@@ -152,19 +153,28 @@ whatever serves the request has usually read it by the time WAF gets a look.
 A statement selects part of the request, applies its text transformations, and then tests the
 result.
 
-The parts a statement can be pointed at are `UriPath`, `QueryString`, `SingleQueryArgument`,
-`AllQueryArguments`, `SingleHeader`, `Headers`, `Cookies`, `Method` and `Body`. `Headers` and
-`Cookies` take a `MatchPattern` selecting which of them to read and a `MatchScope` of `KEY`, `VALUE`
-or `ALL`.
+The parts a statement can be pointed at are `UriPath`, `UriFragment`, `QueryString`,
+`SingleQueryArgument`, `AllQueryArguments`, `SingleHeader`, `Headers`, `Cookies`, `Method`, `Body`
+and `JsonBody`. `Headers` and `Cookies` take a `MatchPattern` selecting which of them to read and a
+`MatchScope` of `KEY`, `VALUE` or `ALL`.
 
-The transformations are `NONE`, `LOWERCASE`, `URL_DECODE`, `COMPRESS_WHITE_SPACE` and
-`HTML_ENTITY_DECODE`. They run in ascending `Priority`, so lowercasing after decoding is a different
-rule from decoding after lowercasing.
+`JsonBody` parses the body and inspects the keys, the values or both, at the paths its
+`MatchPattern` names. `InvalidFallbackBehavior` says what happens to a body that fails to parse. With
+no fallback the statement inspects what was read before the failure.
+
+The transformations are the ones AWS lists, apart from `MD5`, `SHA256` and `UTF8_TO_UNICODE`. They
+run in ascending `Priority`, so lowercasing after decoding is a different rule from decoding after
+lowercasing. `PreParseTextTransformations` run on the query string before it is split into arguments.
 
 The tests are `ByteMatchStatement` (with `EXACTLY`, `STARTS_WITH`, `ENDS_WITH`, `CONTAINS` and
 `CONTAINS_WORD`), `RegexMatchStatement`, `RegexPatternSetReferenceStatement` and
-`SizeConstraintStatement`. `AndStatement`, `OrStatement` and `NotStatement` join and negate them,
-and they nest.
+`SizeConstraintStatement`. `IPSetReferenceStatement`, `GeoMatchStatement` and `AsnMatchStatement`
+test the client address (see [Matching the client address](#matching-the-client-address)).
+`AndStatement`, `OrStatement` and `NotStatement` join and negate them, and they nest.
+
+WAF writes regular expressions in a subset of PCRE. Yulin translates the parts JavaScript spells
+another way, such as `\A`, `\Q...\E`, `[[:alpha:]]` and a leading `(?i)`. A construct WAF refuses
+(a backreference, for one) is refused here.
 
 An `AndStatement` or an `OrStatement` needs at least two statements to join. Real WAF answers a web
 ACL holding one that joins fewer with `OR_STATEMENT` and a minimum threshold, refusing the whole
@@ -173,7 +183,7 @@ resource, and `CreateWebACL` here refuses it too.
 Matching is case sensitive, as it is on AWS. A rule that means to ignore case says so with a
 `LOWERCASE` transformation and a lower case search string.
 
-WAF stops reading a header set or a cookie set at 8 KB. A body runs to 16 KB, the figure
+WAF stops reading a header set or a cookie set at 8 KB or at 200 entries. A body runs to 16 KB, the figure
 CloudFront, API Gateway and Cognito all send for inspection, and a web ACL raises it to 32, 48 or 64
 KB with `AssociationConfig`:
 
@@ -189,6 +199,116 @@ The key is the resource type the raised limit applies to, and `CLOUDFRONT`, `API
 `COGNITO_USER_POOL` are the three a web ACL goes in front of here. The rule's `OversizeHandling`
 says what content past the limit counts as. `MATCH` and `NO_MATCH` settle the statement without
 looking, and `CONTINUE` inspects as much as WAF would have read.
+
+## Where a request comes from
+
+A request reaches this simulation in process or over loopback, and comes from `127.0.0.1`. The
+`x-sim-aws-source-ip` header names another client address (one IPv4 or IPv6 address). It works
+through `SimAwsHttp` and `serveSimAws` alike, and it is stripped before the request reaches the
+simulated service, as `x-sim-aws-caller` is. A value that is no address is refused with a 400 and
+`InvalidRequestCaller`. `evaluateRequest` takes the address as `sourceIp`.
+
+```text
+POST /signup HTTP/1.1
+Host: myapp-login.auth.eu-west-2.amazoncognito.com
+x-sim-aws-source-ip: 185.220.101.7
+```
+
+### Matching the client address
+
+An `IPSetReferenceStatement` matches an address inside one of the set's ranges. The rule reads the
+set as each request arrives. An `UpdateIPSet` therefore reaches the rules already naming the set.
+
+AWS looks up the country and the network of an address in a location database. Yulin has no such
+database, and `clientOrigins().onAddress` declares both for one address or a CIDR range.
+`GeoMatchStatement` and `AsnMatchStatement` read what it declares.
+
+```typescript sim-wafv2-client-address
+/**
+ * Allowing one country, and the office wherever it is.
+ */
+
+import { CreateIPSetCommand, CreateWebACLCommand } from "@aws-sdk/client-wafv2";
+
+import { SimAws } from "@kensio/yulin";
+
+const waf = new SimAws().wafV2();
+
+const visibility = {
+  SampledRequestsEnabled: false,
+  CloudWatchMetricsEnabled: false,
+  MetricName: "site",
+};
+
+const office = await waf.createIpSet(
+  new CreateIPSetCommand({
+    Name: "office",
+    Scope: "REGIONAL",
+    IPAddressVersion: "IPV4",
+    Addresses: ["198.51.100.0/24"],
+  }),
+);
+
+const created = await waf.createWebAcl(
+  new CreateWebACLCommand({
+    Name: "site-acl",
+    Scope: "REGIONAL",
+    DefaultAction: { Block: {} },
+    VisibilityConfig: visibility,
+    Rules: [
+      {
+        Name: "allow-office",
+        Priority: 0,
+        Action: { Allow: {} },
+        Statement: { IPSetReferenceStatement: { ARN: office.Summary!.ARN } },
+        VisibilityConfig: visibility,
+      },
+      {
+        Name: "allow-gb",
+        Priority: 1,
+        Action: { Allow: {} },
+        Statement: { GeoMatchStatement: { CountryCodes: ["GB"] } },
+        VisibilityConfig: visibility,
+      },
+    ],
+  }),
+);
+
+waf.clientOrigins().onAddress("203.0.113.0/24", { country: "GB", asn: 64_500 });
+
+const visit = (sourceIp: string): string =>
+  waf.evaluateRequest({
+    webAclArn: created.Summary!.ARN,
+    request: new Request("https://www.example.com/"),
+    sourceIp,
+  }).action;
+
+// "ALLOW"
+console.log(visit("198.51.100.7"));
+
+// "ALLOW"
+console.log(visit("203.0.113.9"));
+
+// "BLOCK"
+console.log(visit("192.0.2.1"));
+```
+
+The narrowest declared range holding an address decides for it. An address with no declaration is in
+the country `XX` and the network 0, the values AWS gives an address it cannot place. A declaration
+also takes a `region`, the ISO 3166-2 code without its country (`{ country: "US", region: "TX" }`).
+
+A `GeoMatchStatement` labels every request it looks at with the country and the region, as AWS
+does. The labels are `awswaf:clientip:geo:country:US` and `awswaf:clientip:geo:region:US-TX`.
+
+### Addresses behind a proxy
+
+`ForwardedIPConfig` (`IPSetForwardedIPConfig` on an IP set statement) reads the address from a header
+such as `X-Forwarded-For`. An IP set statement takes a `Position` of `FIRST`, `LAST` or `ANY`, and
+`ANY` reads the last ten addresses. The other statements read the first. A country label read this
+way begins `awswaf:forwardedip:`.
+
+`FallbackBehavior` decides for a header holding a malformed address. A request without the header is
+outside the rule altogether, even where a `NotStatement` surrounds the statement.
 
 ## Rate limiting
 
@@ -282,12 +402,20 @@ lets evaluation continue, the way it does for every other statement kind.
 window is measured against [simulated time](https://yulinsim.dev/time/), so `advanceBy` past it drops
 what the rule counted.
 
-`AggregateKeyType` is `IP` or `CONSTANT`. `IP` counts each client address on its own. A request
-comes from `127.0.0.1` unless it names another address (see
-[Where a request comes from](#where-a-request-comes-from)). A test that names none has one client for
-the whole simulation. That is the case a rate limiting test is usually written about (one client,
-sending until the rule trips). `CONSTANT` counts every request the statement sees
-together, and AWS requires a `ScopeDownStatement` alongside it to say which requests those are.
+`AggregateKeyType` says which requests are counted together.
+
+- `IP` counts each client address on its own. Every request comes from `127.0.0.1` unless it names
+  another address (see [Where a request comes from](#where-a-request-comes-from)).
+- `FORWARDED_IP` counts each address in the header its `ForwardedIPConfig` names. A request without
+  the header is neither counted nor limited.
+- `CUSTOM_KEYS` counts each combination of the values its `CustomKeys` list. A key can be a header, a
+  cookie, a query argument, the query string, the path, the method, a label namespace, the network
+  or the client address. A request missing any of them is neither counted nor limited.
+- `CONSTANT` counts every request the statement sees together. AWS requires a `ScopeDownStatement`
+  alongside it to say which requests those are.
+
+`GetRateBasedStatementManagedKeys` lists the addresses a rule is limiting now. It answers for `IP` and
+`FORWARDED_IP`, and refuses the other two with `WAFUnsupportedAggregateKeyTypeException` as AWS does.
 
 A `ScopeDownStatement` narrows what the rule counts. Every statement kind in
 [What a statement can inspect](#what-a-statement-can-inspect) nests inside one. A request the
@@ -295,7 +423,7 @@ scope-down statement leaves alone is neither counted nor limited. That is what k
 `/signup` off the rest of a site.
 
 The counts belong to the rule. Writing a new set of rules over a web ACL with `UpdateWebACL` starts
-them from nothing, as it does on AWS.
+them from nothing, as it does on AWS. A rate limit takes no `Allow` action.
 
 A rate limit is the whole of a rule's statement, as it is on real WAFv2. A rule naming another
 statement kind beside it, and a rate limit nested inside an `AndStatement` or a `NotStatement`, are
@@ -391,7 +519,9 @@ The health check sends no User-Agent header, which `NoUserAgent_HEADER` claims. 
 that rule to `Count`, so the request goes through carrying the label.
 
 `RuleActionOverrides`, `ScopeDownStatement` and `OverrideAction` behave as AWS documents them. An
-`OverrideAction` of `Count` holds the whole group to counting whatever its rules were set to. A
+`OverrideAction` of `Count` turns the result of the group into a count. The group still stops at the
+first of its rules that would have blocked, and rules after that one add no labels. `ExcludedRules`,
+the older way to set a rule to `Count`, works too. A
 `ScopeDownStatement` decides which requests the group sees at all, and a request it does not claim
 picks up no label from the group.
 
@@ -473,20 +603,10 @@ action and honours overrides, as the groups that read the request do.
 `AWSManagedReconnaissanceList`, which block, and `AWSManagedIPDDoSList`, which counts as AWS ships
 it. `AWSManagedRulesAnonymousIpList` holds `AnonymousIPList` (VPNs, proxies and Tor) and
 `HostingProviderIPList` (hosting and cloud providers other than AWS), which both block. A test
-declares which addresses those five rules flag, and sends requests from them.
+declares which addresses those five rules flag, and sends requests from them (see
+[Where a request comes from](#where-a-request-comes-from)).
 
-#### Where a request comes from
-
-A request reaches this simulation in process or over loopback, and comes from `127.0.0.1`. The
-`x-sim-aws-source-ip` header names another client address (one IPv4 or IPv6 address). It works
-through `SimAwsHttp` and `serveSimAws` alike, and it is stripped before the request reaches the
-simulated service, as `x-sim-aws-caller` is. A value that is no address is refused with a 400 and
-`InvalidRequestCaller`. `evaluateRequest` takes the address as `sourceIp`.
-
-The address reaches the web ACL in front of a Cognito user pool or a REST API stage. The IP
-reputation and anonymous IP rules read it, and so does a rate limit aggregating on `IP`.
-
-`managedRules().onAddress` says which of those rules flag one address or a CIDR range. Only the
+`managedRules().onAddress` says which of the five rules flag one address or a CIDR range. Only the
 rules of the IP reputation and anonymous IP groups can be declared by address, and a rule of any
 other group is refused. Declaring the same range again replaces it. An address inside two declared
 ranges is flagged by the rules of both, and a match declared for the request's path with
@@ -551,16 +671,6 @@ console.log(signUp("185.220.101.7"));
 // "ALLOW"
 console.log(signUp("203.0.113.9"));
 ```
-
-A request over HTTP names its address in the header instead:
-
-```text
-POST /signup HTTP/1.1
-Host: myapp-login.auth.eu-west-2.amazoncognito.com
-x-sim-aws-source-ip: 185.220.101.7
-```
-
-The other kinds of statement that read the address are still held (see [Held input](#held-input)).
 
 Bot Control labels a request by the bot that sent it, and a verified bot is labelled and matches no
 rule. A test declares the bot.
@@ -662,6 +772,109 @@ except a verified AI bot, which `CategoryAI` blocks as it does on AWS. Either wa
 Bot Control runs at `COMMON` when `ManagedRuleGroupConfigs` names that level or when it is left out.
 A rule naming the `TARGETED` level is held (see [Held input](#held-input)).
 
+## Rule groups of your own
+
+`CreateRuleGroup` makes a rule group, and a `RuleGroupReferenceStatement` runs it inside a web ACL. The
+group's rules run in their own `Priority` order. The first to match with a terminating action
+decides for the group.
+
+```typescript sim-wafv2-rule-group
+/**
+ * Sharing one rule group between web ACLs, and staging one of its rules.
+ */
+
+import {
+  CreateRuleGroupCommand,
+  CreateWebACLCommand,
+  type Rule,
+} from "@aws-sdk/client-wafv2";
+
+import { SimAws } from "@kensio/yulin";
+
+const waf = new SimAws().wafV2();
+
+const visibility = {
+  SampledRequestsEnabled: false,
+  CloudWatchMetricsEnabled: false,
+  MetricName: "site",
+};
+
+const blockPath = (name: string, priority: number, path: string): Rule => ({
+  Name: name,
+  Priority: priority,
+  Action: { Block: {} },
+  Statement: {
+    ByteMatchStatement: {
+      FieldToMatch: { UriPath: {} },
+      PositionalConstraint: "STARTS_WITH",
+      SearchString: Buffer.from(path),
+      TextTransformations: [{ Priority: 0, Type: "LOWERCASE" }],
+    },
+  },
+  RuleLabels: [{ Name: name }],
+  VisibilityConfig: visibility,
+});
+
+const group = await waf.createRuleGroup(
+  new CreateRuleGroupCommand({
+    Name: "private-paths",
+    Scope: "REGIONAL",
+    Capacity: 50,
+    VisibilityConfig: visibility,
+    Rules: [blockPath("admin", 0, "/admin"), blockPath("debug", 1, "/debug")],
+  }),
+);
+
+const created = await waf.createWebAcl(
+  new CreateWebACLCommand({
+    Name: "site-acl",
+    Scope: "REGIONAL",
+    DefaultAction: { Allow: {} },
+    VisibilityConfig: visibility,
+    Rules: [
+      {
+        Name: "private-paths",
+        Priority: 0,
+        OverrideAction: { None: {} },
+        Statement: {
+          RuleGroupReferenceStatement: {
+            ARN: group.Summary!.ARN,
+            RuleActionOverrides: [
+              { Name: "debug", ActionToUse: { Count: {} } },
+            ],
+          },
+        },
+        VisibilityConfig: visibility,
+      },
+    ],
+  }),
+);
+
+const webAclArn = created.Summary!.ARN;
+
+const admin = waf.evaluateRequest({
+  webAclArn,
+  request: new Request("https://www.example.com/admin"),
+});
+const debug = waf.evaluateRequest({
+  webAclArn,
+  request: new Request("https://www.example.com/debug"),
+});
+
+// "BLOCK" "private-paths"
+console.log(admin.action, admin.terminatingRuleName);
+
+// "ALLOW" ["awswaf:888888888888:rulegroup:private-paths:debug"]
+console.log(debug.action, debug.labels);
+```
+
+An override names a rule in the group, and `OverrideAction` works as it does for a managed rule
+group. A web ACL runs the new rules from the next request after an `UpdateRuleGroup`. Each web ACL
+keeps its own count for a rate limit inside the group.
+
+`DeleteRuleGroup` refuses a group that a web ACL still names, with `WAFAssociatedItemException`.
+`DeleteIPSet` and `DeleteRegexPatternSet` do the same.
+
 ## Labels
 
 A rule adds its labels to a request when it matches, and the rules that run after it can match on
@@ -734,9 +947,86 @@ const decision = waf.evaluateRequest({
 console.log(decision.action, decision.terminatingRuleName);
 ```
 
-A rule of the web ACL's own adds a label under the name it gave it, with no prefix. A label from a
-managed rule group is qualified by the group it came from. That is the
-`awswaf:managed:aws:core-rule-set:` on the front of the key above.
+Every label has a prefix saying which rules added it. A web ACL's own rules add
+`awswaf:<account>:webacl:<web-acl-name>:<label>`, and the rules of a rule group add
+`awswaf:<account>:rulegroup:<rule-group-name>:<label>`. The managed rule groups begin
+`awswaf:managed:aws:`, as in the key above.
+
+A `LabelMatchStatement` can leave the prefix out when it matches a label from its own web ACL or its
+own rule group. A label from anywhere else needs the whole name.
+
+### Passing labels to the origin
+
+The value of an inserted header can name a label namespace. `${awswaf:managed:aws:bot-control:}`
+becomes the labels the request has in that namespace, without the prefix and joined by commas.
+`${awswaf:ip:}` becomes the client address and `${awswaf:request_id:}` an identifier for the request.
+A custom response body and its headers take the same placeholders. AWS fills in the first ten of them
+in a value and leaves the rest as written.
+
+```typescript sim-wafv2-label-header
+/**
+ * Telling the origin which of a web ACL's checks a request matched.
+ */
+
+import { CreateWebACLCommand } from "@aws-sdk/client-wafv2";
+
+import { SimAws } from "@kensio/yulin";
+
+const waf = new SimAws({ defaultAccountId: "111111111111" }).wafV2();
+
+const visibility = {
+  SampledRequestsEnabled: false,
+  CloudWatchMetricsEnabled: false,
+  MetricName: "site",
+};
+
+const created = await waf.createWebAcl(
+  new CreateWebACLCommand({
+    Name: "site-acl",
+    Scope: "REGIONAL",
+    DefaultAction: {
+      Allow: {
+        CustomRequestHandling: {
+          InsertHeaders: [
+            {
+              Name: "signals",
+              Value: `\${awswaf:111111111111:webacl:site-acl:}`,
+            },
+          ],
+        },
+      },
+    },
+    VisibilityConfig: visibility,
+    Rules: [
+      {
+        Name: "watch-curl",
+        Priority: 0,
+        Action: { Count: {} },
+        RuleLabels: [{ Name: "client:curl" }],
+        Statement: {
+          ByteMatchStatement: {
+            FieldToMatch: { SingleHeader: { Name: "user-agent" } },
+            PositionalConstraint: "STARTS_WITH",
+            SearchString: Buffer.from("curl/"),
+            TextTransformations: [{ Priority: 0, Type: "NONE" }],
+          },
+        },
+        VisibilityConfig: visibility,
+      },
+    ],
+  }),
+);
+
+const decision = waf.evaluateRequest({
+  webAclArn: created.Summary!.ARN,
+  request: new Request("https://www.example.com/", {
+    headers: { "user-agent": "curl/8.5.0" },
+  }),
+});
+
+// [{ name: "x-amzn-waf-signals", value: "client:curl" }]
+console.log(decision.insertedHeaders);
+```
 
 ## Answering a blocked request
 
@@ -1190,13 +1480,14 @@ console.log(decision.action);
 An update to a pattern set reaches the rules pointing at it. A reference resolves to the set when
 the rule is written and reads its expressions when a request arrives, as it does on AWS.
 
-IP sets are created, read, updated, listed and deleted the same way. No rule reads one, for the
-reason in [Held input](#held-input) below.
+IP sets are created, read, updated, listed and deleted the same way (see
+[Matching the client address](#matching-the-client-address)). A range is written in CIDR notation, and
+WAF takes every prefix length apart from `/0`.
 
 ## Deploying web ACLs with CloudFormation
 
-`AWS::WAFv2::WebACL`, `AWS::WAFv2::WebACLAssociation`, `AWS::WAFv2::IPSet` and
-`AWS::WAFv2::RegexPatternSet` deploy into simulated WAFv2. CDK ships no L2 construct for WAFv2. A
+`AWS::WAFv2::WebACL`, `AWS::WAFv2::WebACLAssociation`, `AWS::WAFv2::RuleGroup`,
+`AWS::WAFv2::IPSet` and `AWS::WAFv2::RegexPatternSet` deploy into simulated WAFv2. CDK ships no L2 construct for WAFv2. A
 project protecting an API writes `CfnWebACL` and `CfnWebACLAssociation` by hand, and the template
 those synthesize to is the one that deploys here.
 
@@ -1258,10 +1549,10 @@ const decision = simAws.wafV2().evaluateRequest({
 console.log(decision.action);
 ```
 
-A template spells a web ACL the way the API spells it, with two exceptions. A `SearchString` is
-plain text in a template where the SDK takes bytes, and a `RegularExpressionList` is a list of
-strings where the SDK takes a list of `RegexString` objects. Both are read here the way
-CloudFormation writes them.
+A template spells a web ACL the way the API spells it, with three exceptions. A `SearchString` is
+plain text in a template where the SDK takes bytes. A `RegularExpressionList` is a list of strings
+where the SDK takes a list of `RegexString` objects. A statement naming a set or a rule group has an
+`Arn` where the SDK has an `ARN`. All three are read here the way CloudFormation writes them.
 
 Every rule is compiled while the stack deploys. A rule this simulator will not evaluate (see
 [Held input](#held-input)) is held by the web ACL and claims no request. It
@@ -1271,16 +1562,20 @@ is recorded on `stack.ignoredProperties`, under the logical ID that declared it,
 ```typescript
 const [held] = stack.ignoredProperties;
 
-// "OrdersAcl Rules.block-countries"
+// "OrdersAcl Rules.block-injection"
 console.log(`${held.logicalId} ${held.path}`);
 
-// "Rule block-countries uses the statement kind GeoMatchStatement, which
+// "Rule block-injection uses the statement kind SqliMatchStatement, which
 //  Yulin does not simulate: ..."
 console.log(held.reason);
 ```
 
 Requests the held rule would have blocked are served by whatever the web ACL is in front of. That
 is the size of what a test loses, and `stack.ignoredProperties` is where to read it.
+
+A rule naming an IP set, a regex pattern set or a rule group from outside the simulation is held and
+recorded in the same way. `CreateWebACL` refuses that rule with `WAFNonexistentItemException`, and so
+does AWS. A template can name a resource from an account the test has no copy of.
 
 The same goes for a web ACL member with no behaviour behind it, such as `CaptchaConfig`. The web ACL
 holds it and the member is recorded.
@@ -1289,7 +1584,7 @@ A web ACL nothing coherent could be deployed from still fails the stack. A `Scop
 `REGIONAL` and `CLOUDFRONT`, a `Rules` written as an object, a `Name` written as a number. The
 failure names the logical ID.
 
-`Name` is optional on all three named types. An unnamed resource is named after the stack, the
+`Name` is optional on all four named types. An unnamed resource is named after the stack, the
 logical ID and a tail derived from both, as real CloudFormation names one. The web ACL above sets a
 `Name` and keeps `orders-acl`. With that property left out it would have deployed as
 `orders-OrdersAcl-5615bd3c857f`, and [the CloudFormation docs](https://yulinsim.dev/services/cloudformation/#names-cloudformation-generates "Names CloudFormation generates")
@@ -1346,12 +1641,14 @@ A CloudFront distribution is associated through the distribution. `WebACLId` on
 
 `Fn::GetAtt` on a web ACL answers `Arn`, `Id`, `Capacity` and `LabelNamespace`. `Arn` is the one a
 template usually wants, since an association and a distribution both name a web ACL by ARN. The two
-sets answer `Arn` and `Id`.
+sets answer `Arn` and `Id`, and a rule group answers `Arn`, `Id` and `LabelNamespace`.
 
 `Capacity` adds up what AWS publishes for each rule. A byte match costs 2 or 10 depending on the
 match it makes, a regex match 3, a pattern set reference 25, a size constraint 1 and a label match
 1, with 10 more for reading every query argument and 10 for each text transformation other than
-`NONE`. A managed rule group costs the fixed capacity its owner gave it.
+`NONE`. A match on the client address costs 1, and a rate limit 2 with 30 more for each
+custom key. A rule group costs the capacity it was created with, and a managed rule group the capacity
+its owner gave it.
 
 The sum is an upper bound on the number AWS reports. Real WAF charges a web ACL the sum of its rules
 minus whatever work it can share between them, and publishes no description of when it shares any.
@@ -1363,9 +1660,7 @@ reads oddly beside every other service, and it is what AWS answers. WAFv2 resour
 composite primary identifier of name, ID and scope. An association's physical ID is the resource ARN
 and the web ACL ARN joined by a pipe, and it publishes no attributes.
 
-`AWS::WAFv2::RuleGroup` and `AWS::WAFv2::LoggingConfiguration` are recorded as unsupported and
-stepped over. A rule naming a rule group is held and not evaluated anyway, and there is no log here
-to write to.
+`AWS::WAFv2::LoggingConfiguration` is recorded as unsupported and stepped over.
 
 ## Scopes
 
@@ -1417,12 +1712,11 @@ take the token from the last read, and a write made against a stale one is refus
 
 ## Descriptions
 
-A web ACL, an IP set and a regex pattern set each take an optional `Description`. WAFv2 holds it to
+A web ACL, a rule group, an IP set and a regex pattern set each take an optional `Description`. WAFv2 holds it to
 between 1 and 256 characters, and to a pattern of word characters, spaces and `+=:#@/-,.` with
 neither end a space. The shortest description it matches is three characters long.
 
-Both checks run on `CreateWebACL`, `UpdateWebACL`, `CreateIPSet`, `UpdateIPSet`,
-`CreateRegexPatternSet` and `UpdateRegexPatternSet`. A description outside either one is refused
+Both checks run on every create and every update of the four. A description outside either one is refused
 with `ValidationException`, naming every constraint it failed the way AWS names them. A write that
 leaves `Description` out is taken, and the resource keeps no description.
 
@@ -1440,13 +1734,22 @@ Value '' at 'description' failed to satisfy constraint: Member must satisfy regu
 Yulin leaves the field undefined for a web ACL nobody has described, and that difference stands. It
 is observed from one ACL and AWS documents nothing about it.
 
+## Tags
+
+A web ACL, a rule group, an IP set and a regex pattern set each take `Tags` when they are created.
+`TagResource`, `UntagResource` and `ListTagsForResource` name the resource by its ARN.
+
+An IAM policy reads the tags on a resource as `aws:ResourceTag/<key>`. A create request carrying tags
+needs `wafv2:TagResource` as well as the create action, and both see the tags as
+`aws:RequestTag/<key>` and `aws:TagKeys`.
+
 ## Permissions
 
 Every command goes through simulated IAM. An operation on one resource authorizes against that
 resource's ARN. The id in the ARN is generated. A policy that names a resource therefore ends in a
 wildcard where the id goes.
 
-`ListWebACLs`, `ListIPSets` and `ListRegexPatternSets` have no resource type on real WAFv2. They
+`ListWebACLs`, `ListRuleGroups`, `ListIPSets` and `ListRegexPatternSets` have no resource type on real WAFv2. They
 authorize against `*`, and a policy scoped to web ACL ARNs allows none of them, however broadly
 those ARNs are written.
 
@@ -1569,7 +1872,8 @@ console.log(scoped.wafV2().allWebAcls("REGIONAL")[0]?.name);
 ## Held input
 
 A write WAFv2 itself would accept succeeds, whatever it carries, and `GetWebACL` returns it as
-written. A rule using something outside the simulation is held, and it claims no request. `unsimulatedParts` lists each part the simulation leaves out, with the reason.
+written. A rule using something outside the simulation is held, and it claims no request.
+`unsimulatedParts` lists each part the simulation leaves out, with the reason.
 
 ```typescript sim-wafv2-unsimulated
 /**
@@ -1596,18 +1900,13 @@ const created = await waf.createWebAcl(
     VisibilityConfig: visibility,
     Rules: [
       {
-        Name: "bot-control",
+        Name: "block-injection",
         Priority: 0,
-        OverrideAction: { Count: {} },
+        Action: { Block: {} },
         Statement: {
-          ManagedRuleGroupStatement: {
-            VendorName: "AWS",
-            Name: "AWSManagedRulesBotControlRuleSet",
-            ManagedRuleGroupConfigs: [
-              {
-                AWSManagedRulesBotControlRuleSet: { InspectionLevel: "COMMON" },
-              },
-            ],
+          SqliMatchStatement: {
+            FieldToMatch: { QueryString: {} },
+            TextTransformations: [{ Priority: 0, Type: "URL_DECODE" }],
           },
         },
         VisibilityConfig: visibility,
@@ -1618,63 +1917,72 @@ const created = await waf.createWebAcl(
 
 const [part] = waf.unsimulatedParts(created.Summary!.ARN);
 
-// "Rules.bot-control"
+// "Rules.block-injection"
 console.log(part?.part);
 
-// "Rule bot-control uses the rule group member ManagedRuleGroupConfigs,
+// "Rule block-injection uses the statement kind SqliMatchStatement,
 //  which Yulin does not simulate: ..."
 console.log(part?.reason);
 ```
 
 The rule keeps its `Action` or `OverrideAction` as written and never matches. That is what AWS does
 with a request the rule would not have claimed. A request it would have claimed goes on to the next
-rule. An allow list (a `NotStatement` around an `IPSetReferenceStatement`) is the sharpest case,
-where AWS blocks every address outside the list and the simulation blocks none.
+rule. A held rule with a `NotStatement` around the unsimulated part is the sharpest case, since AWS
+applies it to nearly every request.
 
-A rule is held for any of these statement kinds:
+The unit is the whole rule. A rule held inside a rule group is listed for each web ACL running the
+group, as `Rules.<rule>.<rule in the group>`.
 
-- `IPSetReferenceStatement`, `GeoMatchStatement` and `AsnMatchStatement`. A request has a client
-  address (see [Where a request comes from](#where-a-request-comes-from)), and these statements are
-  not yet written to read it. A country or an ASN would also need an address database the simulation
-  does not have.
+## Available functionality
+
+- `CreateWebACL`, `GetWebACL`, `UpdateWebACL`, `ListWebACLs` and `DeleteWebACL`
+- `CreateRuleGroup`, `GetRuleGroup`, `UpdateRuleGroup`, `ListRuleGroups` and `DeleteRuleGroup`
+- `CreateIPSet`, `GetIPSet`, `UpdateIPSet`, `ListIPSets` and `DeleteIPSet`
+- `CreateRegexPatternSet`, `GetRegexPatternSet`, `UpdateRegexPatternSet`, `ListRegexPatternSets` and
+  `DeleteRegexPatternSet`
+- `AssociateWebACL`, `DisassociateWebACL`, `GetWebACLForResource` and `ListResourcesForWebACL`
+- `DescribeManagedRuleGroup` and `GetRateBasedStatementManagedKeys`
+- `TagResource`, `UntagResource` and `ListTagsForResource`
+- `AWS::WAFv2::WebACL`, `AWS::WAFv2::WebACLAssociation`, `AWS::WAFv2::RuleGroup`,
+  `AWS::WAFv2::IPSet` and `AWS::WAFv2::RegexPatternSet`
+
+## Limitations
+
+A rule using any of these is held (see [Held input](#held-input)):
+
 - `SqliMatchStatement` and `XssMatchStatement`. AWS publishes no description of the detection they
   run.
-- `RuleGroupReferenceStatement`. A rule group of your own is a resource in its own right, and none
-  is simulated. The six simulated AWS managed rule groups are named in a statement rather than
-  created.
-- `ManagedRuleGroupStatement` naming a group outside the six, or carrying `Version` or
-  `ExcludedRules`. `ManagedRuleGroupConfigs` holds the rule too, unless it runs Bot Control at
-  `COMMON`.
+- The `Captcha` and `Challenge` actions, and `CaptchaConfig` and `ChallengeConfig` on a rule. A
+  browser answers them.
+- The `HeaderOrder`, `JA3Fingerprint` and `JA4Fingerprint` fields, and the two fingerprints as custom
+  keys. A simulated request has no wire order for its headers and no TLS handshake.
+- The `MD5` and `SHA256` transformations, which give raw bytes, and `UTF8_TO_UNICODE`, whose output AWS
+  leaves undescribed.
+- A regular expression with no JavaScript equivalent, such as an option set part of the way through,
+  `\p` or `\X`. A regex pattern set drops that one expression and matches with the rest.
+- A `ManagedRuleGroupStatement` naming a group outside the
+  [six that are simulated](#the-aws-managed-rule-groups), one with a `Version`, and one with a
+  `ManagedRuleGroupConfigs` other than Bot Control at `COMMON`.
 
-A `RateBasedStatement` is evaluated (see [Rate limiting](#rate-limiting)). A rule using two of its
-aggregation key types is held. `FORWARDED_IP` and `ForwardedIPConfig` read the address from a
-forwarding header, and are held along with the IP set statement. `CUSTOM_KEYS` and
-`CustomKeys` aggregate on headers, cookies and query arguments, and are feasible and not part of
-this yet. `GetRateBasedStatementManagedKeys` is not simulated.
+The web ACL keeps these members as written, and they have no effect on a request:
 
-A rule is held for the `JsonBody`, `HeaderOrder`, `UriFragment`, `JA3Fingerprint` and
-`JA4Fingerprint` fields to match, and for the `Captcha` and `Challenge` actions and the rule-level
-`CaptchaConfig` and `ChallengeConfig`, because a browser has to answer them.
+- `CaptchaConfig`, `ChallengeConfig` and `TokenDomains`, which configure the browser-answered actions.
+- `DataProtectionConfig`, which shapes the web ACL's logs.
+- `OnSourceDDoSProtectionConfig`, which responds to traffic volume.
+- `ApplicationConfig`, which configures the sign-in pages WAF hosts.
+- An `AssociationConfig` limit for a resource type no simulated request passes through.
 
-The web ACL holds these members as written, and they have no effect on a request. `CaptchaConfig`,
-`ChallengeConfig` and `TokenDomains` configure the browser-answered actions. `DataProtectionConfig` shapes web ACL
-logs, which Yulin leaves out. `OnSourceDDoSProtectionConfig` responds to
-traffic volume, and `ApplicationConfig` configures the WAF-hosted sign-in pages. An
-`AssociationConfig` limit for a resource type no simulated request passes through is held too.
+Some behaviour differs from AWS, or is left out:
 
-Tags on a web ACL, an IP set or a regex pattern set are held, and an IAM policy reads them as
-`aws:ResourceTag/<key>`. A create request carrying tags needs `wafv2:TagResource` as well, and both
-actions see the tags as `aws:RequestTag/<key>` and `aws:TagKeys`. `unsimulatedParts` still lists them, as Yulin leaves out
-`ListTagsForResource`, the operation that would read them back. Logging, sampled requests and CloudWatch metrics for a
-web ACL are not simulated.
-
-`DescribeManagedRuleGroup` refuses a group outside the six, and a `VersionName`. Its only possible
-answer would be invented rules.
-
-## Supported operations
-
-`CreateWebACL`, `GetWebACL`, `UpdateWebACL`, `ListWebACLs`, `DeleteWebACL`, `CreateIPSet`,
-`GetIPSet`, `UpdateIPSet`, `ListIPSets`, `DeleteIPSet`, `CreateRegexPatternSet`,
-`GetRegexPatternSet`, `UpdateRegexPatternSet`, `ListRegexPatternSets`, `DeleteRegexPatternSet`,
-`DescribeManagedRuleGroup`, `AssociateWebACL`, `DisassociateWebACL`, `GetWebACLForResource` and
-`ListResourcesForWebACL`.
+- Logging, `GetSampledRequests` and CloudWatch metrics for a web ACL are absent.
+- An address has only the country, region and network a test declares for it.
+- AWS documents a missing forwarded address header in two ways. One page says the rule is not
+  applied, and Yulin follows it. A note on the same subject says the statement matches.
+- The capacity of a web ACL is an upper bound, and no maximum is enforced. A rule group is created
+  even when its rules cost more than its `Capacity`.
+- An override naming a rule the group lacks is refused. AWS ignores one that names an unknown rule
+  of a managed rule group.
+- A rate limit acts on the request that takes the count past the limit. AWS estimates the
+  rate, and usually reacts within 30 seconds.
+- `DescribeManagedRuleGroup` refuses a group outside the six, and a `VersionName`. Its only possible
+  answer would be invented rules.

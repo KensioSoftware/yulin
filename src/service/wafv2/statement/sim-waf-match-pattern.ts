@@ -27,15 +27,18 @@ export interface SimWafPatternSelection {
  * list has to name something. A pattern naming two of them, or none, or an
  * empty list, would leave which headers the rule read up to the order they
  * happen to be checked in.
+ *
+ * Header names are matched whatever their case, and cookie names are matched
+ * as they are written.
  */
 export function requiredSimWafPatternSelection(
   pattern: SimWafMatchPatternInput | undefined,
   ruleName: string,
 ): SimWafPatternSelection {
   const included =
-    pattern?.IncludedHeaders ?? pattern?.IncludedCookies ?? undefined;
+    lowerCased(pattern?.IncludedHeaders) ?? pattern?.IncludedCookies;
   const excluded =
-    pattern?.ExcludedHeaders ?? pattern?.ExcludedCookies ?? undefined;
+    lowerCased(pattern?.ExcludedHeaders) ?? pattern?.ExcludedCookies;
   const named = [pattern?.All, included, excluded].filter(
     (selector) => selector !== undefined,
   );
@@ -51,8 +54,14 @@ export function requiredSimWafPatternSelection(
   return { included: names(included), excluded: names(excluded) };
 }
 
-function names(listed: readonly string[] | undefined): Set<string> | undefined {
-  return listed === undefined
-    ? undefined
-    : new Set(listed.map((name) => name.toLowerCase()));
+function lowerCased(
+  listed: readonly string[] | undefined,
+): readonly string[] | undefined {
+  return listed?.map((name) => name.toLowerCase());
+}
+
+function names(
+  listed: readonly string[] | undefined,
+): ReadonlySet<string> | undefined {
+  return listed === undefined ? undefined : new Set(listed);
 }
