@@ -165,7 +165,7 @@ describe("SimCloudWatch alarm actions", () => {
     assertIdentical(alarm.AlarmName, "OrdersFailing");
     assertIdentical(alarm.NewStateValue, "ALARM");
     assertIdentical(alarm.OldStateValue, "INSUFFICIENT_DATA");
-    assertIdentical(alarm.StateChangeTime, "2026-08-16T09:01:00.000Z");
+    assertIdentical(alarm.StateChangeTime, "2026-08-16T09:01:00.000+0000");
     assertNonNullable(alarm.NewStateReason);
     assertNonNullable(alarm.Trigger);
   });
@@ -351,7 +351,7 @@ describe("SimCloudWatch alarm actions", () => {
         ],
       }),
     );
-    await simAws.clock().advanceBy({ minutes: 3 });
+    await simAws.clock().advanceBy({ minutes: 5 });
 
     // Then the insufficient-data list was notified, with the description and
     // unit the alarm was given.

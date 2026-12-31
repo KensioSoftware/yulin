@@ -10,11 +10,13 @@ import {
   assertInstanceOf,
   assertNonNullable,
   assertThrowsErrorAsync,
+  assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
 import { SimAws } from "../aws/sim-aws.js";
 import {
+  SimCloudWatchInvalidNextToken,
   SimCloudWatchInvalidParameterValueException,
   SimCloudWatchMissingRequiredParameterException,
 } from "./error/sim-cloudwatch.error.js";
@@ -175,24 +177,11 @@ describe("SimCloudWatch GetMetricData", () => {
     assertArrayEmpty(read.MetricDataResults?.at(0)?.Values ?? []);
   });
 
-  it("refuses metric math rather than answering from one of its metrics", async () => {
+  it("refuses a repeated id and a query asking for nothing", async () => {
     // Given three minutes of failures.
     const metrics = await withThreeMinutes();
 
-    // When an expression, a repeated id and a query with no MetricStat are
-    // asked for.
-    const expression = await assertThrowsErrorAsync(
-      async () =>
-        await metrics.getMetricData(
-          new GetMetricDataCommand({
-            MetricDataQueries: [
-              failuresPerMinute,
-              { Id: "rate", Expression: "failed / 60" },
-            ],
-            ...window,
-          }),
-        ),
-    );
+    // When a repeated id and a query with no MetricStat are asked for.
     const repeated = await assertThrowsErrorAsync(
       async () =>
         await metrics.getMetricData(
@@ -214,30 +203,35 @@ describe("SimCloudWatch GetMetricData", () => {
 
     // Then each is refused rather than answered with a number the request did
     // not ask for.
-    assertInstanceOf(expression, SimCloudWatchInvalidParameterValueException);
     assertInstanceOf(repeated, SimCloudWatchInvalidParameterValueException);
     assertInstanceOf(bare, SimCloudWatchMissingRequiredParameterException);
   });
 
-  it("refuses a MaxDatapoints it would not honour", async () => {
+  it("pages through more datapoints than a request takes at once", async () => {
     // Given three minutes of failures.
     const metrics = await withThreeMinutes();
+    const read = async (
+      NextToken?: string,
+    ): ReturnType<typeof metrics.getMetricData> =>
+      await metrics.getMetricData(
+        new GetMetricDataCommand({
+          MetricDataQueries: [failuresPerMinute],
+          MaxDatapoints: 2,
+          NextToken,
+          ...window,
+        }),
+      );
 
-    // When a maximum number of datapoints is asked for.
-    const error = await assertThrowsErrorAsync(
-      async () =>
-        await metrics.getMetricData(
-          new GetMetricDataCommand({
-            MetricDataQueries: [failuresPerMinute],
-            MaxDatapoints: 2,
-            ...window,
-          }),
-        ),
-    );
+    // When two datapoints are asked for at a time.
+    const first = await read();
+    const second = await read(first.NextToken);
 
-    // Then it says so, rather than returning the period the query asked for as
-    // though it had widened it.
-    assertInstanceOf(error, SimCloudWatchInvalidParameterValueException);
+    // Then the first page says it is partial, and the second finishes it.
+    assertArrayLength(first.MetricDataResults?.at(0)?.Values ?? [], 2);
+    assertIdentical(first.MetricDataResults?.at(0)?.StatusCode, "PartialData");
+    assertArrayLength(second.MetricDataResults?.at(0)?.Values ?? [], 1);
+    assertIdentical(second.MetricDataResults?.at(0)?.StatusCode, "Complete");
+    assertUndefined(second.NextToken);
   });
 
   it("refuses a query id and a scan order real CloudWatch would refuse", async () => {
@@ -312,15 +306,14 @@ describe("SimCloudWatch GetMetricData", () => {
         await metrics.getMetricData(
           new GetMetricDataCommand({
             MetricDataQueries: [failuresPerMinute],
-            NextToken: "10",
+            NextToken: "never-issued",
             ...window,
           }),
         ),
     );
 
-    // Then each is refused: every query here is answered in full, so no token
-    // is ever issued to come back with.
+    // Then each is refused.
     assertInstanceOf(none, SimCloudWatchMissingRequiredParameterException);
-    assertInstanceOf(token, SimCloudWatchInvalidParameterValueException);
+    assertInstanceOf(token, SimCloudWatchInvalidNextToken);
   });
 });

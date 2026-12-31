@@ -7,8 +7,10 @@ import type {
   SimDeleteAlarmsCommand,
   SimDescribeAlarmHistoryCommand,
   SimDescribeAlarmsCommand,
+  SimPutCompositeAlarmCommand,
   SimPutMetricAlarmCommand,
   SimSetAlarmStateCommand,
+  SimSwitchAlarmActionsCommand,
 } from "../command/alarm/alarm.command.js";
 import type { SimPutMetricDataCommand } from "../command/data/data.command.js";
 import type {
@@ -16,6 +18,11 @@ import type {
   SimGetMetricStatisticsCommand,
   SimListMetricsCommand,
 } from "../command/query/query.command.js";
+import type {
+  SimCloudWatchListTagsForResourceCommand,
+  SimCloudWatchTagResourceCommand,
+  SimCloudWatchUntagResourceCommand,
+} from "../command/tag/tag.command.js";
 import type { SimCloudWatch } from "../sim-cloudwatch.js";
 
 /**
@@ -95,6 +102,54 @@ export class SimCloudWatchSdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simCloudWatch.describeAlarmHistory(
             command as SimDescribeAlarmHistoryCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "PutCompositeAlarmCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudWatch.putCompositeAlarm(
+            command as SimPutCompositeAlarmCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "EnableAlarmActionsCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudWatch.enableAlarmActions(
+            command as SimSwitchAlarmActionsCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "DisableAlarmActionsCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudWatch.disableAlarmActions(
+            command as SimSwitchAlarmActionsCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "TagResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudWatch.tagResource(
+            command as SimCloudWatchTagResourceCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "UntagResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudWatch.untagResource(
+            command as SimCloudWatchUntagResourceCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ListTagsForResourceCommand",
+        async (command, context): Promise<unknown> =>
+          await simCloudWatch.listTagsForResource(
+            command as SimCloudWatchListTagsForResourceCommand,
             simSdkCallerOptions(context),
           ),
       ],

@@ -17,7 +17,7 @@ import {
 import { describe, it } from "vitest";
 
 import { SimAws } from "../aws/sim-aws.js";
-import { SimCloudWatchInvalidParameterValueException } from "./error/sim-cloudwatch.error.js";
+import { SimCloudWatchResourceNotFound } from "./error/sim-cloudwatch.error.js";
 
 const startedAt = new Date("2026-08-16T09:00:00.000Z");
 
@@ -80,7 +80,7 @@ describe("SimCloudWatch alarm management", () => {
     assertIdentical(reported.TreatMissingData, "notBreaching");
     assertTrue(reported.ActionsEnabled);
     assertArrayEquals(
-      reported.Dimensions.map((dimension) => dimension.Value),
+      reported.Dimensions?.map((dimension) => dimension.Value),
       ["web"],
     );
   });
@@ -151,6 +151,6 @@ describe("SimCloudWatch alarm management", () => {
     );
 
     // Then it says so rather than quietly doing nothing.
-    assertInstanceOf(error, SimCloudWatchInvalidParameterValueException);
+    assertInstanceOf(error, SimCloudWatchResourceNotFound);
   });
 });

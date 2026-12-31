@@ -1,27 +1,37 @@
 import type { SimCfnPropertyIgnorer } from "../../../cloudformation/resource/ignore/sim-cfn-ignored-property.type.js";
-import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
-import { isSimCloudWatchAlarmActionSimulated } from "../../command/alarm/sim-cloudwatch-alarm-action-input.js";
-import type { SimPutMetricAlarmCommandInput } from "../../command/alarm/alarm.command.js";
+import { simCloudWatchAlarmActionKind } from "../../alarm/action/sim-cloudwatch-alarm-action-kind.js";
+import { SimCloudWatchUnsimulatedInputException } from "../../error/sim-cloudwatch.error.js";
 
-/** The periods, in seconds, only a high-resolution alarm takes. */
-const highResolutionPeriods: ReadonlySet<number> = new Set([10, 20, 30]);
+/** The three action lists of either kind of alarm request. */
+interface SimCfnAlarmActionLists {
+  readonly OKActions?: readonly string[] | undefined;
+  readonly AlarmActions?: readonly string[] | undefined;
+  readonly InsufficientDataActions?: readonly string[] | undefined;
+}
 
 /**
- * Skip an alarm whose way of deciding its state is absent here.
+ * Create an alarm, skipping one whose way of deciding its state is absent here.
  *
- * Each of these is a form a real deploy accepts. The Stack records the alarm as
- * skipped and deploys the rest of its Resources.
+ * Real CloudWatch accepts it. The Stack records the alarm as skipped and
+ * deploys the rest of its Resources.
  */
-export function skipUnsimulatedSimCfnAlarm(
+export async function skippingUnsimulatedSimCfnAlarm(
   logicalId: string,
-  properties: SimCfnTemplateValueRecord,
-): void {
-  const form = unsimulatedForm(properties);
+  create: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await create();
+  } catch (error) {
+    if (error instanceof SimCloudWatchUnsimulatedInputException) {
+      throw new TypeError(
+        `Unsupported sim CloudWatch CloudFormation alarm ${logicalId}: ${
+          error.message
+        }`,
+        { cause: error },
+      );
+    }
 
-  if (form !== undefined) {
-    throw new Error(
-      `Unsupported sim CloudWatch CloudFormation alarm ${logicalId}: ${form}`,
-    );
+    throw error;
   }
 }
 
@@ -29,12 +39,11 @@ export function skipUnsimulatedSimCfnAlarm(
  * The alarm without the actions no simulated service carries out.
  *
  * Each action left out is recorded as an ignored property. The alarm still
- * evaluates, and still notifies any SNS topic it names.
+ * evaluates, and still carries out the actions it keeps.
  */
-export function withoutUnsimulatedSimCfnAlarmActions(
-  input: SimPutMetricAlarmCommandInput,
-  ignorer: SimCfnPropertyIgnorer,
-): SimPutMetricAlarmCommandInput {
+export function withoutUnsimulatedSimCfnAlarmActions<
+  Input extends SimCfnAlarmActionLists,
+>(input: Input, ignorer: SimCfnPropertyIgnorer): Input {
   const simulated = (
     name: string,
     actions: readonly string[] | undefined,
@@ -59,36 +68,15 @@ function keepsAction(
   path: string,
   ignorer: SimCfnPropertyIgnorer,
 ): boolean {
-  if (isSimCloudWatchAlarmActionSimulated(action)) {
+  if (simCloudWatchAlarmActionKind(action) !== undefined) {
     return true;
   }
 
   ignorer.ignoreProperty(
     path,
-    `the alarm is created without the action ${action}, because an SNS topic ` +
-      "is the only alarm action simulated CloudWatch carries out",
+    `the alarm is created without the action ${action}, because simulated ` +
+      "CloudWatch only notifies SNS topics and invokes Lambda functions",
   );
 
   return false;
-}
-
-/** What an alarm asks for that is absent here, or undefined for nothing. */
-function unsimulatedForm(
-  properties: SimCfnTemplateValueRecord,
-): string | undefined {
-  if (properties["ThresholdMetricId"] !== undefined) {
-    return "anomaly detection needs a trained model, and there is none here";
-  }
-
-  if (properties["Metrics"] !== undefined) {
-    return "metric math and multi-metric alarms are not simulated";
-  }
-
-  if (properties["ExtendedStatistic"] !== undefined) {
-    return "percentiles and other extended statistics are not simulated";
-  }
-
-  return highResolutionPeriods.has(Number(properties["Period"]))
-    ? "high-resolution periods are not simulated"
-    : undefined;
 }

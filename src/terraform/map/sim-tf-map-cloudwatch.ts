@@ -1,10 +1,5 @@
-/*
- * Reading a plan means reading records whose keys come from the document
- * rather than from this code, so the object-injection rule fires on every
- * lookup. The records are parsed JSON with no prototype of their own.
- */
-// oxlint-disable security/detect-object-injection
 import {
+  blocks,
   properties,
   renamed,
   tags,
@@ -12,71 +7,116 @@ import {
 } from "../sim-tf-attributes.js";
 import { attributeList } from "../sim-tf-nested-attributes.js";
 import { alarmDimensions } from "./sim-tf-map-cloudwatch-dimensions.js";
+import { alarmMetrics } from "./sim-tf-map-cloudwatch-metrics.js";
+import type { SimCfnTemplateValue } from "../../service/cloudformation/template/value/sim-cfn-template-value.js";
 import type { TerraformMappedResource } from "../sim-tf-mapping.type.js";
 
-/**
- * The properties simulated CloudWatch will not create an alarm without.
- *
- * They are the same seven PutMetricAlarm requires, and an alarm missing one
- * fails the Stack around it rather than only itself. Naming them here is also
- * what steps over the two alarm shapes this simulation does not evaluate: an
- * alarm built out of `metric_query` blocks carries no namespace, metric name
- * or statistic of its own, and one watching a percentile carries an
- * `extended_statistic` in place of its `statistic`.
- */
-const required = [
-  "Namespace",
-  "MetricName",
-  "Statistic",
-  "Period",
-  "EvaluationPeriods",
-  "Threshold",
-  "ComparisonOperator",
-];
+/** The properties every alarm is refused without. */
+const required = ["EvaluationPeriods", "Threshold", "ComparisonOperator"];
 
 /**
- * A metric alarm.
+ * The properties an alarm needs to have something to watch.
  *
- * Tags go across as they were written. The CloudFormation layer records them
- * against the Resource and never passes them to PutMetricAlarm, which is the
- * one place they would be refused, so a tagged alarm deploys and says that
- * nothing reads its tags.
+ * `metric_query` blocks stand in for the other four. An `extended_statistic`
+ * stands in for the `statistic`.
+ */
+function requiredToWatch(
+  watched: Readonly<Record<string, SimCfnTemplateValue>>,
+): readonly string[] {
+  if (watched["Metrics"] !== undefined) {
+    return [];
+  }
+
+  return [
+    "Namespace",
+    "MetricName",
+    watched["ExtendedStatistic"] === undefined
+      ? "Statistic"
+      : "ExtendedStatistic",
+    "Period",
+  ];
+}
+
+/** The attributes both alarm resources share. */
+function commonProperties(
+  context: TerraformMappingContext,
+): Record<string, SimCfnTemplateValue> {
+  return {
+    ...renamed(context, {
+      AlarmName: "alarm_name",
+      AlarmDescription: "alarm_description",
+      ActionsEnabled: "actions_enabled",
+    }),
+    ...properties({
+      AlarmActions: attributeList(context, "alarm_actions"),
+      OKActions: attributeList(context, "ok_actions"),
+      InsufficientDataActions: attributeList(
+        context,
+        "insufficient_data_actions",
+      ),
+      Tags: tags(context),
+    }),
+  };
+}
+
+/**
+ * A metric alarm, on one metric or on the queries of its `metric_query`
+ * blocks.
  */
 export function metricAlarm(
   context: TerraformMappingContext,
 ): TerraformMappedResource {
   const identified = alarmDimensions(context);
+  const queries = alarmMetrics(context);
+  const watched = {
+    ...renamed(context, {
+      Namespace: "namespace",
+      MetricName: "metric_name",
+      Statistic: "statistic",
+      ExtendedStatistic: "extended_statistic",
+      EvaluateLowSampleCountPercentile: "evaluate_low_sample_count_percentiles",
+      Unit: "unit",
+      Period: "period",
+    }),
+    ...properties({ Dimensions: identified.value, Metrics: queries.value }),
+  };
 
   return {
     Type: "AWS::CloudWatch::Alarm",
     Properties: {
+      ...commonProperties(context),
+      ...watched,
       ...renamed(context, {
-        AlarmName: "alarm_name",
-        AlarmDescription: "alarm_description",
-        Namespace: "namespace",
-        MetricName: "metric_name",
-        Statistic: "statistic",
-        Unit: "unit",
-        Period: "period",
         EvaluationPeriods: "evaluation_periods",
         DatapointsToAlarm: "datapoints_to_alarm",
         Threshold: "threshold",
         ComparisonOperator: "comparison_operator",
         TreatMissingData: "treat_missing_data",
-        ActionsEnabled: "actions_enabled",
-      }),
-      ...properties({
-        Dimensions: identified.value,
-        AlarmActions: attributeList(context, "alarm_actions"),
-        OKActions: attributeList(context, "ok_actions"),
-        InsufficientDataActions: attributeList(
-          context,
-          "insufficient_data_actions",
-        ),
-        Tags: tags(context),
       }),
     },
-    requires: required,
-    lost: identified.lost,
+    requires: [...requiredToWatch(watched), ...required],
+    lost: [...identified.lost, ...queries.lost],
+  };
+}
+
+/**
+ * A composite alarm.
+ *
+ * Its rule names other alarms. The names Terraform was given are in the plan,
+ * and `DependsOn` puts the alarms they name before this one.
+ */
+export function compositeAlarm(
+  context: TerraformMappingContext,
+): TerraformMappedResource {
+  return {
+    Type: "AWS::CloudWatch::CompositeAlarm",
+    Properties: {
+      ...commonProperties(context),
+      ...renamed(context, { AlarmRule: "alarm_rule" }),
+    },
+    requires: ["AlarmRule"],
+    lost: ["actions_suppressor"].filter(
+      (name) => blocks(context, name).length > 0,
+    ),
   };
 }

@@ -13,14 +13,17 @@ import {
 } from "./alarm/action/sim-cloudwatch-alarm-targets.js";
 import { SimCloudWatchAlarmSchedule } from "./alarm/sim-cloudwatch-alarm-schedule.js";
 import { SimCloudWatchAlarmStore } from "./alarm/sim-cloudwatch-alarm-store.js";
+import { SimCloudWatchAlarmTransitions } from "./alarm/sim-cloudwatch-alarm-transitions.js";
 import { SimCloudWatchAlarmReads } from "./command/alarm/sim-cloudwatch-alarm-reads.js";
-import { SimCloudWatchAlarmWrites } from "./command/alarm/sim-cloudwatch-alarm-writes.js";
+import { SimCloudWatchChangeAlarms } from "./command/alarm/sim-cloudwatch-change-alarms.js";
+import { SimCloudWatchPutAlarm } from "./command/alarm/sim-cloudwatch-put-alarm.js";
 import { SimCloudWatchSetAlarmState } from "./command/alarm/sim-cloudwatch-set-alarm-state.js";
 import { SimCloudWatchAuthorizer } from "./command/authorize/sim-cloudwatch-authorizer.js";
 import { SimCloudWatchPutMetricData } from "./command/data/sim-cloudwatch-put-metric-data.js";
 import { SimCloudWatchGetMetricData } from "./command/query/sim-cloudwatch-get-metric-data.js";
 import { SimCloudWatchGetMetricStatistics } from "./command/query/sim-cloudwatch-get-metric-statistics.js";
 import { SimCloudWatchListMetrics } from "./command/query/sim-cloudwatch-list-metrics.js";
+import { SimCloudWatchTagCommands } from "./command/tag/sim-cloudwatch-tag-commands.js";
 import { SimCloudWatchMetricStore } from "./metric/sim-cloudwatch-metric-store.js";
 import { SimCloudWatchServiceWriter } from "./write/sim-cloudwatch-service-writer.js";
 
@@ -52,7 +55,9 @@ export class SimCloudWatchCommands {
   readonly getMetricStatistics: SimCloudWatchGetMetricStatistics;
   readonly getMetricData: SimCloudWatchGetMetricData;
   readonly alarms: SimCloudWatchAlarmStore;
-  readonly alarmWrites: SimCloudWatchAlarmWrites;
+  readonly putAlarm: SimCloudWatchPutAlarm;
+  readonly changeAlarms: SimCloudWatchChangeAlarms;
+  readonly tags: SimCloudWatchTagCommands;
   readonly alarmReads: SimCloudWatchAlarmReads;
   readonly setAlarmState: SimCloudWatchSetAlarmState;
   readonly alarmActions: SimCloudWatchAlarmActions;
@@ -67,21 +72,29 @@ export class SimCloudWatchCommands {
 
     const iam = simIamInRegion(properties.iam, accountRegionScope.regionName);
 
-    const authorizer = new SimCloudWatchAuthorizer({ iam, accountRegionScope });
+    const alarms = new SimCloudWatchAlarmStore();
+    const authorizer = new SimCloudWatchAuthorizer({
+      iam,
+      accountRegionScope,
+      alarms,
+    });
     const metrics = new SimCloudWatchMetricStore();
 
     this.serviceWriter = new SimCloudWatchServiceWriter({
       metrics,
       clock: background,
     });
-    const alarms = new SimCloudWatchAlarmStore();
     const alarmActions = new SimCloudWatchAlarmActions({
       targets: alarmTargets,
       accountRegionScope,
     });
+    const transitions = new SimCloudWatchAlarmTransitions({
+      alarms,
+      actions: alarmActions,
+    });
     const schedule = new SimCloudWatchAlarmSchedule({
       metrics,
-      actions: alarmActions,
+      transitions,
       background,
     });
 
@@ -104,19 +117,22 @@ export class SimCloudWatchCommands {
     this.getMetricData = new SimCloudWatchGetMetricData({
       metrics,
       authorizer,
+      accountId: accountRegionScope.accountId,
     });
     this.alarms = alarms;
     this.alarmActions = alarmActions;
     const alarmContext = {
       alarms,
       schedule,
-      actions: alarmActions,
+      transitions,
       authorizer,
       accountRegionScope,
       clock: background,
     };
 
-    this.alarmWrites = new SimCloudWatchAlarmWrites(alarmContext);
+    this.putAlarm = new SimCloudWatchPutAlarm(alarmContext);
+    this.changeAlarms = new SimCloudWatchChangeAlarms(alarmContext);
+    this.tags = new SimCloudWatchTagCommands(alarmContext);
     this.setAlarmState = new SimCloudWatchSetAlarmState(alarmContext);
     this.alarmReads = new SimCloudWatchAlarmReads(alarmContext);
   }

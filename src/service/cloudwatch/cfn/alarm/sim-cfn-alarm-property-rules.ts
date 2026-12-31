@@ -1,101 +1,94 @@
 import type { SimCfnPropertyIgnorer } from "../../../cloudformation/resource/ignore/sim-cfn-ignored-property.type.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 
-/**
- * The properties an alarm Resource is read from.
- *
- * An alarm naming `Metrics`, `ThresholdMetricId` or `ExtendedStatistic` is
- * skipped before its properties are read.
- */
-const readProperties = new Set([
+/** The properties both alarm Resource types are read from. */
+const commonProperties = [
   "ActionsEnabled",
   "AlarmActions",
   "AlarmDescription",
   "AlarmName",
-  "ComparisonOperator",
-  "DatapointsToAlarm",
-  "Dimensions",
-  "EvaluationPeriods",
   "InsufficientDataActions",
-  "MetricName",
-  "Namespace",
   "OKActions",
-  "Period",
-  "Statistic",
-  "Threshold",
-  "TreatMissingData",
-  "Unit",
-]);
+  "Tags",
+];
+
+const suppressorReason =
+  "action suppression is not simulated, and the alarm always carries out its " +
+  "actions";
 
 /**
- * The AWS::CloudWatch::Alarm properties this simulation has nothing to act on,
- * and why.
- *
- * They are recorded rather than refused, unlike the same parameters on
- * PutMetricAlarm. An SDK caller passing tags asked for them;
- * a template's tags are usually the stack's, applied to every Resource in it,
- * and failing a deploy over one would take down an alarm that behaves no
- * differently for having it.
+ * What a Resource type is read from, and the properties it has that this
+ * simulation leaves unread, with why.
  */
-const unsimulatedPropertyReasons: ReadonlyMap<string, string> = new Map([
-  [
-    "Tags",
-    "alarm tags are not simulated, so nothing reads them back and nothing is " +
-      "grouped or billed by them",
-  ],
-  [
-    "EvaluateLowSampleCountPercentile",
-    "it applies to percentile alarms, and those are not simulated",
-  ],
-]);
-
-interface SimCfnAlarmPropertyRulesProperties {
-  readonly properties: SimCfnTemplateValueRecord;
-  readonly ignorer: SimCfnPropertyIgnorer;
+interface SimCfnAlarmPropertyRules {
+  readonly read: ReadonlySet<string>;
+  readonly unsimulated: ReadonlyMap<string, string>;
 }
 
+/** The rules of each alarm Resource type. */
+export type SimCfnAlarmResourceType = "Alarm" | "CompositeAlarm";
+
+const metricAlarmRules: SimCfnAlarmPropertyRules = {
+  read: new Set([
+    ...commonProperties,
+    "ComparisonOperator",
+    "DatapointsToAlarm",
+    "Dimensions",
+    "EvaluateLowSampleCountPercentile",
+    "EvaluationPeriods",
+    "ExtendedStatistic",
+    "MetricName",
+    "Metrics",
+    "Namespace",
+    "Period",
+    "Statistic",
+    "Threshold",
+    "ThresholdMetricId",
+    "TreatMissingData",
+    "Unit",
+  ]),
+  unsimulated: new Map([
+    ["WarmUpConfiguration", "alarm warm-up periods are not simulated"],
+    ["EvaluationWindow", "every alarm here has a sliding window"],
+    ["ActionConfiguration", "alarm tags are not added to notifications"],
+  ]),
+};
+
+const compositeAlarmRules: SimCfnAlarmPropertyRules = {
+  read: new Set([...commonProperties, "AlarmRule"]),
+  unsimulated: new Map([
+    ["ActionsSuppressor", suppressorReason],
+    ["ActionsSuppressorExtensionPeriod", suppressorReason],
+    ["ActionsSuppressorWaitPeriod", suppressorReason],
+  ]),
+};
+
 /**
- * What an alarm Resource is created without acting on.
+ * Record every property an alarm Resource is created without.
+ *
+ * They are recorded rather than refused, unlike the same parameters on the
+ * commands. The alarm still evaluates and still carries out its actions.
  */
-export class SimCfnAlarmPropertyRules {
-  readonly #properties: SimCfnTemplateValueRecord;
-  readonly #ignorer: SimCfnPropertyIgnorer;
+export function ignoreUnsimulatedSimCfnAlarmProperties(
+  resourceType: SimCfnAlarmResourceType,
+  properties: SimCfnTemplateValueRecord,
+  ignorer: SimCfnPropertyIgnorer,
+): void {
+  const { read, unsimulated } =
+    resourceType === "Alarm" ? metricAlarmRules : compositeAlarmRules;
 
-  constructor(properties: SimCfnAlarmPropertyRulesProperties) {
-    this.#properties = properties.properties;
-    this.#ignorer = properties.ignorer;
-  }
+  const unread = Object.keys(properties).filter((name) => !read.has(name));
 
-  /**
-   * Record every property the alarm is created without.
-   */
-  apply(): void {
-    for (const name of Object.keys(this.#properties)) {
-      this.applyToProperty(name);
-    }
-  }
+  for (const name of unread) {
+    const reason = unsimulated.get(name);
 
-  private applyToProperty(name: string): void {
-    if (readProperties.has(name)) {
-      return;
-    }
-
-    const unsimulatedReason = unsimulatedPropertyReasons.get(name);
-
-    if (unsimulatedReason === undefined) {
-      this.#ignorer.ignoreProperty(
-        name,
-        `${name} is not a property simulated CloudWatch knows about, so the ` +
-          `alarm is created without it`,
-      );
-
-      return;
-    }
-
-    this.#ignorer.ignoreProperty(
+    ignorer.ignoreProperty(
       name,
-      `${name} is a real AWS::CloudWatch::Alarm property simulated ` +
-        `CloudWatch does not act on: ${unsimulatedReason}`,
+      reason === undefined
+        ? `${name} is not a property simulated CloudWatch knows about, so the ` +
+            `alarm is created without it`
+        : `${name} is a real AWS::CloudWatch::${resourceType} property ` +
+            `simulated CloudWatch does not act on: ${reason}`,
     );
   }
 }

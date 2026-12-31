@@ -3,19 +3,29 @@ import {
   DeleteAlarmsCommand,
   DescribeAlarmHistoryCommand,
   DescribeAlarmsCommand,
+  DisableAlarmActionsCommand,
+  EnableAlarmActionsCommand,
   GetMetricDataCommand,
   GetMetricStatisticsCommand,
   ListMetricsCommand,
+  ListTagsForResourceCommand,
+  PutCompositeAlarmCommand,
   PutMetricAlarmCommand,
   PutMetricDataCommand,
   SetAlarmStateCommand,
+  TagResourceCommand,
+  UntagResourceCommand,
+  type AlarmType,
 } from "@aws-sdk/client-cloudwatch";
 import {
   assertArrayEmpty,
   assertArrayEquals,
   assertArrayIncludesAll,
   assertArrayLength,
+  assertFalse,
   assertIdentical,
+  assertObjectEquals,
+  assertTrue,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -51,6 +61,12 @@ describe("SimCloudWatchSdkCommandRouter", () => {
       "DeleteAlarmsCommand",
       "SetAlarmStateCommand",
       "DescribeAlarmHistoryCommand",
+      "PutCompositeAlarmCommand",
+      "EnableAlarmActionsCommand",
+      "DisableAlarmActionsCommand",
+      "TagResourceCommand",
+      "UntagResourceCommand",
+      "ListTagsForResourceCommand",
     ]);
   });
 
@@ -62,7 +78,7 @@ describe("SimCloudWatchSdkCommandRouter", () => {
     const route = simAws
       .cloudWatch()
       .sdkCommandRouter()
-      .route("PutCompositeAlarmCommand");
+      .route("PutDashboardCommand");
 
     // Then there is no route for it.
     assertUndefined(route);
@@ -189,5 +205,59 @@ describe("CloudWatch SDK interception", () => {
     assertIdentical(described.MetricAlarms?.at(0)?.StateValue, "ALARM");
     assertArrayLength(history.AlarmHistoryItems ?? [], 1);
     assertArrayEmpty(afterDelete.MetricAlarms ?? []);
+  });
+
+  it("routes composite alarms, action switches and tags", async () => {
+    // Given an intercepted CloudWatch SDK client.
+    using simSdk = new SimSdk();
+    simSdk.intercept(CloudWatchClient);
+
+    const client = new CloudWatchClient({ region: "eu-west-2" });
+
+    // When SDK code creates a composite alarm, switches its actions off and
+    // on, and changes its tags.
+    await client.send(
+      new PutCompositeAlarmCommand({
+        AlarmName: "Checkout",
+        AlarmRule: "TRUE",
+      }),
+    );
+
+    const AlarmNames = ["Checkout"];
+    const AlarmTypes: AlarmType[] = ["CompositeAlarm"];
+
+    await client.send(new DisableAlarmActionsCommand({ AlarmNames }));
+
+    const off = await client.send(new DescribeAlarmsCommand({ AlarmTypes }));
+
+    await client.send(new EnableAlarmActionsCommand({ AlarmNames }));
+
+    const on = await client.send(new DescribeAlarmsCommand({ AlarmTypes }));
+    const ResourceARN = on.CompositeAlarms?.at(0)?.AlarmArn;
+
+    await client.send(
+      new TagResourceCommand({
+        ResourceARN,
+        Tags: [
+          { Key: "team", Value: "orders" },
+          { Key: "stage", Value: "test" },
+        ],
+      }),
+    );
+    await client.send(
+      new UntagResourceCommand({ ResourceARN, TagKeys: ["stage"] }),
+    );
+
+    const { Tags } = await client.send(
+      new ListTagsForResourceCommand({ ResourceARN }),
+    );
+
+    // Then every operation reached the simulator.
+    assertFalse(off.CompositeAlarms?.at(0)?.ActionsEnabled);
+    assertTrue(on.CompositeAlarms?.at(0)?.ActionsEnabled);
+    assertObjectEquals(
+      Tags?.map(({ Key, Value }) => ({ Key, Value })),
+      [{ Key: "team", Value: "orders" }],
+    );
   });
 });

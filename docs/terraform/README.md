@@ -207,7 +207,7 @@ fallback, and simulated IAM evaluates the supplied policy normally.
 - `TerraformAdapter` reads JSON produced by `terraform show -json` for a saved plan.
 - `deployPlan` accepts a path or an object containing `planPath`, `stackName`, `bindings`, and
   `overrides`.
-- The adapter maps 24 Terraform resource types and folds 11 configuration resources into their
+- The adapter maps 25 Terraform resource types and folds 11 configuration resources into their
   parent resources.
 - Supported resource areas include API Gateway HTTP APIs, CloudWatch, Cognito, DynamoDB, ECR, IAM,
   KMS, Lambda, S3, Secrets Manager, SNS, SQS, and SSM Parameter Store.

@@ -2,7 +2,11 @@ import {
   simCloudWatchAlarmStates,
   type SimCloudWatchAlarmState,
 } from "../../alarm/sim-cloudwatch-alarm-state.js";
-import { SimCloudWatchInvalidParameterValueException } from "../../error/sim-cloudwatch.error.js";
+import {
+  SimCloudWatchInvalidFormatFault,
+  SimCloudWatchInvalidParameterValueException,
+  SimCloudWatchResourceNotFound,
+} from "../../error/sim-cloudwatch.error.js";
 import { requiredSimCloudWatchName } from "../../metric/sim-cloudwatch-name.js";
 import { requiredSimCloudWatchValue } from "./sim-cloudwatch-alarm-numbers.js";
 import type { SimCloudWatchRequestOptions } from "../sim-cloudwatch-request-options.js";
@@ -43,34 +47,34 @@ export class SimCloudWatchSetAlarmState {
 
     // Real SetAlarmState requires a reason, so an alarm here never carries one
     // this simulation made up on the caller's behalf.
-    const stateReason = requiredSimCloudWatchValue(
+    const reason = requiredSimCloudWatchValue(
       "StateReason",
       command.input.StateReason,
     );
 
+    const reasonData = command.input.StateReasonData;
+
+    requireJson(reasonData);
     this.#context.authorizer.authorizeAlarm(
       setAlarmStateAction,
       alarmName,
       options?.caller,
     );
 
-    const alarm = this.#context.alarms.find(alarmName);
+    const alarm = this.#context.alarms.findAny(alarmName);
 
     if (alarm === undefined) {
-      throw new SimCloudWatchInvalidParameterValueException(
+      throw new SimCloudWatchResourceNotFound(
         `The alarm ${alarmName} does not exist in this account and region.`,
       );
     }
 
-    const transition = alarm.moveTo(
+    await this.#context.transitions.move(alarm, {
       state,
-      stateReason,
-      this.#context.clock.now(),
-    );
-
-    if (transition !== undefined) {
-      await this.#context.actions.fire(alarm, transition);
-    }
+      reason,
+      reasonData,
+      at: this.#context.clock.now(),
+    });
 
     return { $metadata: {} };
   }
@@ -87,4 +91,14 @@ function requiredAlarmState(state?: string): SimCloudWatchAlarmState {
   }
 
   return found;
+}
+
+function requireJson(reasonData = "{}"): void {
+  try {
+    JSON.parse(reasonData);
+  } catch {
+    throw new SimCloudWatchInvalidFormatFault(
+      "The parameter StateReasonData must be JSON.",
+    );
+  }
 }

@@ -1,39 +1,67 @@
+import { simCloudWatchAlarmActionKind } from "../../alarm/action/sim-cloudwatch-alarm-action-kind.js";
+import type { SimCloudWatchAlarmSettings } from "../../alarm/sim-cloudwatch-alarm-definition.js";
 import { SimCloudWatchInvalidParameterValueException } from "../../error/sim-cloudwatch.error.js";
-import type { SimPutMetricAlarmCommandInput } from "./alarm.command.js";
+import { requiredSimCloudWatchName } from "../../metric/sim-cloudwatch-name.js";
 
 /**
  * How many actions real CloudWatch allows in one of an alarm's three lists.
  */
 const maximumActions = 5;
 
-/**
- * The only action target this simulation carries out.
- */
-const snsArnPrefix = "arn:aws:sns:";
+const maximumDescriptionLength = 1024;
 
 /**
- * Whether an alarm here carries out an action.
+ * What PutMetricAlarm and PutCompositeAlarm both take.
  */
-export function isSimCloudWatchAlarmActionSimulated(action: string): boolean {
-  return action.startsWith(snsArnPrefix);
+interface SimCloudWatchAlarmSettingsInput {
+  readonly AlarmName?: string | undefined;
+  readonly AlarmDescription?: string | undefined;
+  readonly ActionsEnabled?: boolean | undefined;
+  readonly OKActions?: readonly string[] | undefined;
+  readonly AlarmActions?: readonly string[] | undefined;
+  readonly InsufficientDataActions?: readonly string[] | undefined;
+}
+
+/**
+ * Read an alarm's name, its description and its actions.
+ */
+export function readSimCloudWatchAlarmSettings(
+  input: SimCloudWatchAlarmSettingsInput,
+): SimCloudWatchAlarmSettings {
+  const { AlarmDescription: alarmDescription } = input;
+
+  if ((alarmDescription?.length ?? 0) > maximumDescriptionLength) {
+    throw new SimCloudWatchInvalidParameterValueException(
+      `The parameter AlarmDescription must be at most ` +
+        `${maximumDescriptionLength} characters long.`,
+    );
+  }
+
+  return {
+    alarmName: requiredSimCloudWatchName("AlarmName", input.AlarmName),
+    alarmDescription,
+    actionsEnabled: input.ActionsEnabled ?? true,
+    alarmActions: alarmActions("AlarmActions", input.AlarmActions),
+    okActions: alarmActions("OKActions", input.OKActions),
+    insufficientDataActions: alarmActions(
+      "InsufficientDataActions",
+      input.InsufficientDataActions,
+    ),
+  };
 }
 
 /**
  * Read one of an alarm's action lists.
  *
- * An action that is not an SNS topic is refused rather than stored and
- * ignored. Real CloudWatch would scale a group or stop an instance, and an
+ * An action this simulation does not carry out is refused rather than stored
+ * and ignored. Real CloudWatch would scale a group or stop an instance, and an
  * alarm here that quietly did nothing instead would let a test assert its
  * alarm fired while the thing the alarm exists to do never happened.
  */
-export function simCloudWatchAlarmActions(
+function alarmActions(
   field: string,
-  actions?: readonly string[],
+  actions: readonly string[] = [],
 ): readonly string[] {
-  if (actions === undefined) {
-    return [];
-  }
-
   if (actions.length > maximumActions) {
     throw new SimCloudWatchInvalidParameterValueException(
       `The parameter ${field} may hold at most ${maximumActions} actions, ` +
@@ -42,58 +70,15 @@ export function simCloudWatchAlarmActions(
   }
 
   for (const action of actions) {
-    if (!isSimCloudWatchAlarmActionSimulated(action)) {
+    if (simCloudWatchAlarmActionKind(action) === undefined) {
       throw new SimCloudWatchInvalidParameterValueException(
         `The action ${action} in ${field} is not simulated: an alarm here ` +
-          `notifies an SNS topic, and nothing else. Auto Scaling, EC2, ` +
-          `Systems Manager and Lambda actions are out of scope.`,
+          `notifies an SNS topic or invokes a Lambda function. Auto Scaling, ` +
+          `EC2, Systems Manager and Amazon Q Developer actions are out of ` +
+          `scope.`,
       );
     }
   }
 
   return actions;
-}
-
-/**
- * Refuse the alarm inputs real CloudWatch accepts and this does not carry out.
- *
- * Every one of them changes what the alarm watches or how it decides, so an
- * alarm that took one and ignored it would sit in a test looking configured
- * and evaluating something else.
- */
-export function refuseUnsimulatedSimCloudWatchAlarmInput(
-  input: SimPutMetricAlarmCommandInput,
-): void {
-  refuse(
-    "Metrics",
-    input.Metrics,
-    "metric math and multi-metric alarms are not simulated",
-  );
-  refuse(
-    "ThresholdMetricId",
-    input.ThresholdMetricId,
-    "anomaly detection alarms need a trained model, which there is none of here",
-  );
-  refuse(
-    "ExtendedStatistic",
-    input.ExtendedStatistic,
-    "percentiles need the individual values behind a period, which a " +
-      "StatisticValues datum never carries",
-  );
-  refuse(
-    "EvaluateLowSampleCountPercentile",
-    input.EvaluateLowSampleCountPercentile,
-    "it only applies to percentile alarms, which are not simulated",
-  );
-  refuse("Tags", input.Tags, "alarm tags are not simulated");
-}
-
-function refuse(field: string, value: unknown, because: string): void {
-  if (value === undefined) {
-    return;
-  }
-
-  throw new SimCloudWatchInvalidParameterValueException(
-    `The parameter ${field} is not simulated: ${because}.`,
-  );
 }

@@ -1,45 +1,46 @@
+import type { SimAwsAccountId } from "../../../aws/sim-aws-account.js";
 import type { SimCloudWatchMetricStore } from "../../metric/sim-cloudwatch-metric-store.js";
 import { requiredSimCloudWatchTimeRange } from "../../metric/sim-cloudwatch-time-range.js";
+import { SimCloudWatchQueryEvaluation } from "../../metric-query/sim-cloudwatch-query-evaluation.js";
 import type { SimCloudWatchAuthorizer } from "../authorize/sim-cloudwatch-authorizer.js";
 import type { SimCloudWatchRequestOptions } from "../sim-cloudwatch-request-options.js";
 import type {
   SimGetMetricDataCommand,
   SimGetMetricDataCommandOutput,
 } from "./query.command.js";
-import { readSimCloudWatchMetricDataQuery } from "./sim-cloudwatch-metric-data-query.js";
+import { simCloudWatchMetricDataPage } from "./sim-cloudwatch-metric-data-page.js";
 import {
-  refuseRepeatedSimCloudWatchQueryIds,
-  refuseUnsimulatedSimCloudWatchPaging,
   requiredSimCloudWatchQueries,
   simCloudWatchScansAscending,
 } from "./sim-cloudwatch-metric-data-request.js";
 import { simCloudWatchMetricDataResult } from "./sim-cloudwatch-metric-data-result.js";
+import { readSimCloudWatchMetricQueries } from "./sim-cloudwatch-metric-query-input.js";
 
 const getMetricDataAction = "cloudwatch:GetMetricData";
 
 interface SimCloudWatchGetMetricDataProperties {
   readonly metrics: SimCloudWatchMetricStore;
   readonly authorizer: SimCloudWatchAuthorizer;
+  readonly accountId: SimAwsAccountId;
 }
 
 /**
- * The command that reads several metrics back in one request.
- *
- * Each query names its own metric, period and statistic, so this is the
- * operation to reach for when a test wants two metrics compared over the same
- * window. Metric math is not simulated, so every query here is a MetricStat.
+ * The command that reads several metrics back in one request, and computes
+ * metric math over them.
  */
 export class SimCloudWatchGetMetricData {
   readonly #metrics: SimCloudWatchMetricStore;
   readonly #authorizer: SimCloudWatchAuthorizer;
+  readonly #accountId: SimAwsAccountId;
 
   constructor(properties: SimCloudWatchGetMetricDataProperties) {
     this.#metrics = properties.metrics;
     this.#authorizer = properties.authorizer;
+    this.#accountId = properties.accountId;
   }
 
   /**
-   * Answer one result per query that asked for its data back.
+   * Answer each query that asked for its data back.
    */
   handle(
     command: SimGetMetricDataCommand,
@@ -51,32 +52,35 @@ export class SimCloudWatchGetMetricData {
     // service handles it.
     this.#authorizer.authorize(getMetricDataAction, options?.caller);
 
-    refuseUnsimulatedSimCloudWatchPaging(input.MaxDatapoints, input.NextToken);
-
-    const queries = requiredSimCloudWatchQueries(input.MetricDataQueries).map(
-      (query) => readSimCloudWatchMetricDataQuery(query),
-    );
-
-    refuseRepeatedSimCloudWatchQueryIds(queries);
-
-    const range = requiredSimCloudWatchTimeRange(
-      input.StartTime,
-      input.EndTime,
+    const queries = readSimCloudWatchMetricQueries(
+      requiredSimCloudWatchQueries(input.MetricDataQueries),
+      this.#accountId,
     );
     const ascending = simCloudWatchScansAscending(input.ScanBy);
+    const evaluation = new SimCloudWatchQueryEvaluation({
+      metrics: this.#metrics,
+      queries,
+      range: requiredSimCloudWatchTimeRange(input.StartTime, input.EndTime),
+    });
+    const results = queries
+      .filter((query) => query.returnData)
+      .flatMap((query) =>
+        evaluation
+          .series(query)
+          .map((series) =>
+            simCloudWatchMetricDataResult(query, series, ascending),
+          ),
+      );
+    const page = simCloudWatchMetricDataPage(
+      results,
+      input.MaxDatapoints,
+      input.NextToken,
+    );
 
     return {
       $metadata: {},
-      MetricDataResults: queries
-        .filter((query) => query.returnData)
-        .map((query) =>
-          simCloudWatchMetricDataResult({
-            metrics: this.#metrics,
-            query,
-            range,
-            ascending,
-          }),
-        ),
+      MetricDataResults: page.results,
+      NextToken: page.nextToken,
     };
   }
 }

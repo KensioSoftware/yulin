@@ -15,11 +15,11 @@ await simAws.clock().setTo(new Date("2026-08-30T09:00:00Z"));
 
 await simAws.cloudWatch().putMetricAlarm(
   new PutMetricAlarmCommand({
-    AlarmName: "SignInsThrottling",
-    Namespace: "AWS/Cognito",
-    MetricName: "SignInThrottles",
-    Dimensions: [{ Name: "UserPool", Value: "eu-west-1_pool" }],
-    Statistic: "Sum",
+    AlarmName: "OrdersStuck",
+    Namespace: "AWS/SQS",
+    MetricName: "ApproximateNumberOfMessagesVisible",
+    Dimensions: [{ Name: "QueueName", Value: "orders-dlq" }],
+    Statistic: "Maximum",
     Period: 300,
     EvaluationPeriods: 3,
     DatapointsToAlarm: 1,
@@ -29,15 +29,15 @@ await simAws.cloudWatch().putMetricAlarm(
   }),
 );
 
-// The pool would have published this. Nothing here does, so the test does.
+// Real SQS publishes this. Simulated SQS publishes no metrics.
 simAws
   .cloudWatch()
   .serviceWriter()
   .publish([
     {
-      namespace: "AWS/Cognito",
-      metricName: "SignInThrottles",
-      dimensions: [{ Name: "UserPool", Value: "eu-west-1_pool" }],
+      namespace: "AWS/SQS",
+      metricName: "ApproximateNumberOfMessagesVisible",
+      dimensions: [{ Name: "QueueName", Value: "orders-dlq" }],
       value: 4,
       unit: "Count",
     },
@@ -48,9 +48,7 @@ await simAws.clock().advanceBy({ minutes: 6 });
 
 const { MetricAlarms } = await simAws
   .cloudWatch()
-  .describeAlarms(
-    new DescribeAlarmsCommand({ AlarmNames: ["SignInsThrottling"] }),
-  );
+  .describeAlarms(new DescribeAlarmsCommand({ AlarmNames: ["OrdersStuck"] }));
 
 // ALARM.
 console.log(MetricAlarms?.[0]?.StateValue);

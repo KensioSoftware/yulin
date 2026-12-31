@@ -20,6 +20,9 @@ export function alarmPropertyError(logicalId: string, reason: string): Error {
 interface SimCfnAlarmValuesProperties {
   readonly logicalId: string;
   readonly properties: SimCfnTemplateValueRecord;
+
+  /** Where in the Resource these are, such as `Metrics.0.`. */
+  readonly path?: string | undefined;
 }
 
 /**
@@ -34,10 +37,12 @@ export class SimCfnAlarmValues {
   readonly #logicalId: string;
   readonly #entries: ReadonlyMap<string, SimCfnTemplateValue>;
   readonly #shape: SimCfnValueShape;
+  readonly #path: string;
 
   constructor(properties: SimCfnAlarmValuesProperties) {
     this.#logicalId = properties.logicalId;
     this.#entries = new Map(Object.entries(properties.properties));
+    this.#path = properties.path ?? "";
     this.#shape = new SimCfnValueShape((reason) =>
       alarmPropertyError(this.#logicalId, reason),
     );
@@ -48,7 +53,7 @@ export class SimCfnAlarmValues {
    */
   string(name: string): string | undefined {
     return this.#shape.present(this.#entries.get(name), (value) =>
-      this.#shape.string(value, name),
+      this.#shape.string(value, this.#path + name),
     );
   }
 
@@ -58,9 +63,9 @@ export class SimCfnAlarmValues {
   strings(name: string): readonly string[] | undefined {
     return this.#shape.present(this.#entries.get(name), (value) =>
       this.#shape
-        .list(value, name)
+        .list(value, this.#path + name)
         .map((entry, index) =>
-          this.#shape.string(entry, `${name}.${index.toString()}`),
+          this.#shape.string(entry, `${this.#path}${name}.${index.toString()}`),
         ),
     );
   }
@@ -70,7 +75,7 @@ export class SimCfnAlarmValues {
    */
   list(name: string): readonly SimCfnTemplateValue[] | undefined {
     return this.#shape.present(this.#entries.get(name), (value) =>
-      this.#shape.list(value, name),
+      this.#shape.list(value, this.#path + name),
     );
   }
 
@@ -85,7 +90,10 @@ export class SimCfnAlarmValues {
       const parsed = typeof value === "string" ? numberHeldBy(value) : value;
 
       if (typeof parsed !== "number" || !Number.isFinite(parsed)) {
-        throw alarmPropertyError(this.#logicalId, `${name} must be a number`);
+        throw alarmPropertyError(
+          this.#logicalId,
+          `${this.#path}${name} must be a number`,
+        );
       }
 
       return parsed;
@@ -106,8 +114,38 @@ export class SimCfnAlarmValues {
         return value === "true";
       }
 
-      throw alarmPropertyError(this.#logicalId, `${name} must be a boolean`);
+      throw alarmPropertyError(
+        this.#logicalId,
+        `${this.#path}${name} must be a boolean`,
+      );
     });
+  }
+
+  /**
+   * A property holding an object, to be read in the same way.
+   */
+  nested(name: string): SimCfnAlarmValues | undefined {
+    return this.#shape.present(this.#entries.get(name), (value) =>
+      this.#within(value, name),
+    );
+  }
+
+  /**
+   * A property holding a list of objects, each to be read in the same way.
+   */
+  nestedList(name: string): readonly SimCfnAlarmValues[] | undefined {
+    return this.list(name)?.map((entry, index) =>
+      this.#within(entry, `${name}.${index.toString()}`),
+    );
+  }
+
+  /**
+   * Refuse a key that is not one of those an object can hold.
+   */
+  onlyHas(known: ReadonlySet<string>, what: string): this {
+    this.#shape.knownKeys(Object.fromEntries(this.#entries), known, what);
+
+    return this;
   }
 
   /**
@@ -119,7 +157,7 @@ export class SimCfnAlarmValues {
    */
   dimensions(): readonly SimCloudWatchDimensionInput[] | undefined {
     return this.list("Dimensions")?.map((entry, index) => {
-      const path = `Dimensions.${index.toString()}`;
+      const path = `${this.#path}Dimensions.${index.toString()}`;
       const dimension = this.#shape.record(entry, path);
 
       this.#shape.knownKeys(dimension, dimensionKeys, "Dimension");
@@ -132,6 +170,16 @@ export class SimCfnAlarmValues {
           this.#shape.string(value, `${path}.Value`),
         ),
       };
+    });
+  }
+
+  #within(value: SimCfnTemplateValue, name: string): SimCfnAlarmValues {
+    const path = this.#path + name;
+
+    return new SimCfnAlarmValues({
+      logicalId: this.#logicalId,
+      properties: this.#shape.record(value, path),
+      path: `${path}.`,
     });
   }
 }

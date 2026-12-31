@@ -1,37 +1,67 @@
 import {
+  SimCloudWatchInvalidParameterCombinationException,
   SimCloudWatchInvalidParameterValueException,
   SimCloudWatchMissingRequiredParameterException,
 } from "../../error/sim-cloudwatch.error.js";
 import {
-  requiredSimCloudWatchStatistic,
-  type SimCloudWatchStatistic,
-} from "../../metric/sim-cloudwatch-statistic.js";
+  requiredSimCloudWatchStat,
+  type SimCloudWatchStat,
+} from "../../metric/sim-cloudwatch-stat.js";
+import { requiredSimCloudWatchStatistic } from "../../metric/sim-cloudwatch-statistic.js";
+
+/**
+ * How many extended statistics real CloudWatch takes in one request.
+ */
+const maximumExtendedStatistics = 10;
 
 /**
  * Read the statistics a GetMetricStatistics request asked for.
  *
- * Extended statistics are refused rather than dropped. They are the percentiles
- * and trimmed means, and answering a request for `p99` with the plain values
- * beside it would let a test assert on a number that is not the one it named.
+ * A request carries `Statistics` or `ExtendedStatistics`, and never both.
  */
 export function requiredSimCloudWatchStatistics(
-  statistics: readonly string[] | undefined,
-  extendedStatistics: readonly string[] | undefined,
-): readonly SimCloudWatchStatistic[] {
-  if (extendedStatistics !== undefined && extendedStatistics.length > 0) {
+  statistics: readonly string[] = [],
+  extendedStatistics: readonly string[] = [],
+): readonly SimCloudWatchStat[] {
+  if (statistics.length > 0 && extendedStatistics.length > 0) {
+    throw new SimCloudWatchInvalidParameterCombinationException(
+      "The parameters Statistics and ExtendedStatistics cannot be used in the " +
+        "same request.",
+    );
+  }
+
+  if (extendedStatistics.length > maximumExtendedStatistics) {
     throw new SimCloudWatchInvalidParameterValueException(
-      "ExtendedStatistics is not simulated: percentiles need the individual " +
-        "values behind a period, which a StatisticValues datum never carries.",
+      `The parameter ExtendedStatistics may hold at most ` +
+        `${maximumExtendedStatistics} statistics.`,
     );
   }
 
-  if (statistics === undefined || statistics.length === 0) {
+  if (extendedStatistics.length > 0) {
+    return extendedStatistics.map((name) => requiredExtended(name));
+  }
+
+  if (statistics.length === 0) {
     throw new SimCloudWatchMissingRequiredParameterException(
-      "The parameter Statistics must be present and not empty.",
+      "One of the parameters Statistics and ExtendedStatistics must be " +
+        "present and not empty.",
     );
   }
 
-  return statistics.map((statistic) =>
-    requiredSimCloudWatchStatistic(statistic),
+  return statistics.map((name) =>
+    requiredSimCloudWatchStat(requiredSimCloudWatchStatistic(name)),
   );
+}
+
+function requiredExtended(name: string): SimCloudWatchStat {
+  const stat = requiredSimCloudWatchStat(name);
+
+  if (!stat.isExtended) {
+    throw new SimCloudWatchInvalidParameterValueException(
+      `The value ${name} goes in Statistics, and it was given in ` +
+        `ExtendedStatistics.`,
+    );
+  }
+
+  return stat;
 }

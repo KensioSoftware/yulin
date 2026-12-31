@@ -4,10 +4,7 @@ import type {
   SimCloudWatchDatapoint,
 } from "../../metric/sim-cloudwatch-datapoint.js";
 import { simCloudWatchPeriodAggregates } from "../../metric/sim-cloudwatch-period.js";
-import {
-  type SimCloudWatchStatistic,
-  simCloudWatchStatisticValue,
-} from "../../metric/sim-cloudwatch-statistic.js";
+import type { SimCloudWatchStat } from "../../metric/sim-cloudwatch-stat.js";
 import type { SimCloudWatchDatapointDetail } from "./query.command.js";
 
 /**
@@ -27,11 +24,11 @@ const millisecondsPerSecond = 1000;
 export function simCloudWatchStatisticDatapoints(
   datapoints: readonly SimCloudWatchDatapoint[],
   period: number,
-  statistics: readonly SimCloudWatchStatistic[],
+  statistics: readonly SimCloudWatchStat[],
 ): readonly SimCloudWatchDatapointDetail[] {
   return simCloudWatchPeriodAggregates(datapoints, period)
     .entries()
-    .map(([start, aggregate]) => detail(start, aggregate, statistics))
+    .flatMap(([start, aggregate]) => detail(start, aggregate, statistics))
     .toArray();
 }
 
@@ -54,22 +51,47 @@ export function refuseTooManySimCloudWatchPeriods(
   }
 }
 
+/** A statistic that had a value to give. */
+interface SimCloudWatchReadStat {
+  readonly stat: SimCloudWatchStat;
+  readonly value: number;
+}
+
 /**
- * What one period reports, which is only the statistics that were asked for: a
- * request for `Sum` alone gets no `Average` beside it, as on real CloudWatch.
+ * What one period reports, which is only the statistics that were asked for.
+ *
+ * A period that can answer none of them has no datapoint. That happens to a
+ * percentile of a period holding a statistic set.
  */
 function detail(
   start: number,
   aggregate: SimCloudWatchAggregate,
-  statistics: readonly SimCloudWatchStatistic[],
-): SimCloudWatchDatapointDetail {
-  const reported: Partial<Record<SimCloudWatchStatistic, number>> =
-    Object.fromEntries(
-      statistics.map((statistic) => [
-        statistic,
-        simCloudWatchStatisticValue(aggregate, statistic),
-      ]),
-    );
+  statistics: readonly SimCloudWatchStat[],
+): readonly SimCloudWatchDatapointDetail[] {
+  const values = statistics
+    .map((stat) => ({ stat, value: stat.read(aggregate) }))
+    .filter((read): read is SimCloudWatchReadStat => read.value !== undefined);
+  const plain = values.filter(({ stat }) => !stat.isExtended);
+  const extended = values.filter(({ stat }) => stat.isExtended);
 
-  return { Timestamp: new Date(start), Unit: aggregate.unit, ...reported };
+  if (values.length === 0) {
+    return [];
+  }
+
+  return [
+    {
+      Timestamp: new Date(start),
+      Unit: aggregate.unit,
+      ...byName(plain),
+      ...(extended.length > 0 && { ExtendedStatistics: byName(extended) }),
+    },
+  ];
+}
+
+function byName(
+  values: readonly SimCloudWatchReadStat[],
+): Readonly<Record<string, number>> {
+  return Object.fromEntries(
+    values.map(({ stat, value }) => [stat.name, value]),
+  );
 }

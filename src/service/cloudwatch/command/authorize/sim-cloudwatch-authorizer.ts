@@ -2,7 +2,14 @@ import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimAwsResolvedCaller } from "../../../aws/caller/sim-aws-caller-resolver.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import type { SimIamConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
 import { simCloudWatchAlarmArn } from "../../alarm/sim-cloudwatch-alarm-arn.js";
+import type { SimCloudWatchAlarmSettings } from "../../alarm/sim-cloudwatch-alarm-definition.js";
+import type { SimCloudWatchAlarmStore } from "../../alarm/sim-cloudwatch-alarm-store.js";
+import {
+  simCloudWatchAlarmActionsConditionKey,
+  simCloudWatchNamespaceConditionKey,
+} from "../sim-cloudwatch-request-options.js";
 import { decideSimCloudWatchRequest } from "./sim-cloudwatch-decide.js";
 
 /**
@@ -17,6 +24,7 @@ const metricResource = "*";
 interface SimCloudWatchAuthorizerProperties {
   readonly iam: SimIamInterServiceAuthZ;
   readonly accountRegionScope: SimAwsAccountRegionScope;
+  readonly alarms: SimCloudWatchAlarmStore;
 }
 
 /**
@@ -29,20 +37,27 @@ interface SimCloudWatchAuthorizerProperties {
 export class SimCloudWatchAuthorizer {
   readonly #iam: SimIamInterServiceAuthZ;
   readonly #accountRegionScope: SimAwsAccountRegionScope;
+  readonly #alarms: SimCloudWatchAlarmStore;
 
   constructor(properties: SimCloudWatchAuthorizerProperties) {
     this.#iam = properties.iam;
     this.#accountRegionScope = properties.accountRegionScope;
+    this.#alarms = properties.alarms;
   }
 
   /**
    * Ensure the caller may perform an action on this scope's metrics.
    */
-  authorize(action: string, caller?: SimAwsCaller): SimAwsResolvedCaller {
+  authorize(
+    action: string,
+    caller?: SimAwsCaller,
+    conditions?: SimIamConditions,
+  ): SimAwsResolvedCaller {
     return decideSimCloudWatchRequest(this.#iam, {
       action,
       resource: metricResource,
       caller,
+      conditions,
     });
   }
 
@@ -53,16 +68,27 @@ export class SimCloudWatchAuthorizer {
    * authorize against the alarm's ARN rather than against `*`. The alarm need
    * not exist: real IAM evaluates a request before the service handles it, so
    * PutMetricAlarm authorizes against the ARN the alarm is about to have.
+   *
+   * The tags an alarm holds go in as `aws:ResourceTag/<key>`.
    */
   authorizeAlarm(
     action: string,
     alarmName: string,
     caller?: SimAwsCaller,
+    conditions?: SimIamConditions,
   ): SimAwsResolvedCaller {
+    const tags = this.#alarms.findAny(alarmName)?.tags.list() ?? [];
+
     return decideSimCloudWatchRequest(this.#iam, {
       action,
       resource: simCloudWatchAlarmArn(this.#accountRegionScope, alarmName),
       caller,
+      conditions: {
+        ...Object.fromEntries(
+          tags.map(({ Key, Value }) => [`aws:ResourceTag/${Key}`, Value]),
+        ),
+        ...conditions,
+      },
     });
   }
 
@@ -81,7 +107,22 @@ export class SimCloudWatchAuthorizer {
       action,
       resource: metricResource,
       caller,
-      namespace,
+      conditions: { [simCloudWatchNamespaceConditionKey]: namespace },
     });
   }
+}
+
+/**
+ * What a request setting an alarm's actions says about them to IAM.
+ */
+export function simCloudWatchAlarmActionConditions({
+  alarmActions,
+  okActions,
+  insufficientDataActions,
+}: SimCloudWatchAlarmSettings): SimIamConditions {
+  const actions = [...alarmActions, ...okActions, ...insufficientDataActions];
+
+  return actions.length === 0
+    ? {}
+    : { [simCloudWatchAlarmActionsConditionKey]: actions };
 }

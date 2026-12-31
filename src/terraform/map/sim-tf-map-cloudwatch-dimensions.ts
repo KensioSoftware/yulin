@@ -30,8 +30,13 @@ interface AlarmDimensions {
 export function alarmDimensions(
   context: TerraformMappingContext,
 ): AlarmDimensions {
-  const value = field(context.resource.values, "dimensions");
+  return readDimensions(field(context.resource.values, "dimensions"));
+}
 
+/**
+ * Read one map of dimensions, wherever the alarm declares it.
+ */
+export function readDimensions(value: unknown): AlarmDimensions {
   if (!isRecord(value)) {
     return { value: undefined, lost: [] };
   }

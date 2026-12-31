@@ -2,12 +2,10 @@ import { SimCloudWatchInvalidParameterValueException } from "../error/sim-cloudw
 import type { SimCloudWatchAggregate } from "./sim-cloudwatch-datapoint.js";
 
 /**
- * The statistics real CloudWatch can answer from a stored metric.
+ * The statistics CloudWatch can answer from any stored metric.
  *
- * Percentiles are the notable absence. They need the individual values behind
- * a period, which a `StatisticValues` datum never carries, so CloudWatch itself
- * cannot report one for a metric published that way. Rather than answer for
- * some metrics and not others, this simulation answers for none and says so.
+ * Percentiles and the other extended statistics need the individual values
+ * behind a period and are read in `sim-cloudwatch-extended-statistic.ts`.
  */
 export const simCloudWatchStatistics = [
   "SampleCount",
@@ -20,18 +18,27 @@ export const simCloudWatchStatistics = [
 export type SimCloudWatchStatistic = (typeof simCloudWatchStatistics)[number];
 
 /**
- * Read a statistic name, refusing one CloudWatch does not offer.
+ * Find a plain statistic by name.
+ */
+export function findSimCloudWatchStatistic(
+  statistic: string,
+): SimCloudWatchStatistic | undefined {
+  return simCloudWatchStatistics.find((one) => one === statistic);
+}
+
+/**
+ * Read a statistic name, refusing one that is not a plain statistic.
  */
 export function requiredSimCloudWatchStatistic(
   statistic: string,
 ): SimCloudWatchStatistic {
-  const found = simCloudWatchStatistics.find((one) => one === statistic);
+  const found = findSimCloudWatchStatistic(statistic);
 
   if (found === undefined) {
     throw new SimCloudWatchInvalidParameterValueException(
-      `The statistic ${statistic} is not one this simulation reports. ` +
-        `Percentiles and other extended statistics are not simulated; use ` +
-        `one of ${simCloudWatchStatistics.join(", ")}.`,
+      `The statistic ${statistic} must be one of ` +
+        `${simCloudWatchStatistics.join(", ")}. A percentile or other ` +
+        `extended statistic goes in ExtendedStatistic.`,
     );
   }
 

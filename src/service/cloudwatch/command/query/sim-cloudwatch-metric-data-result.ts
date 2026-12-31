@@ -1,67 +1,26 @@
-import type { SimCloudWatchDatapoint } from "../../metric/sim-cloudwatch-datapoint.js";
-import type { SimCloudWatchMetricStore } from "../../metric/sim-cloudwatch-metric-store.js";
-import { simCloudWatchPeriodAggregates } from "../../metric/sim-cloudwatch-period.js";
-import { simCloudWatchStatisticValue } from "../../metric/sim-cloudwatch-statistic.js";
-import type { SimCloudWatchTimeRange } from "../../metric/sim-cloudwatch-time-range.js";
+import type { SimCloudWatchMetricQuery } from "../../metric-query/sim-cloudwatch-metric-query.js";
+import type { SimCloudWatchSeries } from "../../metric-query/sim-cloudwatch-series.js";
 import type { SimCloudWatchMetricDataResult } from "./query.command.js";
-import type { SimCloudWatchReadMetricDataQuery } from "./sim-cloudwatch-metric-data-query.js";
 
 /**
- * The status a result carries when the whole of its range was answered. Every
- * result here is complete, because nothing truncates one.
- */
-const completeStatus = "Complete";
-
-/**
- * One period of a result: when it began and what the query's statistic makes
- * of it.
- */
-type SimCloudWatchQueryPeriod = readonly [Date, number];
-
-interface SimCloudWatchMetricDataResultProperties {
-  readonly metrics: SimCloudWatchMetricStore;
-  readonly query: SimCloudWatchReadMetricDataQuery;
-  readonly range: SimCloudWatchTimeRange;
-
-  /** Whether the request asked for its values oldest first. */
-  readonly ascending: boolean;
-}
-
-/**
- * Answer one query with the values and timestamps a result reports.
+ * What GetMetricData reports for one time series.
  *
- * A metric nothing has been written to gets a result holding nothing, rather
- * than no result at all: real CloudWatch answers every query it was given.
+ * A metric nothing has been written to gets a result holding no values, as it
+ * does on real CloudWatch.
  */
 export function simCloudWatchMetricDataResult(
-  properties: SimCloudWatchMetricDataResultProperties,
+  query: SimCloudWatchMetricQuery,
+  { label, values }: SimCloudWatchSeries,
+  ascending: boolean,
 ): SimCloudWatchMetricDataResult {
-  const { metrics, query, range, ascending } = properties;
-  const found = metrics.find(query.identity);
-  const periods = queryPeriods(
-    found?.within({ ...range, unit: query.unit }) ?? [],
-    query,
-  );
+  const periods = values.entries().toArray();
   const ordered = ascending ? periods : periods.toReversed();
 
   return {
     Id: query.id,
-    Label: query.label,
-    Timestamps: ordered.map(([timestamp]) => timestamp),
+    Label: label,
+    Timestamps: ordered.map(([start]) => new Date(start)),
     Values: ordered.map(([, value]) => value),
-    StatusCode: completeStatus,
+    StatusCode: "Complete",
   };
-}
-
-function queryPeriods(
-  datapoints: readonly SimCloudWatchDatapoint[],
-  query: SimCloudWatchReadMetricDataQuery,
-): readonly SimCloudWatchQueryPeriod[] {
-  return simCloudWatchPeriodAggregates(datapoints, query.period)
-    .entries()
-    .map(([start, aggregate]): SimCloudWatchQueryPeriod => [
-      new Date(start),
-      simCloudWatchStatisticValue(aggregate, query.statistic),
-    ])
-    .toArray();
 }

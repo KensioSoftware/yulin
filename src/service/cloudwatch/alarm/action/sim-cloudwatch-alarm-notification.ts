@@ -1,9 +1,14 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
-import type { SimCloudWatchAlarm } from "../sim-cloudwatch-alarm.js";
-import type { SimCloudWatchAlarmTransition } from "../sim-cloudwatch-alarm.js";
+import {
+  isSimCloudWatchCompositeAlarm,
+  type SimCloudWatchAlarmTransition,
+  type SimCloudWatchAnyAlarm,
+} from "../sim-cloudwatch-alarm.js";
+import { simCloudWatchTimestamp } from "../sim-cloudwatch-alarm-text.js";
+import { simCloudWatchAlarmTrigger } from "./sim-cloudwatch-alarm-trigger.js";
 
 interface SimCloudWatchAlarmMessageProperties {
-  readonly alarm: SimCloudWatchAlarm;
+  readonly alarm: SimCloudWatchAnyAlarm;
   readonly transition: SimCloudWatchAlarmTransition;
   readonly accountRegionScope: SimAwsAccountRegionScope;
 }
@@ -41,33 +46,38 @@ export function simCloudWatchAlarmMessage(
     AlarmName: alarm.name,
     AlarmDescription: definition.alarmDescription ?? null,
     AWSAccountId: accountRegionScope.accountId,
-    AlarmConfigurationUpdatedTimestamp:
-      alarm.configurationUpdatedAt.toISOString(),
+    AlarmConfigurationUpdatedTimestamp: simCloudWatchTimestamp(
+      alarm.configurationUpdatedAt,
+    ),
     NewStateValue: transition.state,
     NewStateReason: transition.reason,
-    StateChangeTime: transition.at.toISOString(),
+    StateChangeTime: simCloudWatchTimestamp(transition.at),
     Region: accountRegionScope.regionName,
     AlarmArn: alarm.arn,
     OldStateValue: transition.previousState,
     OKActions: definition.okActions,
     AlarmActions: definition.alarmActions,
     InsufficientDataActions: definition.insufficientDataActions,
-    Trigger: {
-      MetricName: definition.metric.metricName,
-      Namespace: definition.metric.namespace,
-      StatisticType: "Statistic",
-      Statistic: definition.statistic.toUpperCase(),
-      Unit: definition.unit ?? null,
-      Dimensions: definition.metric.dimensions.map((dimension) => ({
-        value: dimension.value,
-        name: dimension.name,
-      })),
-      Period: definition.period,
-      EvaluationPeriods: definition.evaluationPeriods,
-      DatapointsToAlarm: definition.datapointsToAlarm,
-      ComparisonOperator: definition.comparisonOperator,
-      Threshold: definition.threshold,
-      TreatMissingData: definition.treatMissingData,
-    },
+    ...(isSimCloudWatchCompositeAlarm(alarm)
+      ? {
+          AlarmRule: alarm.definition.rule.text,
+          TriggeringChildren: triggeringChildren(transition),
+        }
+      : { Trigger: simCloudWatchAlarmTrigger(alarm.definition) }),
   });
+}
+
+/**
+ * The ARNs of the alarms a composite alarm's reason data names.
+ *
+ * SetAlarmState can give a composite alarm reason data of any shape.
+ */
+function triggeringChildren({
+  reasonData = "{}",
+}: SimCloudWatchAlarmTransition): readonly string[] {
+  const { triggeringAlarms = [] } = JSON.parse(reasonData) as {
+    readonly triggeringAlarms?: readonly { readonly arn: string }[];
+  };
+
+  return triggeringAlarms.map(({ arn }) => arn);
 }

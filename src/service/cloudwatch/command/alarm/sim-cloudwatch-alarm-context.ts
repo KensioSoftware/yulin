@@ -1,8 +1,8 @@
 import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
-import type { SimCloudWatchAlarmActions } from "../../alarm/action/sim-cloudwatch-alarm-actions.js";
 import type { SimCloudWatchAlarmSchedule } from "../../alarm/sim-cloudwatch-alarm-schedule.js";
 import type { SimCloudWatchAlarmStore } from "../../alarm/sim-cloudwatch-alarm-store.js";
+import type { SimCloudWatchAlarmTransitions } from "../../alarm/sim-cloudwatch-alarm-transitions.js";
 import type { SimCloudWatchAuthorizer } from "../authorize/sim-cloudwatch-authorizer.js";
 
 /**
@@ -15,7 +15,7 @@ import type { SimCloudWatchAuthorizer } from "../authorize/sim-cloudwatch-author
 export interface SimCloudWatchAlarmContext {
   readonly alarms: SimCloudWatchAlarmStore;
   readonly schedule: SimCloudWatchAlarmSchedule;
-  readonly actions: SimCloudWatchAlarmActions;
+  readonly transitions: SimCloudWatchAlarmTransitions;
   readonly authorizer: SimCloudWatchAuthorizer;
   readonly accountRegionScope: SimAwsAccountRegionScope;
   readonly clock: SimClock;

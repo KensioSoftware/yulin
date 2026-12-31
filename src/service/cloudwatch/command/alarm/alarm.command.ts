@@ -1,3 +1,9 @@
+import type { SimIamCreateTag } from "../../../iam/tag/sim-iam-tag-on-create.js";
+import type { SimCloudWatchMetricDataQueryInput } from "../query/query.command.js";
+import type {
+  SimCloudWatchCompositeAlarmDetail,
+  SimCloudWatchMetricAlarmDetail,
+} from "./alarm-detail.type.js";
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 import type { SimCloudWatchDimensionInput } from "../../metric/sim-cloudwatch-dimension.js";
 
@@ -29,10 +35,17 @@ export interface SimPutMetricAlarmCommandInput {
   readonly Threshold?: number | undefined;
   readonly ComparisonOperator?: string | undefined;
   readonly TreatMissingData?: string | undefined;
-  readonly Metrics?: readonly unknown[] | undefined;
+  readonly Metrics?: readonly SimCloudWatchMetricDataQueryInput[] | undefined;
   readonly ThresholdMetricId?: string | undefined;
   readonly EvaluateLowSampleCountPercentile?: string | undefined;
-  readonly Tags?: readonly unknown[] | undefined;
+  readonly Tags?: readonly SimIamCreateTag[] | undefined;
+
+  /** The inputs below are read only to be refused where they matter. */
+  readonly EvaluationWindow?: object | undefined;
+  readonly WarmUpConfiguration?: object | undefined;
+  readonly ActionConfiguration?: object | undefined;
+  readonly EvaluationCriteria?: object | undefined;
+  readonly EvaluationInterval?: number | undefined;
 }
 
 export interface SimPutMetricAlarmCommandOutput {
@@ -60,37 +73,11 @@ export interface SimDescribeAlarmsCommandInput {
   readonly ParentsOfAlarmName?: string | undefined;
 }
 
-/**
- * What DescribeAlarms reports about one alarm.
- */
-export interface SimCloudWatchMetricAlarmDetail {
-  readonly AlarmName: string;
-  readonly AlarmArn: string;
-  readonly AlarmDescription?: string | undefined;
-  readonly AlarmConfigurationUpdatedTimestamp: Date;
-  readonly ActionsEnabled: boolean;
-  readonly OKActions: readonly string[];
-  readonly AlarmActions: readonly string[];
-  readonly InsufficientDataActions: readonly string[];
-  readonly StateValue: string;
-  readonly StateReason: string;
-  readonly StateUpdatedTimestamp: Date;
-  readonly MetricName: string;
-  readonly Namespace: string;
-  readonly Statistic: string;
-  readonly Dimensions: readonly SimCloudWatchDimensionInput[];
-  readonly Period: number;
-  readonly Unit?: string | undefined;
-  readonly EvaluationPeriods: number;
-  readonly DatapointsToAlarm: number;
-  readonly Threshold: number;
-  readonly ComparisonOperator: string;
-  readonly TreatMissingData: string;
-}
-
 export interface SimDescribeAlarmsCommandOutput {
   readonly MetricAlarms?: readonly SimCloudWatchMetricAlarmDetail[] | undefined;
-  readonly CompositeAlarms?: readonly never[] | undefined;
+  readonly CompositeAlarms?:
+    | readonly SimCloudWatchCompositeAlarmDetail[]
+    | undefined;
   readonly NextToken?: string | undefined;
   readonly $metadata: SimResponseMetadata;
 }
@@ -169,5 +156,48 @@ export interface SimDescribeAlarmHistoryCommandOutput {
     | readonly SimCloudWatchAlarmHistoryItemDetail[]
     | undefined;
   readonly NextToken?: string | undefined;
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
+ * Minimal structural sim CloudWatch EnableAlarmActions and DisableAlarmActions
+ * command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/cloudwatch/command/DisableAlarmActionsCommand/
+ */
+export interface SimSwitchAlarmActionsCommand {
+  readonly input: { readonly AlarmNames?: readonly string[] | undefined };
+}
+
+export interface SimSwitchAlarmActionsCommandOutput {
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
+ * Minimal structural sim CloudWatch PutCompositeAlarm command.
+ *
+ * https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/cloudwatch/command/PutCompositeAlarmCommand/
+ */
+export interface SimPutCompositeAlarmCommand {
+  readonly input: SimPutCompositeAlarmCommandInput;
+}
+
+export interface SimPutCompositeAlarmCommandInput {
+  readonly AlarmName?: string | undefined;
+  readonly AlarmDescription?: string | undefined;
+  readonly AlarmRule?: string | undefined;
+  readonly ActionsEnabled?: boolean | undefined;
+  readonly OKActions?: readonly string[] | undefined;
+  readonly AlarmActions?: readonly string[] | undefined;
+  readonly InsufficientDataActions?: readonly string[] | undefined;
+  readonly Tags?: readonly SimIamCreateTag[] | undefined;
+
+  /** The suppressor inputs are read only to be refused. */
+  readonly ActionsSuppressor?: string | undefined;
+  readonly ActionsSuppressorWaitPeriod?: number | undefined;
+  readonly ActionsSuppressorExtensionPeriod?: number | undefined;
+}
+
+export interface SimPutCompositeAlarmCommandOutput {
   readonly $metadata: SimResponseMetadata;
 }
