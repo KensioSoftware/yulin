@@ -116,24 +116,26 @@ was substituted into it, rather than matching against rendered prose that change
 rewords the email. `SimSesSentEmail` therefore carries `templateName` and `templateData` as well as
 the rendered result.
 
-`sim-ses-render.ts` does the substitution. Real SES renders with Handlebars and this renders the
-substitution part of it: `{{name}}`, dotted paths, `{{{name}}}` for an unescaped value, and HTML
-escaping otherwise. Two decisions in there are worth knowing about.
+`sim-ses-render.ts` renders one part. The Handlebars behind it is under `template/handlebars/` and is
+written here, because Yulin takes no runtime dependency for it. `simSesTemplateTokens` splits a part
+into text and tags and applies the whitespace rules. `SimSesTemplateParser` turns the tokens into
+nodes. Each node renders itself against a `SimSesTemplateScope`.
 
-Escaping is applied to the text part as well as the HTML one, because Handlebars escapes without
-knowing what the string is for. If that turns out not to match real SES it is a one-line change, and
-the direction was chosen on which way round the error is cheaper: escaping when SES does not gives a
-test that fails for a visible, documented reason, while not escaping when SES does gives a test that
-passes on a message that would go out with `&lt;b&gt;` in it.
+Values are never escaped. The SES guide says so outright ("SES doesn't escape HTML content when
+rendering the HTML template"), and this is where SES and stock Handlebars part ways.
 
-A value that is not a string, number or boolean is refused rather than rendered. Real Handlebars
-would put `[object Object]` in the message, which nobody means to send, so naming the placeholder is
-more use than reproducing it.
+A placeholder the data lacks throws `SimSesTemplateRenderingError`. `SimSesTemplateSendReader`
+catches it, and `SimSesSendEmail` records a `SimSesRenderingFailure` and answers with a message id.
+That is the order SES works in. The wording of the error comes from the example rendering failure
+event in the SES guide.
 
-`readSimSesTemplateContent` refuses everything Handlebars can do beyond substitution, and it does so
-at `CreateEmailTemplate` and `UpdateEmailTemplate` rather than at the send. That fails where the
-mistake is written, and follows the house pattern of refusing an unsimulated input at the command
-that carries it.
+A value that is an object or an array is refused with `SimSesUnsupportedOperationException`. Stock
+Handlebars would put `[object Object]` in the message, and naming the placeholder says where the
+mistake is.
+
+`readSimSesTemplateContent` parses every part when a template is written and throws the result away.
+Wording that cannot be rendered is then refused by `CreateEmailTemplate` and `UpdateEmailTemplate`,
+ahead of any send.
 
 ## CloudFormation model
 

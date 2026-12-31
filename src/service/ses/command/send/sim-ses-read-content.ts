@@ -22,4 +22,10 @@ export interface SimSesReadContent {
 
   /** The data the placeholders were filled from, parsed out of the JSON. */
   readonly templateData: Readonly<Record<string, unknown>> | undefined;
+
+  /**
+   * Why the template and the data did not go together, where they did not. The
+   * subject and body are then empty and the message is not sent.
+   */
+  readonly renderingFailure?: string | undefined;
 }

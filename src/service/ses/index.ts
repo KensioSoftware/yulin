@@ -40,6 +40,7 @@ export {
   type SimSesSuppressedReason,
 } from "./configuration-set/sim-ses-configuration-set.js";
 export { SimSesConfigurationSetStore } from "./configuration-set/sim-ses-configuration-set-store.js";
+export type { SimSesRenderingFailure } from "./email/sim-ses-rendering-failures.js";
 export {
   SimSesSentEmail,
   type SimSesSentEmailAttachment,
