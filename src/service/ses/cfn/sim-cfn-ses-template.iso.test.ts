@@ -144,12 +144,12 @@ describe("AWS::SES::Template", () => {
   });
 
   it("fails the deploy on Handlebars this simulation cannot render", async () => {
-    // Given a template carrying a block helper.
+    // Given a template calling a helper of its own.
     const error = await assertThrowsErrorAsync(async () => {
       await deployTemplate({
         TemplateName: "welcome",
         SubjectPart: "Welcome",
-        TextPart: "{{#if premium}}Thanks for subscribing{{/if}}",
+        TextPart: "Hi {{uppercase name}}",
       });
     });
 
@@ -157,7 +157,7 @@ describe("AWS::SES::Template", () => {
     // the first send, and the Resource is named so it says which one asked.
     assertStringIncludes(error.message, "AWS::SES::Template");
     assertStringIncludes(error.message, "WelcomeEmail");
-    assertStringIncludes(error.message, "block helper");
+    assertStringIncludes(error.message, "{{uppercase name}}");
   });
 
   it("refuses a Resource with no Template property", async () => {

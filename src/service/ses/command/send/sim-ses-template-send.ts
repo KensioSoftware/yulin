@@ -2,6 +2,7 @@ import {
   SimSesBadRequestException,
   SimSesUnsupportedOperationException,
 } from "../../error/sim-ses.error.js";
+import { SimSesTemplateRenderingError } from "../../template/handlebars/sim-ses-template-rendering-error.js";
 import { renderSimSesTemplatePart } from "../../template/sim-ses-render.js";
 import { readSimSesTemplateContent } from "../../template/sim-ses-template-content.js";
 import type { SimSesTemplateContent } from "../../template/sim-ses-template-content.js";
@@ -51,11 +52,7 @@ export class SimSesTemplateSendReader {
     const data = readTemplateData(template.TemplateData);
 
     return {
-      subject: render(content.subject, data),
-      body: {
-        text: renderOptional(content.text, data),
-        html: renderOptional(content.html, data),
-      },
+      ...renderContent(content, data),
       attachments: [],
       templateName: template.TemplateName,
       templateData: data,
@@ -99,7 +96,7 @@ export class SimSesTemplateSendReader {
  * Read the JSON a send fills its placeholders from.
  *
  * An absent `TemplateData` is an empty object rather than a failure, which is
- * how real SES treats it: every placeholder then renders empty.
+ * how real SES treats it. A template with a placeholder then fails to render.
  */
 function readTemplateData(
   templateData: string | undefined,
@@ -124,6 +121,37 @@ function parseJson(templateData: string): unknown {
     return JSON.parse(templateData);
   } catch {
     throw new SimSesBadRequestException("The template data is invalid JSON.");
+  }
+}
+
+/**
+ * Render every part, or say why one of them could not be.
+ *
+ * SES answers the caller before it renders, so data that does not fit the
+ * template is not an error of the send.
+ */
+function renderContent(
+  content: SimSesTemplateContent,
+  data: Readonly<Record<string, unknown>>,
+): Pick<SimSesReadContent, "subject" | "body" | "renderingFailure"> {
+  try {
+    return {
+      subject: render(content.subject, data),
+      body: {
+        text: renderOptional(content.text, data),
+        html: renderOptional(content.html, data),
+      },
+    };
+  } catch (error) {
+    if (!(error instanceof SimSesTemplateRenderingError)) {
+      throw error;
+    }
+
+    return {
+      subject: "",
+      body: { text: undefined, html: undefined },
+      renderingFailure: error.message,
+    };
   }
 }
 

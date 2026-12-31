@@ -1,11 +1,7 @@
 import type * as simSesCommands from "./command/sim-ses-command.types.js";
 import type { SimSesRequestOptions } from "./command/sim-ses-request-options.js";
-import type { SimSesCommands } from "./sim-ses-commands.js";
+import { SimSesTemplates } from "./sim-ses-templates.js";
 import type { SimSesSuppressedDestination } from "./suppression/sim-ses-suppressed-destination.js";
-
-interface SimSesSuppressionProperties {
-  readonly commands: SimSesCommands;
-}
 
 /**
  * The account-level suppression list half of simulated SES.
@@ -19,13 +15,7 @@ interface SimSesSuppressionProperties {
  * that feedback explicitly, and callers may also manage entries through the
  * suppression commands.
  */
-export abstract class SimSesSuppression {
-  protected readonly commands: SimSesCommands;
-
-  protected constructor(properties: SimSesSuppressionProperties) {
-    this.commands = properties.commands;
-  }
-
+export abstract class SimSesSuppression extends SimSesTemplates {
   /**
    * Every address on this account's suppression list, in the order they were
    * first put on it.
