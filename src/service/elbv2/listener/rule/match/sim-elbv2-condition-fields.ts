@@ -43,6 +43,36 @@ export const simElbV2RepeatableConditionFields: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The fields ELB takes `RegexValues` on.
+ */
+const regexConditionFields: ReadonlySet<string> = new Set([
+  "http-header",
+  "host-header",
+  "path-pattern",
+]);
+
+/**
+ * Refuse regular expressions on a field that is not matched by one.
+ */
+function requireRegexField(
+  input: SimElbV2RuleConditionInput,
+  field: string,
+): void {
+  const regexValues = [
+    input.RegexValues,
+    input.HttpRequestMethodConfig?.RegexValues,
+    input.SourceIpConfig?.RegexValues,
+  ].flatMap((values) => values ?? []);
+
+  if (regexValues.length > 0 && !regexConditionFields.has(field)) {
+    throw new SimElbV2ValidationError(
+      `A '${field}' condition does not take RegexValues. The fields that do ` +
+        `are ${[...regexConditionFields].join(", ")}.`,
+    );
+  }
+}
+
+/**
  * Read a condition into what matches a request against it, or refuse.
  */
 export function readSimElbV2ConditionMatcher(
@@ -57,6 +87,8 @@ export function readSimElbV2ConditionMatcher(
         `${conditionFields.keys().toArray().join(", ")}.`,
     );
   }
+
+  requireRegexField(input, field);
 
   return new Matcher(input, field);
 }

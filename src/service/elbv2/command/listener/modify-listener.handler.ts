@@ -88,10 +88,13 @@ export class ModifyListenerCommandHandler
 
     const listener = this.stores.listeners.requireByArn(input.ListenerArn);
 
-    requireSimElbV2ListenerActions(
-      changes.protocol ?? listener.protocol,
-      changes.defaultActions ?? listener.defaultActions,
-    );
+    // Its rules stay on it, so a new protocol has to suit their actions too.
+    requireSimElbV2ListenerActions(changes.protocol ?? listener.protocol, [
+      ...(changes.defaultActions ?? listener.defaultActions),
+      ...this.stores.rules
+        .forListener(listener.arn)
+        .flatMap((rule) => rule.actions),
+    ]);
     this.actionTargets.requireTargetGroups(changes.defaultActions ?? []);
 
     if (changes.port !== undefined) {

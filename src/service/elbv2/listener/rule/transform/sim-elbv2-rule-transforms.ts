@@ -100,8 +100,10 @@ export class SimElbV2RuleTransforms {
 
   /**
    * Report these transforms in the shape the SDK reads them back in.
+   *
+   * It is a copy. A caller changing what it was given leaves the rule as it is.
    */
   view(): readonly SimElbV2RuleTransformInput[] {
-    return this.input;
+    return structuredClone(this.input);
   }
 }

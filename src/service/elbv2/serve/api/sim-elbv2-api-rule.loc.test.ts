@@ -117,6 +117,8 @@ describe("Writing a deeply nested sim ELBv2 rule on an endpoint URL", () => {
     const reset = await client.send(
       new ModifyRuleCommand({ RuleArn: rule.RuleArn, ResetTransforms: true }),
     );
-    assertArrayEmpty(reset.Rules?.[0]?.Transforms ?? []);
+    const resetRule = reset.Rules?.[0];
+    assertNonNullable(resetRule, "the reset rule");
+    assertArrayEmpty(resetRule.Transforms ?? []);
   });
 });

@@ -20,6 +20,12 @@ export class SimElbV2RegexPattern implements SimElbV2ConditionPattern {
   private readonly expression: RegExp;
 
   constructor(source: string, field: string, flags: string) {
+    if (source === "") {
+      throw new SimElbV2ValidationError(
+        `A '${field}' condition regular expression cannot be empty`,
+      );
+    }
+
     if (source.length > maximumLength) {
       throw new SimElbV2ValidationError(
         `A '${field}' condition regular expression is ${String(source.length)} characters, and ELB takes at most ${String(maximumLength)}`,

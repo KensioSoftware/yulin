@@ -252,7 +252,8 @@ console.log(rules.Rules?.map((rule) => rule.Priority)); // ["10", "default"]
 
 A rule's conditions and actions are checked when the rule is written. A condition needs a field ELB
 has and values that field takes, and a forward action needs target groups that exist. One rule can
-have up to five condition values and six wildcards across all of its conditions. It can have one
+have up to five condition values and six wildcards across all of its conditions, with at most three
+of the values on any one condition. It can have one
 condition on each field, except for `http-header` and `query-string`, which can be repeated.
 [Matching a request against the rules](#matching-a-request-against-the-rules) covers the fields and
 how their values are compared.

@@ -253,4 +253,28 @@ describe("Rewriting a sim ELBv2 request before it is forwarded", () => {
     // Then it is refused by name.
     assertInstanceOf(error, SimElbV2UnsimulatedInputException);
   });
+
+  it("keeps rewriting when a caller edits the transforms it was given", async () => {
+    // Given a rule that takes the prefix off a path.
+    const simAws = new SimAws();
+    const { ruleArn, dnsName } = await transformingRule(simAws, [
+      urlRewrite("^/api", ""),
+    ]);
+
+    // When a caller empties the list a description answered with.
+    const described = await simAws
+      .elbV2()
+      .describeRules({ input: { RuleArns: [ruleArn] } });
+    const transforms = described.Rules?.[0]?.Transforms;
+    assertNonNullable(transforms, "the rule's transforms");
+    (transforms as SimElbV2RuleTransformInput[]).length = 0;
+
+    // Then requests are still rewritten.
+    const response = await simElbV2Fetch(
+      simAws,
+      `http://${dnsName}/api/orders`,
+    );
+    const event = (await response.json()) as SimElbV2Event;
+    assertIdentical(event.path, "/orders");
+  });
 });

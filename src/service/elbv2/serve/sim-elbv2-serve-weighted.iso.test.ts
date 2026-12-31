@@ -1,5 +1,6 @@
 import {
   assertArrayEmpty,
+  assertArrayEquals,
   assertArrayLength,
   assertIdentical,
   assertNonNullable,
@@ -71,12 +72,9 @@ describe("Sharing sim ELBv2 requests between target groups", () => {
   });
 
   it("does not fail over from an empty target group", async () => {
-    // Given the only weighted group with its target taken out.
-    const simAws = new SimAws();
-    const { dnsName } = await simElbV2WeightedListenerFactory.make(
-      { blueWeight: 1, greenWeight: 0 },
-      simAws,
-    );
+    // Given two equally weighted groups, one with its target taken out.
+    const simAws = new SimAws({ random: new SimSeededRandom(3) });
+    const { dnsName } = await simElbV2WeightedListenerFactory.make({}, simAws);
     const elbV2 = simAws.elbV2();
     const described = await elbV2.describeTargetGroups({
       input: { Names: ["blue-tg"] },
@@ -94,10 +92,20 @@ describe("Sharing sim ELBv2 requests between target groups", () => {
       },
     });
 
-    // When a request arrives, then the other group is not tried.
-    const response = await simElbV2Fetch(simAws, `http://${dnsName}/`);
+    // When requests arrive.
+    const statuses = await Promise.all(
+      Array.from({ length: 40 }, async () => {
+        const response = await simElbV2Fetch(simAws, `http://${dnsName}/`);
 
-    assertResponseStatus(response, 503, await describeResponse(response));
+        return response.status;
+      }),
+    );
+
+    // Then the ones sent to the empty group are not tried on the other.
+    assertArrayEquals(
+      [...new Set(statuses)].toSorted((a, b) => a - b),
+      [200, 503],
+    );
   });
 
   it("keeps a client on the target group its cookie names", async () => {

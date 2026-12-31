@@ -190,4 +190,40 @@ describe("The limits on what a sim ELBv2 action answers with", () => {
     // Then the action it would be left with is what refuses it.
     assertInstanceOf(error, SimElbV2InvalidLoadBalancerActionException);
   });
+
+  it("refuses moving a listener to HTTPS while a rule redirects to HTTP", async () => {
+    // Given an HTTP listener whose rule redirects to HTTP on another port.
+    const simAws = new SimAws();
+    const elbV2 = simAws.elbV2();
+    const listenerArn = await createFixtureListener(
+      elbV2,
+      await createFixtureLoadBalancer(elbV2),
+      await createFixtureLambdaTargetGroup(elbV2),
+      8080,
+    );
+    await elbV2.createRule({
+      input: {
+        ListenerArn: listenerArn,
+        Priority: 10,
+        Conditions: [{ Field: "path-pattern", Values: ["/old"] }],
+        Actions: [downgrade],
+      },
+    });
+
+    // When it is moved to HTTPS.
+    const certificateArn = await createFixtureCertificate(simAws);
+    const error = await assertThrowsErrorAsync(
+      async () =>
+        await elbV2.modifyListener({
+          input: {
+            ListenerArn: listenerArn,
+            Protocol: "HTTPS",
+            Certificates: [{ CertificateArn: certificateArn }],
+          },
+        }),
+    );
+
+    // Then the rule it would keep is what refuses it.
+    assertInstanceOf(error, SimElbV2InvalidLoadBalancerActionException);
+  });
 });

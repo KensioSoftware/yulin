@@ -89,4 +89,53 @@ describe("The limits on the conditions of one sim ELBv2 rule", () => {
     // Then the wildcards are counted together.
     assertStringIncludes(message, "6 condition wildcards, and this one has 7");
   });
+
+  it("refuses a fourth value on one condition", () => {
+    // Given one condition holding more values than a condition can, in a rule
+    // that has room for them.
+    const message = refusalOf([
+      {
+        Field: "path-pattern",
+        PathPatternConfig: { Values: ["/a", "/b", "/c", "/d"] },
+      },
+    ]);
+
+    // Then the condition is named.
+    assertStringIncludes(message, "The 'path-pattern' condition has 4 values");
+  });
+
+  it("refuses regular expressions on a field that is not matched by one", () => {
+    // Given a source IP, a request method and a query string condition, each
+    // carrying a regular expression beside a value the field does take.
+    const messages = [
+      {
+        Field: "source-ip",
+        SourceIpConfig: { Values: ["10.0.0.0/8"], RegexValues: ["^10"] },
+      },
+      {
+        Field: "http-request-method",
+        HttpRequestMethodConfig: { Values: ["GET"], RegexValues: ["^G"] },
+      },
+      {
+        Field: "query-string",
+        QueryStringConfig: { Values: [{ Value: "a" }] },
+        RegexValues: ["^a"],
+      },
+    ].map((condition) => refusalOf([condition]));
+
+    // Then each is refused, where it would otherwise be ignored.
+    for (const message of messages) {
+      assertStringIncludes(message, "does not take RegexValues");
+    }
+  });
+
+  it("refuses an empty regular expression", () => {
+    // Given one, which would match every request.
+    const message = refusalOf([
+      { Field: "path-pattern", PathPatternConfig: { RegexValues: [""] } },
+    ]);
+
+    // Then it is refused.
+    assertStringIncludes(message, "cannot be empty");
+  });
 });
