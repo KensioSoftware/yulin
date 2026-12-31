@@ -16,6 +16,7 @@ import { describe, it } from "vitest";
 
 import { SimAws } from "../../../aws/sim-aws.js";
 import { SimElbV2AccessDeniedException } from "../../error/sim-elbv2.error.js";
+import { createFixtureIpTargetGroup } from "../../sim-elbv2.fixture.js";
 
 const accountId = "555555555555";
 const roleArn = `arn:aws:iam::${accountId}:role/DeployRole`;
@@ -150,5 +151,53 @@ describe("ELBv2 IAM authorization", () => {
 
     // Then only the one its policy names could be deleted.
     assertStringIncludes(error.message, refusedArn);
+  });
+
+  it("authorizes a describe of one target group against no resource", async () => {
+    // Given a Role allowed to describe and modify one target group by its ARN.
+    const simAws = new SimAws();
+    const elbV2 = simAws.account(accountId).region("eu-west-1").elbV2();
+    const targetGroupArn = await createFixtureIpTargetGroup(elbV2);
+
+    await makeRole(simAws, {
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Action: "elasticloadbalancing:*",
+        Resource: targetGroupArn,
+      },
+    });
+
+    const caller = { kind: "arn", arn: roleArn } as const;
+    const input = { TargetGroupArn: targetGroupArn };
+
+    // When the Role describes the target group's health and its attributes,
+    // and changes one of the attributes.
+    const errors = [
+      await assertThrowsErrorAsync(async () => {
+        await elbV2.describeTargetHealth({ input }, { caller });
+      }),
+      await assertThrowsErrorAsync(async () => {
+        await elbV2.describeTargetGroupAttributes({ input }, { caller });
+      }),
+    ];
+    const changed = await elbV2.modifyTargetGroupAttributes(
+      {
+        input: {
+          ...input,
+          Attributes: [{ Key: "stickiness.enabled", Value: "true" }],
+        },
+      },
+      { caller },
+    );
+
+    // Then both describes are refused, because no ELB describe supports a
+    // resource-level permission, and the change is allowed.
+    for (const error of errors) {
+      assertInstanceOf(error, SimElbV2AccessDeniedException);
+      assertStringIncludes(error.message, "on resource: *");
+    }
+
+    assertNonNullable(changed.Attributes);
   });
 });

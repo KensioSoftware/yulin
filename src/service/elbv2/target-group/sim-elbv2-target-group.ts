@@ -1,3 +1,4 @@
+import { SimElbV2AttributeSet } from "../attribute/sim-elbv2-attribute-set.js";
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import {
   SimElbV2HealthCheck,
@@ -9,6 +10,7 @@ import type {
   SimElbV2TargetDescription,
 } from "./sim-elbv2-target.js";
 import { SimElbV2TargetSet } from "./sim-elbv2-target-set.js";
+import type { SimElbV2TargetFunctions } from "./sim-elbv2-target-functions.js";
 import type { SimElbV2TargetType } from "./sim-elbv2-target-type.js";
 
 interface SimElbV2TargetGroupProperties {
@@ -57,7 +59,12 @@ export class SimElbV2TargetGroup {
    */
   public readonly accountRegionScope: SimAwsAccountRegionScope;
 
-  private readonly healthCheck: SimElbV2HealthCheck;
+  /**
+   * The attributes this group has, which its target type decides.
+   */
+  public readonly attributes: SimElbV2AttributeSet;
+
+  private healthCheck: SimElbV2HealthCheck;
   private readonly targets: SimElbV2TargetSet;
 
   constructor(properties: SimElbV2TargetGroupProperties) {
@@ -70,6 +77,10 @@ export class SimElbV2TargetGroup {
     this.port = properties.port;
     this.vpcId = properties.vpcId;
     this.arn = `arn:aws:elasticloadbalancing:${accountRegionScope.regionName}:${accountRegionScope.accountId}:targetgroup/${properties.name}/${properties.id}`;
+    this.attributes = new SimElbV2AttributeSet(
+      `target groups with target type ${properties.targetType.value}`,
+      properties.targetType.attributes,
+    );
     this.healthCheck = new SimElbV2HealthCheck(properties.targetType.value);
     this.targets = new SimElbV2TargetSet({
       targetType: properties.targetType,
@@ -92,10 +103,27 @@ export class SimElbV2TargetGroup {
   }
 
   /**
-   * Register the targets a request names.
+   * Hold these health check settings and the defaults for the rest, dropping
+   * whatever was set before.
    */
-  register(descriptions: readonly SimElbV2TargetDescription[]): void {
-    this.targets.register(descriptions);
+  redeclareHealthCheck(input: SimElbV2HealthCheckInput): void {
+    this.healthCheck = new SimElbV2HealthCheck(this.targetType.value);
+    this.healthCheck.apply(input);
+  }
+
+  /**
+   * Register the targets a request names.
+   *
+   * A function is checked against the simulated Lambda functions it is given,
+   * where there are any.
+   */
+  register(
+    descriptions: readonly SimElbV2TargetDescription[],
+    functions?: SimElbV2TargetFunctions,
+  ): void {
+    this.targets.register(descriptions, (target) => {
+      this.targetType.validateRegistration(target, this.arn, functions);
+    });
   }
 
   /**

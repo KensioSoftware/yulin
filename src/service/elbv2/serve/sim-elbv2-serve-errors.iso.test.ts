@@ -130,20 +130,13 @@ describe("What a sim ELBv2 load balancer answers when a target fails", () => {
     assertResponseStatus(response, 502, await describeResponse(response));
   });
 
-  it("answers 502 when the registered function is not there", async () => {
-    // Given a target group naming a function that was never created
+  it("answers 502 when the registered function has been deleted", async () => {
+    // Given a target group whose function was deleted after it was registered
     const simAws = new SimAws();
     const loadBalancer = await simElbV2LambdaTargetFactory.make({}, simAws);
-    const elbV2 = simAws.elbV2();
-    await deregisterFunction(simAws);
-    await elbV2.registerTargets({
-      input: {
-        TargetGroupArn: targetGroupArn,
-        Targets: [
-          { Id: "arn:aws:lambda:us-east-1:888888888888:function:refunds" },
-        ],
-      },
-    });
+    await simAws
+      .lambda()
+      .deleteFunction({ input: { FunctionName: "checkout" } });
 
     // When a request reaches it
     const response = await simElbV2Fetch(
@@ -152,60 +145,6 @@ describe("What a sim ELBv2 load balancer answers when a target fails", () => {
     );
 
     // Then the load balancer has a target and cannot invoke it
-    assertResponseStatus(response, 502, await describeResponse(response));
-  });
-
-  it("answers 502 for a target in another Account or Region", async () => {
-    // Given a target group naming a function in another Region, which real ELB
-    // refuses to register at all
-    const simAws = new SimAws();
-    const loadBalancer = await simElbV2LambdaTargetFactory.make({}, simAws);
-    const elbV2 = simAws.elbV2();
-    await deregisterFunction(simAws);
-    await elbV2.registerTargets({
-      input: {
-        TargetGroupArn: targetGroupArn,
-        Targets: [
-          { Id: "arn:aws:lambda:eu-west-1:888888888888:function:checkout" },
-        ],
-      },
-    });
-
-    // When a request reaches it
-    const response = await simElbV2Fetch(
-      simAws,
-      `http://${loadBalancer.dnsName}/orders`,
-    );
-
-    // Then the function is not looked for outside the target group's own
-    // scope, so there is nothing to invoke
-    assertResponseStatus(response, 502, await describeResponse(response));
-  });
-
-  it("answers 502 for a target in another Account", async () => {
-    // Given a target group naming a function in another Account, which real
-    // ELB refuses to register at all
-    const simAws = new SimAws();
-    const loadBalancer = await simElbV2LambdaTargetFactory.make({}, simAws);
-    const elbV2 = simAws.elbV2();
-    await deregisterFunction(simAws);
-    await elbV2.registerTargets({
-      input: {
-        TargetGroupArn: targetGroupArn,
-        Targets: [
-          { Id: "arn:aws:lambda:us-east-1:222222222222:function:checkout" },
-        ],
-      },
-    });
-
-    // When a request reaches it
-    const response = await simElbV2Fetch(
-      simAws,
-      `http://${loadBalancer.dnsName}/orders`,
-    );
-
-    // Then the function is not looked for outside the target group's own
-    // Account, so there is nothing to invoke
     assertResponseStatus(response, 502, await describeResponse(response));
   });
 

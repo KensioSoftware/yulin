@@ -6,7 +6,7 @@ import { makeLambdaZipFileInput } from "../../lambda/function/code/lambda-zip-fi
 import { createFixtureLambdaTargetGroup } from "../sim-elbv2.fixture.js";
 import type { SimElbV2TargetGroup } from "../target-group/sim-elbv2-target-group.js";
 import type { SimElbV2Event, SimElbV2Result } from "./sim-elbv2-event.type.js";
-import { simElbV2ServicePrincipal } from "./sim-elbv2-invoke-authorizer.js";
+import { simElbV2ServicePrincipal } from "../target-group/sim-elbv2-target-functions.js";
 
 /**
  * The statement id the invoke permission is granted under.

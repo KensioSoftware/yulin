@@ -67,6 +67,22 @@ export class SimElbV2SdkCommandRouter implements SimSdkCommandRouter {
           ),
       ],
       [
+        "DescribeTargetGroupAttributesCommand",
+        async (command, context): Promise<unknown> =>
+          await simElbV2.describeTargetGroupAttributes(
+            command as elbV2.SimDescribeTargetGroupAttributesCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ModifyTargetGroupAttributesCommand",
+        async (command, context): Promise<unknown> =>
+          await simElbV2.modifyTargetGroupAttributes(
+            command as elbV2.SimModifyTargetGroupAttributesCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
         "DeleteTargetGroupCommand",
         async (command, context): Promise<unknown> =>
           await simElbV2.deleteTargetGroup(

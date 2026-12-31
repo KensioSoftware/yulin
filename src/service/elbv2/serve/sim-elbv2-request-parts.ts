@@ -62,17 +62,29 @@ export class SimElbV2RequestParts {
    * `a+b` that decoding it here would produce.
    */
   queryStringParameters(url: URL): Record<string, string> {
-    const parameters = new Map<string, string>();
+    return Object.fromEntries(this.queryPairs(url));
+  }
 
-    for (const pair of url.search.replace(/^\?/u, "").split("&")) {
-      if (pair === "") {
-        continue;
-      }
+  /**
+   * Collect query string parameters, keeping every value of a repeated key in
+   * the order the client sent them.
+   */
+  multiValueQueryStringParameters(url: URL): Record<string, string[]> {
+    const parameters = new Map<string, string[]>();
 
-      parameters.set(...this.queryPair(pair, pair.indexOf("=")));
+    for (const [key, value] of this.queryPairs(url)) {
+      parameters.set(key, [...(parameters.get(key) ?? []), value]);
     }
 
     return Object.fromEntries(parameters);
+  }
+
+  private queryPairs(url: URL): [string, string][] {
+    return url.search
+      .replace(/^\?/u, "")
+      .split("&")
+      .filter((pair) => pair !== "")
+      .map((pair) => this.queryPair(pair, pair.indexOf("=")));
   }
 
   /**

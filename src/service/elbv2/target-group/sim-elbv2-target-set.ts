@@ -41,8 +41,14 @@ export class SimElbV2TargetSet {
    * Every target is read and checked before any is stored, so a request whose
    * second target is refused leaves the group as it was rather than half
    * registered.
+   *
+   * `validateRegistration` refuses a target the group would take and cannot
+   * use. It is asked once every target is known to be one the group would take.
    */
-  register(descriptions: readonly SimElbV2TargetDescription[]): void {
+  register(
+    descriptions: readonly SimElbV2TargetDescription[],
+    validateRegistration: (target: SimElbV2Target) => void,
+  ): void {
     const registering = descriptions.map((description) => {
       const target = SimElbV2Target.read(description, this.port);
 
@@ -52,6 +58,10 @@ export class SimElbV2TargetSet {
     });
 
     this.requireRoom(registering);
+
+    for (const target of registering) {
+      validateRegistration(target);
+    }
 
     for (const target of registering) {
       this.targets.set(target.key, target);

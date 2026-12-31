@@ -14,6 +14,10 @@ export type { SimElbV2LoadBalancerHost } from "./load-balancer/sim-elbv2-load-ba
 export type { SimElbV2LoadBalancerScheme } from "./load-balancer/sim-elbv2-load-balancer-scheme.js";
 export { SimElbV2TargetGroup } from "./target-group/sim-elbv2-target-group.js";
 export type { SimElbV2TargetGroupView } from "./target-group/sim-elbv2-target-group.js";
+export type {
+  SimElbV2AttributeInput,
+  SimElbV2AttributeView,
+} from "./attribute/sim-elbv2-attribute-set.js";
 export { SimElbV2Target } from "./target-group/sim-elbv2-target.js";
 export type { SimElbV2TargetDescription } from "./target-group/sim-elbv2-target.js";
 export { SimElbV2TargetType } from "./target-group/sim-elbv2-target-type.js";
@@ -32,9 +36,10 @@ export type {
   SimElbV2FunctionTarget,
   SimElbV2LoadBalancerRoute,
 } from "./serve/sim-elbv2-router.js";
-export { simElbV2ServicePrincipal } from "./serve/sim-elbv2-invoke-authorizer.js";
+export { simElbV2ServicePrincipal } from "./target-group/sim-elbv2-target-functions.js";
 export type {
   SimElbV2Event,
+  SimElbV2MultiValueEvent,
   SimElbV2EventRequestContext,
   SimElbV2Result,
 } from "./serve/sim-elbv2-event.type.js";
@@ -62,6 +67,7 @@ export {
   SimElbV2PriorityInUseException,
   SimElbV2ResourceInUseException,
   SimElbV2RuleNotFoundException,
+  SimElbV2TargetFunctionNotFoundException,
   SimElbV2TargetGroupNotFoundException,
   SimElbV2TooManyTargetsException,
   SimElbV2UnsimulatedInputException,

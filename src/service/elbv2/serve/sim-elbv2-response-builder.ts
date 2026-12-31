@@ -45,8 +45,11 @@ export class SimElbV2ResponseBuilder {
 
   /**
    * Build the HTTP response for one handler result.
+   *
+   * `isMultiValue` is whether the target group exchanges headers as arrays of
+   * values. It decides which of the result's two header fields is read.
    */
-  build(result: unknown): Response {
+  build(result: unknown, isMultiValue: boolean): Response {
     if (!this.isResult(result)) {
       return this.errorResponse.badGateway();
     }
@@ -64,7 +67,7 @@ export class SimElbV2ResponseBuilder {
     return new Response(this.sendableBody(statusCode, body), {
       status: statusCode,
       statusText: this.statusText(result, statusCode),
-      headers: this.headers(result),
+      headers: this.headers(result, isMultiValue),
     });
   }
 
@@ -135,13 +138,27 @@ export class SimElbV2ResponseBuilder {
     return description;
   }
 
-  private headers(result: SimElbV2Result): Headers {
+  /**
+   * The headers the client gets.
+   *
+   * A target group with multi-value headers on reads `multiValueHeaders` and
+   * one with them off reads `headers`. The other field is ignored, so a handler
+   * answering in the wrong one loses its headers.
+   */
+  private headers(result: SimElbV2Result, isMultiValue: boolean): Headers {
     const headers = new Headers();
-    const named = Object.entries(result.headers ?? {});
+    const named: [string, readonly string[]][] = isMultiValue
+      ? Object.entries(result.multiValueHeaders ?? {})
+      : Object.entries(result.headers ?? {}).map(([name, value]) => [
+          name,
+          [value],
+        ]);
 
-    for (const [name, value] of named) {
+    for (const [name, values] of named) {
       if (!loadBalancerOwnedHeaders.has(name.toLowerCase())) {
-        headers.set(name, value);
+        for (const value of values) {
+          headers.append(name, value);
+        }
       }
     }
 

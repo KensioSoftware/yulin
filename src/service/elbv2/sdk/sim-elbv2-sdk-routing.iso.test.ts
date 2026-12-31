@@ -13,11 +13,13 @@ import {
   DescribeListenersCommand,
   DescribeLoadBalancersCommand,
   DescribeRulesCommand,
+  DescribeTargetGroupAttributesCommand,
   DescribeTargetGroupsCommand,
   DescribeTargetHealthCommand,
   ElasticLoadBalancingV2Client,
   ModifyListenerCommand,
   ModifyRuleCommand,
+  ModifyTargetGroupAttributesCommand,
   ModifyTargetGroupCommand,
   RegisterTargetsCommand,
   RemoveListenerCertificatesCommand,
@@ -28,6 +30,7 @@ import {
   assertArrayLength,
   assertIdentical,
   assertNonNullable,
+  assertObjectMatches,
   assertStringIncludes,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -35,8 +38,7 @@ import { describe, it } from "vitest";
 import { SimAws } from "../../aws/sim-aws.js";
 import { SimSdk } from "../../../sdk/index.js";
 import { createFixtureCertificate } from "../sim-elbv2.fixture.js";
-
-const functionArn = "arn:aws:lambda:eu-west-2:888888888888:function:checkout";
+import { simElbV2TargetFunctionFactory } from "../target-group/sim-elbv2-target-function.factory.js";
 
 describe("ELBv2 SDK interception", () => {
   it("routes an intercepted ElasticLoadBalancingV2Client to the simulation", async () => {
@@ -70,6 +72,10 @@ describe("ELBv2 SDK interception", () => {
     simSdk.intercept(ElasticLoadBalancingV2Client);
 
     const client = new ElasticLoadBalancingV2Client({ region: "eu-west-2" });
+    const functionArn = await simElbV2TargetFunctionFactory.make(
+      {},
+      simSdk.simAws.region("eu-west-2").lambda(),
+    );
     const acm = simSdk.simAws.region("eu-west-2").acm();
     const shopCertificateArn = await createFixtureCertificate(
       simSdk.simAws,
@@ -145,6 +151,19 @@ describe("ELBv2 SDK interception", () => {
       new ModifyTargetGroupCommand({
         TargetGroupArn: targetGroupArn,
         HealthCheckEnabled: true,
+      }),
+    );
+    await client.send(
+      new ModifyTargetGroupAttributesCommand({
+        TargetGroupArn: targetGroupArn,
+        Attributes: [
+          { Key: "lambda.multi_value_headers.enabled", Value: "true" },
+        ],
+      }),
+    );
+    const attributes = await client.send(
+      new DescribeTargetGroupAttributesCommand({
+        TargetGroupArn: targetGroupArn,
       }),
     );
     await client.send(
@@ -225,12 +244,18 @@ describe("ELBv2 SDK interception", () => {
     // Then every command simulated ELBv2 knows about was one of them.
     assertArrayLength(
       new SimAws().elbV2().sdkCommandRouter().supportedCommandNames(),
-      22,
+      24,
     );
 
     // Then each one reached the simulation and the stack was torn down.
     assertArrayLength(health.TargetHealthDescriptions, 1);
     assertArrayLength(certificates.Certificates, 2);
+    assertObjectMatches(
+      attributes.Attributes?.find(
+        ({ Key }) => Key === "lambda.multi_value_headers.enabled",
+      ),
+      { Value: "true" },
+    );
     assertArrayLength(rules.Rules, 2);
     assertIdentical(rules.Rules[0].Priority, "20");
     assertArrayEmpty(remaining.LoadBalancers);

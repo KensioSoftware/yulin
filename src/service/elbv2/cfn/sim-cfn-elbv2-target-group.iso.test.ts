@@ -5,7 +5,6 @@ import {
 import {
   assertArrayLength,
   assertIdentical,
-  assertNonNullable,
   assertStringEndsWith,
   assertStringIncludes,
   assertStringStartsWith,
@@ -15,9 +14,10 @@ import {
 import { describe, it } from "vitest";
 
 import { SimAws } from "../../aws/sim-aws.js";
+import { simElbV2TargetFunctionFactory } from "../target-group/sim-elbv2-target-function.factory.js";
 import { simCfnElbV2Output } from "./sim-cfn-elbv2.fixture.js";
 
-const functionArn = "arn:aws:lambda:us-east-1:123456789012:function:checkout";
+const functionArn = "arn:aws:lambda:us-east-1:888888888888:function:checkout";
 
 const targetGroupTemplate = {
   Resources: {
@@ -46,6 +46,7 @@ describe("AWS::ElasticLoadBalancingV2::TargetGroup", () => {
   it("creates a target group and registers the targets declared", async () => {
     // Given a template declaring a lambda target group holding one function.
     const simAws = new SimAws();
+    await simElbV2TargetFunctionFactory.make({}, simAws.lambda());
 
     // When it is deployed.
     const stack = await simAws.cloudFormation().deployTemplate({
@@ -186,39 +187,6 @@ describe("AWS::ElasticLoadBalancingV2::TargetGroup", () => {
       health.TargetHealthDescriptions[1].Target.AvailabilityZone,
       "all",
     );
-
-    await simAws.backgroundTasksComplete();
-  });
-
-  it("deploys a target group declaring attributes, without them", async () => {
-    // Given a template declaring target group attributes, which change how a
-    // real load balancer holds connections.
-    const simAws = new SimAws();
-    const stack = await simAws.cloudFormation().deployTemplate({
-      stackName: "shop-stack",
-      template: {
-        Resources: {
-          CheckoutTargets: {
-            Type: "AWS::ElasticLoadBalancingV2::TargetGroup",
-            Properties: {
-              Name: "checkout-tg",
-              TargetType: "lambda",
-              TargetGroupAttributes: [
-                { Key: "lambda.multi_value_headers.enabled", Value: "true" },
-              ],
-            },
-          },
-        },
-      },
-    });
-
-    await stack.waitForDeployComplete();
-
-    // Then the group is created without them, and the record says why.
-    const ignored = stack.getResource("CheckoutTargets")?.ignoredProperties;
-    assertNonNullable(ignored);
-    assertArrayLength(ignored, 1);
-    assertStringIncludes(ignored[0].reason, "invokes the target instead");
 
     await simAws.backgroundTasksComplete();
   });

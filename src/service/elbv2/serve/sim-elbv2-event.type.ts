@@ -31,6 +31,23 @@ export interface SimElbV2Event {
 }
 
 /**
+ * The event an Application Load Balancer passes to a Lambda target whose target
+ * group has `lambda.multi_value_headers.enabled` turned on.
+ *
+ * The two maps of single values are replaced by two maps of arrays, under
+ * different names. Every value a client sent is in them.
+ */
+export interface SimElbV2MultiValueEvent extends Omit<
+  SimElbV2Event,
+  "headers" | "queryStringParameters"
+> {
+  readonly multiValueQueryStringParameters: Readonly<
+    Record<string, readonly string[]>
+  >;
+  readonly multiValueHeaders: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
  * The response an Application Load Balancer accepts from a Lambda target.
  *
  * Only `statusCode` is load bearing. A result without a numeric one is not a
@@ -41,6 +58,11 @@ export interface SimElbV2Result {
   readonly statusCode?: number;
   readonly statusDescription?: string;
   readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * The headers of a response from a target group with multi-value headers
+   * turned on, which is the only kind that reads them.
+   */
+  readonly multiValueHeaders?: Readonly<Record<string, readonly string[]>>;
   readonly body?: string;
   readonly isBase64Encoded?: boolean;
 }

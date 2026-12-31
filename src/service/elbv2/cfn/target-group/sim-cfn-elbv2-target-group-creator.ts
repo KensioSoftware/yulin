@@ -1,9 +1,10 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
+import type { SimElbV2AttributeView } from "../../attribute/sim-elbv2-attribute-set.js";
 import type { SimElbV2 } from "../../sim-elbv2.js";
 import type { SimElbV2Stores } from "../../sim-elbv2-stores.js";
 import type { SimElbV2TargetGroup } from "../../target-group/sim-elbv2-target-group.js";
-import type { SimElbV2TargetDescription } from "../../target-group/sim-elbv2-target.js";
+import { simCfnElbV2RegisterTargets } from "./sim-cfn-elbv2-register-targets.js";
 import { SimCfnElbV2TargetGroupProperties } from "./sim-cfn-elbv2-target-group-properties.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
@@ -50,7 +51,14 @@ export class SimCfnElbV2TargetGroupCreator {
 
     const targetGroup = this.stores.targetGroups.requireByName(declared.name());
 
-    await this.registerTargets(targetGroup, declared.targets(), options);
+    await this.setAttributes(targetGroup, declared.attributes(), options);
+    await simCfnElbV2RegisterTargets(
+      this.elbV2,
+      resource,
+      targetGroup,
+      declared.targets(),
+      options,
+    );
 
     return targetGroup;
   }
@@ -73,19 +81,19 @@ export class SimCfnElbV2TargetGroupCreator {
   }
 
   /**
-   * Register the targets the Resource declared, if it declared any.
+   * Set the attributes the Resource declared, if it declared any.
    */
-  private async registerTargets(
+  private async setAttributes(
     targetGroup: SimElbV2TargetGroup,
-    targets: readonly SimElbV2TargetDescription[] | undefined,
+    attributes: readonly SimElbV2AttributeView[],
     options: SimCfnResourceCallerOptions,
   ): Promise<void> {
-    if (targets === undefined || targets.length === 0) {
+    if (attributes.length === 0) {
       return;
     }
 
-    await this.elbV2.registerTargets(
-      { input: { TargetGroupArn: targetGroup.arn, Targets: targets } },
+    await this.elbV2.modifyTargetGroupAttributes(
+      { input: { TargetGroupArn: targetGroup.arn, Attributes: attributes } },
       options,
     );
   }

@@ -149,6 +149,15 @@ export class SimElbV2InvalidTargetException extends SimElbV2Error {
 }
 
 /**
+ * A Lambda target naming a function this simulation does not hold.
+ *
+ * An SDK caller reads this as the InvalidTargetException it is on real ELB.
+ * CloudFormation tells it apart, because a template can name a function that
+ * was deployed somewhere this simulation never saw.
+ */
+export class SimElbV2TargetFunctionNotFoundException extends SimElbV2InvalidTargetException {}
+
+/**
  * Simulated ELBv2 TooManyTargetsException.
  *
  * A `lambda` target group holds one target, which is what real ELB allows.

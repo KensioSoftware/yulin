@@ -1,8 +1,8 @@
 import type { SimClock } from "../../../util/clock/sim-clock.js";
-import type { SimElbV2TargetGroup } from "../target-group/sim-elbv2-target-group.js";
+import { simLambdaInvokeTarget } from "../../lambda/function/version/sim-lambda-function-target.js";
+import { simElbV2MultiValueHeadersAttribute } from "../target-group/sim-elbv2-target-group-attributes.js";
 import { SimElbV2ErrorResponse } from "./sim-elbv2-error-response.js";
 import { SimElbV2EventBuilder } from "./sim-elbv2-event-builder.js";
-import { SimElbV2InvokeAuthorizer } from "./sim-elbv2-invoke-authorizer.js";
 import { SimElbV2ResponseBuilder } from "./sim-elbv2-response-builder.js";
 import type {
   SimElbV2FunctionTarget,
@@ -60,25 +60,11 @@ export class SimElbV2LambdaTargetInvocation implements SimElbV2TargetInvocation 
 
     const target = this.router.functionFor(targetGroup);
 
-    if (target === undefined || this.mayNotInvoke(targetGroup, target)) {
+    if (target === undefined) {
       return this.errorResponse.badGateway();
     }
 
     return await this.run(input, target);
-  }
-
-  /**
-   * Whether the load balancer lacks permission to invoke the function.
-   */
-  private mayNotInvoke(
-    targetGroup: SimElbV2TargetGroup,
-    target: SimElbV2FunctionTarget,
-  ): boolean {
-    return new SimElbV2InvokeAuthorizer({ iam: target.iam }).authorize({
-      simFunction: target.simFunction,
-      targetGroup,
-      accountId: targetGroup.accountRegionScope.accountId,
-    }).isDenied;
   }
 
   private async run(
@@ -94,15 +80,22 @@ export class SimElbV2LambdaTargetInvocation implements SimElbV2TargetInvocation 
         return this.errorResponse.payloadTooLarge();
       }
 
+      const isMultiValue = targetGroup.attributes.isOn(
+        simElbV2MultiValueHeadersAttribute,
+      );
       const event = this.eventBuilder.build({
         request,
         bytes,
         targetGroupArn: targetGroup.arn,
         port: listener.port,
         protocol: listener.protocol,
+        isMultiValue,
       });
 
-      return this.responseBuilder.build(await target.simFunction.invoke(event));
+      return this.responseBuilder.build(
+        await simLambdaInvokeTarget(target, event),
+        isMultiValue,
+      );
     } catch {
       // A handler that threw is a 502 with the error only in the function's
       // own logs, as it is on real ELB. Reading the request body can fail the

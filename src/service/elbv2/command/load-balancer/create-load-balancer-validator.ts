@@ -1,13 +1,6 @@
-import {
-  SimElbV2UnsimulatedInputException,
-  SimElbV2ValidationError,
-} from "../../error/sim-elbv2.error.js";
+import { SimElbV2UnsimulatedInputException } from "../../error/sim-elbv2.error.js";
+import { simElbV2IpAddressType } from "../../load-balancer/sim-elbv2-ip-address-type.js";
 import type { SimCreateLoadBalancerCommandInput } from "./load-balancer.command.js";
-
-/**
- * The addressing real ELB takes on an application load balancer.
- */
-const simulatedIpAddressTypes = new Set(["ipv4", "dualstack"]);
 
 /**
  * Refuse a load balancer this simulation does not have.
@@ -31,13 +24,5 @@ export function validateSimElbV2LoadBalancerRequest(
     );
   }
 
-  if (
-    input.IpAddressType !== undefined &&
-    !simulatedIpAddressTypes.has(input.IpAddressType)
-  ) {
-    throw new SimElbV2ValidationError(
-      `IpAddressType '${input.IpAddressType}' is not valid. An address type ` +
-        `is ${[...simulatedIpAddressTypes].join(" or ")}.`,
-    );
-  }
+  simElbV2IpAddressType(input.IpAddressType);
 }

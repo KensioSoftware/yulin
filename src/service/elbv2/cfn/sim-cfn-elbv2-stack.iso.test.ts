@@ -37,6 +37,8 @@ const shopTemplate = {
     },
     CheckoutTargets: {
       Type: "AWS::ElasticLoadBalancingV2::TargetGroup",
+      // The function has to grant the invoke action before it is registered.
+      DependsOn: "InvokePermission",
       Properties: {
         Name: "checkout-tg",
         TargetType: "lambda",
@@ -49,7 +51,6 @@ const shopTemplate = {
         FunctionName: { Ref: "CheckoutFunction" },
         Action: "lambda:InvokeFunction",
         Principal: "elasticloadbalancing.amazonaws.com",
-        SourceArn: { Ref: "CheckoutTargets" },
       },
     },
     HttpListener: {

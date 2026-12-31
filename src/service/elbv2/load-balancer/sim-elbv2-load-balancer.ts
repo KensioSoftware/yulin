@@ -5,11 +5,12 @@ import {
 } from "./sim-elbv2-load-balancer-arn.js";
 import { simElbV2LoadBalancerDnsName } from "./sim-elbv2-load-balancer-host.js";
 import type { SimElbV2LoadBalancerScheme } from "./sim-elbv2-load-balancer-scheme.js";
+import { simElbV2IpAddressType } from "./sim-elbv2-ip-address-type.js";
 
 interface SimElbV2LoadBalancerProperties {
   readonly name: string;
   readonly scheme: SimElbV2LoadBalancerScheme;
-  readonly ipAddressType: string;
+  readonly ipAddressType: string | undefined;
   readonly id: string;
   readonly dnsSuffix: string;
   readonly createdTime: Date;
@@ -55,7 +56,6 @@ export class SimElbV2LoadBalancer {
   public readonly arn: string;
   public readonly dnsName: string;
   public readonly scheme: SimElbV2LoadBalancerScheme;
-  public readonly ipAddressType: string;
   public readonly createdTime: Date;
   /**
    * The Account and Region this load balancer belongs to.
@@ -66,13 +66,15 @@ export class SimElbV2LoadBalancer {
    */
   public readonly accountRegionScope: SimAwsAccountRegionScope;
 
+  private currentIpAddressType: string;
+
   constructor(properties: SimElbV2LoadBalancerProperties) {
     const { name, scheme, accountRegionScope } = properties;
 
     this.name = name;
     this.scheme = scheme;
     this.accountRegionScope = accountRegionScope;
-    this.ipAddressType = properties.ipAddressType;
+    this.currentIpAddressType = simElbV2IpAddressType(properties.ipAddressType);
     this.createdTime = properties.createdTime;
     this.arn = simElbV2LoadBalancerArn(name, properties.id, accountRegionScope);
     this.dnsName = simElbV2LoadBalancerDnsName(
@@ -81,6 +83,14 @@ export class SimElbV2LoadBalancer {
       scheme,
       accountRegionScope,
     );
+  }
+
+  /**
+   * Answer on another type of address, or on the default type where none is
+   * named.
+   */
+  changeIpAddressType(ipAddressType: string | undefined): void {
+    this.currentIpAddressType = simElbV2IpAddressType(ipAddressType);
   }
 
   /**
@@ -100,7 +110,7 @@ export class SimElbV2LoadBalancer {
       Scheme: this.scheme,
       Type: "application",
       State: { Code: "active" },
-      IpAddressType: this.ipAddressType,
+      IpAddressType: this.currentIpAddressType,
     };
   }
 }
