@@ -5,6 +5,7 @@ import {
 import type { SimSdkCommandRouter } from "../../sdk/router/sim-sdk-command-router.type.js";
 import type { SimAwsAccountRegionScope } from "../aws/sim-aws-account-region-scope.js";
 import { simAwsAccountRegionScopeFactory } from "../aws/sim-aws-account-region-scope.factory.js";
+import type { SimCloudWatchServiceWriter } from "../cloudwatch/write/sim-cloudwatch-service-writer.js";
 import type { SimIamInterServiceAuthZ } from "../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { SimSqsAuthorizer } from "./command/authorize/sim-sqs-authorizer.js";
 import { SimSqsQueueTagCommands } from "./command/queue/sim-sqs-queue-tag-commands.js";
@@ -28,6 +29,7 @@ import type { SimSqsRequestOptions } from "./command/sim-sqs-request-options.js"
 import { SimSqsCfnResourceFactory } from "./cfn/sim-sqs-cfn-resource-factory.js";
 import { SimSqsMessageWriter } from "./message/sim-sqs-message-writer.js";
 import { SimSqsDeadLetterTargets } from "./queue/sim-sqs-dead-letter-targets.js";
+import { SimSqsMetrics } from "./metric/sim-sqs-metrics.js";
 import type { SimSqsQueue } from "./queue/sim-sqs-queue.js";
 import { SimSqsQueueActivity } from "./queue/sim-sqs-queue-activity.js";
 import { SimSqsQueueStore } from "./queue/sim-sqs-queue-store.js";
@@ -40,6 +42,9 @@ interface SimSqsProperties {
 
   /** Where the unique id a message reports as its `SenderId` is looked up. */
   readonly iamResolver?: SimIamAccountResolver;
+
+  /** Where the `AWS/SQS` metrics go, which is nowhere when left out. */
+  readonly metrics?: SimCloudWatchServiceWriter;
 }
 
 /**
@@ -88,6 +93,12 @@ export class SimSqs extends SimSqsMessaging {
       clock: background,
     });
 
+    const metrics = new SimSqsMetrics({
+      writer: properties.metrics,
+      queues: this.queues,
+      clock: background,
+    });
+
     this.background = background;
     this.activity = new SimSqsQueueActivity({
       queues: this.queues,
@@ -100,6 +111,7 @@ export class SimSqs extends SimSqsMessaging {
       clock: background,
       deadLetterTargets: new SimSqsDeadLetterTargets({ queues: this.queues }),
       activity: this.activity,
+      metrics,
     });
     this.queueCommands = new SimSqsQueueCommands({
       queues: this.queues,
@@ -129,13 +141,16 @@ export class SimSqs extends SimSqsMessaging {
       access,
       writer: new SimSqsMessageWriter({ clock: background }),
       senders: new SimSqsSenders(properties.iamResolver),
+      metrics,
     });
     this.receiveCommand = new SimSqsReceiveMessage({
       access,
+      metrics,
       clock: background,
     });
     this.deletionCommands = new SimSqsDeleteMessageCommands({
       access,
+      metrics,
       clock: background,
     });
     this.visibilityCommand = new SimSqsChangeMessageVisibility({

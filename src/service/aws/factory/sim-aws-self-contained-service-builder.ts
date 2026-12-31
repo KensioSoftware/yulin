@@ -124,12 +124,14 @@ export class SimAwsSelfContainedServiceBuilder {
    * Queues are Region-scoped on real AWS: a queue URL and ARN both name the
    * Region, and a queue cannot be reached from another one. A message reports
    * the unique id of whoever sent it, which IAM holds for the sender's own
-   * Account.
+   * Account. A queue's AWS/SQS metrics go to that same scope's simulated
+   * CloudWatch.
    */
   createSqs(scope: SimAwsAccountRegionContainer): SimSqs {
     return new SimSqs({
       ...this.scoped(scope),
       iamResolver: this.iamRegistry,
+      metrics: scope.cloudWatch().serviceWriter(),
     });
   }
 

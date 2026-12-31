@@ -1,6 +1,7 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimSqsRequestOptions } from "../sim-sqs-request-options.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import type { SimSqsMetrics } from "../../metric/sim-sqs-metrics.js";
 import type { SimSqsDeadLetterTargets } from "../../queue/sim-sqs-dead-letter-targets.js";
 import { SimSqsQueue } from "../../queue/sim-sqs-queue.js";
 import { SimSqsQueueAttributes } from "../../queue/sim-sqs-queue-attributes.js";
@@ -26,6 +27,7 @@ interface SimSqsCreateQueueProperties {
   readonly clock: BackgroundScheduler;
   readonly deadLetterTargets: SimSqsDeadLetterTargets;
   readonly activity: SimSqsQueueActivity;
+  readonly metrics: SimSqsMetrics;
 }
 
 /**
@@ -44,6 +46,7 @@ export class SimSqsCreateQueue {
   private readonly clock: BackgroundScheduler;
   private readonly deadLetterTargets: SimSqsDeadLetterTargets;
   private readonly activity: SimSqsQueueActivity;
+  private readonly metrics: SimSqsMetrics;
 
   constructor(properties: SimSqsCreateQueueProperties) {
     this.queues = properties.queues;
@@ -52,6 +55,7 @@ export class SimSqsCreateQueue {
     this.clock = properties.clock;
     this.deadLetterTargets = properties.deadLetterTargets;
     this.activity = properties.activity;
+    this.metrics = properties.metrics;
   }
 
   /**
@@ -116,6 +120,7 @@ export class SimSqsCreateQueue {
 
     queue.applyAttributes(requested.attributes, createdAt);
     this.queues.add(queue);
+    this.metrics.created(queue);
 
     return queue;
   }

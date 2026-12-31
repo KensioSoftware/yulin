@@ -1,46 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { SimSqsMessageAttributes } from "./sim-sqs-message-attributes.js";
 import type { SimSqsMessageBody } from "./sim-sqs-message-body.js";
+import type {
+  SimSqsMessageOrdering,
+  SimSqsMessageProperties,
+} from "./sim-sqs-message-properties.js";
 import { SimSqsMessageVisibility } from "./sim-sqs-message-visibility.js";
 import { simSqsMessageSystemValues } from "./sim-sqs-message-system-values.js";
 
 const millisecondsPerSecond = 1000;
-
-/**
- * What places a message in order on a FIFO queue, and what a FIFO queue
- * deduplicates it by.
- *
- * A standard queue takes a message group too, for fair queueing, and none of
- * the other two.
- */
-export interface SimSqsMessageOrdering {
-  readonly messageGroupId?: string | undefined;
-  readonly deduplicationId?: string | undefined;
-  readonly sequenceNumber?: string | undefined;
-}
-
-interface SimSqsMessageProperties {
-  readonly messageId: string;
-  readonly body: SimSqsMessageBody;
-  readonly attributes: SimSqsMessageAttributes;
-  readonly sentAt: Date;
-  readonly visibleFrom: Date;
-  readonly ordering: SimSqsMessageOrdering;
-  readonly deadLetterSourceArn?: string | undefined;
-  readonly traceHeader?: string | undefined;
-
-  /** The unique id of the identity that sent the message, where it has one. */
-  readonly senderId?: string | undefined;
-
-  /** How often the message was received from a queue it was moved off. */
-  readonly earlierReceives?: number | undefined;
-
-  /**
-   * When retention starts from, which is when the message was sent unless it
-   * was moved to a FIFO dead-letter queue since.
-   */
-  readonly enqueuedAt?: Date | undefined;
-}
 
 /**
  * How a message is moved to a dead-letter queue.
@@ -67,6 +35,9 @@ export class SimSqsMessage {
   /** The queue this message was moved here from, if it was moved. */
   public readonly deadLetterSourceArn: string | undefined;
 
+  /** When this message reached the queue it is on. */
+  public readonly arrivedAt: Date;
+
   private readonly enqueuedAt: Date;
   private readonly visibility: SimSqsMessageVisibility;
   private readonly traceHeader: string | undefined;
@@ -80,6 +51,7 @@ export class SimSqsMessage {
     this.attributes = properties.attributes;
     this.sentAt = properties.sentAt;
     this.enqueuedAt = properties.enqueuedAt ?? properties.sentAt;
+    this.arrivedAt = properties.arrivedAt ?? properties.sentAt;
     this.ordering = properties.ordering;
     this.visibility = new SimSqsMessageVisibility(properties.visibleFrom);
     this.deadLetterSourceArn = properties.deadLetterSourceArn;
@@ -142,9 +114,15 @@ export class SimSqsMessage {
    * received since. A move to a FIFO dead-letter queue starts it again.
    */
   hasExpiredBy(instant: Date, retentionSeconds: number): boolean {
-    return (
-      this.enqueuedAt.getTime() + retentionSeconds * millisecondsPerSecond <=
-      instant.getTime()
+    return this.expiresAt(retentionSeconds).getTime() <= instant.getTime();
+  }
+
+  /**
+   * The instant the queue's retention period runs out for this message.
+   */
+  expiresAt(retentionSeconds: number): Date {
+    return new Date(
+      this.enqueuedAt.getTime() + retentionSeconds * millisecondsPerSecond,
     );
   }
 
@@ -204,6 +182,7 @@ export class SimSqsMessage {
       sentAt: this.sentAt,
       ...this.afterMove(instant, toFifoQueue),
       visibleFrom: instant,
+      arrivedAt: instant,
       deadLetterSourceArn: sourceQueueArn,
       traceHeader: this.traceHeader,
       senderId: this.senderId,

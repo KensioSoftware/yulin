@@ -4,7 +4,7 @@ import {
   SimSqsMissingParameter,
 } from "../error/sim-sqs.error.js";
 import type { SimSqsFifoQueueAttributes } from "../queue/sim-sqs-fifo-queue-attributes.js";
-import type { SimSqsMessageOrdering } from "./sim-sqs-message.js";
+import type { SimSqsMessageOrdering } from "./sim-sqs-message-properties.js";
 
 /**
  * A message group id or deduplication id: up to 128 alphanumeric and

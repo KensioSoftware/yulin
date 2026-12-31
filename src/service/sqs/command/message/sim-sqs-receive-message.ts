@@ -10,9 +10,11 @@ import {
   type SimSqsTakenMessage,
 } from "./sim-sqs-receive-attempts.js";
 import { SimSqsReceiveRequest } from "./sim-sqs-receive-request.js";
+import type { SimSqsMetrics } from "../../metric/sim-sqs-metrics.js";
 import type { SimSqsQueue } from "../../queue/sim-sqs-queue.js";
 
 interface SimSqsReceiveMessageProperties {
+  readonly metrics: SimSqsMetrics;
   readonly access: SimSqsQueueAccess;
   readonly clock: BackgroundScheduler;
 }
@@ -28,11 +30,13 @@ interface SimSqsReceiveMessageProperties {
  * watch an undeleted message come back.
  */
 export class SimSqsReceiveMessage {
+  private readonly metrics: SimSqsMetrics;
   private readonly access: SimSqsQueueAccess;
   private readonly clock: BackgroundScheduler;
   private readonly attempts = new SimSqsReceiveAttempts();
 
   constructor(properties: SimSqsReceiveMessageProperties) {
+    this.metrics = properties.metrics;
     this.access = properties.access;
     this.clock = properties.clock;
   }
@@ -54,6 +58,7 @@ export class SimSqsReceiveMessage {
     const taken = this.take(queue, request, receivedAt);
 
     this.attempts.remember(queue, request.attemptId, taken, receivedAt);
+    this.metrics.received(queue, taken.length);
 
     return { $metadata: {}, Messages: request.reported(taken) };
   }

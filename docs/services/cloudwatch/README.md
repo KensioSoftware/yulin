@@ -5,8 +5,8 @@ read their statistics through the normal CloudWatch commands. Alarms evaluate on
 can notify simulated SNS topics, invoke simulated Lambda functions and send events to simulated
 EventBridge.
 
-Simulated Lambda publishes `AWS/Lambda` metrics, and simulated Cognito publishes `AWS/Cognito`
-metrics. Tests can seed other AWS-managed metrics through the service writer described below.
+Simulated Lambda publishes `AWS/Lambda` metrics, simulated SQS publishes `AWS/SQS` metrics, and
+simulated Cognito publishes `AWS/Cognito` metrics. Tests can seed other AWS-managed metrics through the service writer described below.
 
 A custom metric's datapoints arrive either from `PutMetricData` or from a CloudWatch Logs metric
 filter counting matching log events. See the [CloudWatch Logs docs](../logs/README.md) for the
@@ -226,6 +226,10 @@ with `AWS/`, which callers cannot publish into.
 Simulated Cognito publishes counts of requests that succeeded and requests it throttled under
 `AWS/Cognito`, dimensioned by `UserPool` and `UserPoolClient`. See the [Cognito docs](../cognito/README.md).
 
+Simulated SQS publishes queue depth, message age and message counts under `AWS/SQS`, dimensioned by
+`QueueName`. An alarm on a dead-letter queue's `ApproximateNumberOfMessagesVisible` fires when a
+message lands there. See the [SQS docs](../sqs/README.md#cloudwatch-metrics).
+
 Simulated Lambda publishes `Invocations`, `Duration`, `Errors` and `Throttles` under `AWS/Lambda`,
 dimensioned by `FunctionName`. `Throttles` counts the invocations a reserved concurrency limit turned
 away. These metrics require no extra configuration or execution-role permission.
@@ -316,11 +320,11 @@ await simAws.clock().setTo(new Date("2026-08-30T09:00:00Z"));
 
 await simAws.cloudWatch().putMetricAlarm(
   new PutMetricAlarmCommand({
-    AlarmName: "OrdersStuck",
-    Namespace: "AWS/SQS",
-    MetricName: "ApproximateNumberOfMessagesVisible",
-    Dimensions: [{ Name: "QueueName", Value: "orders-dlq" }],
-    Statistic: "Maximum",
+    AlarmName: "OrdersThrottled",
+    Namespace: "AWS/DynamoDB",
+    MetricName: "ReadThrottleEvents",
+    Dimensions: [{ Name: "TableName", Value: "orders" }],
+    Statistic: "Sum",
     Period: 300,
     EvaluationPeriods: 3,
     DatapointsToAlarm: 1,
@@ -330,15 +334,15 @@ await simAws.cloudWatch().putMetricAlarm(
   }),
 );
 
-// Real SQS publishes this. Simulated SQS publishes no metrics.
+// Real DynamoDB publishes this. Simulated DynamoDB publishes no metrics.
 simAws
   .cloudWatch()
   .serviceWriter()
   .publish([
     {
-      namespace: "AWS/SQS",
-      metricName: "ApproximateNumberOfMessagesVisible",
-      dimensions: [{ Name: "QueueName", Value: "orders-dlq" }],
+      namespace: "AWS/DynamoDB",
+      metricName: "ReadThrottleEvents",
+      dimensions: [{ Name: "TableName", Value: "orders" }],
       value: 4,
       unit: "Count",
     },
@@ -349,7 +353,9 @@ await simAws.clock().advanceBy({ minutes: 6 });
 
 const { MetricAlarms } = await simAws
   .cloudWatch()
-  .describeAlarms(new DescribeAlarmsCommand({ AlarmNames: ["OrdersStuck"] }));
+  .describeAlarms(
+    new DescribeAlarmsCommand({ AlarmNames: ["OrdersThrottled"] }),
+  );
 
 // ALARM.
 console.log(MetricAlarms?.[0]?.StateValue);
@@ -773,6 +779,9 @@ await simAws.cloudWatch().putMetricData(
   `cloudwatch:namespace` and `cloudwatch:AlarmActions`.
 - `AWS/Lambda` `Invocations`, `Errors`, `Duration`, `Throttles` and `IteratorAge`, published by
   simulated Lambda itself and read back the way a custom metric is.
+- `AWS/SQS` `ApproximateNumberOfMessagesVisible`, `ApproximateNumberOfMessagesNotVisible`,
+  `ApproximateAgeOfOldestMessage`, `NumberOfMessagesSent`, `NumberOfMessagesReceived` and
+  `NumberOfMessagesDeleted`, published by a simulated queue.
 - `AWS/Cognito` `SignIn`, `SignUp`, `TokenRefresh` and `Federation` metrics, each as `Successes` and
   `Throttles`, published by a simulated user pool.
 - Seeding a metric AWS publishes, through `cloudWatch().serviceWriter()`, so an alarm on one can be
@@ -794,9 +803,8 @@ deploys without that input or without that alarm.
   period here is a whole number of minutes.
 - **Cross-account metrics and alarms.** `IncludeLinkedAccounts`, `OwningAccount` and a query's
   `AccountId` for another account are refused. There is no monitoring account.
-- **Most metrics AWS publishes.** The `AWS/Lambda` and `AWS/Cognito` metrics above are the only ones
-  a simulated service writes. Lambda's `ConcurrentExecutions` is absent, and SQS publishes no queue
-  depth. A test seeds what it needs through the service writer. A CloudWatch Logs metric filter naming
+- **Most metrics AWS publishes.** The `AWS/Lambda`, `AWS/SQS` and `AWS/Cognito` metrics above are
+  the only ones a simulated service writes. Lambda's `ConcurrentExecutions` is absent. A test seeds what it needs through the service writer. A CloudWatch Logs metric filter naming
   a reserved namespace is refused when it publishes, as `PutMetricData` refuses a caller naming one.
 - **Auto Scaling, EC2, Systems Manager and other alarm actions.** SNS topics and Lambda functions are
   the only targets.

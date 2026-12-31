@@ -1,4 +1,4 @@
-import type { SimSqsMessageOrdering } from "./sim-sqs-message.js";
+import type { SimSqsMessageOrdering } from "./sim-sqs-message-properties.js";
 
 /**
  * What a message knows about itself that SQS reports as system attributes.

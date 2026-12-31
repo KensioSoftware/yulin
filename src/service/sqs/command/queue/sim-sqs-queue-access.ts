@@ -58,16 +58,22 @@ export class SimSqsQueueAccess {
    * The queue need not exist, which is what CreateQueue needs: it authorizes
    * against the ARN the queue is about to have. A queue that is there brings its
    * policy into the decision.
+   *
+   * Every queue is brought up to date first and not just this one, because a
+   * message moves to a dead-letter queue when its source queue notices, and a
+   * request may be about the dead-letter queue rather than the source.
    */
   authorizeName(
     action: string,
     name: string,
     options?: SimSqsRequestOptions,
   ): SimAwsResolvedCaller {
+    const queue = this.queues.reachedAt(name, this.clock.now());
+
     return this.authorizer.authorizeQueue({
       action,
       queueArn: sqsQueueArnPrefix(this.accountRegionScope) + name,
-      queue: this.queues.find(name),
+      queue,
       options,
     });
   }
@@ -123,18 +129,12 @@ export class SimSqsQueueAccess {
 
   /**
    * The queue of a name, once the caller is allowed to reach it.
-   *
-   * Every queue is brought up to date first and not just this one, because a
-   * message moves to a dead-letter queue when its source queue notices, and a
-   * request may be about the dead-letter queue rather than the source.
    */
   private authorized(
     action: string,
     name: string,
     options: SimSqsRequestOptions | undefined,
   ): SimSqsReachedQueue {
-    this.queues.applyLifecycle(this.clock.now());
-
     const caller = this.authorizeName(action, name, options);
 
     return { queue: this.queues.require(name), caller };

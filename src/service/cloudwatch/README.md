@@ -38,6 +38,10 @@ Percentiles and the other extended statistics are worked out from the values. A 
 in it has none, as on real CloudWatch. `sim-cloudwatch-extended-statistic.ts` parses the statistic's
 name, and `sim-cloudwatch-stat.ts` reads either kind off a period.
 
+A metric can also have gauges (`sim-cloudwatch-gauge.ts`), attached with the service writer's `observe`.
+A gauge belongs to a simulated service and answers with a level for any minute that has passed. The
+metric asks it whenever it is read. SQS reports queue depth this way.
+
 ## Metric math
 
 `metric-query/` answers the queries of `GetMetricData` and of an alarm's `Metrics`. Both go through

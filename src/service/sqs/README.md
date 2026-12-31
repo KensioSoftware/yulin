@@ -189,6 +189,22 @@ started watching a queue whose messages were all in flight asks that rather than
 announcement that has already been made. A Lambda event source mapping is the one thing using either
 (see [the Lambda service README](../lambda/README.md)).
 
+## Metrics
+
+`SimSqsMetrics` publishes a queue's `AWS/SQS` metrics through simulated CloudWatch's service writer.
+The counts are published by the commands that send, receive and delete.
+
+The levels are read on demand. A real queue is sampled every minute, and a task per queue per minute
+would be ten thousand tasks for a test advancing its clock by a week. Between requests a queue's depth
+depends only on its messages and the time, so `SimSqsQueueHistory` works out the minutes that have
+passed just before anything changes. Minutes with the same depth are held as one run.
+`SimSqsQueueGauge` turns the runs into samples when CloudWatch reads the metric.
+
+Two rules keep that history right. `catchUp` has to run before the messages change, which `add` and
+`applyLifecycle` see to. A message also has to move to its dead-letter queue at the instant its
+visibility lapsed, however late anything looks. `SimSqsQueueStore.applyLifecycle` makes the moves of
+every queue in time order for that reason.
+
 ## Message move tasks
 
 `redrive/` holds the tasks that drain a dead-letter queue. `SimSqsMessageMoveTask` schedules its first

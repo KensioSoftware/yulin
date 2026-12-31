@@ -1,8 +1,12 @@
-import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import { SimSqsQueueNameExists } from "../error/sim-sqs.error.js";
 import type { SimSqsMessage } from "../message/sim-sqs-message.js";
 import { SimSqsMessageStore } from "../message/sim-sqs-message-store.js";
-import type { SimSqsDeadLetterTargets } from "./sim-sqs-dead-letter-targets.js";
+import { SimSqsQueueHistory } from "../metric/sim-sqs-queue-history.js";
+import type { SimSqsQueueDepth } from "../metric/sim-sqs-queue-depth.js";
+import type {
+  SimSqsDeadLetterMove,
+  SimSqsDeadLetterTargets,
+} from "./sim-sqs-dead-letter-targets.js";
 import type { SimSqsQueueActivity } from "./sim-sqs-queue-activity.js";
 import { SimSqsQueueArn } from "./sim-sqs-queue-arn.js";
 import type { SimSqsQueueName } from "./sim-sqs-queue-name.js";
@@ -12,17 +16,8 @@ import type {
 } from "./sim-sqs-queue-attributes.js";
 import { SimSqsQueueIntake } from "./sim-sqs-queue-intake.js";
 import { SimSqsQueueTags } from "./sim-sqs-queue-tags.js";
+import type { SimSqsQueueProperties } from "./sim-sqs-queue-properties.js";
 import { simSqsReportedQueueAttributes } from "./sim-sqs-queue-report.js";
-
-interface SimSqsQueueProperties {
-  readonly name: SimSqsQueueName;
-  readonly accountRegionScope: SimAwsAccountRegionScope;
-  readonly attributes: SimSqsQueueAttributes;
-  readonly createdAt: Date;
-  readonly deadLetterTargets: SimSqsDeadLetterTargets;
-  readonly activity: SimSqsQueueActivity;
-  readonly tags?: SimSqsQueueTags | undefined;
-}
 
 /**
  * One simulated queue, standard or FIFO.
@@ -47,6 +42,9 @@ export class SimSqsQueue {
    */
   public readonly tags: SimSqsQueueTags;
 
+  /** How many messages this queue held in each minute that has passed. */
+  public readonly history: SimSqsQueueHistory;
+
   private readonly messages: SimSqsMessageStore;
   private readonly deadLetterTargets: SimSqsDeadLetterTargets;
   private readonly activity: SimSqsQueueActivity;
@@ -64,8 +62,8 @@ export class SimSqsQueue {
     this.messages = new SimSqsMessageStore(properties.name.isFifo);
     this.intake = new SimSqsQueueIntake({
       fifo: properties.name.isFifo,
-      add: (stored): void => {
-        this.add(stored);
+      add: (stored, instant): void => {
+        this.add(stored, instant);
       },
       announce: (instant): void => {
         this.activity.messageAvailableAt(this.arn.value, instant);
@@ -75,6 +73,11 @@ export class SimSqsQueue {
     this.settings = properties.attributes;
     this.deadLetterTargets = properties.deadLetterTargets;
     this.activity = properties.activity;
+    this.history = new SimSqsQueueHistory({
+      createdAt: properties.createdAt,
+      depthAt: (instant): SimSqsQueueDepth =>
+        this.messages.depthAt(instant, this.settings.messageRetentionSeconds),
+    });
   }
 
   /**
@@ -140,7 +143,8 @@ export class SimSqsQueue {
    * another queue arrives the same way, so a dead-letter queue with a mapping on
    * it is polled too.
    */
-  add(message: SimSqsMessage): void {
+  add(message: SimSqsMessage, instant: Date): void {
+    this.history.catchUp(instant);
     this.messages.add(message);
     this.announceAvailability(message);
   }
@@ -178,15 +182,22 @@ export class SimSqsQueue {
    * on the simulation's clock: what the retention period has outlived is
    * dropped, and what has run out of receives moves to the dead-letter queue.
    * Running it twice at one instant does nothing the second time.
+   *
+   * The history catches up first, while the messages are still as they were in
+   * the minutes it is catching up on.
    */
   applyLifecycle(instant: Date): void {
-    this.dropExpired(instant);
-    this.deadLetterTargets.move({
-      policy: this.settings.redrivePolicy,
-      messages: this.messages,
-      sourceQueueArn: this.arn.value,
-      instant,
-    });
+    this.history.catchUp(instant);
+    this.messages.dropExpired(instant, this.settings.messageRetentionSeconds);
+    this.deadLetterTargets.move(this.deadLetterMove(instant));
+  }
+
+  /**
+   * When each message this queue has given up on by an instant ran out of
+   * receives, for the ones still waiting to move to the dead-letter queue.
+   */
+  deadLetterInstants(instant: Date): readonly Date[] {
+    return this.deadLetterTargets.instants(this.deadLetterMove(instant));
   }
 
   /**
@@ -269,14 +280,20 @@ export class SimSqsQueue {
     });
   }
 
+  private deadLetterMove(instant: Date): SimSqsDeadLetterMove {
+    return {
+      policy: this.settings.redrivePolicy,
+      policySince: this.lastModifiedAt,
+      messages: this.messages,
+      sourceQueueArn: this.arn.value,
+      instant,
+    };
+  }
+
   /**
    * Tell this queue's watchers when a message can next be received.
    */
   private announceAvailability(message: SimSqsMessage): void {
     this.activity.messageAvailableAt(this.arn.value, message.availableFrom);
-  }
-
-  private dropExpired(instant: Date): void {
-    this.messages.dropExpired(instant, this.settings.messageRetentionSeconds);
   }
 }

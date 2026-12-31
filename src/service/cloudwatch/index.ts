@@ -132,9 +132,15 @@ export type {
   SimCloudWatchMetricStatQuery,
 } from "./metric-query/sim-cloudwatch-metric-query.js";
 export type { SimCloudWatchMathNode } from "./metric-query/math/sim-cloudwatch-math-node.js";
+export type {
+  SimCloudWatchGauge,
+  SimCloudWatchGaugeRange,
+  SimCloudWatchGaugeSample,
+} from "./metric/sim-cloudwatch-gauge.js";
 export {
   SimCloudWatchServiceWriter,
   type SimCloudWatchServiceDatum,
+  type SimCloudWatchServiceGauge,
 } from "./write/sim-cloudwatch-service-writer.js";
 export {
   SimCloudWatchError,
