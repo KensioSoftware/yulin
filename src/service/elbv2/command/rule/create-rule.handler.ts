@@ -1,10 +1,12 @@
 import type { CommandHandler } from "../../../../command/command-handler.js";
 import { SimElbV2Action } from "../../action/sim-elbv2-action.js";
 import type { SimElbV2ActionTargets } from "../../action/sim-elbv2-action-targets.js";
+import { requireSimElbV2ListenerActions } from "../../action/sim-elbv2-listener-actions.js";
 import { SimElbV2ValidationError } from "../../error/sim-elbv2.error.js";
 import { SimElbV2ListenerRule } from "../../listener/rule/sim-elbv2-listener-rule.js";
 import { SimElbV2RuleCondition } from "../../listener/rule/sim-elbv2-rule-condition.js";
 import { simElbV2RulePriority } from "../../listener/rule/sim-elbv2-rule-priority.js";
+import { SimElbV2RuleTransforms } from "../../listener/rule/transform/sim-elbv2-rule-transforms.js";
 import { simElbV2ResourceId } from "../../sim-elbv2-resource-id.js";
 import {
   SimElbV2CommandHandler,
@@ -56,6 +58,7 @@ export class CreateRuleCommandHandler
     const priority = simElbV2RulePriority(input.Priority);
     const conditions = SimElbV2RuleCondition.readAll(input.Conditions);
     const actions = SimElbV2Action.readAll(input.Actions, "Actions");
+    const transforms = new SimElbV2RuleTransforms(input.Transforms);
 
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();
@@ -64,6 +67,7 @@ export class CreateRuleCommandHandler
 
     const listener = this.stores.listeners.requireByArn(input.ListenerArn);
 
+    requireSimElbV2ListenerActions(listener.protocol, actions);
     this.actionTargets.requireTargetGroups(actions);
     this.stores.rules.requirePriorityAvailable(listener.arn, priority);
 
@@ -73,6 +77,7 @@ export class CreateRuleCommandHandler
       priority,
       conditions,
       actions,
+      transforms,
     });
 
     this.stores.rules.put(rule);

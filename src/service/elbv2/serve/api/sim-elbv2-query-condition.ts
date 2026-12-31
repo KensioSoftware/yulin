@@ -1,6 +1,7 @@
 import type { SimQueryFields } from "../../../../serve/http/api/query/sim-query-request.js";
 import type { SimQueryOutput } from "../../../../serve/http/api/query/sim-query-result.js";
 import {
+  queryList,
   queryMembers,
   queryScalarList,
 } from "../../../../serve/http/api/query/sim-query-result.js";
@@ -8,14 +9,24 @@ import { elbV2QueryStated, elbV2QueryValues } from "./sim-elbv2-query-input.js";
 import { elbV2QueryStructure } from "./sim-elbv2-query-result.js";
 
 /**
- * The per-field configurations a condition states its values in.
+ * The per-field configurations a condition states its values in as text.
  *
- * ELB takes a condition's values in two forms, a plain `Values` list and a
- * configuration named after the field, and a rule written by a stack may use
- * either. These are the two fields simulated ELBv2 matches on: a condition
- * naming any other is refused by the simulation, whichever form it arrives in.
+ * ELB takes a host name or a path in two forms, a plain `Values` list and a
+ * configuration named after the field, and every other field in its
+ * configuration alone.
  */
-const valueConfigs = ["HostHeaderConfig", "PathPatternConfig"];
+const valueConfigs = [
+  "HostHeaderConfig",
+  "PathPatternConfig",
+  "HttpHeaderConfig",
+  "HttpRequestMethodConfig",
+  "SourceIpConfig",
+];
+
+/**
+ * The configuration whose values are keys and values rather than text.
+ */
+const queryStringConfig = "QueryStringConfig";
 
 /**
  * Read the conditions a rule matches a request with.
@@ -28,12 +39,21 @@ export function elbV2QueryConditions(
       valueConfigs.map((config) => [
         config,
         elbV2QueryStated({
+          HttpHeaderName: condition.text(`${config}.HttpHeaderName`),
           Values: elbV2QueryValues(condition, `${config}.Values`),
+          RegexValues: elbV2QueryValues(condition, `${config}.RegexValues`),
         }),
       ]),
     ),
+    [queryStringConfig]: elbV2QueryStated({
+      Values: condition.list(`${queryStringConfig}.Values`, (pair) => ({
+        Key: pair.text("Key"),
+        Value: pair.text("Value"),
+      })),
+    }),
     Field: condition.text("Field"),
     Values: elbV2QueryValues(condition, "Values"),
+    RegexValues: elbV2QueryValues(condition, "RegexValues"),
   }));
 }
 
@@ -43,8 +63,13 @@ export function elbV2QueryConditions(
 export function elbV2QueryConditionMembers(condition: SimQueryOutput): string {
   const configs = valueConfigs
     .map((config) =>
-      elbV2QueryStructure(condition, config, (values) =>
-        queryScalarList(values, "Values"),
+      elbV2QueryStructure(
+        condition,
+        config,
+        (values) =>
+          queryMembers(values, ["HttpHeaderName"]) +
+          queryScalarList(values, "Values") +
+          queryScalarList(values, "RegexValues"),
       ),
     )
     .join("");
@@ -52,6 +77,12 @@ export function elbV2QueryConditionMembers(condition: SimQueryOutput): string {
   return (
     queryMembers(condition, ["Field"]) +
     queryScalarList(condition, "Values") +
-    configs
+    queryScalarList(condition, "RegexValues") +
+    configs +
+    elbV2QueryStructure(condition, queryStringConfig, (values) =>
+      queryList(values, "Values", (pair) =>
+        queryMembers(pair, ["Key", "Value"]),
+      ),
+    )
   );
 }

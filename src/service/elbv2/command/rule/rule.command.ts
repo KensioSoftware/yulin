@@ -1,6 +1,7 @@
 import type { SimResponseMetadata } from "../../../aws/metadata/response-metadata.type.js";
 import type { SimElbV2ListenerRuleView } from "../../listener/rule/sim-elbv2-listener-rule.js";
 import type { SimElbV2RuleConditionInput } from "./rule-condition.command.js";
+import type { SimElbV2RuleTransformInput } from "./rule-transform.command.js";
 import type {
   SimElbV2ActionInput,
   SimElbV2Tag,
@@ -23,6 +24,7 @@ export interface SimCreateRuleCommandInput {
   readonly Priority?: number | undefined;
   readonly Conditions?: readonly SimElbV2RuleConditionInput[] | undefined;
   readonly Actions?: readonly SimElbV2ActionInput[] | undefined;
+  readonly Transforms?: readonly SimElbV2RuleTransformInput[] | undefined;
   readonly Tags?: readonly SimElbV2Tag[] | undefined;
 }
 
@@ -78,6 +80,8 @@ export interface SimModifyRuleCommandInput {
   readonly RuleArn?: string | undefined;
   readonly Conditions?: readonly SimElbV2RuleConditionInput[] | undefined;
   readonly Actions?: readonly SimElbV2ActionInput[] | undefined;
+  readonly Transforms?: readonly SimElbV2RuleTransformInput[] | undefined;
+  readonly ResetTransforms?: boolean | undefined;
 }
 
 /**

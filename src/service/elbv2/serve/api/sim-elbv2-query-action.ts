@@ -20,6 +20,11 @@ const redirectMembers = [
 ];
 
 /**
+ * Where a forward action states its target group stickiness.
+ */
+const stickiness = "ForwardConfig.TargetGroupStickinessConfig";
+
+/**
  * Read the actions a listener or a rule was given.
  *
  * A listener names its own under `DefaultActions` and a rule under `Actions`,
@@ -38,6 +43,13 @@ export function elbV2QueryActions(
         TargetGroupArn: tuple.text("TargetGroupArn"),
         Weight: elbV2QueryNumber(tuple, "Weight"),
       })),
+      TargetGroupStickinessConfig: elbV2QueryStated({
+        Enabled: action.flag(`${stickiness}.Enabled`),
+        DurationSeconds: elbV2QueryNumber(
+          action,
+          `${stickiness}.DurationSeconds`,
+        ),
+      }),
     }),
     FixedResponseConfig: elbV2QueryStated({
       MessageBody: action.text("FixedResponseConfig.MessageBody"),
@@ -61,10 +73,16 @@ export function elbV2QueryActions(
 export function elbV2QueryActionMembers(action: SimQueryOutput): string {
   return (
     queryMembers(action, ["Type", "Order", "TargetGroupArn"]) +
-    elbV2QueryStructure(action, "ForwardConfig", (forward) =>
-      queryList(forward, "TargetGroups", (tuple) =>
-        queryMembers(tuple, ["TargetGroupArn", "Weight"]),
-      ),
+    elbV2QueryStructure(
+      action,
+      "ForwardConfig",
+      (forward) =>
+        queryList(forward, "TargetGroups", (tuple) =>
+          queryMembers(tuple, ["TargetGroupArn", "Weight"]),
+        ) +
+        elbV2QueryStructure(forward, "TargetGroupStickinessConfig", (config) =>
+          queryMembers(config, ["Enabled", "DurationSeconds"]),
+        ),
     ) +
     elbV2QueryStructure(action, "FixedResponseConfig", (fixed) =>
       queryMembers(fixed, ["MessageBody", "StatusCode", "ContentType"]),

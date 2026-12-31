@@ -2,8 +2,10 @@ import type { SimElbV2Action } from "../../action/sim-elbv2-action.js";
 import type { SimElbV2ActionView } from "../../command/sim-elbv2-shared.command.js";
 import type { SimElbV2Listener } from "../sim-elbv2-listener.js";
 import type { SimElbV2RuleConditionInput } from "../../command/rule/rule-condition.command.js";
+import type { SimElbV2RuleTransformInput } from "../../command/rule/rule-transform.command.js";
 import type { SimElbV2MatchableRequest } from "./match/sim-elbv2-matchable-request.js";
 import type { SimElbV2RuleCondition } from "./sim-elbv2-rule-condition.js";
+import type { SimElbV2RuleTransforms } from "./transform/sim-elbv2-rule-transforms.js";
 
 interface SimElbV2ListenerRuleProperties {
   readonly listenerArn: string;
@@ -11,6 +13,7 @@ interface SimElbV2ListenerRuleProperties {
   readonly priority: number;
   readonly conditions: readonly SimElbV2RuleCondition[];
   readonly actions: readonly SimElbV2Action[];
+  readonly transforms: SimElbV2RuleTransforms;
 }
 
 /**
@@ -19,6 +22,7 @@ interface SimElbV2ListenerRuleProperties {
 export interface SimElbV2ListenerRuleChanges {
   readonly conditions?: readonly SimElbV2RuleCondition[] | undefined;
   readonly actions?: readonly SimElbV2Action[] | undefined;
+  readonly transforms?: SimElbV2RuleTransforms | undefined;
 }
 
 /**
@@ -33,6 +37,7 @@ export interface SimElbV2ListenerRuleView {
   readonly Priority: string;
   readonly Conditions: readonly SimElbV2RuleConditionInput[];
   readonly Actions: readonly SimElbV2ActionView[];
+  readonly Transforms: readonly SimElbV2RuleTransformInput[];
   readonly IsDefault: boolean;
 }
 
@@ -50,6 +55,7 @@ export class SimElbV2ListenerRule {
   private currentPriority: number;
   private currentConditions: readonly SimElbV2RuleCondition[];
   private currentActions: readonly SimElbV2Action[];
+  private currentTransforms: SimElbV2RuleTransforms;
 
   constructor(properties: SimElbV2ListenerRuleProperties) {
     this.listenerArn = properties.listenerArn;
@@ -60,6 +66,7 @@ export class SimElbV2ListenerRule {
     this.currentPriority = properties.priority;
     this.currentConditions = properties.conditions;
     this.currentActions = properties.actions;
+    this.currentTransforms = properties.transforms;
   }
 
   /** Where this rule sits in the order its listener evaluates rules in. */
@@ -75,6 +82,11 @@ export class SimElbV2ListenerRule {
   /** What this rule does with a request it claims. */
   get actions(): readonly SimElbV2Action[] {
     return this.currentActions;
+  }
+
+  /** How this rule rewrites a request before a target is sent it. */
+  get transforms(): SimElbV2RuleTransforms {
+    return this.currentTransforms;
   }
 
   /**
@@ -100,11 +112,12 @@ export class SimElbV2ListenerRule {
   }
 
   /**
-   * Change the conditions or actions a request names, leaving the rest.
+   * Change the conditions, actions or transforms a request names, leaving the rest.
    */
   modify(changes: SimElbV2ListenerRuleChanges): void {
     this.currentConditions = changes.conditions ?? this.currentConditions;
     this.currentActions = changes.actions ?? this.currentActions;
+    this.currentTransforms = changes.transforms ?? this.currentTransforms;
   }
 
   /**
@@ -116,6 +129,7 @@ export class SimElbV2ListenerRule {
       Priority: String(this.priority),
       Conditions: this.conditions.map((condition) => condition.view()),
       Actions: this.actions.map((action) => action.view()),
+      Transforms: this.transforms.view(),
       IsDefault: false,
     };
   }
@@ -137,6 +151,8 @@ export function simElbV2DefaultRuleView(
     Priority: "default",
     Conditions: [],
     Actions: listener.defaultActions.map((action) => action.view()),
+    // A default rule cannot have a transform.
+    Transforms: [],
     IsDefault: true,
   };
 }

@@ -1,7 +1,4 @@
-import {
-  simAwsProxiedSourceIp,
-  simAwsProxiedTraceId,
-} from "../../../serve/http/sim-aws-proxied-connection.js";
+import { simAwsProxiedTraceId } from "../../../serve/http/sim-aws-proxied-connection.js";
 import type { SimClock } from "../../../util/clock/sim-clock.js";
 import { SimElbV2BodyEncoding } from "./sim-elbv2-body-encoding.js";
 import type { SimElbV2Event } from "./sim-elbv2-event.type.js";
@@ -25,6 +22,8 @@ interface SimElbV2EventInput {
   readonly port: number;
   /** The protocol that listener speaks. */
   readonly protocol: string;
+  /** The address of the client that connected to the load balancer. */
+  readonly sourceIp: string;
 }
 
 /**
@@ -63,7 +62,7 @@ export class SimElbV2EventBuilder {
         port: input.port,
         protocol: input.protocol,
         traceId: simAwsProxiedTraceId(this.clock.now()),
-        sourceIp: simAwsProxiedSourceIp,
+        sourceIp: input.sourceIp,
       }),
       body: this.bodyEncoding.encode(bytes, contentType, contentEncoding),
       // An empty body is text rather than empty base64, which is what real ELB

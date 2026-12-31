@@ -1,15 +1,15 @@
 import type { SimElbV2RuleConditionInput } from "../../command/rule/rule-condition.command.js";
 import { SimElbV2ValidationError } from "../../error/sim-elbv2.error.js";
-import { requireSimElbV2ConditionField } from "./match/sim-elbv2-condition-fields.js";
+import { readSimElbV2ConditionMatcher } from "./match/sim-elbv2-condition-fields.js";
 import type { SimElbV2ConditionMatcher } from "./match/sim-elbv2-condition-matcher.js";
-import { requireSimElbV2ConditionValues } from "./match/sim-elbv2-condition-values.js";
 import type { SimElbV2MatchableRequest } from "./match/sim-elbv2-matchable-request.js";
+import { requireSimElbV2ConditionLimits } from "./sim-elbv2-condition-limits.js";
 
 /**
  * One condition on a simulated listener rule.
  *
  * A condition is read once, when the rule is written, and what comes out of it
- * is the thing that matches a request. A field nothing here understands, or a
+ * is the thing that matches a request. A field ELB does not have, or a
  * field with nothing to compare against, is refused at that point rather than
  * stored and then never claiming a request.
  */
@@ -44,7 +44,11 @@ export class SimElbV2RuleCondition {
       );
     }
 
-    return conditions.map((condition) => this.read(condition));
+    const read = conditions.map((condition) => this.read(condition));
+
+    requireSimElbV2ConditionLimits(read);
+
+    return read;
   }
 
   /**
@@ -57,13 +61,21 @@ export class SimElbV2RuleCondition {
       throw new SimElbV2ValidationError("Conditions member requires a Field");
     }
 
-    const definition = requireSimElbV2ConditionField(field);
-    const values = requireSimElbV2ConditionValues(
-      definition.values(input),
+    return new SimElbV2RuleCondition(
+      input,
       field,
+      readSimElbV2ConditionMatcher(input, field),
     );
+  }
 
-    return new SimElbV2RuleCondition(input, field, definition.matcher(values));
+  /** How many values this condition compares a request against. */
+  get evaluations(): number {
+    return this.matcher.evaluations;
+  }
+
+  /** How many wildcard characters those values hold between them. */
+  get wildcards(): number {
+    return this.matcher.wildcards;
   }
 
   /**

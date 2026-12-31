@@ -176,12 +176,11 @@ describe("AWS::ElasticLoadBalancingV2::ListenerRule", () => {
     await simAws.backgroundTasksComplete();
   });
 
-  it("refuses a condition field this simulation does not match on", async () => {
-    // Given a rule matching on a query string, which nothing here reads.
+  it("refuses a condition real ELB would refuse", async () => {
+    // Given a rule matching on a header without naming one.
     const simAws = new SimAws();
 
-    // When it is deployed, then the deployment fails rather than leaving a
-    // rule that looks configured and claims nothing.
+    // When it is deployed, then the deployment fails, as it does on real AWS.
     const error = await assertThrowsErrorAsync(async () => {
       return await simAws.cloudFormation().deployTemplate({
         stackName: "shop-stack",
@@ -194,10 +193,7 @@ describe("AWS::ElasticLoadBalancingV2::ListenerRule", () => {
                 ListenerArn: { Ref: "HttpListener" },
                 Priority: 10,
                 Conditions: [
-                  {
-                    Field: "query-string",
-                    QueryStringConfig: { Values: [{ Key: "a", Value: "b" }] },
-                  },
+                  { Field: "http-header", HttpHeaderConfig: { Values: ["*"] } },
                 ],
                 Actions: [orders],
               },
@@ -207,7 +203,7 @@ describe("AWS::ElasticLoadBalancingV2::ListenerRule", () => {
       });
     });
 
-    assertStringIncludes(error.message, "query-string");
+    assertStringIncludes(error.message, "HttpHeaderName");
 
     await simAws.backgroundTasksComplete();
   });
