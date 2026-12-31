@@ -20,8 +20,7 @@ export class SimSsmError extends Error {
 /**
  * Simulated SSM ParameterNotFound error.
  *
- * Real Parameter Store reports an unknown parameter name and an unknown label
- * this way.
+ * Real Parameter Store reports an unknown parameter name this way.
  */
 export class SimSsmParameterNotFound extends SimSsmError {
   public override readonly name = "ParameterNotFound";
@@ -34,8 +33,8 @@ export class SimSsmParameterNotFound extends SimSsmError {
 /**
  * Simulated SSM ParameterVersionNotFound error.
  *
- * This is what a numbered version selector produces when the parameter exists
- * but that version of it does not.
+ * This is what a version or label selector produces when the parameter exists
+ * but has no such version or label.
  */
 export class SimSsmParameterVersionNotFound extends SimSsmError {
   public override readonly name = "ParameterVersionNotFound";
@@ -63,7 +62,8 @@ export class SimSsmParameterAlreadyExists extends SimSsmError {
  * Simulated SSM ParameterPatternMismatchException error.
  *
  * This is the failure a malformed parameter name produces: disallowed
- * characters, a hierarchy without its leading slash, or a reserved prefix.
+ * characters, a hierarchy without its leading slash, or a reserved prefix. A
+ * value its AllowedPattern does not match fails this way too.
  */
 export class SimSsmParameterPatternMismatchException extends SimSsmError {
   public override readonly name = "ParameterPatternMismatchException";

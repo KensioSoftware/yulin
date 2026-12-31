@@ -4,46 +4,17 @@ import {
 } from "../../util/background/background.js";
 import type { SimSdkCommandRouter } from "../../sdk/router/sim-sdk-command-router.type.js";
 import type { SimAwsCaller } from "../aws/caller/sim-aws-caller.js";
-import type { SimAwsAccountRegionScope } from "../aws/sim-aws-account-region-scope.js";
-import { simAwsAccountRegionScopeFactory } from "../aws/sim-aws-account-region-scope.factory.js";
-import type { SimIamInterServiceAuthZ } from "../iam/authorize/sim-iam-inter-service-auth-z.js";
-import { simIamInRegion } from "../iam/authorize/sim-iam-region-auth-z.js";
-import { SimKms } from "../kms/index.js";
-import { SimSsmAuthorizer } from "./command/authorize/sim-ssm-authorizer.js";
-import { SimSsmDeleteParameterCommands } from "./command/parameter/sim-ssm-delete-parameter-commands.js";
-import { SimSsmDescribeParameters } from "./command/parameter/sim-ssm-describe-parameters.js";
-import { SimSsmGetParameterCommands } from "./command/parameter/sim-ssm-get-parameter-commands.js";
-import { SimSsmGetParametersByPath } from "./command/parameter/sim-ssm-get-parameters-by-path.js";
-import { SimSsmPutParameter } from "./command/parameter/sim-ssm-put-parameter.js";
-import { SimSsmTagCommands } from "./command/parameter/sim-ssm-tag-commands.js";
 import type * as simSsmCommands from "./command/sim-ssm-command.types.js";
 import { SimSsmCfnResourceFactory } from "./cfn/sim-cfn-ssm-resource-factory.js";
 import { SimCfnSsmDynamicReferenceResolver } from "./cfn/dynamic/sim-cfn-ssm-dynamic-reference-resolver.js";
 import { SimCfnSsmSecureDynamicReferenceResolver } from "./cfn/dynamic/sim-cfn-ssm-secure-dynamic-reference-resolver.js";
 import { SimCfnSsmParameterValueReader } from "./cfn/parameter/sim-cfn-ssm-parameter-value-reader.js";
 import type { SimSsmParameter } from "./parameter/sim-ssm-parameter.js";
-import { SimSsmParameterEncryption } from "./parameter/sim-ssm-parameter-encryption.js";
-import type { SimSsmKmsCrypto } from "./parameter/sim-ssm-kms-crypto.js";
-import { SimSsmParameterStore } from "./parameter/sim-ssm-parameter-store.js";
-import { simSsmTagConditionIam } from "./parameter/sim-ssm-resource-tags.js";
-import { SimSsmParameterWriter } from "./parameter/sim-ssm-parameter-writer.js";
+import { SimSsmCommands, type SimSsmProperties } from "./sim-ssm-commands.js";
 import { SimSsmSdkCommandRouter } from "./sdk/sim-ssm-sdk-command-router.js";
 
 export interface SimSsmRequestOptions {
   readonly caller?: SimAwsCaller;
-}
-
-interface SimSsmProperties {
-  readonly accountRegionScope?: SimAwsAccountRegionScope;
-  readonly iam?: SimIamInterServiceAuthZ;
-  readonly background?: BackgroundScheduler;
-
-  /**
-   * The simulated KMS that SecureString values are encrypted through. One is
-   * created for this scope when none is supplied, so a standalone SimSsm still
-   * encrypts rather than quietly storing secrets in the clear.
-   */
-  readonly kms?: SimSsmKmsCrypto;
 }
 
 /**
@@ -57,69 +28,16 @@ interface SimSsmProperties {
  * Only Parameter Store is simulated. Nothing else in Systems Manager is.
  */
 export class SimSsm {
-  private readonly parameters: SimSsmParameterStore;
-  private readonly putParameterCommand: SimSsmPutParameter;
-  private readonly readCommands: SimSsmGetParameterCommands;
-  private readonly pathCommand: SimSsmGetParametersByPath;
-  private readonly deletionCommands: SimSsmDeleteParameterCommands;
-  private readonly describeParametersCommand: SimSsmDescribeParameters;
-  private readonly tagCommands: SimSsmTagCommands;
+  private readonly commands: SimSsmCommands;
   private readonly background: BackgroundScheduler;
   private readonly sdkRouter = new SimSsmSdkCommandRouter(this);
   private readonly cfnFactory = new SimSsmCfnResourceFactory({ ssm: this });
 
   constructor(properties: SimSsmProperties = {}) {
-    const {
-      accountRegionScope = simAwsAccountRegionScopeFactory.make(),
-      background = new BackgroundTasks(),
-    } = properties;
-
-    const iam = simIamInRegion(properties.iam, accountRegionScope.regionName);
-
-    const { kms = new SimKms({ accountRegionScope, iam, background }) } =
-      properties;
-
-    this.parameters = new SimSsmParameterStore();
-
-    const authorizer = new SimSsmAuthorizer({
-      iam: simSsmTagConditionIam(iam, this.parameters),
-      accountRegionScope,
-    });
-    const encryption = new SimSsmParameterEncryption({ kms });
-
-    this.background = background;
-    this.putParameterCommand = new SimSsmPutParameter({
-      writer: new SimSsmParameterWriter({
-        parameters: this.parameters,
-        encryption,
-        accountRegionScope,
-        clock: background,
-      }),
-      authorizer,
-      accountRegionScope,
-    });
-    this.readCommands = new SimSsmGetParameterCommands({
-      parameters: this.parameters,
-      encryption,
-      authorizer,
-    });
-    this.pathCommand = new SimSsmGetParametersByPath({
-      parameters: this.parameters,
-      encryption,
-      authorizer,
-      accountRegionScope,
-    });
-    this.deletionCommands = new SimSsmDeleteParameterCommands({
-      parameters: this.parameters,
-      authorizer,
-    });
-    this.describeParametersCommand = new SimSsmDescribeParameters({
-      parameters: this.parameters,
-      authorizer,
-    });
-    this.tagCommands = new SimSsmTagCommands({
-      parameters: this.parameters,
-      authorizer,
+    this.background = properties.background ?? new BackgroundTasks();
+    this.commands = new SimSsmCommands({
+      ...properties,
+      background: this.background,
     });
   }
 
@@ -130,7 +48,7 @@ export class SimSsm {
    * parameter state without going through a Command and its authorization.
    */
   findParameter(name: string): SimSsmParameter | undefined {
-    return this.parameters.find(name);
+    return this.commands.parameters.find(name);
   }
 
   /**
@@ -141,7 +59,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimPutParameterCommandOutput> {
     await this.background.sequence();
-    return await this.putParameterCommand.handle(command, options);
+    return await this.commands.put.handle(command, options);
   }
 
   /**
@@ -152,7 +70,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimGetParameterCommandOutput> {
     await this.background.sequence();
-    return await this.readCommands.get(command, options);
+    return await this.commands.read.get(command, options);
   }
 
   /**
@@ -163,7 +81,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimGetParametersCommandOutput> {
     await this.background.sequence();
-    return await this.readCommands.getMany(command, options);
+    return await this.commands.read.getMany(command, options);
   }
 
   /**
@@ -174,7 +92,40 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimGetParametersByPathCommandOutput> {
     await this.background.sequence();
-    return await this.pathCommand.handle(command, options);
+    return await this.commands.path.handle(command, options);
+  }
+
+  /**
+   * Handle a GetParameterHistory Command from the SDK.
+   */
+  async getParameterHistory(
+    command: simSsmCommands.SimGetParameterHistoryCommand,
+    options?: SimSsmRequestOptions,
+  ): Promise<simSsmCommands.SimGetParameterHistoryCommandOutput> {
+    await this.background.sequence();
+    return await this.commands.history.handle(command, options);
+  }
+
+  /**
+   * Handle a LabelParameterVersion Command from the SDK.
+   */
+  async labelParameterVersion(
+    command: simSsmCommands.SimLabelParameterVersionCommand,
+    options?: SimSsmRequestOptions,
+  ): Promise<simSsmCommands.SimLabelParameterVersionCommandOutput> {
+    await this.background.sequence();
+    return this.commands.labels.label(command, options);
+  }
+
+  /**
+   * Handle an UnlabelParameterVersion Command from the SDK.
+   */
+  async unlabelParameterVersion(
+    command: simSsmCommands.SimUnlabelParameterVersionCommand,
+    options?: SimSsmRequestOptions,
+  ): Promise<simSsmCommands.SimUnlabelParameterVersionCommandOutput> {
+    await this.background.sequence();
+    return this.commands.labels.unlabel(command, options);
   }
 
   /**
@@ -185,7 +136,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimDeleteParameterCommandOutput> {
     await this.background.sequence();
-    return this.deletionCommands.delete(command, options);
+    return this.commands.deletion.delete(command, options);
   }
 
   /**
@@ -196,7 +147,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimDeleteParametersCommandOutput> {
     await this.background.sequence();
-    return this.deletionCommands.deleteMany(command, options);
+    return this.commands.deletion.deleteMany(command, options);
   }
 
   /**
@@ -207,7 +158,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimDescribeParametersCommandOutput> {
     await this.background.sequence();
-    return this.describeParametersCommand.handle(command, options);
+    return this.commands.describe.handle(command, options);
   }
 
   /**
@@ -218,7 +169,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimAddTagsToResourceCommandOutput> {
     await this.background.sequence();
-    return this.tagCommands.add(command, options);
+    return this.commands.tags.add(command, options);
   }
 
   /**
@@ -229,7 +180,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimRemoveTagsFromResourceCommandOutput> {
     await this.background.sequence();
-    return this.tagCommands.remove(command, options);
+    return this.commands.tags.remove(command, options);
   }
 
   /**
@@ -240,7 +191,7 @@ export class SimSsm {
     options?: SimSsmRequestOptions,
   ): Promise<simSsmCommands.SimSsmListTagsForResourceCommandOutput> {
     await this.background.sequence();
-    return this.tagCommands.list(command, options);
+    return this.commands.tags.list(command, options);
   }
 
   /**

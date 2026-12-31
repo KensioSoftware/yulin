@@ -1,3 +1,4 @@
+import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import {
   SimSsmParameterNotFound,
   SimSsmParameterVersionNotFound,
@@ -13,10 +14,11 @@ import type {
 } from "./sim-ssm-parameter-read.js";
 import { SimSsmParameterView } from "./sim-ssm-parameter-view.js";
 
-interface SimSsmParameterReaderProperties {
+export interface SimSsmParameterReaderProperties {
   readonly parameters: SimSsmParameterStore;
   readonly encryption: SimSsmParameterEncryption;
   readonly authorizer: SimSsmAuthorizer;
+  readonly accountRegionScope: SimAwsAccountRegionScope;
 }
 
 /**
@@ -29,12 +31,14 @@ export class SimSsmParameterReader {
   private readonly parameters: SimSsmParameterStore;
   private readonly encryption: SimSsmParameterEncryption;
   private readonly authorizer: SimSsmAuthorizer;
+  private readonly accountRegionScope: SimAwsAccountRegionScope;
   private readonly view = new SimSsmParameterView();
 
   constructor(properties: SimSsmParameterReaderProperties) {
     this.parameters = properties.parameters;
     this.encryption = properties.encryption;
     this.authorizer = properties.authorizer;
+    this.accountRegionScope = properties.accountRegionScope;
   }
 
   /**
@@ -48,7 +52,10 @@ export class SimSsmParameterReader {
   async read(
     request: SimSsmParameterReadRequest,
   ): Promise<SimSsmFoundParameter> {
-    const selector = new SimSsmParameterSelector(request.requested);
+    const selector = new SimSsmParameterSelector(
+      request.requested,
+      this.accountRegionScope,
+    );
 
     this.authorizer.authorizeParameterResource(
       request.action,

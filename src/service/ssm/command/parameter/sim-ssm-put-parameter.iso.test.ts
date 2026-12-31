@@ -203,7 +203,7 @@ describe("SSM PutParameter", () => {
 
     // Then it is refused at the 4KB limit real Parameter Store enforces.
     assertInstanceOf(error, SimSsmValidationException);
-    assertStringIncludes(error.message, "4096 bytes");
+    assertStringIncludes(error.message, "4096 characters");
   });
 
   it("refuses an empty value", async () => {

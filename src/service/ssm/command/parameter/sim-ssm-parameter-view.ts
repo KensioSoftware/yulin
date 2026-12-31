@@ -1,24 +1,17 @@
 import type { SimSsmParameter } from "../../parameter/sim-ssm-parameter.js";
 import type { SimSsmParameterVersion } from "../../parameter/sim-ssm-parameter-version.js";
+import type { SimSsmParameterHistory } from "./history.command.js";
 import type {
   SimSsmParameterMetadata,
   SimSsmParameterOutput,
 } from "./parameter.command.js";
 
 /**
- * The tier every simulated parameter is in.
- *
- * The advanced tier is not simulated, so nothing here can be in it.
- */
-export const standardTier = "Standard";
-
-/**
  * Converts a stored parameter into the shapes Parameter Store reports it in.
  *
- * There are two, and the difference is the point: the value-carrying shape
- * that GetParameter returns, and the metadata-only shape that
- * DescribeParameters returns. Building both here keeps them agreeing about
- * everything they share.
+ * GetParameter returns the value, DescribeParameters returns the metadata, and
+ * GetParameterHistory returns both for each version. Building them here keeps
+ * them agreeing about everything they share.
  */
 export class SimSsmParameterView {
   /**
@@ -51,14 +44,38 @@ export class SimSsmParameterView {
 
   /**
    * The parameter shape that carries no value.
-   *
-   * `Policies` is always empty because parameter policies are not simulated.
    */
   metadata(parameter: SimSsmParameter): SimSsmParameterMetadata {
-    const version = parameter.currentVersion;
-
     return {
       ARN: parameter.arn.value,
+      ...this.described(parameter, parameter.currentVersion),
+    };
+  }
+
+  /**
+   * One version in a parameter's history, with its value and its labels.
+   */
+  history(
+    parameter: SimSsmParameter,
+    version: SimSsmParameterVersion,
+    reportedValue: string,
+  ): SimSsmParameterHistory {
+    return {
+      ...this.described(parameter, version),
+      Labels: parameter.labels.of(version.version),
+      Value: reportedValue,
+    };
+  }
+
+  /**
+   * What the metadata and the history both say about a version.
+   */
+  private described(
+    parameter: SimSsmParameter,
+    version: SimSsmParameterVersion,
+  ): Omit<SimSsmParameterMetadata, "ARN"> {
+    return {
+      AllowedPattern: version.allowedPattern,
       Name: parameter.name.value,
       Type: parameter.type.value,
       Version: version.version,
@@ -67,8 +84,12 @@ export class SimSsmParameterView {
       KeyId: version.keyId,
       LastModifiedDate: version.lastModifiedDate,
       LastModifiedUser: version.lastModifiedUser,
-      Policies: [],
-      Tier: standardTier,
+      Policies: version.policies.map((policy) => ({
+        PolicyStatus: policy.status,
+        PolicyText: policy.text,
+        PolicyType: policy.type,
+      })),
+      Tier: version.tier,
     };
   }
 }

@@ -25,6 +25,9 @@ interface SimSsmAuthorizedPut {
  * change through AddTagsToResource and RemoveTagsFromResource. A request
  * carrying tags needs `ssm:AddTagsToResource` as well as `ssm:PutParameter`,
  * and both see the tags as `aws:RequestTag/<key>` and `aws:TagKeys`.
+ *
+ * A policy also sees whether the request asks to overwrite and whether it
+ * carries parameter policies, as `ssm:Overwrite` and `ssm:Policies`.
  */
 export function simSsmAuthorizePutParameter(
   authorizer: SimSsmAuthorizer,
@@ -46,13 +49,19 @@ export function simSsmAuthorizePutParameter(
     );
   }
 
-  const conditions = simIamRequestTagRecordConditions(Object.fromEntries(tags));
+  const tagConditions = simIamRequestTagRecordConditions(
+    Object.fromEntries(tags),
+  );
 
   const resolved = authorizer.authorizeParameterResource(
     "ssm:PutParameter",
     resource,
     caller,
-    conditions,
+    {
+      ...tagConditions,
+      "ssm:Overwrite": String(input.Overwrite === true),
+      "ssm:Policies": String(input.Policies !== undefined),
+    },
   );
 
   if (tagged) {
@@ -60,7 +69,7 @@ export function simSsmAuthorizePutParameter(
       "ssm:AddTagsToResource",
       resource,
       caller,
-      conditions,
+      tagConditions,
     );
   }
 

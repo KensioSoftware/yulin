@@ -525,7 +525,7 @@ Secrets Manager writes a new secret version for a changed value, and leaves the 
 changed description.
 
 These run before the deletions. An update that fails on one has deleted nothing yet.
-`AWS::SecretsManager::Secret` and `AWS::DynamoDB::Table` implement them so far. A service's
+`AWS::SecretsManager::Secret`, `AWS::DynamoDB::Table` and `AWS::SSM::Parameter` implement them so far. A service's
 `assertUpdateAllowed` runs for a claimed change as well as for a replacement, before either touches
 anything.
 

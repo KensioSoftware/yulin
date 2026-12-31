@@ -5,7 +5,9 @@ import type {
 } from "./parameter.command.js";
 
 /**
- * A filter on a parameter query, which sim SSM refuses rather than applies.
+ * A filter on a parameter query.
+ *
+ * https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_ParameterStringFilter.html
  */
 export interface SimSsmParameterFilter {
   readonly Key?: string | undefined;

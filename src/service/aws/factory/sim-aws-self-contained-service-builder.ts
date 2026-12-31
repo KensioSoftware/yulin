@@ -138,10 +138,16 @@ export class SimAwsSelfContainedServiceBuilder {
    *
    * Parameters are Region-scoped on real AWS: a parameter name is unique
    * within one Account and Region, and its ARN names the Region. SecureString
-   * values are encrypted through that same scope's simulated KMS.
+   * values are encrypted through that same scope's simulated KMS. Its events
+   * go to that scope's default event bus, which is looked up when there is an
+   * event to deliver.
    */
   createSsm(scope: SimAwsAccountRegionContainer): SimSsm {
-    return new SimSsm({ ...this.scoped(scope), kms: scope.kms() });
+    return new SimSsm({
+      ...this.scoped(scope),
+      kms: scope.kms(),
+      eventBridge: () => scope.eventBridge(),
+    });
   }
 
   /**
