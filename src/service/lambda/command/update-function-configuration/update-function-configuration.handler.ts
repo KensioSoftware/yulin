@@ -79,7 +79,10 @@ export class UpdateFunctionConfigurationCommandHandler implements CommandHandler
     options?: UpdateFunctionConfigurationCommandHandlerOptions,
   ): Promise<SimUpdateFunctionConfigurationCommandOutput> {
     const { name, update, settings, revisionId } =
-      requireUpdateFunctionConfigurationInput(command);
+      requireUpdateFunctionConfigurationInput(
+        command,
+        this.functions.regionName,
+      );
 
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();

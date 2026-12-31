@@ -23,7 +23,9 @@ export const simCfnLambdaUnsimulatedPropertyReasons: ReadonlyMap<
   ["KmsKeyArn", "the function's environment is held in plaintext"],
   [
     "Layers",
-    "no code is read from a layer, and a module only a layer holds is missing",
+    "only the AWS Parameters and Secrets Lambda extension is, by the ARN " +
+      "published in the stack's Region, and a module another layer holds is " +
+      "missing",
   ],
   ["PublishToLatestPublished", managedInstances],
   [

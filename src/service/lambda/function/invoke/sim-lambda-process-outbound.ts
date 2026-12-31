@@ -18,8 +18,8 @@ class SimLambdaAmbientOutbound implements SimLambdaOutboundHttp {
   /**
    * Whether the invocation in progress, if there is one, serves a hostname.
    */
-  serves(hostname: string): boolean {
-    return this.storage.getStore()?.serves(hostname) ?? false;
+  serves(hostname: string, httpPort?: number): boolean {
+    return this.storage.getStore()?.serves(hostname, httpPort) ?? false;
   }
 
   /**

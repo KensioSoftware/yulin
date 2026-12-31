@@ -1,4 +1,7 @@
-import type { SimLambdaOutboundHttp } from "./sim-lambda-outbound-http.js";
+import {
+  simLambdaHttpPort,
+  type SimLambdaOutboundHttp,
+} from "./sim-lambda-outbound-http.js";
 
 /**
  * What `fetch` is addressed with, as the Node.js runtime accepts it.
@@ -7,19 +10,19 @@ type SimLambdaFetchInput = string | URL | Request;
 
 /**
  * Where a call to `fetch` is addressed, or undefined when the arguments name
- * no hostname at all.
+ * nowhere at all.
  *
  * Arguments that name none are left to the host `fetch` and its own error
  * message, rather than being given one invented here.
  */
-function fetchHostname(input: SimLambdaFetchInput): string | undefined {
+function fetchUrl(input: SimLambdaFetchInput): URL | undefined {
   if (input instanceof URL) {
-    return input.hostname;
+    return input;
   }
 
   const url = typeof input === "string" ? input : input.url;
 
-  return URL.parse(url)?.hostname;
+  return URL.parse(url) ?? undefined;
 }
 
 /**
@@ -42,12 +45,12 @@ export function makeSimLambdaOutboundFetch(
     input: SimLambdaFetchInput,
     init?: RequestInit,
   ): Promise<Response> => {
-    const hostname = fetchHostname(input);
+    const url = fetchUrl(input);
 
     if (
       outbound === undefined ||
-      hostname === undefined ||
-      !outbound.serves(hostname)
+      url === undefined ||
+      !outbound.serves(url.hostname, simLambdaHttpPort(url))
     ) {
       return await hostFetch(input, init);
     }

@@ -5,6 +5,9 @@ import { isRecord } from "../../../../util/type-guard/record.js";
  */
 export interface SimLambdaHttpTarget {
   readonly hostname: string;
+
+  /** The port, for the calls that name one, or an empty string. */
+  readonly port: string;
   readonly path: string;
   readonly method: string;
   readonly headers: Record<string, string>;
@@ -40,11 +43,25 @@ export function readSimLambdaHttpTarget(
 
   return {
     hostname,
+    port: portOption(options) ?? url?.port ?? "",
     path: stringOption(options, "path") ?? urlPath(url),
     method: stringOption(options, "method") ?? "GET",
     headers: targetHeaders(options),
     scheme: stringOption(options, "protocol") ?? url?.protocol,
   };
+}
+
+/**
+ * The port the options name, which Node.js takes as a number or a string.
+ */
+function portOption(
+  options: Record<string, unknown> | undefined,
+): string | undefined {
+  const port = options?.["port"];
+
+  return typeof port === "number"
+    ? String(port)
+    : stringOption(options, "port");
 }
 
 function urlPath(url: URL | undefined): string {

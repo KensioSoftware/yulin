@@ -23,8 +23,8 @@ export interface SimUpdateFunctionConfigurationCommand {
  * rather than merging into it, as on real AWS.
  *
  * `RevisionId` changes only a function still at that revision. The settings
- * simulated Lambda has no behaviour for, such as `Layers` and `VpcConfig`, are
- * refused by name.
+ * simulated Lambda has no behaviour for, such as `VpcConfig`, are refused by
+ * name, and so is any layer but the AWS Parameters and Secrets extension.
  */
 export interface SimUpdateFunctionConfigurationCommandInput extends SimLambdaFunctionSettingsInput {
   readonly FunctionName?: string | undefined;

@@ -665,7 +665,7 @@ An alias and a resource-based policy each keep a revision of their own. `GetAlia
 
 A function reports `CodeSha256` and `CodeSize` for the package its code came from. For a zip, whether given as `ZipFile` or loaded from S3, they are the base64 SHA-256 digest and the byte length of the archive, as on AWS. A function backed by an in-process handler reports a digest of the handler's source text and a size of 0. `PublishVersion` naming a `CodeSha256` publishes only while the code still has that digest, and refuses with `InvalidParameterValueException` once the code has been replaced.
 
-`CreateFunction` and `UpdateFunctionConfiguration` check each value against the bounds the Lambda API documents, such as a `Timeout` of 1 to 1800 seconds and a `MemorySize` of 128 to 32768 MB. A value outside them is refused with `ValidationException`. A setting with no simulated behaviour, such as `Layers` or `VpcConfig`, is refused by name with `InvalidParameterValueException`.
+`CreateFunction` and `UpdateFunctionConfiguration` check each value against the bounds the Lambda API documents, such as a `Timeout` of 1 to 1800 seconds and a `MemorySize` of 128 to 32768 MB. A value outside them is refused with `ValidationException`. A setting with no simulated behaviour, such as `VpcConfig`, is refused by name with `InvalidParameterValueException`. `Layers` takes the layer of the AWS [Parameters and Secrets extension](https://yulinsim.dev/services/ssm/#reading-a-parameter-through-the-parameters-and-secrets-extension) and refuses any other.
 
 ## Reserved concurrency
 
@@ -1017,6 +1017,10 @@ A serialized Command goes to the simulated operation it names (the section above
 carrying no operation header and no signature is an ordinary HTTP request, and the endpoint serves
 it the way the local hostname does. That is how a pool's JWKS is read at
 `cognito-idp.<region>.amazonaws.com` by a client holding no credentials.
+
+`localhost` is answered on one port, for a function with the
+[Parameters and Secrets extension](https://yulinsim.dev/services/ssm/#reading-a-parameter-through-the-parameters-and-secrets-extension).
+Every other port of `localhost` is the host's own.
 
 A hostname the simulation serves nothing at goes where it was addressed. A handler calling a
 payment API or a webhook reaches the network as it always did.
@@ -4362,9 +4366,12 @@ Supported function properties:
 - `Environment`
 - `DeadLetterConfig`, whose `TargetArn` names a queue or a topic. See
   [retries and destinations in templates](#retries-and-destinations-in-templates)
+- `Layers`, for the layer of the AWS
+  [Parameters and Secrets extension](https://yulinsim.dev/services/ssm/#reading-a-parameter-through-the-parameters-and-secrets-extension).
+  Any other layer is left off and `Layers` is recorded as below
 
-Any other property, such as `Layers` or `VpcConfig`, is left off the function and recorded on the
-stack's `ignoredProperties`. The function deploys without it.
+Any other property, such as `VpcConfig`, is left off the function and recorded on the stack's
+`ignoredProperties`. The function deploys without it.
 
 A function with no `FunctionName` is named from the stack name, the logical ID and a tail derived
 from both. A `RatesFunction` in `orders-stack` becomes `orders-stack-RatesFunction-` and twelve more
@@ -5216,11 +5223,13 @@ Current documented limitations:
 - Tags are kept on functions alone. Event source mappings and code signing configs take none, and
   `Tags` on `CreateEventSourceMapping` is refused. CloudFormation adds none of the `aws:cloudformation:*` tags real CloudFormation writes.
 - `CreateFunction`, `UpdateFunctionCode` and `UpdateFunctionConfiguration` refuse by name each
-  setting with no simulated behaviour, unless it states the default. These are `Layers`,
-  `VpcConfig`, `FileSystemConfigs`, `KMSKeyArn`, `SourceKMSKeyArn`, `SnapStart`, `ImageConfig`,
+  setting with no simulated behaviour, unless it states the default. These are `VpcConfig`,
+  `FileSystemConfigs`, `KMSKeyArn`, `SourceKMSKeyArn`, `SnapStart`, `ImageConfig`,
   `CodeSigningConfigArn`, `RuntimeConfig`, `DurableConfig`, `TenancyConfig`,
   `CapacityProviderConfig`, `AcceleratorConfig` and `PublishTo`. A template function deploys without
   them.
+- No code is read from a layer. `Layers` takes the AWS Parameters and Secrets extension alone, and
+  `GetFunctionConfiguration` reports it without a `CodeSize`.
 - `Architectures`, `EphemeralStorage` and `TracingConfig` are reported back and change nothing about
   a run. Function code sees the host's architecture and disk, and no trace is recorded.
 - JSON logs hold the `platform.start`, `platform.runtimeDone` and `platform.report` records, without

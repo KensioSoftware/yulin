@@ -1,5 +1,6 @@
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
+import { isSimParametersSecretsLayer } from "../../function/extension/sim-parameters-secrets-layer.js";
 import {
   simCfnLambdaUnknownPropertyReason,
   simCfnLambdaUnsimulatedPropertyReasons,
@@ -38,7 +39,10 @@ export function recordIgnoredLambdaFunctionProperties(
   properties: SimCfnTemplateValueRecord,
 ): void {
   for (const name of Object.keys(properties)) {
-    if (simulatedPropertyNames.has(name)) {
+    if (
+      simulatedPropertyNames.has(name) ||
+      (name === "Layers" && hasOnlySimulatedLayers(resource, properties))
+    ) {
       continue;
     }
 
@@ -51,4 +55,21 @@ export function recordIgnoredLambdaFunctionProperties(
       `AWS::Lambda::Function property ${name} is not simulated: ${reason}.`,
     );
   }
+}
+
+/**
+ * Whether the simulation runs every layer the function names.
+ */
+function hasOnlySimulatedLayers(
+  resource: SimCfnResource,
+  properties: SimCfnTemplateValueRecord,
+): boolean {
+  return [properties["Layers"]]
+    .flat()
+    .every((layer) =>
+      isSimParametersSecretsLayer(
+        layer,
+        resource.accountRegionScope.regionName,
+      ),
+    );
 }

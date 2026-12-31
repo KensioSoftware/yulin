@@ -1,6 +1,9 @@
 import { SimLambdaHttpRequest } from "./sim-lambda-http-request.js";
 import { readSimLambdaHttpTarget } from "./sim-lambda-http-target.js";
-import type { SimLambdaOutboundHttp } from "./sim-lambda-outbound-http.js";
+import {
+  simLambdaHttpPort,
+  type SimLambdaOutboundHttp,
+} from "./sim-lambda-outbound-http.js";
 
 /**
  * A `node:http` or `node:https` module, as far as this needs to know.
@@ -106,7 +109,13 @@ function simulatedRequest(
 ): SimLambdaHttpRequest | undefined {
   const { outbound, scheme = "https:" } = properties;
   const target = readSimLambdaHttpTarget(callArguments);
-  if (target === undefined || !outbound.serves(target.hostname)) {
+  if (target === undefined) {
+    return undefined;
+  }
+
+  const protocol = target.scheme ?? scheme;
+  const httpPort = simLambdaHttpPort({ protocol, port: target.port });
+  if (!outbound.serves(target.hostname, httpPort)) {
     return undefined;
   }
 

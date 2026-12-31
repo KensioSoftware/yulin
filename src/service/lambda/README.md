@@ -354,10 +354,11 @@ not. See KensioSoftware/yulin#1320 for the drain this contract came from.
 
 `function/outbound/` owns what happens when function code makes an HTTP request.
 
-`SimLambdaOutboundHttp` is the seam, and it asks two questions rather than one. `serves(hostname)`
-decides whether the simulation is answering, and `fetch(request)` answers. They are separate
-because a client decides before it has a request to send. `http.request` hands back a stream that
-is written to long before there is a body, and the hostname is all there is to decide on.
+`SimLambdaOutboundHttp` is the seam, and it asks two questions rather than one.
+`serves(hostname, httpPort)` decides whether the simulation is answering, and `fetch(request)`
+answers. They are separate because a client decides before it has a request to send. `http.request`
+hands back a stream that is written to long before there is a body, and the host is all there is to
+decide on.
 
 `makeSimLambdaOutboundHttp` (`sim-lambda-outbound-http.factory.ts`) builds the one a `SimAws`
 gives its functions, and it answers for two kinds of hostname. A hostname simulated Route53
@@ -406,6 +407,28 @@ everything else. `syncBuiltinESMExports()` follows the module patch, so a handle
 
 `invoke/sim-lambda-host-scope.ts` is where the clock and the outbound HTTP are applied together,
 since `SimLambdaExecutableCode.runsInHostScope` decides both.
+
+### The Parameters and Secrets extension
+
+`function/extension/` answers what a handler sends to the AWS Parameters and Secrets Lambda extension
+on its own `localhost`. No socket is opened. `SimLambdaExtensionOutbound` wraps the outbound HTTP
+above and takes a plain HTTP request to the extension's port. Every other request passes through. The
+port is why `serves` is given one, and a test's own servers on `localhost` stay reachable.
+
+One outbound HTTP is shared by every function of a `SimAws`. `SimLambdaFunctionExtension` holds the
+running function's extension in an `AsyncLocalStorage` store around each handler run, which is how two
+functions on port 2773 each reach their own. It sets the store for a function without the layer too.
+A nested invocation would otherwise see the extension of the function that made it.
+
+`SimParametersSecretsExtension` has the settings read from the environment variables and the cache.
+`SimLambdaFunctionExtension` makes a new one when the function's `RevisionId` changes, since a change
+to code or configuration replaces the execution environment on AWS. `SimParametersSecretsEndpoint`
+reads through the simulated SSM and Secrets Manager with no caller given, and the ambient execution
+role authorizes the read.
+
+`sim-parameters-secrets-layer.ts` has the account AWS publishes the layer from in each Region.
+`settings/sim-lambda-layers.ts` refuses any other layer on an SDK request. The CloudFormation parser
+drops one and records it.
 
 ### Execution role
 
@@ -901,6 +924,7 @@ and are skipped by the CloudFormation engine with an "Unsupported" diagnostic.
 - provisioned concurrency, tags on anything but a function, and tags as IAM condition keys
 - the settings `command/function/function-input-refusals.ts` lists, which the SDK commands refuse by
   name and a template function records as ignored properties
+- code from a layer, where the Parameters and Secrets extension is the one layer accepted
 - any effect of `Architectures`, `EphemeralStorage` and `TracingConfig` on a run
 - `MasterRegion` on `ListFunctions`
 - the previous code and settings answering invocations while a change is `InProgress`, a change

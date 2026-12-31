@@ -91,8 +91,9 @@ export class SimLambdaHttpRequest extends Writable {
    */
   private request(): Request {
     const { target, scheme } = this.properties;
+    const port = target.port === "" ? "" : `:${target.port}`;
     const url = new URL(
-      `${target.scheme ?? scheme}//${target.hostname}${target.path}`,
+      `${target.scheme ?? scheme}//${target.hostname}${port}${target.path}`,
     );
     const body = Buffer.concat(this.chunks);
 

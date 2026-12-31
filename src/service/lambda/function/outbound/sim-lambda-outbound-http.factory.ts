@@ -2,6 +2,7 @@ import { SimAwsHttp } from "../../../../serve/http/sim-aws-http.js";
 import { SimAwsLocalUrl } from "../../../../serve/http/url/sim-aws-local-url.js";
 import type { AwsRegionName } from "../../../aws/sim-aws-region.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
+import { SimLambdaExtensionOutbound } from "../extension/sim-lambda-extension-outbound.js";
 import {
   isSimAwsApiRequest,
   SimLambdaAwsApiOutbound,
@@ -148,10 +149,14 @@ class SimAwsLambdaOutboundHttp implements SimLambdaOutboundHttp {
 }
 
 /**
- * Build the outbound HTTP a simulated environment answers its functions with.
+ * Build the outbound HTTP a simulated environment answers its functions with,
+ * which is an extension on the function's own `localhost` first.
  */
 export function makeSimLambdaOutboundHttp(
   properties: SimLambdaOutboundHttpProperties,
 ): SimLambdaOutboundHttp {
-  return new SimAwsLambdaOutboundHttp(properties);
+  return new SimLambdaExtensionOutbound({
+    simAws: properties.simAws,
+    outbound: new SimAwsLambdaOutboundHttp(properties),
+  });
 }

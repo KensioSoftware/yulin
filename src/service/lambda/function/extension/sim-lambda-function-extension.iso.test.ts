@@ -1,0 +1,241 @@
+import { get } from "node:http";
+import { text } from "node:stream/consumers";
+import { PutParameterCommand } from "@aws-sdk/client-ssm";
+import { faker } from "@faker-js/faker";
+import {
+  assertIdentical,
+  assertObjectMatches,
+  assertStringIncludes,
+} from "@kensio/smartass";
+import { describe, it } from "vitest";
+
+import {
+  extensionAnswer,
+  invokedPayload,
+  parametersSecretsFunctionFactory,
+  parametersSecretsLayerArn,
+} from "../../../../../test/lambda/parameters-secrets-function.factory.js";
+import { SimAws } from "../../../aws/sim-aws.js";
+import { makeLambdaZipFileInput } from "../code/lambda-zip-file-input.js";
+import { makeLambdaCodeZip } from "../code/make-lambda-code-zip.js";
+
+describe("AWS Parameters and Secrets Lambda extension on a function", () => {
+  /** A simulation whose parameter `host` has a value of its own. */
+  async function simAwsWithHost(
+    Value: string = faker.internet.domainName(),
+  ): Promise<SimAws> {
+    const simAws = new SimAws();
+    await simAws
+      .ssm()
+      .putParameter(
+        new PutParameterCommand({ Name: "host", Value, Type: "String" }),
+      );
+
+    return simAws;
+  }
+
+  const url = "http://localhost:2773/systemsmanager/parameters/get?name=host";
+
+  function tokenHeader(): Record<string, string> {
+    return {
+      "X-Aws-Parameters-Secrets-Token": process.env["AWS_SESSION_TOKEN"] ?? "",
+    };
+  }
+
+  it("answers an in-process handler through fetch and node:http", async () => {
+    // Given a handler of the test's own, asking by both clients.
+    const Value = faker.internet.domainName();
+    const simAws = await simAwsWithHost(Value);
+    const name = await parametersSecretsFunctionFactory.make(
+      {
+        settings: {
+          Code: {
+            ZipFile: makeLambdaZipFileInput(async () => {
+              const headers = tokenHeader();
+              const fetched = await fetch(url, { headers });
+              const got = await new Promise<string>((resolve, reject) => {
+                get(url, { headers }, (message) => {
+                  resolve(text(message));
+                }).on("error", reject);
+              });
+
+              return [await fetched.json(), JSON.parse(got)] as unknown[];
+            }),
+          },
+        },
+      },
+      { simAws },
+    );
+
+    // When it is invoked.
+    const read = await invokedPayload(simAws, name);
+
+    // Then both had the parameter.
+    assertObjectMatches(read as object, [
+      { Parameter: { Value } },
+      { Parameter: { Value } },
+    ]);
+  });
+
+  it("answers on the port the function declares, and by loopback address", async () => {
+    // Given a function moving the extension to another port.
+    const Value = faker.internet.domainName();
+    const simAws = await simAwsWithHost(Value);
+    const name = await parametersSecretsFunctionFactory.make(
+      {
+        variables: { PARAMETERS_SECRETS_EXTENSION_HTTP_PORT: "80" },
+        settings: {
+          Code: {
+            ZipFile: makeLambdaZipFileInput(async () => {
+              // Port 80 is left out of a URL, being the scheme's default.
+              const response = await fetch(
+                "http://127.0.0.1/systemsmanager/parameters/get?name=host",
+                { headers: tokenHeader() },
+              );
+
+              return await response.json();
+            }),
+          },
+        },
+      },
+      { simAws },
+    );
+
+    // When it is invoked.
+    const read = await invokedPayload(simAws, name);
+
+    // Then that port answered.
+    assertObjectMatches(read as object, { Parameter: { Value } });
+  });
+
+  it("runs the extension built for the function's architecture", async () => {
+    // Given an arm64 function with the arm64 layer.
+    const Value = faker.internet.domainName();
+    const simAws = await simAwsWithHost(Value);
+    const name = await parametersSecretsFunctionFactory.make(
+      {
+        settings: {
+          Architectures: ["arm64"],
+          Layers: [
+            parametersSecretsLayerArn.replace("Extension:", "Extension-Arm64:"),
+          ],
+        },
+      },
+      { simAws },
+    );
+
+    // When its handler asks for the parameter.
+    const answer = await extensionAnswer(simAws, name, {
+      path: "/systemsmanager/parameters/get?name=host",
+    });
+
+    // Then the extension answered.
+    assertObjectMatches(answer.body, { Parameter: { Value } });
+  });
+
+  it("is absent from a function its handler invokes that has no layer", async () => {
+    // Given a function without the layer, saying whether anything answers it.
+    const simAws = await simAwsWithHost();
+    const inner = await parametersSecretsFunctionFactory.make(
+      {
+        // A port nothing on the host can be listening on.
+        settings: {
+          Layers: [],
+          Code: {
+            ZipFile: makeLambdaCodeZip(`
+              exports.handler = async () =>
+                await fetch("http://localhost:1/").then(
+                  () => "answered",
+                  () => "refused",
+                );
+            `),
+          },
+        },
+      },
+      { simAws },
+    );
+
+    // And one with it on the same port, whose handler invokes the first.
+    const outer = await parametersSecretsFunctionFactory.make(
+      {
+        variables: { PARAMETERS_SECRETS_EXTENSION_HTTP_PORT: "1" },
+        settings: {
+          Code: {
+            ZipFile: makeLambdaZipFileInput(async () => {
+              const response = await fetch("http://localhost:1/");
+              const nested = await simAws.runAs(
+                simAws.account().rootPrincipal,
+                async () => await invokedPayload(simAws, inner),
+              );
+
+              return [response.status, nested];
+            }),
+          },
+        },
+      },
+      { simAws },
+    );
+
+    // When the outer one is invoked.
+    const reached = await invokedPayload(simAws, outer);
+
+    // Then only its own localhost has the extension.
+    assertIdentical(JSON.stringify(reached), '[401,"refused"]');
+  });
+
+  it("answers handler code and not the function's cold start", async () => {
+    // Given a function that asks as its module is loaded, on a port nothing on
+    // the host can be listening on.
+    const simAws = await simAwsWithHost();
+    const name = await parametersSecretsFunctionFactory.make(
+      {
+        variables: { PARAMETERS_SECRETS_EXTENSION_HTTP_PORT: "1" },
+        settings: {
+          Code: {
+            ZipFile: makeLambdaCodeZip(`
+              const ask = async () =>
+                await fetch("http://localhost:1/").then(
+                  () => "answered",
+                  () => "refused",
+                );
+              const atColdStart = ask();
+              exports.handler = async () => [await atColdStart, await ask()];
+            `),
+          },
+        },
+      },
+      { simAws },
+    );
+
+    // When it is invoked.
+    const reached = await invokedPayload(simAws, name);
+
+    // Then only the handler's own request was answered.
+    assertIdentical(JSON.stringify(reached), '["refused","answered"]');
+  });
+
+  it.each([
+    ["SSM_PARAMETER_STORE_TTL", "301"],
+    ["SECRETS_MANAGER_TTL", "5m"],
+    ["PARAMETERS_SECRETS_EXTENSION_CACHE_SIZE", "1001"],
+    ["PARAMETERS_SECRETS_EXTENSION_HTTP_PORT", "0"],
+    ["PARAMETERS_SECRETS_EXTENSION_CACHE_ENABLED", "yes"],
+  ])("fails the invocation where %s is %s", async (variable, value) => {
+    // Given a function declaring a value outside the documented range.
+    const simAws = await simAwsWithHost();
+    const name = await parametersSecretsFunctionFactory.make(
+      { variables: { [variable]: value } },
+      { simAws },
+    );
+
+    // When it is invoked.
+    const failure = (await invokedPayload(simAws, name)) as Record<
+      string,
+      string
+    >;
+
+    // Then the variable is what the error names.
+    assertIdentical(failure["errorType"], "Extension.ConfigInvalid");
+    assertStringIncludes(failure["errorMessage"] ?? "", variable);
+  });
+});

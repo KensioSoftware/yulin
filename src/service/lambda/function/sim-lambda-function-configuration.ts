@@ -91,4 +91,5 @@ export interface SimLambdaFunctionConfiguration {
   EphemeralStorage: { Size: number };
   TracingConfig: { Mode: "Active" | "PassThrough" };
   LoggingConfig: SimLambdaLoggingConfigInput;
+  Layers?: { readonly Arn: string }[];
 }

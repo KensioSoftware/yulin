@@ -1012,6 +1012,114 @@ The same applies to `SimSdk` interception. Intercepting `SecretsManagerClient` r
 code into the simulation, served in process. See
 [AWS SDK interception](https://yulinsim.dev/sdk/ "Simulated AWS SDK docs").
 
+## Reading a secret through the Parameters and Secrets extension
+
+A function with the
+[AWS Parameters and Secrets Lambda extension](https://docs.aws.amazon.com/secretsmanager/latest/userguide/retrieving-secrets_lambda.html)
+can read secrets over HTTP. Give the function the extension's layer ARN in `Layers`. Its handler can
+then call `http://localhost:2773/secretsmanager/get`, with the function's `AWS_SESSION_TOKEN` in the
+`X-Aws-Parameters-Secrets-Token` header.
+
+```typescript sim-secretsmanager-lambda-extension
+/**
+ * A simulated Lambda handler reading a secret from the AWS Parameters and
+ * Secrets Lambda extension.
+ */
+
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import { CreateFunctionCommand, InvokeCommand } from "@aws-sdk/client-lambda";
+import { CreateSecretCommand } from "@aws-sdk/client-secrets-manager";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaCodeZip } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws({ defaultRegionName: "us-east-1" });
+
+const secret = await simAws.secretsManager().createSecret(
+  new CreateSecretCommand({
+    Name: "orders/api-key",
+    SecretString: "example-key",
+  }),
+);
+
+const role = await simAws.iam().createRole(
+  new CreateRoleCommand({
+    RoleName: "SecretReaderRole",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { Service: "lambda.amazonaws.com" },
+        Action: "sts:AssumeRole",
+      },
+    }),
+  }),
+);
+
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "SecretReaderRole",
+    PolicyName: "ReadSecret",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Action: "secretsmanager:GetSecretValue",
+        Resource: secret.ARN,
+      },
+    }),
+  }),
+);
+
+const handlerCode = `
+  exports.handler = async () => {
+    const response = await fetch(
+      "http://localhost:2773/secretsmanager/get?secretId=orders/api-key",
+      {
+        headers: {
+          "X-Aws-Parameters-Secrets-Token": process.env.AWS_SESSION_TOKEN,
+        },
+      },
+    );
+    const { SecretString } = await response.json();
+    return SecretString;
+  };
+`;
+
+await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "secret-reader",
+    Role: role.Role.Arn,
+    Handler: "index.handler",
+    Runtime: "nodejs22.x",
+    // The ARN AWS publishes the extension's layer under in us-east-1.
+    Layers: [
+      "arn:aws:lambda:us-east-1:177933569100:layer:AWS-Parameters-and-Secrets-Lambda-Extension:171",
+    ],
+    Code: { ZipFile: makeLambdaCodeZip(handlerCode) },
+  }),
+);
+
+await simAws.backgroundTasksComplete();
+
+const invoked = await simAws
+  .lambda()
+  .invoke(new InvokeCommand({ FunctionName: "secret-reader" }));
+
+console.log(Buffer.from(invoked.Payload ?? []).toString("utf8")); // "example-key"
+```
+
+The query takes `secretId` (a name or an ARN) and `versionStage`. The read is a `GetSecretValue`
+authorized as the function's execution role. The answer has the fields of a `GetSecretValue`
+response, with `SecretBinary` in base64.
+
+The extension caches each secret for 300 seconds of simulated time. `SECRETS_MANAGER_TTL` on the
+function changes that, and 0 turns the cache off for secrets. A test of a rotated secret has to
+advance the clock past the time to live before the handler sees the new value.
+
+The port, the other variables and the layer ARN work as they do
+[for a parameter](https://yulinsim.dev/services/ssm/#reading-a-parameter-through-the-parameters-and-secrets-extension).
+
 ## Supported operations
 
 - `CreateSecretCommand`, holding a string, binary or no value
@@ -1033,6 +1141,8 @@ code into the simulation, served in process. See
 - Encryption of every version through simulated KMS, under `KmsKeyId` or the `aws/secretsmanager`
   managed key
 - Calls made from inside a simulated Lambda handler, authorized as the function's execution role
+- The AWS Parameters and Secrets Lambda extension's HTTP endpoint, on a function with its layer, with
+  its cache on simulated time
 - The `AWS::SecretsManager::Secret` CloudFormation resource, including `GenerateSecretString`
 - The `AWS::SecretsManager::RotationSchedule`, `AWS::SecretsManager::ResourcePolicy` and
   `AWS::SecretsManager::SecretTargetAttachment` CloudFormation resources
@@ -1074,7 +1184,11 @@ code into the simulation, served in process. See
 - Replication to other regions is left out. `AddReplicaRegions`, `ReplicateSecretToRegions` and
   `RemoveRegionsFromReplication` are refused, and `ReplicationStatus` goes unreported. A template's
   `ReplicaRegions` is ignored and recorded.
-- The Parameters and Secrets Lambda Extension HTTP endpoint is absent.
+- The Parameters and Secrets extension refuses a query parameter AWS does not document, including
+  `versionId`. It answers 401 where the token is missing or wrong and 400 for any other failure. AWS
+  documents no error responses. The
+  [Parameter Store limitations](https://yulinsim.dev/services/ssm/#limitations) list the rest of what
+  differs.
 - `TagResource` and `UntagResource` skip the check that a tag change would lock the caller out.
 - A stack update authorizes the whole change as `secretsmanager:UpdateSecret`. Real CloudFormation
   needs `secretsmanager:TagResource` as well for a change to the tags.

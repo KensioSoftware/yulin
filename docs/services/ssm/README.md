@@ -835,6 +835,143 @@ const invoked = await simAws
 console.log(Buffer.from(invoked.Payload ?? []).toString("utf8")); // "db.internal"
 ```
 
+## Reading a parameter through the Parameters and Secrets extension
+
+A handler can read parameters from the
+[AWS Parameters and Secrets Lambda extension](https://docs.aws.amazon.com/systems-manager/latest/userguide/ps-integration-lambda-extensions.html)
+over HTTP. Give the function the extension's layer ARN in `Layers`. Its handler can then call
+`http://localhost:2773/systemsmanager/parameters/get`, with the function's `AWS_SESSION_TOKEN` in
+the `X-Aws-Parameters-Secrets-Token` header.
+
+```typescript sim-ssm-lambda-extension
+/**
+ * A simulated Lambda handler reading a parameter from the AWS Parameters and
+ * Secrets Lambda extension.
+ */
+
+import { CreateRoleCommand, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import { CreateFunctionCommand, InvokeCommand } from "@aws-sdk/client-lambda";
+import { PutParameterCommand } from "@aws-sdk/client-ssm";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaCodeZip } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws({ defaultRegionName: "us-east-1" });
+
+await simAws.ssm().putParameter(
+  new PutParameterCommand({
+    Name: "/myapp/prod/db-host",
+    Type: "String",
+    Value: "db.internal",
+  }),
+);
+
+const role = await simAws.iam().createRole(
+  new CreateRoleCommand({
+    RoleName: "ExtensionReaderRole",
+    AssumeRolePolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Principal: { Service: "lambda.amazonaws.com" },
+        Action: "sts:AssumeRole",
+      },
+    }),
+  }),
+);
+
+await simAws.iam().putRolePolicy(
+  new PutRolePolicyCommand({
+    RoleName: "ExtensionReaderRole",
+    PolicyName: "ReadConfig",
+    PolicyDocument: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Allow",
+        Action: "ssm:GetParameter",
+        Resource: `arn:aws:ssm:us-east-1:${simAws.defaultAccountId}:parameter/myapp/prod/*`,
+      },
+    }),
+  }),
+);
+
+const handlerCode = `
+  exports.handler = async () => {
+    const name = encodeURIComponent("/myapp/prod/db-host");
+    const response = await fetch(
+      "http://localhost:2773/systemsmanager/parameters/get?name=" + name,
+      {
+        headers: {
+          "X-Aws-Parameters-Secrets-Token": process.env.AWS_SESSION_TOKEN,
+        },
+      },
+    );
+    const { Parameter } = await response.json();
+    return Parameter.Value;
+  };
+`;
+
+await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "extension-reader",
+    Role: role.Role.Arn,
+    Handler: "index.handler",
+    Runtime: "nodejs22.x",
+    // The ARN AWS publishes the extension's layer under in us-east-1.
+    Layers: [
+      "arn:aws:lambda:us-east-1:177933569100:layer:AWS-Parameters-and-Secrets-Lambda-Extension:171",
+    ],
+    Code: { ZipFile: makeLambdaCodeZip(handlerCode) },
+  }),
+);
+
+await simAws.backgroundTasksComplete();
+
+const invoked = await simAws
+  .lambda()
+  .invoke(new InvokeCommand({ FunctionName: "extension-reader" }));
+
+console.log(Buffer.from(invoked.Payload ?? []).toString("utf8")); // "db.internal"
+```
+
+The request is answered in process and no port is opened. Each function has an extension of its own,
+and two functions can use port 2773 at once. The handler can make the request with `fetch` or with
+`node:http`, and it can be zip code or a real in-process function.
+
+The query takes `name`, `version`, `label` and `withDecryption`. A request with both `version` and
+`label` uses the one that comes first in the URL. The read is a `GetParameter` authorized as the
+function's execution role, and a `SecureString` under a customer managed key needs `kms:Decrypt` as
+well.
+
+### How long a parameter is cached
+
+The extension caches each parameter for 300 seconds of simulated time. Until then the handler gets
+the cached value, even where the parameter has changed.
+[Advancing the clock](https://yulinsim.dev/time/) past the time to live brings the new value. The
+function's environment variables change how the extension runs:
+
+| Variable                                     | Values        | Default |
+| -------------------------------------------- | ------------- | ------- |
+| `SSM_PARAMETER_STORE_TTL`                    | 0 to 300      | 300     |
+| `SECRETS_MANAGER_TTL`                        | 0 to 300      | 300     |
+| `PARAMETERS_SECRETS_EXTENSION_CACHE_ENABLED` | TRUE or FALSE | TRUE    |
+| `PARAMETERS_SECRETS_EXTENSION_CACHE_SIZE`    | 0 to 1000     | 1000    |
+| `PARAMETERS_SECRETS_EXTENSION_HTTP_PORT`     | 1 to 65535    | 2773    |
+
+A time to live of 0 turns the cache off for that service. The cache starts empty again when the
+function's code or configuration changes. A value outside the range fails the invocation with
+`Extension.ConfigInvalid`.
+
+### The layer that turns the extension on
+
+The ARN has to be the one AWS publishes in the function's Region, for the function's architecture.
+The version number on the end is not checked. `CreateFunction` refuses an ARN with another Region's
+publishing account in it. An `arm64` function given the `x86_64` layer is created, but its extension
+does not start.
+
+A function without the layer has nothing answering on port 2773. The request goes to the machine
+running the test, which normally refuses the connection.
+
 ## Account and region scoping
 
 A parameter belongs to one account and region, as it does on real AWS. The same name in another
@@ -1129,6 +1266,8 @@ Simulated Parameter Store supports:
 - Parameter name validation, including hierarchy depth and the reserved `aws` and `ssm` prefixes
 - Authorization of every operation by simulated IAM, against the real IAM action and ARN
 - Calls made from inside a simulated Lambda handler, authorized as the function's execution role
+- The AWS Parameters and Secrets Lambda extension's HTTP endpoint, on a function with its layer, with
+  its cache on simulated time
 
 ## Limitations
 
@@ -1184,8 +1323,17 @@ Simulated Parameter Store supports:
   is out of reach on real CloudFormation as well.
 - Public parameters under `/aws/service/...` do not exist, and names under the reserved `aws` and
   `ssm` prefixes are refused, as they are on real AWS.
-- The Parameters and Secrets Lambda extension HTTP endpoint is absent. Handler code has to use the
-  SDK.
+- AWS documents no error responses for the Parameters and Secrets extension. Simulated Lambda answers
+  401 where the token is missing or wrong, and 400 where the request is malformed or the read fails.
+  The body is a JSON `message` naming the error, and a failed read is not cached.
+- The Parameters and Secrets extension refuses a query parameter AWS does not document.
+- The Parameters and Secrets extension answers handler code only. A request made while the
+  function's module is loading reaches the network.
+- The Parameters and Secrets extension shares one cache between parameters and secrets. A full cache
+  drops the answer read longest ago. AWS does not document how the real one makes room.
+- `PARAMETERS_SECRETS_EXTENSION_MAX_CONNECTIONS`, `PARAMETERS_SECRETS_EXTENSION_LOG_LEVEL`,
+  `SSM_PARAMETER_STORE_TIMEOUT_MILLIS` and `SECRETS_MANAGER_TIMEOUT_MILLIS` have no effect, and the
+  extension writes no logs.
 - Systems Manager is otherwise left out. Run Command, Session Manager, Patch Manager, State Manager,
   Automation, inventory and maintenance windows are all absent.
 - SSM is not served as an HTTP API by `serveSimAws`.

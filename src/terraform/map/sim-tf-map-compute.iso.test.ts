@@ -233,6 +233,26 @@ describe("mapping a Lambda function", () => {
     assertArrayEquals(mapped.lost ?? [], ["code"]);
   });
 
+  it("carries the layers the plan states", () => {
+    // Given a function with a layer
+    const layerArn = "arn:aws:lambda:us-east-1:177933569100:layer:shared:1";
+    const context = contextFor({
+      resources: [
+        terraformPlanResourceFactory.make({
+          type: "aws_lambda_function",
+          name: "processor",
+          values: { function_name: "orders-processor", layers: [layerArn] },
+        }),
+      ],
+    });
+
+    // When it is mapped
+    // Then the ARN goes across, for simulated Lambda to accept or record
+    assertObjectEquals(lambdaFunction(context).Properties["Layers"], [
+      layerArn,
+    ]);
+  });
+
   it("records the variable names an unknown value took with it", () => {
     // Given a function whose variables map holds a reference to a queue the
     // same plan creates. Terraform marks the whole map unknown, and the

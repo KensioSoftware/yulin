@@ -17,7 +17,6 @@ const unsimulatedInputs: ReadonlyMap<string, string> = new Map([
   ["FileSystemConfigs", "file systems are not simulated"],
   ["ImageConfig", "a container image is never run"],
   ["KMSKeyArn", "encrypting a function's environment is not simulated"],
-  ["Layers", "layers are not simulated, and no code is read from one"],
   ["PublishTo", managedInstances],
   ["RuntimeConfig", "customer-managed runtimes are not simulated"],
   ["SnapStart", "execution environment snapshots are not simulated"],
