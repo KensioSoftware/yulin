@@ -47,6 +47,19 @@ export class SimWafNonexistentItemException extends SimWafError {
 }
 
 /**
+ * The WAFNonexistentItemException of a rule naming a resource that is not
+ * there, with the ARN it named.
+ */
+export class SimWafMissingReferenceException extends SimWafNonexistentItemException {
+  constructor(
+    public readonly referencedArn: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
  * Simulated WAFv2 WAFDuplicateItemException error.
  *
  * Names are unique within one scope, so creating a second web ACL under a name
@@ -111,12 +124,29 @@ export class SimWafUnavailableEntityException extends SimWafError {
 /**
  * Simulated WAFv2 WAFAssociatedItemException error.
  *
+ * An IP set, a regex pattern set or a rule group a rule still names cannot be
+ * deleted.
+ *
  * A web ACL in front of something cannot be deleted. Removing one that a stage
  * still points at would leave the stage protected by rules nothing holds any
  * more, so the association is disassociated first.
  */
 export class SimWafAssociatedItemException extends SimWafError {
   public override readonly name = "WAFAssociatedItemException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated WAFv2 WAFUnsupportedAggregateKeyTypeException error.
+ *
+ * Only a rate-based rule counting by an address and nothing else has a list of
+ * addresses to report.
+ */
+export class SimWafUnsupportedAggregateKeyTypeException extends SimWafError {
+  public override readonly name = "WAFUnsupportedAggregateKeyTypeException";
 
   constructor(message: string) {
     super(message, { httpStatusCode: 400 });

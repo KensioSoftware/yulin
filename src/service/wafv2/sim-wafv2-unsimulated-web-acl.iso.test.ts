@@ -24,8 +24,11 @@ const blockingRule = (statement: SimWafStatementInput): SimWafRuleInput => ({
   Statement: statement,
 });
 
-const geoMatch: SimWafStatementInput = {
-  GeoMatchStatement: { CountryCodes: ["CN"] },
+const injectionMatch: SimWafStatementInput = {
+  SqliMatchStatement: {
+    FieldToMatch: { UriPath: {} },
+    TextTransformations: [{ Priority: 0, Type: "NONE" }],
+  },
 };
 
 describe("SimWafV2 web ACLs holding what it does not simulate", () => {
@@ -35,7 +38,7 @@ describe("SimWafV2 web ACLs holding what it does not simulate", () => {
     const created = await createSimWafWebAcl(waf, {
       ...simWafCreateWebAclFactory.make(),
       Rules: [
-        blockingRule(geoMatch),
+        blockingRule(injectionMatch),
         simWafRuleFactory.make({ Name: "everything", Priority: 1 }),
       ],
     });
@@ -57,12 +60,7 @@ describe("SimWafV2 web ACLs holding what it does not simulate", () => {
       waf,
       simWafCreateWebAclFactory.make(),
     );
-    const rule = blockingRule({
-      SqliMatchStatement: {
-        FieldToMatch: { UriPath: {} },
-        TextTransformations: [{ Priority: 0, Type: "NONE" }],
-      },
-    });
+    const rule = blockingRule(injectionMatch);
 
     // When an update writes a rule Yulin cannot evaluate.
     await waf.updateWebAcl({
@@ -128,19 +126,6 @@ describe("SimWafV2 web ACLs holding what it does not simulate", () => {
     );
   });
 
-  it("holds the tags a web ACL is created with", async () => {
-    // When a web ACL is created with tags.
-    const { parts } = await simWafHeldWebAcl(new SimAws().wafV2(), {
-      Tags: [{ Key: "Team", Value: "payments" }],
-    });
-
-    // Then they are reported as held with nothing reading them.
-    assertStringIncludes(
-      simWafUnsimulatedReason(parts, "Tags"),
-      "ListTagsForResource",
-    );
-  });
-
   it("still refuses two rules at one priority when one of them is held", async () => {
     // Given a held rule and another at the same priority.
     const waf = new SimAws().wafV2();
@@ -150,7 +135,7 @@ describe("SimWafV2 web ACLs holding what it does not simulate", () => {
       await createSimWafWebAcl(waf, {
         ...simWafCreateWebAclFactory.make(),
         Rules: [
-          blockingRule(geoMatch),
+          blockingRule(injectionMatch),
           simWafRuleFactory.make({ Name: "other", Priority: 0 }),
         ],
       });

@@ -26,16 +26,18 @@ export class SimWafRequestLabels {
 
   /**
    * Whether any label within a namespace was added.
-   *
-   * A namespace is the label name up to and including a colon, so a key
-   * written without the trailing colon is read as if it had one. Without that,
-   * `awswaf:managed:aws:core-rule-set` would also match a label from a group
-   * whose name merely started with `core-rule-set`.
    */
   hasNamespace(namespace: string): boolean {
-    const prefix = namespace.endsWith(":") ? namespace : `${namespace}:`;
+    return this.within(namespace).length > 0;
+  }
 
-    return this.#added.values().some((label) => label.startsWith(prefix));
+  /**
+   * The labels added within one namespace, by their fully qualified names.
+   */
+  within(namespace: string): readonly string[] {
+    const prefix = simWafNamespacePrefix(namespace);
+
+    return this.all().filter((label) => label.startsWith(prefix));
   }
 
   /**
@@ -44,4 +46,16 @@ export class SimWafRequestLabels {
   all(): readonly string[] {
     return [...this.#added];
   }
+}
+
+/**
+ * A namespace as the start of a label name.
+ *
+ * A namespace is the label name up to and including a colon, so one written
+ * without the trailing colon is read as if it had one. Without that,
+ * `awswaf:managed:aws:core-rule-set` would also match a label from a group
+ * whose name merely started with `core-rule-set`.
+ */
+export function simWafNamespacePrefix(namespace: string): string {
+  return namespace.endsWith(":") ? namespace : `${namespace}:`;
 }

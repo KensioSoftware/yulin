@@ -1,8 +1,9 @@
 import {
-  assertArrayEquals,
+  assertArrayLength,
   assertIdentical,
   assertInstanceOf,
   assertStringIncludes,
+  assertStringMatches,
   assertThrowsErrorAsync,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
@@ -72,12 +73,16 @@ describe("SimWafV2 label matching", () => {
     const labelled = decide(simWafBrowserRequest("https://example.test/admin"));
     const other = decide(simWafBrowserRequest("https://example.test/pricing"));
 
-    // Then the label decided the first and the second went through. A label a
-    // rule of the web ACL's own adds carries no prefix, which is what the key
-    // is written to match.
+    // Then the label decided the first and the second went through. The label
+    // carries the prefix of the web ACL, which a key in the same web ACL can
+    // leave out.
     assertIdentical(labelled.action, "BLOCK");
     assertIdentical(labelled.terminatingRuleName, "block-labelled");
-    assertArrayEquals(labelled.labels, ["internal-only"]);
+    assertArrayLength(labelled.labels, 1);
+    assertStringMatches(
+      labelled.labels[0],
+      /^awswaf:888888888888:webacl:[^:]+:internal-only$/u,
+    );
     assertIdentical(other.action, "ALLOW");
   });
 
@@ -96,7 +101,7 @@ describe("SimWafV2 label matching", () => {
     // Then it went through. Labels arrive as rules run, so a rule at a lower
     // priority than the one that labels a request never sees the label.
     assertIdentical(decision.action, "ALLOW");
-    assertArrayEquals(decision.labels, ["internal-only"]);
+    assertArrayLength(decision.labels, 1);
   });
 
   it("blocks on any label a managed rule group added", async () => {
@@ -153,6 +158,48 @@ describe("SimWafV2 label matching", () => {
     // merely started the same way would not be matched by it.
     assertIdentical(decision.action, "BLOCK");
   });
+
+  it.each([
+    ["LABEL", "team:api", "BLOCK"],
+    ["LABEL", "api", "BLOCK"],
+    ["LABEL", "team", "ALLOW"],
+    ["LABEL", "eam:api", "ALLOW"],
+    ["NAMESPACE", "team:", "BLOCK"],
+    ["NAMESPACE", "org:team", "BLOCK"],
+    ["NAMESPACE", "org", "BLOCK"],
+    ["NAMESPACE", "api:", "ALLOW"],
+    ["NAMESPACE", "awswaf:managed:", "ALLOW"],
+  ])(
+    "matches a %s key of %s within the web ACL",
+    async (Scope, Key, action) => {
+      // Given a rule adding a label in two namespaces.
+      const decide = await simWafWebAclDecisions(new SimAws().wafV2(), [
+        labelling("watch", 0, "/", ["org:team:api"]),
+        blockingOn(1, { LabelMatchStatement: { Scope, Key } }),
+      ]);
+
+      // Then a key matches the end of the name, or whole namespaces before it.
+      assertIdentical(
+        decide(simWafBrowserRequest("https://example.test/")).action,
+        action,
+      );
+    },
+  );
+
+  it.each(["aws:api", "a:b:c:d:e:f:g"])(
+    "refuses the label %s",
+    async (label) => {
+      // When a rule adds a label with a reserved or a seventh part.
+      const error = await assertThrowsErrorAsync(async () => {
+        await simWafWebAclDecisions(new SimAws().wafV2(), [
+          labelling("watch", 0, "/", [label]),
+        ]);
+      });
+
+      // Then it is refused as AWS refuses it.
+      assertStringIncludes(error.message, "at most five namespaces");
+    },
+  );
 
   it("refuses a label match with nothing to match", async () => {
     // When a label match names no key, and when it names a scope that is

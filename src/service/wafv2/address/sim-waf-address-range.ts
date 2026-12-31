@@ -3,16 +3,23 @@ import { BlockList, isIP } from "node:net";
 import { SimWafDeclarationError } from "../error/sim-wafv2.error.js";
 
 /**
- * One address or range of addresses, and the rules that flag a request from
- * inside it.
+ * One address or range of addresses, and what a test declared about the
+ * requests from inside it.
  */
-export class SimWafDeclaredAddressRange {
-  public readonly matches: ReadonlySet<string>;
+export class SimWafDeclaredAddressRange<T> {
+  public readonly declared: T;
+
+  /**
+   * How narrow the range is, as the length of its prefix. A single address is
+   * the narrowest range of its family.
+   */
+  public readonly prefixLength: number;
 
   readonly #addresses = new BlockList();
 
-  private constructor(range: CheckedRange, matches: ReadonlySet<string>) {
-    this.matches = matches;
+  private constructor(range: CheckedRange, declared: T) {
+    this.declared = declared;
+    this.prefixLength = range.prefix ?? widestPrefix(range.family);
 
     if (range.prefix === undefined) {
       this.#addresses.addAddress(range.address, range.family);
@@ -25,11 +32,8 @@ export class SimWafDeclaredAddressRange {
    * Read one range a test declared, refusing what is not an address or a CIDR
    * range.
    */
-  static read(
-    range: string,
-    matches: ReadonlySet<string>,
-  ): SimWafDeclaredAddressRange {
-    return new SimWafDeclaredAddressRange(checkedRange(range), matches);
+  static read<T>(range: string, declared: T): SimWafDeclaredAddressRange<T> {
+    return new SimWafDeclaredAddressRange(checkedRange(range), declared);
   }
 
   /**
@@ -70,13 +74,16 @@ function checkedRange(range: string): CheckedRange {
   }
 
   const prefix = Number(prefixText);
-  const widest = family === "ipv4" ? 32 : 128;
 
-  if (!/^\d+$/u.test(prefixText) || prefix > widest) {
+  if (!/^\d+$/u.test(prefixText) || prefix > widestPrefix(family)) {
     throw invalidRange(range);
   }
 
   return { address, prefix, family };
+}
+
+function widestPrefix(family: AddressFamily): number {
+  return family === "ipv4" ? 32 : 128;
 }
 
 function familyOf(address: string): AddressFamily | undefined {
@@ -95,7 +102,7 @@ function familyOf(address: string): AddressFamily | undefined {
 
 function invalidRange(range: string): SimWafDeclarationError {
   return new SimWafDeclarationError(
-    `A declared address match needs one IPv4 or IPv6 address, or a CIDR ` +
+    `A declaration by address needs one IPv4 or IPv6 address, or a CIDR ` +
       `range such as 185.220.101.0/24, and ${range} is neither`,
   );
 }

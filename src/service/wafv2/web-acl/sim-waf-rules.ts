@@ -1,30 +1,10 @@
 import { SimWafInvalidParameterException } from "../error/sim-wafv2.error.js";
 import { SimWafRule } from "./sim-waf-rule.js";
-import type {
-  SimWafRuleInput,
-  SimWafRuleScope,
-  SimWafWebAclRuleScope,
-} from "./sim-waf-rule.type.js";
-import type { SimWafWebAclConfiguration } from "./sim-waf-web-acl-configuration.js";
+import type { SimWafRuleInput, SimWafRuleScope } from "./sim-waf-rule.type.js";
+import type { SimWafUnsimulatedPart } from "../resource/sim-waf-unsimulated-part.js";
 
 /**
- * Compile the rules a web ACL was written with.
- *
- * The custom response bodies are part of the configuration and the rest of the
- * scope belongs to the web ACL, which is what this puts together.
- */
-export function compileSimWafWebAclRules(
-  configuration: SimWafWebAclConfiguration,
-  scope: SimWafWebAclRuleScope,
-): readonly SimWafRule[] {
-  return compileSimWafRules(configuration.rules, {
-    ...scope,
-    customResponseBodies: configuration.customResponseBodies ?? {},
-  });
-}
-
-/**
- * Compile a web ACL's rules into the order they are evaluated in.
+ * Compile the rules of a web ACL or a rule group into the order they are evaluated in.
  *
  * Rules run in ascending `Priority` rather than in the order they were
  * written, which is the part that surprises people: moving a rule up the list
@@ -45,6 +25,25 @@ export function compileSimWafRules(
   return compiled.toSorted((left, right) => left.priority - right.priority);
 }
 
+/**
+ * The rules held without being evaluated, each with its reason.
+ *
+ * A rule held inside a rule group is named after the rule that runs the group,
+ * as `Rules.<rule>.<rule in the group>`.
+ */
+export function unsimulatedSimWafRules(
+  rules: readonly SimWafRule[],
+  within = "Rules",
+): readonly SimWafUnsimulatedPart[] {
+  return rules.flatMap((rule): readonly SimWafUnsimulatedPart[] => {
+    const part = `${within}.${rule.name}`;
+
+    return rule.unsimulatedReason === undefined
+      ? unsimulatedSimWafRules(rule.groupRules(), part)
+      : [{ part, reason: rule.unsimulatedReason }];
+  });
+}
+
 function refuseRepeatedPriority(rules: readonly SimWafRule[]): void {
   const claimed = new Map<number, string>();
 
@@ -54,7 +53,7 @@ function refuseRepeatedPriority(rules: readonly SimWafRule[]): void {
     if (already !== undefined) {
       throw new SimWafInvalidParameterException(
         `Error reason: The rules ${already} and ${rule.name} both have ` +
-          `priority ${rule.priority}, and a web ACL evaluates its rules in ` +
+          `priority ${rule.priority}, and rules are evaluated in ` +
           `priority order, field: RULE, parameter: ${rule.name}`,
       );
     }

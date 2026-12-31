@@ -1,7 +1,6 @@
 import type { SimWafActionInput } from "../../web-acl/sim-waf-action.type.js";
 import type { SimWafAssociationConfigInput } from "../../web-acl/sim-waf-association-config.js";
 import type { SimWafCustomResponseBodies } from "../../web-acl/sim-waf-custom-response.type.js";
-import type { SimWafRuleInput } from "../../web-acl/sim-waf-rule.type.js";
 import type { SimCreateWebAclCommandInput } from "../../command/web-acl/web-acl.command.js";
 import { SimCfnWafResourceConfig } from "../sim-cfn-waf-resource-config.js";
 import { wafWebAclResourceType } from "../sim-cfn-waf-resource-types.js";
@@ -48,26 +47,5 @@ export class SimCfnWafWebAclConfig extends SimCfnWafResourceConfig {
       OnSourceDDoSProtectionConfig: this.value("OnSourceDDoSProtectionConfig"),
       ApplicationConfig: this.value("ApplicationConfig"),
     };
-  }
-
-  /**
-   * The rules the template declared.
-   *
-   * A web ACL with no `Rules` is one whose default action decides every
-   * request, which is a template AWS accepts and a reasonable thing to deploy
-   * before any rules are written.
-   */
-  private rules(): readonly SimWafRuleInput[] | undefined {
-    const rules = this.value("Rules");
-
-    if (rules === undefined) {
-      return undefined;
-    }
-
-    if (!Array.isArray(rules)) {
-      this.refuse("Rules must be a list");
-    }
-
-    return rules as readonly SimWafRuleInput[];
   }
 }

@@ -159,16 +159,16 @@ describe("Simulated WAFv2 CloudFormation values", () => {
   });
 
   it("records a WAFv2 Resource type nothing simulates as skipped", async () => {
-    // Given a template declaring a rule group, which is a resource in its own
-    // right and one this simulation does not hold.
+    // Given a template declaring a logging configuration, which has no log
+    // to write to here.
     const simAws = new SimAws();
     const stack = await simAws.cloudFormation().deployTemplate({
-      stackName: "rule-group",
+      stackName: "logging",
       template: {
         Resources: {
-          Group: {
-            Type: "AWS::WAFv2::RuleGroup",
-            Properties: { Name: "group", Scope: "REGIONAL", Capacity: 10 },
+          Logging: {
+            Type: "AWS::WAFv2::LoggingConfiguration",
+            Properties: { ResourceArn: "acl", LogDestinationConfigs: [] },
           },
         },
       },
@@ -176,13 +176,13 @@ describe("Simulated WAFv2 CloudFormation values", () => {
     await stack.waitForDeployComplete();
 
     // Then it was stepped over and reported, rather than treated as deployed.
-    const resource = stack.getResource("Group");
+    const resource = stack.getResource("Logging");
 
     assertNonNullable(resource);
     assertTrue(resource.skipped);
     assertStringIncludes(
       resource.skippedReason ?? "",
-      "Unsupported sim WAFv2 CloudFormation Resource RuleGroup",
+      "Unsupported sim WAFv2 CloudFormation Resource LoggingConfiguration",
     );
   });
 

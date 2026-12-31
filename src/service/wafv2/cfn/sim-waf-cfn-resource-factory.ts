@@ -14,6 +14,7 @@ import { SimCfnWafResourceDeleter } from "./sim-cfn-waf-resource-deleter.js";
 import {
   wafIpSetResourceTypeName,
   wafRegexPatternSetResourceTypeName,
+  wafRuleGroupResourceTypeName,
   wafWebAclAssociationResourceTypeName,
   wafWebAclResourceTypeName,
 } from "./sim-cfn-waf-resource-types.js";
@@ -26,12 +27,10 @@ interface SimWafCfnResourceFactoryProperties {
 /**
  * CloudFormation Resource factory for simulated WAFv2 resources.
  *
- * Four `AWS::WAFv2::*` Resource types are modelled: the web ACL, the
- * association putting one in front of a resource, and the two sets a rule can
- * refer to. A rule group is a resource in its own right that nothing here
- * simulates, and a logging configuration has no log to write to, so a template
- * declaring either is reported as unsupported rather than quietly treated as
- * deployed.
+ * Five `AWS::WAFv2::*` Resource types are modelled. They are the web ACL, the
+ * association putting one in front of a resource, the rule group, and the two
+ * sets a rule can refer to. A logging configuration has no log to write to. A
+ * template declaring one has it reported as unsupported.
  *
  * A CloudFront distribution is not associated through this factory. CloudFront
  * carries the web ACL on the distribution itself, as `WebACLId`, and simulated
@@ -66,6 +65,9 @@ export class SimWafCfnResourceFactory implements SimCfnServiceResourceFactory {
       }
       case wafWebAclAssociationResourceTypeName: {
         return await creators.association.create(resource, properties, options);
+      }
+      case wafRuleGroupResourceTypeName: {
+        return await creators.ruleGroup.create(resource, properties, options);
       }
       case wafIpSetResourceTypeName: {
         return await creators.ipSet.create(resource, properties, options);

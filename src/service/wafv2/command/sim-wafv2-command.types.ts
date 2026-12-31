@@ -59,6 +59,39 @@ export type {
   SimWafRegexPatternSetOutput,
 } from "./regex-pattern-set/regex-pattern-set.command.js";
 export type {
+  SimGetRateBasedStatementManagedKeysCommand,
+  SimGetRateBasedStatementManagedKeysCommandOutput,
+  SimWafManagedKeysOutput,
+} from "./rate/rate.command.js";
+export type {
+  SimCreateRuleGroupCommand,
+  SimCreateRuleGroupCommandInput,
+  SimCreateRuleGroupCommandOutput,
+  SimDeleteRuleGroupCommand,
+  SimDeleteRuleGroupCommandInput,
+  SimDeleteRuleGroupCommandOutput,
+  SimGetRuleGroupCommand,
+  SimGetRuleGroupCommandInput,
+  SimGetRuleGroupCommandOutput,
+  SimListRuleGroupsCommand,
+  SimListRuleGroupsCommandInput,
+  SimListRuleGroupsCommandOutput,
+  SimUpdateRuleGroupCommand,
+  SimUpdateRuleGroupCommandInput,
+  SimUpdateRuleGroupCommandOutput,
+  SimWafRuleGroupOutput,
+  SimWafRuleGroupWriteInput,
+} from "./rule-group/rule-group.command.js";
+export type {
+  SimWafListTagsForResourceCommand,
+  SimWafListTagsForResourceCommandOutput,
+  SimWafTagInput,
+  SimWafTagResourceCommand,
+  SimWafTagResourceCommandOutput,
+  SimWafUntagResourceCommand,
+  SimWafUntagResourceCommandOutput,
+} from "./tag/tag.command.js";
+export type {
   SimCreateWebAclCommand,
   SimCreateWebAclCommandInput,
   SimCreateWebAclCommandOutput,

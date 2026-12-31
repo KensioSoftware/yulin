@@ -8,7 +8,8 @@ import {
 import {
   assertArrayEquals,
   assertFalse,
-  assertIdentical,
+  assertArrayEmpty,
+  assertObjectEquals,
   assertInstanceOf,
   assertNonNullable,
   assertThrowsErrorAsync,
@@ -127,15 +128,12 @@ describe("SimWafV2 regex pattern sets", () => {
       }),
     );
 
-    // Then they are held, and reported as nothing reading them.
+    // Then it carries them.
     const patternSet = waf.findRegexPatternSetByArn(created.Summary?.ARN ?? "");
 
     assertNonNullable(patternSet);
-    assertIdentical(patternSet.tags, tags);
-    assertArrayEquals(
-      patternSet.unsimulated.map(({ part }) => part),
-      ["Tags"],
-    );
+    assertObjectEquals(patternSet.tags, { Team: "payments" });
+    assertArrayEmpty(patternSet.unsimulated);
   });
 
   it("lists and deletes regex pattern sets", async () => {
