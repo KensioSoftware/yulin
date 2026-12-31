@@ -102,6 +102,38 @@ describe("AWS::SES::ConfigurationSetEventDestination", () => {
     assertUndefined(simAws.sesV2().findConfigurationSet("transactional"));
   });
 
+  it("deletes a stack whose destination is already gone", async () => {
+    // Given a destination deleted outside the stack that made it.
+    const simAws = new SimAws();
+    const ses = simAws.sesV2();
+
+    await ses.createConfigurationSet({
+      input: { ConfigurationSetName: "shared" },
+    });
+
+    const stack = await deploy(simAws, {
+      ConfigurationSetName: "shared",
+      EventDestination: {
+        Name: "sends",
+        MatchingEventTypes: ["send"],
+        SnsDestination: { TopicARN: { Ref: "Bounces" } },
+      },
+    });
+
+    await ses.deleteConfigurationSetEventDestination({
+      input: { ConfigurationSetName: "shared", EventDestinationName: "sends" },
+    });
+
+    // When the stack is deleted.
+    await simAws
+      .cloudFormation()
+      .deleteStack(new DeleteStackCommand({ StackName: "orders" }));
+    await simAws.backgroundTasksComplete();
+
+    // Then the deletion completes.
+    assertIdentical(stack.status, "DELETE_COMPLETE");
+  });
+
   it("deletes a destination on a set the stack does not own", async () => {
     // Given a set made outside the stack.
     const simAws = new SimAws();

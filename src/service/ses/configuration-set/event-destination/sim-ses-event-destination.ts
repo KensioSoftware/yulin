@@ -83,7 +83,7 @@ export class SimSesEventDestination {
   }
 
   get matchingEventTypes(): readonly SimSesEventType[] {
-    return this.#settings.matchingEventTypes;
+    return [...this.#settings.matchingEventTypes];
   }
 
   get target(): SimSesEventTarget {

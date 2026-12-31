@@ -261,6 +261,33 @@ describe("SES SendBulkEmail", () => {
     assertStringIncludes(error.message, "SendBulkEmail refuses TenantName");
   });
 
+  it("sends nothing where it cannot render one of the entries", async () => {
+    // Given a second entry with an object where the template wants text.
+    const ses = await sesWithTemplate();
+    const error = await assertThrowsErrorAsync(async () => {
+      await ses.sendBulkEmail(
+        new SendBulkEmailCommand({
+          ...newsletter,
+          BulkEmailEntries: [
+            ada,
+            {
+              ...grace,
+              ReplacementEmailContent: {
+                ReplacementTemplate: {
+                  ReplacementTemplateData: '{"name":{"first":"Grace"}}',
+                },
+              },
+            },
+          ],
+        }),
+      );
+    });
+
+    // Then the first entry has not been sent either.
+    assertInstanceOf(error, SimSesUnsupportedOperationException);
+    assertArrayEmpty(ses.sentEmails());
+  });
+
   it("asks IAM about the bulk action", async () => {
     // Given a caller allowed to send single messages.
     const { simAws, ses } = await simAwsSendingEmail();

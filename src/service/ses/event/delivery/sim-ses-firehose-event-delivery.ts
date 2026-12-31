@@ -1,5 +1,5 @@
 import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
-import { parseSimArn } from "../../../aws/arn.js";
+import { parseSimArn, type SimArnComponents } from "../../../aws/arn.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
@@ -29,6 +29,17 @@ const refusals: SimServiceRoleRefusals = {
     ),
 };
 
+/**
+ * The parts of a delivery stream ARN. One naming anything else has none.
+ */
+function deliveryStream(value: string): SimArnComponents | undefined {
+  const arn = parseSimArn(value);
+
+  return arn?.service === "firehose" && arn.resourceType === "deliverystream"
+    ? arn
+    : undefined;
+}
+
 interface SimSesFirehoseEventDeliveryProperties {
   readonly simAws: SimAws;
   readonly accountRegionScope: SimAwsAccountRegionScope;
@@ -52,7 +63,7 @@ export class SimSesFirehoseEventDelivery {
     event: SimSesSendingEvent,
   ): Promise<void> {
     const { deliveryStreamArn } = target;
-    const arn = parseSimArn(deliveryStreamArn);
+    const arn = deliveryStream(deliveryStreamArn);
     const firehose =
       arn &&
       this.#simAws.accountRegionScope(arn.accountId, arn.region).firehose();

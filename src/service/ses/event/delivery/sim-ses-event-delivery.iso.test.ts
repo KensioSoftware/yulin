@@ -238,6 +238,13 @@ describe("SES event delivery", () => {
       ["no-role", deliveryStream.arn, absentRole],
       ["no-stream", `${deliveryStream.arn}-absent`, roleArn],
       ["not-an-arn", "email-events", roleArn],
+      [
+        "data-stream",
+        deliveryStream.arn
+          .replace(":firehose:", ":kinesis:")
+          .replace(":deliverystream/", ":stream/"),
+        roleArn,
+      ],
     ] as const;
 
     await Promise.all(
@@ -265,7 +272,8 @@ describe("SES event delivery", () => {
     // Then each failure says what was wrong.
     const recorded = await reasons(simAws);
 
-    assertArrayLength(recorded, 4);
+    assertArrayLength(recorded, 5);
+    assertStringIncludes(recorded.join("\n"), "arn:aws:kinesis:");
     assertStringIncludes(recorded.join("\n"), "trust policy does not allow");
     assertStringIncludes(recorded.join("\n"), "not a simulated IAM role");
     assertStringIncludes(

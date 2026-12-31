@@ -2,6 +2,7 @@ import {
   requiredSimSesFromAddress,
   simSesBareAddress,
 } from "../../email/sim-ses-address.js";
+import { SimSesBadRequestException } from "../../error/sim-ses.error.js";
 import { simSesCallerIdentity } from "../../event/sim-ses-event-tags.js";
 import type {
   SimSesSendAction,
@@ -81,6 +82,8 @@ export class SimSesSendEmail {
       options?.caller,
     );
 
+    refuseMixedContent(input.Content);
+
     const messageId = this.#acceptance.accept({
       ...envelope,
       callerIdentity: simSesCallerIdentity(caller),
@@ -128,6 +131,19 @@ export class SimSesSendEmail {
           ? undefined
           : simSesBareAddress(feedbackAddress),
     };
+  }
+}
+
+/**
+ * Refuse content of more than one kind.
+ */
+function refuseMixedContent(content: SimSesEmailContent | undefined): void {
+  const kinds = [content?.Simple, content?.Raw, content?.Template];
+
+  if (kinds.filter((kind) => kind !== undefined).length > 1) {
+    throw new SimSesBadRequestException(
+      "Content must specify only one of Simple, Raw or Template.",
+    );
   }
 }
 

@@ -1,4 +1,7 @@
-import { simSesIdentityDomain } from "../identity/sim-ses-identity-name.js";
+import {
+  isSimSesIdentityName,
+  simSesIdentityDomain,
+} from "../identity/sim-ses-identity-name.js";
 import { simSesBareAddress } from "./sim-ses-address.js";
 
 const mailboxSimulatorDomain = "simulator.amazonses.com";
@@ -28,9 +31,13 @@ const scenarios: ReadonlySet<string> = new Set<SimSesMailboxScenario>([
  * https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html
  */
 export function isSimSesMailboxSimulator(address: string): boolean {
-  const domain = simSesIdentityDomain(simSesBareAddress(address));
+  const bareAddress = simSesBareAddress(address);
 
-  return domain.toLowerCase() === mailboxSimulatorDomain;
+  return (
+    bareAddress.includes("@") &&
+    isSimSesIdentityName(bareAddress) &&
+    simSesIdentityDomain(bareAddress) === mailboxSimulatorDomain
+  );
 }
 
 /**

@@ -14,6 +14,9 @@ const headerEnd = /\r?\n\r?\n/u;
 export class SimSesMimePart {
   readonly headers: SimSesMimeHeaders;
 
+  /** Whether a blank line ends the headers, as it has to in a message. */
+  readonly hasBody: boolean;
+
   readonly #body: string;
 
   /**
@@ -27,6 +30,7 @@ export class SimSesMimePart {
     this.headers = new SimSesMimeHeaders(
       source.slice(0, end?.index ?? source.length),
     );
+    this.hasBody = end !== null;
     this.#body = end === null ? "" : source.slice(end.index + end[0].length);
   }
 

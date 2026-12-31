@@ -83,20 +83,26 @@ export class SimSesSendBulkEmail {
     const envelope = this.envelope(input, options, entries, template);
     const defaultTags = readSimSesMessageTags(input.DefaultEmailTags);
 
+    // Every entry is rendered before any is sent. A request this simulator
+    // refuses as a whole has then sent nothing.
+    const prepared = entries.map((entry) =>
+      this.prepared(() => ({
+        ...envelope,
+        destination: readSimSesDestination(entry.Destination),
+        emailTags: replacedTags(
+          defaultTags,
+          readSimSesMessageTags(entry.ReplacementTags),
+        ),
+        content: this.#content.read({
+          Template: entryTemplate(template, entry),
+        }),
+      })),
+    );
+
     return {
       $metadata: {},
-      BulkEmailEntryResults: entries.map((entry) =>
-        this.sent(() => ({
-          ...envelope,
-          destination: readSimSesDestination(entry.Destination),
-          emailTags: replacedTags(
-            defaultTags,
-            readSimSesMessageTags(entry.ReplacementTags),
-          ),
-          content: this.#content.read({
-            Template: entryTemplate(template, entry),
-          }),
-        })),
+      BulkEmailEntryResults: prepared.map((entry) =>
+        "content" in entry ? this.sent(entry) : entry,
       ),
     };
   }
@@ -140,13 +146,24 @@ export class SimSesSendBulkEmail {
     };
   }
 
-  private sent(
-    message: () => SimSesOutgoingMessage,
-  ): SimSesBulkEmailEntryResult {
+  /**
+   * Read the message of one entry, or the result it reports where that fails.
+   */
+  private prepared(
+    read: () => SimSesOutgoingMessage,
+  ): SimSesOutgoingMessage | SimSesBulkEmailEntryResult {
+    try {
+      return read();
+    } catch (error) {
+      return simSesBulkFailure(error);
+    }
+  }
+
+  private sent(message: SimSesOutgoingMessage): SimSesBulkEmailEntryResult {
     try {
       return {
         Status: "SUCCESS",
-        MessageId: this.#acceptance.accept(message()),
+        MessageId: this.#acceptance.accept(message),
       };
     } catch (error) {
       return simSesBulkFailure(error);

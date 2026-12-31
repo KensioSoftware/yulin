@@ -2,7 +2,10 @@ import {
   SimSesBadRequestException,
   SimSesUnsupportedOperationException,
 } from "../../error/sim-ses.error.js";
-import { simSesIdentityDomain } from "../../identity/sim-ses-identity-name.js";
+import {
+  isSimSesIdentityName,
+  simSesIdentityDomain,
+} from "../../identity/sim-ses-identity-name.js";
 import type {
   SimSesDkimSettings,
   SimSesMailFromBehaviour,
@@ -19,6 +22,29 @@ const behaviours: ReadonlySet<string> = new Set<SimSesMailFromBehaviour>([
   "REJECT_MESSAGE",
 ]);
 
+const signingKeyLengths: ReadonlySet<string> = new Set([
+  "RSA_1024_BIT",
+  "RSA_2048_BIT",
+]);
+
+/**
+ * The length of the next Easy DKIM key, refusing one SES does not make.
+ */
+export function readSimSesSigningKeyLength(
+  length: string | undefined,
+): string | undefined {
+  if (length !== undefined && !signingKeyLengths.has(length)) {
+    throw new SimSesBadRequestException(
+      `1 validation error detected: Value '${length}' at ` +
+        `'signingAttributes.nextSigningKeyLength' failed to satisfy ` +
+        `constraint: Member must satisfy enum value set: ` +
+        `[${[...signingKeyLengths].join(", ")}]`,
+    );
+  }
+
+  return length;
+}
+
 /**
  * How an identity signs from now on. Setting it turns signing on.
  */
@@ -32,7 +58,9 @@ export function readSimSesDkimSigning(
     return {
       signingEnabled: true,
       signingOrigin: "AWS_SES",
-      nextSigningKeyLength: attributes?.NextSigningKeyLength,
+      nextSigningKeyLength: readSimSesSigningKeyLength(
+        attributes?.NextSigningKeyLength,
+      ),
     };
   }
 
@@ -88,7 +116,11 @@ export function readSimSesMailFrom(
 
   const domain = simSesIdentityDomain(identity.emailIdentity);
 
-  if (!mailFromDomain.toLowerCase().endsWith(`.${domain.toLowerCase()}`)) {
+  if (
+    mailFromDomain.includes("@") ||
+    !isSimSesIdentityName(mailFromDomain) ||
+    !mailFromDomain.toLowerCase().endsWith(`.${domain}`)
+  ) {
     throw new SimSesBadRequestException(
       `Provided MAIL-FROM domain <${mailFromDomain}> is not subdomain of ` +
         `the domain of the identity <${identity.emailIdentity}>.`,

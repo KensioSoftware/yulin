@@ -127,7 +127,30 @@ describe("SES identity attributes", () => {
     });
     const nowhere = await put({ SigningAttributesOrigin: undefined });
 
-    // Then the first two are bad requests, and the others are not simulated.
+    // And a key longer than SES makes, here and on a new identity.
+    const tooLong = { NextSigningKeyLength: "RSA_4096_BIT" };
+    const longKey = await assertThrowsErrorAsync(async () => {
+      await ses.putEmailIdentityDkimSigningAttributes({
+        input: {
+          ...identity,
+          SigningAttributesOrigin: "AWS_SES",
+          SigningAttributes: tooLong,
+        },
+      });
+    });
+    const longNewKey = await assertThrowsErrorAsync(async () => {
+      await ses.createEmailIdentity({
+        input: {
+          EmailIdentity: "example.net",
+          DkimSigningAttributes: tooLong,
+        },
+      });
+    });
+
+    // Then a missing key or a wrong length is a bad request, and the others are
+    // not simulated.
+    assertInstanceOf(longKey, SimSesBadRequestException);
+    assertInstanceOf(longNewKey, SimSesBadRequestException);
     assertInstanceOf(noKey, SimSesBadRequestException);
     assertInstanceOf(halfKey, SimSesBadRequestException);
     assertInstanceOf(regional, SimSesUnsupportedOperationException);
@@ -175,11 +198,19 @@ describe("SES identity attributes", () => {
     const elsewhere = await assertThrowsErrorAsync(async () => {
       await put("mail.example.net");
     });
+    const unlabelled = await assertThrowsErrorAsync(async () => {
+      await put(".example.com");
+    });
+    const address = await assertThrowsErrorAsync(async () => {
+      await put("bounces@mail.example.com");
+    });
     const misbehaving = await assertThrowsErrorAsync(async () => {
       await put("mail.example.com", "IGNORE");
     });
 
     assertInstanceOf(elsewhere, SimSesBadRequestException);
+    assertInstanceOf(unlabelled, SimSesBadRequestException);
+    assertInstanceOf(address, SimSesBadRequestException);
     assertInstanceOf(misbehaving, SimSesBadRequestException);
   });
 

@@ -1,4 +1,5 @@
 import type { SimSesSentEmail } from "../email/sim-ses-sent-email.js";
+import { SimSesMimePart } from "../mime/sim-ses-mime-part.js";
 import type {
   SimSesEventCommonHeaders,
   SimSesEventHeader,
@@ -59,9 +60,18 @@ function subjectHeader(
 }
 
 /**
- * The content type SES would give the message it builds from these parts.
+ * The content type the message was sent with, or the one SES would give the
+ * message it builds from these parts.
  */
 function contentType(email: SimSesSentEmail): string {
+  if (email.rawMessage !== undefined) {
+    const { headers } = new SimSesMimePart(
+      Buffer.from(email.rawMessage).toString("latin1"),
+    );
+
+    return headers.find("Content-Type") ?? "text/plain; charset=UTF-8";
+  }
+
   const boundary = `boundary="----=_Part_${email.messageId}"`;
 
   if (email.attachments.length > 0) {

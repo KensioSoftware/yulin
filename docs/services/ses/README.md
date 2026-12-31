@@ -168,7 +168,8 @@ the request wins over the header.
 ### Headers and message tags
 
 `Headers` on a simple or template message are recorded as `headers`. A header that SES sets itself
-(such as `Subject`) is refused. `EmailTags` are recorded as `emailTags`, and they appear in the
+(such as `Subject`) is refused. So is a second copy of one that SES takes once, such as
+`List-Unsubscribe`. `EmailTags` are recorded as `emailTags`, and they appear in the
 events the message publishes. A send to more than 50 recipients is refused.
 
 ## Verifying identities
@@ -427,7 +428,8 @@ recording the message under a template it was not rendered from would be worse t
 ### Sending in bulk
 
 `SendBulkEmail` sends one template to up to 50 destinations. Each entry gets its own message,
-message ID and status. `ReplacementTemplateData` is merged over the default data for that entry.
+message ID and status. An entry's `ReplacementTemplateData` takes the place of the whole default
+object. An entry with none, or with an empty object, is rendered from the default data.
 
 ```typescript sim-ses-bulk-send
 /**

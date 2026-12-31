@@ -81,6 +81,16 @@ describe("SES event destinations", () => {
       ...topic,
     });
 
+    // And changing the report changes nothing in SES.
+    created.EventDestinations[0].MatchingEventTypes?.splice(0);
+
+    const reread = await read();
+
+    assertObjectEquals(reread, {
+      $metadata: {},
+      EventDestinations: [{ Name: "bounces", ...topic }],
+    });
+
     // And an update replaces all of it.
     await ses.updateConfigurationSetEventDestination(
       new UpdateConfigurationSetEventDestinationCommand({
@@ -208,6 +218,14 @@ describe("SES event destinations", () => {
     [
       "no event bus",
       { SnsDestination: undefined, EventBridgeDestination: {} },
+      SimSesBadRequestException,
+    ],
+    [
+      "a delivery stream with an empty ARN",
+      {
+        SnsDestination: undefined,
+        KinesisFirehoseDestination: { ...firehose, DeliveryStreamArn: "" },
+      },
       SimSesBadRequestException,
     ],
     [

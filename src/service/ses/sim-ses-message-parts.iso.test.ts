@@ -18,7 +18,11 @@ import {
 import { SimAws } from "../aws/sim-aws.js";
 import { SimIamAccessDenied } from "../iam/error/sim-iam.error.js";
 import { simIamRoleWithPolicyFactory } from "../iam/role/sim-iam-role-with-policy.factory.js";
-import { SimSesBadRequestException } from "./error/sim-ses.error.js";
+import type { SimSesMessageHeaderInput } from "./command/send/send.command.js";
+import {
+  SimSesBadRequestException,
+  SimSesMessageRejected,
+} from "./error/sim-ses.error.js";
 
 describe("SES message headers, tags and conditions", () => {
   const simple = simSesEventWelcome.Content.Simple;
@@ -93,15 +97,25 @@ describe("SES message headers, tags and conditions", () => {
     assertIdentical(email.attachments[0].fileName, "receipt.pdf");
   });
 
-  const withHeader = (Name?: string, Value?: string) => ({
-    Content: { Simple: { ...simple, Headers: [{ Name, Value }] } },
+  const withHeaders = (Headers: readonly SimSesMessageHeaderInput[]) => ({
+    Content: { Simple: { ...simple, Headers } },
   });
+  const withHeader = (Name?: string, Value?: string) =>
+    withHeaders([{ Name, Value }]);
 
   it.each<[string, object]>([
     ["a header SES sets itself", withHeader("subject", "Hi")],
     ["a header with no name", withHeader(undefined, "1")],
     ["a header with a line break", withHeader("X-Order", "1\r\nBcc: a@b.com")],
     ["a header with no value", withHeader("X-Order")],
+    ["a header over 996 characters", withHeader("X-Test", "a".repeat(991))],
+    [
+      "a second List-Unsubscribe",
+      withHeaders([
+        { Name: "List-Unsubscribe", Value: "<https://example.com/a>" },
+        { Name: "list-unsubscribe", Value: "<https://example.com/b>" },
+      ]),
+    ],
     ["a tag with a space", { EmailTags: [{ Name: "a", Value: "b c" }] }],
     ["a tag with no name", { EmailTags: [{ Value: "b" }] }],
     ["a tag with no value", { EmailTags: [{ Name: "a" }] }],
@@ -152,6 +166,43 @@ describe("SES message headers, tags and conditions", () => {
     assertArrayLength(ses.sentEmails(), 1);
     assertIdentical(SendQuota?.SentLast24Hours, 0);
   });
+
+  it("takes a header of 996 characters, and repeats of a custom one", async () => {
+    // Given the longest header SES takes, written twice.
+    const { ses } = await simAwsSendingEmail();
+    const header = { Name: "X-Test", Value: "a".repeat(990) };
+
+    // When it is sent.
+    await ses.sendEmail({
+      input: { ...simSesEventWelcome, ...withHeaders([header, header]) },
+    });
+
+    assertArrayLength(ses.sentEmails()[0]?.headers, 2);
+  });
+
+  it.each(["@simulator.amazonses.com", "simulator.amazonses.com"])(
+    "refuses %s from the sandbox, as it names no mailbox",
+    async (recipient) => {
+      // Given a sandboxed account that has verified its sender only.
+      const ses = new SimAws().sesV2();
+
+      ses.verifyIdentity("example.com");
+
+      // When it sends to the simulator's domain with no mailbox.
+      const error = await assertThrowsErrorAsync(async () => {
+        await ses.sendEmail(
+          new SendEmailCommand({
+            ...simSesEventWelcome,
+            ConfigurationSetName: undefined,
+            Destination: { ToAddresses: [recipient] },
+          }),
+        );
+      });
+
+      // Then it is refused as any unverified recipient is.
+      assertInstanceOf(error, SimSesMessageRejected);
+    },
+  );
 
   it("asks IAM about the action the content needs", async () => {
     // Given a caller allowed to send formatted messages only.
@@ -213,6 +264,12 @@ describe("SES message headers, tags and conditions", () => {
     ["ses:Recipients", "*@example.net", {}, false],
     ["ses:FromDisplayName", "Welcome team", {}, true],
     ["ses:FromDisplayName", "Accounts", {}, false],
+    [
+      "ses:FromDisplayName",
+      'A "B"',
+      { FromEmailAddress: String.raw`"A \"B\"" <hello@example.com>` },
+      true,
+    ],
     [
       "ses:FeedbackAddress",
       "bounces@example.com",

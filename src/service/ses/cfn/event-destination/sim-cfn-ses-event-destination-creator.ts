@@ -85,11 +85,7 @@ export class SimCfnSesEventDestinationCreator {
           options,
         );
 
-        const created = this.#ses
-          .findConfigurationSet(configurationSetName ?? "")
-          ?.eventDestinations.all.find(
-            (destination) => destination.name === name,
-          );
+        const created = this.find(configurationSetName ?? "", name);
 
         assertDefined(created, `sim SES event destination ${name}`);
 
@@ -99,8 +95,8 @@ export class SimCfnSesEventDestinationCreator {
   }
 
   /**
-   * Delete the destination. A set the stack has already deleted took its
-   * destinations with it.
+   * Delete the destination. It may be gone already, on its own or along with
+   * the set it was on.
    */
   async delete(
     destination: SimSesEventDestination,
@@ -108,7 +104,7 @@ export class SimCfnSesEventDestinationCreator {
   ): Promise<void> {
     const { configurationSetName, name } = destination;
 
-    if (this.#ses.findConfigurationSet(configurationSetName) === undefined) {
+    if (this.find(configurationSetName, name) === undefined) {
       return;
     }
 
@@ -121,6 +117,15 @@ export class SimCfnSesEventDestinationCreator {
       },
       options,
     );
+  }
+
+  private find(
+    configurationSetName: string,
+    name: string,
+  ): SimSesEventDestination | undefined {
+    return this.#ses
+      .findConfigurationSet(configurationSetName)
+      ?.eventDestinations.all.find((destination) => destination.name === name);
   }
 }
 

@@ -10,12 +10,9 @@ interface SimSesContentReaderProperties {
 }
 
 /**
- * Reads whichever of the three kinds of content a send carried.
+ * Reads the content of a simple or templated send.
  *
- * `Simple` and `Template` are both read. `Raw` is refused by name: a raw MIME
- * message would have to be parsed to say anything about its subject or body,
- * and recording one with nothing in it would make a test pass for a reason
- * unrelated to what it asserts.
+ * A raw message is read before it gets here, as its headers say who sent it.
  */
 export class SimSesContentReader {
   readonly #templateSends: SimSesTemplateSendReader;

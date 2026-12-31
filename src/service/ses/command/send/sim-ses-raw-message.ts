@@ -9,6 +9,7 @@ import { SimSesMimePart } from "../../mime/sim-ses-mime-part.js";
 import type { SimSesRawMessage } from "./send.command.js";
 import { requiredSimSesMessageTag } from "./sim-ses-message-tags.js";
 import type { SimSesReadContent } from "./sim-ses-read-content.js";
+import { refuseRepeatedSimSesHeaders } from "./sim-ses-single-headers.js";
 
 const configurationSetHeader = "x-ses-configuration-set";
 const messageTagsHeader = "x-ses-message-tags";
@@ -57,6 +58,14 @@ export class SimSesRawMessageReader {
     this.#message = new SimSesMimePart(
       Buffer.from(this.#data).toString("latin1"),
     );
+
+    if (!this.#message.hasBody) {
+      throw new SimSesBadRequestException(
+        "A raw message needs a blank line between its headers and its body.",
+      );
+    }
+
+    refuseRepeatedSimSesHeaders(this.#message.headers.all);
   }
 
   get fromEmailAddress(): string | undefined {
@@ -65,14 +74,14 @@ export class SimSesRawMessageReader {
 
   get destination(): SimSesSentEmailDestination {
     return {
-      toAddresses: this.addresses("To"),
-      ccAddresses: this.addresses("Cc"),
-      bccAddresses: this.addresses("Bcc"),
+      toAddresses: this.#message.headers.addresses("To"),
+      ccAddresses: this.#message.headers.addresses("Cc"),
+      bccAddresses: this.#message.headers.addresses("Bcc"),
     };
   }
 
   get replyToAddresses(): readonly string[] {
-    return this.addresses("Reply-To");
+    return this.#message.headers.addresses("Reply-To");
   }
 
   get returnPath(): string | undefined {
@@ -90,9 +99,9 @@ export class SimSesRawMessageReader {
     return simSesMimeAddresses(
       this.#message.headers.find(messageTagsHeader),
     ).map((tag) => {
-      const [name = "", value = ""] = tag.split("=", 2);
+      const [name = "", ...value] = tag.split("=");
 
-      return requiredSimSesMessageTag(name.trim(), value.trim());
+      return requiredSimSesMessageTag(name.trim(), value.join("=").trim());
     });
   }
 
@@ -114,10 +123,6 @@ export class SimSesRawMessageReader {
       templateData: undefined,
       rawMessage: this.#data,
     };
-  }
-
-  private addresses(name: string): readonly string[] {
-    return simSesMimeAddresses(this.#message.headers.find(name));
   }
 }
 

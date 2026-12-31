@@ -168,9 +168,9 @@ function snsTarget(destination: SimSesSnsDestination): SimSesEventTarget {
 function firehoseTarget(
   destination: SimSesFirehoseDestination,
 ): SimSesEventTarget {
-  const { DeliveryStreamArn, IamRoleArn } = destination;
+  const { DeliveryStreamArn = "", IamRoleArn = "" } = destination;
 
-  if (DeliveryStreamArn === undefined || IamRoleArn === undefined) {
+  if (DeliveryStreamArn === "" || IamRoleArn === "") {
     throw new SimSesBadRequestException(
       "A Firehose destination needs both DeliveryStreamArn and IamRoleArn.",
     );

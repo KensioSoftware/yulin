@@ -4,7 +4,7 @@
  * https://www.rfc-editor.org/rfc/rfc2045#section-6.7
  */
 export function decodeSimSesQuotedPrintable(text: string): Uint8Array {
-  const unwrapped = text.replaceAll(/[ \t]*=\r?\n/gu, "");
+  const unwrapped = text.replaceAll(/=[ \t]*\r?\n/gu, "");
   const decoded = unwrapped.replaceAll(/=([\da-f]{2})/giu, (_, hex: string) =>
     String.fromCodePoint(Number.parseInt(hex, 16)),
   );
