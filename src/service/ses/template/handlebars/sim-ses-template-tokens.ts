@@ -1,10 +1,18 @@
+import { SimSesTemplateMalformed } from "./sim-ses-template-syntax.js";
+
 /**
  * One piece of a template, being either literal text or the inside of a
  * `{{ }}` tag with its braces and whitespace control taken off.
  */
 export type SimSesTemplateToken =
   | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "tag"; readonly expression: string };
+  | {
+      readonly kind: "tag";
+      readonly expression: string;
+
+      /** How far a partial call with a line to itself is indented. */
+      readonly indent: string;
+    };
 
 /**
  * How much of the text beside a tag the tag takes away with it. A `~` takes
@@ -19,6 +27,8 @@ const tagPattern =
   /\{\{~?!--[\s\S]*?--~?\}\}|\{\{~?\{[\s\S]*?\}~?\}\}|\{\{[\s\S]*?\}\}/g;
 
 const openingBraces = /^\{\{~?[{&]?/;
+const unescapedOpening = /^\{\{~?\{/;
+const unescapedClosing = /\}~?\}\}$/;
 const closingBraces = /\}?~?\}\}$/;
 const inlineDefinition = /^[ \t]*\{\{~?#\*/;
 
@@ -40,7 +50,11 @@ export function simSesTemplateTokens(
     tokens.push({ kind: "text", text: stripEnd(text, tag.stripBefore) });
 
     if (!tag.expression.startsWith("!")) {
-      tokens.push({ kind: "tag", expression: tag.expression });
+      tokens.push({
+        kind: "tag",
+        expression: tag.expression,
+        indent: tag.indent,
+      });
     }
 
     position = tag.end;
@@ -66,6 +80,12 @@ class SimSesTemplateTag {
   readonly #written: string;
 
   constructor(source: string, start: number, written: string) {
+    if (unescapedOpening.test(written) && !unescapedClosing.test(written)) {
+      throw new SimSesTemplateMalformed(
+        `${written} opens with three braces and closes with two.`,
+      );
+    }
+
     this.start = start;
     this.end = start + written.length;
     this.expression = written
@@ -81,11 +101,14 @@ class SimSesTemplateTag {
       return "whitespace";
     }
 
-    // The indentation before a partial stays, because Handlebars indents what
-    // the partial renders by it.
-    return this.#isAloneOnItsLine && !this.expression.startsWith(">")
-      ? "line"
-      : "nothing";
+    return this.#isAloneOnItsLine ? "line" : "nothing";
+  }
+
+  /**
+   * What every line of a partial called here is indented by.
+   */
+  get indent(): string {
+    return this.stripBefore === "line" ? this.#lineBefore : "";
   }
 
   get stripAfter(): SimSesTemplateStrip {
@@ -106,11 +129,7 @@ class SimSesTemplateTag {
       return false;
     }
 
-    const lineStart = this.#source.lastIndexOf("\n", this.start - 1) + 1;
-    const before = this.#source.slice(
-      this.start === 0 ? 0 : lineStart,
-      this.start,
-    );
+    const before = this.#lineBefore;
     const [after = ""] = this.#source.slice(this.end).split("\n", 1);
 
     return (
@@ -118,6 +137,13 @@ class SimSesTemplateTag {
       (before.trim() === "" ||
         (this.expression === "/inline" && inlineDefinition.test(before)))
     );
+  }
+
+  /** The text on the tag's own line that comes before it. */
+  get #lineBefore(): string {
+    const before = this.#source.slice(0, this.start);
+
+    return before.slice(before.lastIndexOf("\n") + 1);
   }
 }
 

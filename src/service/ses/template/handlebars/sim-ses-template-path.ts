@@ -5,8 +5,8 @@ const pathSegment = /^[\w$-]+$/;
 const parentPrefix = "../";
 
 /**
- * A path into the template data, such as `order.id`, `this`, `../name` or
- * `@index`.
+ * A path into the template data, such as `order.id`, `this`, `../name`,
+ * `@index` or `@../index`.
  */
 export class SimSesTemplatePath {
   /** The path as the template wrote it. */
@@ -17,7 +17,8 @@ export class SimSesTemplatePath {
   readonly #segments: readonly string[];
 
   constructor(expression: string) {
-    let path = expression;
+    const isVariable = expression.startsWith("@");
+    let path = isVariable ? expression.slice(1) : expression;
     let levelsUp = 0;
 
     while (path.startsWith(parentPrefix)) {
@@ -32,8 +33,8 @@ export class SimSesTemplatePath {
 
     this.expression = expression;
     this.#levelsUp = levelsUp;
-    this.#isVariable = path.startsWith("@");
-    this.#segments = pathSegments(path.replace(/^(?:@|\.\/)/, ""));
+    this.#isVariable = isVariable;
+    this.#segments = pathSegments(path.replace(/^\.\//, ""));
 
     // Checked a segment at a time. A pattern for a repeated group of repeated
     // characters backtracks badly on a long near miss.
@@ -49,13 +50,9 @@ export class SimSesTemplatePath {
    * has one. `../` is how a template asks for that.
    */
   read(scope: SimSesTemplateScope): unknown {
-    let from: SimSesTemplateScope | undefined = scope;
-
-    for (let level = 0; level < this.#levelsUp; level += 1) {
-      from = from?.parent;
-    }
-
-    let value: unknown = this.#isVariable ? from?.variables : from?.value;
+    let value: unknown = this.#isVariable
+      ? up(scope.frame, this.#levelsUp)?.variables
+      : up(scope.context, this.#levelsUp)?.value;
 
     for (const segment of this.#segments) {
       value = ownProperty(value, segment);
@@ -63,6 +60,23 @@ export class SimSesTemplatePath {
 
     return value;
   }
+}
+
+/**
+ * What is a number of levels outside of something, or undefined past the
+ * outermost.
+ */
+function up<T extends { readonly parent?: T | undefined }>(
+  from: T,
+  levels: number,
+): T | undefined {
+  let found: T | undefined = from;
+
+  for (let level = 0; level < levels; level += 1) {
+    found = found?.parent;
+  }
+
+  return found;
 }
 
 /**

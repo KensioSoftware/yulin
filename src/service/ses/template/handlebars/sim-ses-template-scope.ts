@@ -1,12 +1,28 @@
-import type { SimSesTemplateNode } from "./sim-ses-template-nodes.js";
+import type { SimSesTemplateProgram } from "./sim-ses-template-nodes.js";
+
+type SimSesTemplatePartials = ReadonlyMap<string, SimSesTemplateProgram>;
+
+/**
+ * A value paths read from, and the one around it that `../` reaches.
+ */
+interface SimSesTemplateContext {
+  readonly value: unknown;
+  readonly parent?: SimSesTemplateContext | undefined;
+}
+
+/**
+ * What `@index`, `@key`, `@first` and `@last` read inside an `each`, and the
+ * frame of the `each` around it that `@../` reaches.
+ */
+interface SimSesTemplateFrame {
+  readonly variables: Readonly<Record<string, unknown>>;
+  readonly parent?: SimSesTemplateFrame | undefined;
+}
 
 interface SimSesTemplateScopeProperties {
-  readonly value: unknown;
-  readonly partials: ReadonlyMap<string, readonly SimSesTemplateNode[]>;
-  readonly parent?: SimSesTemplateScope;
-
-  /** What `@index`, `@key`, `@first` and `@last` read inside an `each`. */
-  readonly variables?: Readonly<Record<string, unknown>>;
+  readonly context: SimSesTemplateContext;
+  readonly frame: SimSesTemplateFrame;
+  readonly partials: SimSesTemplatePartials;
 }
 
 /**
@@ -16,34 +32,79 @@ interface SimSesTemplateScopeProperties {
  * another inside it, reached from there through `../`.
  */
 export class SimSesTemplateScope {
-  readonly value: unknown;
-  readonly partials: ReadonlyMap<string, readonly SimSesTemplateNode[]>;
-  readonly parent: SimSesTemplateScope | undefined;
-  readonly variables: Readonly<Record<string, unknown>>;
+  readonly #properties: SimSesTemplateScopeProperties;
 
-  constructor(properties: SimSesTemplateScopeProperties) {
-    this.value = properties.value;
-    this.partials = properties.partials;
-    this.parent = properties.parent;
-    this.variables = {
-      ...properties.parent?.variables,
-      ...properties.variables,
-      root: properties.parent?.variables["root"] ?? properties.value,
-    };
+  private constructor(properties: SimSesTemplateScopeProperties) {
+    this.#properties = properties;
   }
 
   /**
-   * The scope an `each` or a `with` renders its body in.
+   * The scope a whole part is rendered in.
    */
-  child(
-    value: unknown,
-    variables: Readonly<Record<string, unknown>> = {},
+  static of(data: Readonly<Record<string, unknown>>): SimSesTemplateScope {
+    return new SimSesTemplateScope({
+      context: { value: data },
+      frame: { variables: { root: data } },
+      partials: new Map(),
+    });
+  }
+
+  get context(): SimSesTemplateContext {
+    return this.#properties.context;
+  }
+
+  get frame(): SimSesTemplateFrame {
+    return this.#properties.frame;
+  }
+
+  get partials(): SimSesTemplatePartials {
+    return this.#properties.partials;
+  }
+
+  /**
+   * The scope inside a `with`.
+   *
+   * A block given the value it is already in opens no new level, and `../` in
+   * it reaches what it would have reached outside.
+   */
+  within(value: unknown): SimSesTemplateScope {
+    if (value === this.context.value) {
+      return this;
+    }
+
+    return new SimSesTemplateScope({
+      ...this.#properties,
+      context: { value, parent: this.context },
+    });
+  }
+
+  /**
+   * The scope of one turn of an `each`.
+   */
+  iterating(
+    item: unknown,
+    variables: Readonly<Record<string, unknown>>,
   ): SimSesTemplateScope {
     return new SimSesTemplateScope({
-      value,
-      variables,
-      partials: this.partials,
-      parent: this,
+      ...this.within(item).#properties,
+      frame: {
+        variables: { ...this.frame.variables, ...variables },
+        parent: this.frame,
+      },
+    });
+  }
+
+  /**
+   * The scope of a run that defines inline partials of its own.
+   */
+  defining(partials: SimSesTemplatePartials): SimSesTemplateScope {
+    if (partials.size === 0) {
+      return this;
+    }
+
+    return new SimSesTemplateScope({
+      ...this.#properties,
+      partials: new Map([...this.partials, ...partials]),
     });
   }
 }

@@ -23,14 +23,48 @@ export interface SimSesTemplateNode {
 }
 
 /**
- * Render a run of nodes one after another.
+ * What a block reads its condition, its list or its new context from.
  */
-export function renderSimSesTemplateNodes(
-  nodes: readonly SimSesTemplateNode[],
-  scope: SimSesTemplateScope,
-  partialDepth: number,
-): string {
-  return nodes.map((node) => node.render(scope, partialDepth)).join("");
+export interface SimSesTemplateArgument {
+  read(scope: SimSesTemplateScope): unknown;
+}
+
+/**
+ * A run of nodes and the inline partials defined among them.
+ *
+ * A partial can be called from anywhere in the run that defines it, and from
+ * the blocks inside. Outside, a partial of the same name keeps its own meaning.
+ */
+export class SimSesTemplateProgram implements SimSesTemplateNode {
+  readonly #nodes: readonly SimSesTemplateNode[];
+  readonly #partials: ReadonlyMap<string, SimSesTemplateProgram>;
+
+  constructor(
+    nodes: readonly SimSesTemplateNode[],
+    partials: ReadonlyMap<string, SimSesTemplateProgram> = new Map(),
+  ) {
+    this.#nodes = nodes;
+    this.#partials = partials;
+  }
+
+  render(scope: SimSesTemplateScope, partialDepth: number): string {
+    const inside = scope.defining(this.#partials);
+
+    return this.#nodes
+      .map((node) => node.render(inside, partialDepth))
+      .join("");
+  }
+}
+
+/**
+ * `true`, `false`, `null`, `undefined` or a number, written as an argument.
+ */
+export class SimSesTemplateLiteral implements SimSesTemplateArgument {
+  constructor(private readonly value: unknown) {}
+
+  read(): unknown {
+    return this.value;
+  }
 }
 
 /**
@@ -85,11 +119,11 @@ export class SimSesTemplateValue implements SimSesTemplateNode {
 }
 
 interface SimSesTemplateBlockProperties {
-  readonly path: SimSesTemplatePath;
-  readonly body: readonly SimSesTemplateNode[];
+  readonly argument: SimSesTemplateArgument;
+  readonly body: SimSesTemplateProgram;
 
   /** What `{{else}}` introduces, empty where the block has none. */
-  readonly otherwise: readonly SimSesTemplateNode[];
+  readonly otherwise: SimSesTemplateProgram;
 }
 
 /**
@@ -99,26 +133,28 @@ export class SimSesTemplateIf implements SimSesTemplateNode {
   constructor(private readonly block: SimSesTemplateBlockProperties) {}
 
   render(scope: SimSesTemplateScope, partialDepth: number): string {
-    const { path, body, otherwise } = this.block;
-    const nodes = isFalsy(path.read(scope)) ? otherwise : body;
+    const { argument, body, otherwise } = this.block;
+    const program = isFalsy(argument.read(scope)) ? otherwise : body;
 
-    return renderSimSesTemplateNodes(nodes, scope, partialDepth);
+    return program.render(scope, partialDepth);
   }
 }
 
 /**
  * `{{#with path}}`, whose body reads from the value the path names.
+ *
+ * Zero is a value here, where an `if` reads it as false.
  */
 export class SimSesTemplateWith implements SimSesTemplateNode {
   constructor(private readonly block: SimSesTemplateBlockProperties) {}
 
   render(scope: SimSesTemplateScope, partialDepth: number): string {
-    const { path, body, otherwise } = this.block;
-    const value = path.read(scope);
+    const { argument, body, otherwise } = this.block;
+    const value = argument.read(scope);
 
-    return isFalsy(value)
-      ? renderSimSesTemplateNodes(otherwise, scope, partialDepth)
-      : renderSimSesTemplateNodes(body, scope.child(value), partialDepth);
+    return value !== 0 && isFalsy(value)
+      ? otherwise.render(scope, partialDepth)
+      : body.render(scope.within(value), partialDepth);
   }
 }
 
@@ -130,13 +166,11 @@ export class SimSesTemplateEach implements SimSesTemplateNode {
   constructor(private readonly block: SimSesTemplateBlockProperties) {}
 
   render(scope: SimSesTemplateScope, partialDepth: number): string {
-    const { path, body, otherwise } = this.block;
-    const value = path.read(scope);
-    const items =
-      typeof value === "object" && value !== null ? Object.entries(value) : [];
+    const { argument, body, otherwise } = this.block;
+    const items = keyedItems(argument.read(scope));
 
     if (items.length === 0) {
-      return renderSimSesTemplateNodes(otherwise, scope, partialDepth);
+      return otherwise.render(scope, partialDepth);
     }
 
     return items
@@ -148,11 +182,7 @@ export class SimSesTemplateEach implements SimSesTemplateNode {
           last: index === items.length - 1,
         };
 
-        return renderSimSesTemplateNodes(
-          body,
-          scope.child(item, variables),
-          partialDepth,
-        );
+        return body.render(scope.iterating(item, variables), partialDepth);
       })
       .join("");
   }
@@ -160,9 +190,15 @@ export class SimSesTemplateEach implements SimSesTemplateNode {
 
 /**
  * `{{> name}}`, replaced by the inline partial of that name.
+ *
+ * A call with a line to itself indents every line of the partial as far as the
+ * call is indented.
  */
 export class SimSesTemplatePartial implements SimSesTemplateNode {
-  constructor(private readonly name: string) {}
+  constructor(
+    private readonly name: string,
+    private readonly indent: string,
+  ) {}
 
   render(scope: SimSesTemplateScope, partialDepth: number): string {
     if (partialDepth === maximumPartialDepth) {
@@ -171,12 +207,34 @@ export class SimSesTemplatePartial implements SimSesTemplateNode {
       );
     }
 
-    return renderSimSesTemplateNodes(
-      scope.partials.get(this.name) ?? [],
-      scope,
-      partialDepth + 1,
-    );
+    const partial = scope.partials.get(this.name);
+
+    if (partial === undefined) {
+      throw new SimSesTemplateRenderingError(
+        `The partial ${this.name} could not be found.`,
+      );
+    }
+
+    return partial
+      .render(scope, partialDepth + 1)
+      .replaceAll(/^(?=[\s\S])/gm, () => this.indent);
   }
+}
+
+/**
+ * What an `each` goes through. An array is keyed by number and an object by
+ * name, and anything else has nothing in it.
+ */
+function keyedItems(
+  value: unknown,
+): readonly (readonly [number | string, unknown])[] {
+  if (Array.isArray(value)) {
+    return value.map((item: unknown, index) => [index, item] as const);
+  }
+
+  return typeof value === "object" && value !== null
+    ? Object.entries(value)
+    : [];
 }
 
 /**

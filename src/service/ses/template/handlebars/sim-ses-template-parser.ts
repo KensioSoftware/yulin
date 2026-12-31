@@ -1,8 +1,11 @@
 import {
   SimSesTemplateEach,
   SimSesTemplateIf,
+  SimSesTemplateLiteral,
+  type SimSesTemplateArgument,
   type SimSesTemplateNode,
   SimSesTemplatePartial,
+  SimSesTemplateProgram,
   SimSesTemplateText,
   SimSesTemplateValue,
   SimSesTemplateWith,
@@ -18,6 +21,13 @@ import {
 } from "./sim-ses-template-tokens.js";
 
 const inlineDefinition = /^#\*\s*inline\s+["']([^"']+)["']$/;
+const numberLiteral = /^-?[\d.]+$/;
+const namedLiterals: ReadonlyMap<string, unknown> = new Map<string, unknown>([
+  ["true", true],
+  ["false", false],
+  ["null", null],
+  ["undefined", undefined],
+]);
 const partialCall = /^>\s*([\w$/.-]+)$/;
 
 /**
@@ -28,11 +38,9 @@ const partialCall = /^>\s*([\w$/.-]+)$/;
  * written.
  */
 export class SimSesTemplateParser {
-  /** The inline partials the part defines, by name. */
-  readonly partials = new Map<string, readonly SimSesTemplateNode[]>();
-
   readonly #tokens: readonly SimSesTemplateToken[];
   readonly #calledPartials = new Set<string>();
+  readonly #definedPartials = new Set<string>();
   #position = 0;
 
   constructor(source: string) {
@@ -42,8 +50,8 @@ export class SimSesTemplateParser {
   /**
    * Parse the whole part.
    */
-  parse(): readonly SimSesTemplateNode[] {
-    const nodes = this.#nodes();
+  parse(): SimSesTemplateProgram {
+    const program = this.#program();
     const ending = this.#ending();
 
     if (ending !== undefined) {
@@ -51,35 +59,39 @@ export class SimSesTemplateParser {
     }
 
     for (const name of this.#calledPartials) {
-      if (!this.partials.has(name)) {
+      if (!this.#definedPartials.has(name)) {
         throw new SimSesTemplateMalformed(
           `{{> ${name}}} names a partial this part does not define.`,
         );
       }
     }
 
-    return nodes;
+    return program;
   }
 
   /**
    * Parse up to the tag ending the block being read, or to the end of the part.
    */
-  #nodes(): readonly SimSesTemplateNode[] {
+  #program(): SimSesTemplateProgram {
     const nodes: SimSesTemplateNode[] = [];
+    const partials = new Map<string, SimSesTemplateProgram>();
 
     for (;;) {
       const token = this.#tokens[this.#position];
 
       if (token === undefined || isEnding(token)) {
-        return nodes;
+        return new SimSesTemplateProgram(nodes, partials);
       }
 
       this.#position += 1;
-      nodes.push(
-        token.kind === "text"
-          ? new SimSesTemplateText(token.text)
-          : this.#tag(token.expression),
-      );
+
+      if (token.kind === "text") {
+        nodes.push(new SimSesTemplateText(token.text));
+      } else if (token.expression.startsWith("#*")) {
+        partials.set(...this.#inlinePartial(token.expression));
+      } else {
+        nodes.push(this.#tag(token.expression, token.indent));
+      }
     }
   }
 
@@ -94,11 +106,7 @@ export class SimSesTemplateParser {
     return token?.kind === "tag" ? token.expression : undefined;
   }
 
-  #tag(expression: string): SimSesTemplateNode {
-    if (expression.startsWith("#*")) {
-      return this.#inlinePartial(expression);
-    }
-
+  #tag(expression: string, indent: string): SimSesTemplateNode {
     if (expression.startsWith("#")) {
       const block = expression.slice(1).trim();
       const [helper = ""] = block.split(/\s+/, 1);
@@ -115,23 +123,27 @@ export class SimSesTemplateParser {
 
       this.#calledPartials.add(name);
 
-      return new SimSesTemplatePartial(name);
+      return new SimSesTemplatePartial(name, indent);
     }
 
     return new SimSesTemplateValue(new SimSesTemplatePath(expression));
   }
 
-  #inlinePartial(expression: string): SimSesTemplateNode {
+  #inlinePartial(
+    expression: string,
+  ): readonly [name: string, partial: SimSesTemplateProgram] {
     const name = inlineDefinition.exec(expression)?.[1];
 
     if (name === undefined) {
       throw new SimSesTemplateSyntaxUnsupported(expression);
     }
 
-    this.partials.set(name, this.#nodes());
-    requireClosing(this.#ending(), "/inline");
+    const partial = this.#program();
 
-    return new SimSesTemplateText("");
+    requireClosing(this.#ending(), "/inline");
+    this.#definedPartials.add(name);
+
+    return [name, partial];
   }
 
   /**
@@ -141,54 +153,73 @@ export class SimSesTemplateParser {
    * between them, so the inner one is parsed against the outer one's.
    */
   #block(expression: string, closing: string): SimSesTemplateNode {
-    const [helper, argument = "", ...rest] = expression.split(/\s+/);
+    const [helper, written = "", ...rest] = expression.split(/\s+/);
 
-    if (argument === "" || rest.length > 0) {
+    if (written === "" || rest.length > 0) {
       throw new SimSesTemplateSyntaxUnsupported(`#${expression}`);
     }
 
-    const path = new SimSesTemplatePath(argument);
-    const body = this.#nodes();
+    const argument = blockArgument(written);
+    const body = this.#program();
     const otherwise = this.#otherwise(closing);
 
     if (helper === "if") {
-      return new SimSesTemplateIf({ path, body, otherwise });
+      return new SimSesTemplateIf({ argument, body, otherwise });
     }
 
     if (helper === "unless") {
-      return new SimSesTemplateIf({ path, body: otherwise, otherwise: body });
+      return new SimSesTemplateIf({
+        argument,
+        body: otherwise,
+        otherwise: body,
+      });
     }
 
     if (helper === "each") {
-      return new SimSesTemplateEach({ path, body, otherwise });
+      return new SimSesTemplateEach({ argument, body, otherwise });
     }
 
     if (helper === "with") {
-      return new SimSesTemplateWith({ path, body, otherwise });
+      return new SimSesTemplateWith({ argument, body, otherwise });
     }
 
     throw new SimSesTemplateSyntaxUnsupported(`#${expression}`);
   }
 
-  #otherwise(closing: string): readonly SimSesTemplateNode[] {
+  #otherwise(closing: string): SimSesTemplateProgram {
     const ending = this.#ending();
 
     if (ending === "else" || ending === "^") {
-      const nodes = this.#nodes();
+      const program = this.#program();
 
       requireClosing(this.#ending(), closing);
 
-      return nodes;
+      return program;
     }
 
     if (ending?.startsWith("else") === true) {
-      return [this.#block(ending.slice("else".length).trim(), closing)];
+      return new SimSesTemplateProgram([
+        this.#block(ending.slice("else".length).trim(), closing),
+      ]);
     }
 
     requireClosing(ending, closing);
 
-    return [];
+    return new SimSesTemplateProgram([]);
   }
+}
+
+/**
+ * What a block is given, which is a value written out or a path to one.
+ */
+function blockArgument(written: string): SimSesTemplateArgument {
+  if (namedLiterals.has(written)) {
+    return new SimSesTemplateLiteral(namedLiterals.get(written));
+  }
+
+  return numberLiteral.test(written) && Number.isFinite(Number(written))
+    ? new SimSesTemplateLiteral(Number(written))
+    : new SimSesTemplatePath(written);
 }
 
 function isEnding(token: SimSesTemplateToken): boolean {

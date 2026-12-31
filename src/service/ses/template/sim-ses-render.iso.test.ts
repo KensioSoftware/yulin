@@ -201,10 +201,10 @@ describe("renderSimSesTemplatePart", () => {
   });
 
   it("reads the value around the current one with two dots", () => {
-    // Given a part stepping into the same value twice.
+    // Given a part stepping from a name into its length of service.
     const rendered = renderSimSesTemplatePart(
-      "{{#with name}}{{#with this}}{{..}}{{/with}}{{/with}}",
-      { name: "Ada" },
+      "{{#with name}}{{#with ../years}}{{..}}{{/with}}{{/with}}",
+      { name: "Ada", years: 3 },
     );
 
     assertIdentical(rendered, "Ada");

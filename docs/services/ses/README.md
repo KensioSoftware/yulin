@@ -298,6 +298,7 @@ SES renders templates with Handlebars. These parts of it are rendered here:
 - comments, and `~` to trim whitespace
 
 An inline partial belongs to the part that defines it. The HTML and the text each need their own.
+One defined inside a block can be called only from that block.
 
 Values go into the message unescaped. SES leaves HTML in template data as it is, in the HTML part as
 well as the text part, so escape anything a user typed before putting it in `TemplateData`.
