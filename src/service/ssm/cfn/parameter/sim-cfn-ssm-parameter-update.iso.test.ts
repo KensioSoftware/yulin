@@ -226,7 +226,7 @@ describe("SSM CloudFormation Parameter update", () => {
     assertNonNullable(simAws.ssm().findParameter("/myapp/two"));
   });
 
-  it("puts the deployed value back when the tags cannot be changed", async () => {
+  it("leaves the parameter alone when its tags cannot be changed", async () => {
     // Given a deployed parameter in an Account that may not tag one.
     const simAws = await deployedSimAws();
     simAws.organizations().attachServiceControlPolicy(simAws.defaultAccountId, {
@@ -238,9 +238,35 @@ describe("SSM CloudFormation Parameter update", () => {
       },
     });
 
-    // When the Stack changes the value and a tag.
+    // When the Stack changes a tag, and changes the value to one held to a
+    // pattern and a tier that the deployed value could not go back to.
     await assertThrowsErrorAsync(async () =>
-      update(simAws, { Value: "two", Tags: { team: "platform" } }),
+      update(simAws, {
+        Value: "two",
+        AllowedPattern: "two",
+        Tier: "Advanced",
+        Tags: { team: "platform" },
+      }),
+    );
+
+    // Then the parameter has the value and the tags it was deployed with.
+    const parameter = simAws.ssm().findParameter(properties.Name);
+    assertIdentical(parameter?.currentVersion.value.value, "one");
+    assertIdentical(parameter.currentVersion.version, 1);
+    assertObjectEquals(parameter.tags.record(), properties.Tags);
+  });
+
+  it("puts the deployed tags back when the value is refused", async () => {
+    // Given a deployed parameter with two tags.
+    const simAws = await deployedSimAws();
+
+    // When the Stack changes the tags, and the value breaks its new pattern.
+    await assertThrowsErrorAsync(async () =>
+      update(simAws, {
+        Value: "two",
+        AllowedPattern: "three",
+        Tags: { team: "platform", tier: "db" },
+      }),
     );
 
     // Then the parameter has the value and the tags it was deployed with.

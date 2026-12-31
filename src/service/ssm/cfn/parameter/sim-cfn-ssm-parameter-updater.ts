@@ -30,8 +30,9 @@ export class SimCfnSsmParameterUpdater {
   /**
    * Apply the new Resource definition to the deployed parameter.
    *
-   * The deployed value is written back when the tags cannot be changed after
-   * it. A Stack rolling back leaves alone the Resource whose update failed.
+   * A Stack rolling back leaves alone the Resource whose update failed, and
+   * the parameter has to be as it was. The value is written last for that
+   * reason. A version cannot be taken back, and the tags can.
    */
   async update(
     current: SimCfnResource,
@@ -52,44 +53,30 @@ export class SimCfnSsmParameterUpdater {
     });
 
     const tags = properties.tags() ?? [];
-    const written = simCfnSsmParameterWritten(
-      context.currentResolvedProperties,
-      context.updatedResolvedProperties,
-    );
-
-    if (written) {
-      await this.overwrite(name, properties, options);
-    }
+    const deployedTags = parameter.tags.record();
 
     try {
       await this.retag(parameter, tags, options);
-    } catch (error) {
-      if (written) {
-        await this.overwrite(
-          name,
-          new SimCfnSsmParameterProperties({
-            resource: current,
-            properties: context.currentResolvedProperties,
-          }),
+
+      if (
+        simCfnSsmParameterWritten(
+          context.currentResolvedProperties,
+          context.updatedResolvedProperties,
+        )
+      ) {
+        await this.ssm.putParameter(
+          { input: { ...properties.written(), Name: name, Overwrite: true } },
           options,
         );
       }
+    } catch (error) {
+      parameter.tags.remove(Object.keys(parameter.tags.record()));
+      parameter.tags.apply(deployedTags);
 
       throw error;
     }
 
     return parameter;
-  }
-
-  private async overwrite(
-    name: string,
-    properties: SimCfnSsmParameterProperties,
-    options: SimCfnResourceCallerOptions | undefined,
-  ): Promise<void> {
-    await this.ssm.putParameter(
-      { input: { ...properties.written(), Name: name, Overwrite: true } },
-      options,
-    );
   }
 
   /**
