@@ -1,5 +1,6 @@
 import type { CommandHandler } from "../../../../command/command-handler.js";
 import { SimEcsClientException } from "../../error/sim-ecs.error.js";
+import { simEcsTagInclude } from "../../tag/sim-ecs-tag-include.js";
 import type { SimEcsTaskArn } from "../../task/sim-ecs-task-arn.js";
 import type { SimEcsTaskCommandContext } from "../sim-ecs-command-context.js";
 import { SimEcsCommandHandler } from "../sim-ecs-command-handler.js";
@@ -11,7 +12,7 @@ import type {
   SimDescribeTasksCommandOutput,
 } from "./describe-tasks.command.js";
 
-const acceptedInput: readonly string[] = ["cluster", "tasks"];
+const acceptedInput: readonly string[] = ["cluster", "tasks", "include"];
 
 /**
  * How many tasks one request may name, as real ECS limits it.
@@ -80,16 +81,27 @@ export class DescribeTasksCommandHandler
       command.input.tasks,
     );
 
+    const included = simEcsTagInclude(command.input.include);
+
     await this.sequence();
 
     const clusterName = this.requestedCluster.name(command.input.cluster);
-    this.authorizeEach(identifiers, clusterName, options);
+    this.authorizeEach(
+      identifiers,
+      clusterName,
+      this.requestedCluster.arn(command.input.cluster),
+      options,
+    );
 
     // Raises for a cluster that is not there, as real ECS does, rather than
     // reporting every task in it as missing.
     this.requestedCluster.active(command.input.cluster);
 
-    const described = this.described.describe(identifiers, clusterName);
+    const described = this.described.describe(
+      identifiers,
+      clusterName,
+      included,
+    );
 
     return {
       $metadata: {},
@@ -101,6 +113,7 @@ export class DescribeTasksCommandHandler
   private authorizeEach(
     identifiers: readonly string[],
     clusterName: string,
+    clusterArn: string,
     options: SimEcsRequestOptions | undefined,
   ): void {
     for (const identifier of identifiers) {
@@ -110,7 +123,10 @@ export class DescribeTasksCommandHandler
           ? identifier
           : this.taskArn.make(named.clusterName ?? clusterName, named.taskId);
 
-      this.authorizer.authorizeTask("ecs:DescribeTasks", arn, options);
+      this.authorizer.authorizeInCluster(
+        { action: "ecs:DescribeTasks", resource: arn, clusterArn },
+        options,
+      );
     }
   }
 }

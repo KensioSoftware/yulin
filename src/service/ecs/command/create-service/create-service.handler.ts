@@ -2,6 +2,7 @@ import type { CommandHandler } from "../../../../command/command-handler.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimEcsCluster } from "../../cluster/sim-ecs-cluster.js";
 import { SimEcsInvalidParameterException } from "../../error/sim-ecs.error.js";
+import { simEcsLaunchSettingNames } from "../../launch/sim-ecs-launch-settings.js";
 import type { SimEcsServiceTargets } from "../../service/load-balancer/sim-ecs-service-targets.js";
 import type { SimEcsServiceTasks } from "../../service/run/sim-ecs-service-tasks.js";
 import type { SimEcsServiceArn } from "../../service/sim-ecs-service-arn.js";
@@ -9,6 +10,8 @@ import type { SimEcsServiceStore } from "../../service/sim-ecs-service-store.js"
 import { SimEcsService } from "../../service/sim-ecs-service.js";
 import { requiredRunnableTaskDefinition } from "../../task-definition/sim-ecs-runnable-task-definition.js";
 import type { SimEcsTaskDefinitionStore } from "../../task-definition/sim-ecs-task-definition-store.js";
+import { simEcsClusterCondition } from "../authorize/sim-ecs-authorizer.js";
+import { simEcsAuthorizeTaggedCreate } from "../authorize/sim-ecs-tag-on-create.js";
 import type { SimEcsServiceCommandContext } from "../sim-ecs-command-context.js";
 import { SimEcsCommandHandler } from "../sim-ecs-command-handler.js";
 import type { SimEcsRequestOptions } from "../sim-ecs-request-options.js";
@@ -24,9 +27,12 @@ const acceptedInput: readonly string[] = [
   "serviceName",
   "taskDefinition",
   "desiredCount",
-  "launchType",
   "schedulingStrategy",
   "loadBalancers",
+  "tags",
+  "propagateTags",
+  "enableECSManagedTags",
+  ...simEcsLaunchSettingNames,
 ];
 
 /**
@@ -90,12 +96,23 @@ export class CreateServiceCommandHandler
       cluster.clusterName,
       request.serviceName,
     );
-    const caller = this.authorizer.authorizeService(
-      "ecs:CreateService",
-      serviceArn,
+    const caller = simEcsAuthorizeTaggedCreate(
+      this.authorizer,
+      {
+        operation: "CreateService",
+        resource: serviceArn,
+        createdArn: serviceArn,
+        tags: command.input.tags,
+        conditions: { [simEcsClusterCondition]: cluster.clusterArn },
+      },
       options,
     );
 
+    this.authorizer.authorizePassRole(
+      taskDefinition.settings.roleArns,
+      options,
+    );
+    request.launch.refuseUnfit(taskDefinition);
     this.refuseExisting(cluster, request.serviceName);
     this.serviceTargets.requireRegistrable(request.registrations);
 
@@ -107,7 +124,9 @@ export class CreateServiceCommandHandler
       taskDefinitionArn: taskDefinition.taskDefinitionArn,
       desiredCount: request.desiredCount,
       createdAt: this.background.now(),
-      launchType: command.input.launchType,
+      launch: request.launch,
+      tagging: request.tagging,
+      tags: command.input.tags,
       createdBy: caller.arn,
       registrations: request.registrations,
     });
@@ -115,7 +134,7 @@ export class CreateServiceCommandHandler
     this.services.put(service);
     this.serviceTasks.reconcile({ service, cluster, taskDefinition });
 
-    return { $metadata: {}, service: service.toOutput() };
+    return { $metadata: {}, service: service.toOutput({ tags: true }) };
   }
 
   /**

@@ -44,6 +44,15 @@ export class SimEcsRequestedCluster {
   }
 
   /**
+   * The ARN of the cluster the request named, whether or not it is there.
+   */
+  arn(identifier: string | undefined): string {
+    const name = this.name(identifier);
+
+    return name.startsWith("arn:") ? name : this.clusterArn.make(name);
+  }
+
+  /**
    * The active cluster the request named, or the default one.
    */
   active(identifier: string | undefined): SimEcsCluster {

@@ -34,13 +34,29 @@ export interface SimEcsContainerQueueConsumer {
 }
 
 /**
+ * What a task tells a bound container as it runs it.
+ */
+export interface SimEcsContainerRunContext {
+  /**
+   * The command the container was started with.
+   *
+   * It is the `RunTask` override's where the request made one, and the
+   * container definition's otherwise. A container with neither gets an empty
+   * list, since the command its image declares is never read.
+   */
+  readonly command: readonly string[];
+}
+
+/**
  * What a bound container does when a task runs it.
  *
  * This is the shape of a job container: it does its work and returns, and the
  * task stops once it has. Returning is a clean exit, and throwing is a
  * non-zero one.
  */
-export type SimEcsContainerRunHandler = () => void | Promise<void>;
+export type SimEcsContainerRunHandler = (
+  context: SimEcsContainerRunContext,
+) => void | Promise<void>;
 
 /**
  * What a bound container does when an HTTP request reaches it.

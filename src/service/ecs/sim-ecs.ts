@@ -9,6 +9,7 @@ import { SimEcsSdkCommandRouter } from "./sdk/sim-ecs-sdk-command-router.js";
 import type { SimEcsContainerServer } from "./service/serve/sim-ecs-container-server.js";
 import type { SimEcsService } from "./service/sim-ecs-service.js";
 import { SimEcsCommands } from "./sim-ecs-commands.js";
+import { SimEcsServiceOperations } from "./sim-ecs-service-operations.js";
 import type { SimEcsProperties } from "./sim-ecs-properties.js";
 import type { SimEcsTaskDefinition } from "./task-definition/sim-ecs-task-definition.js";
 
@@ -24,11 +25,12 @@ import type { SimEcsTaskDefinition } from "./task-definition/sim-ecs-task-defini
  * a container with no binding is recorded as not simulated rather than
  * failing anything.
  */
-export class SimEcs {
-  private readonly commands: SimEcsCommands;
+export class SimEcs extends SimEcsServiceOperations {
+  protected readonly commands: SimEcsCommands;
   private readonly sdkRouter = new SimEcsSdkCommandRouter(this);
 
   constructor(properties: SimEcsProperties = {}) {
+    super();
     this.commands = new SimEcsCommands({
       ...properties,
       runAsOwner: properties.runAsOwner ?? this,
@@ -169,46 +171,6 @@ export class SimEcs {
     options?: SimEcsRequestOptions,
   ): Promise<simEcsCommands.SimStopTaskCommandOutput> {
     return await this.commands.stopTask.handle(command, options);
-  }
-
-  /**
-   * Handle a CreateService Command from the SDK.
-   */
-  async createService(
-    command: simEcsCommands.SimCreateServiceCommand,
-    options?: SimEcsRequestOptions,
-  ): Promise<simEcsCommands.SimCreateServiceCommandOutput> {
-    return await this.commands.createService.handle(command, options);
-  }
-
-  /**
-   * Handle an UpdateService Command from the SDK.
-   */
-  async updateService(
-    command: simEcsCommands.SimUpdateServiceCommand,
-    options?: SimEcsRequestOptions,
-  ): Promise<simEcsCommands.SimUpdateServiceCommandOutput> {
-    return await this.commands.updateService.handle(command, options);
-  }
-
-  /**
-   * Handle a DescribeServices Command from the SDK.
-   */
-  async describeServices(
-    command: simEcsCommands.SimDescribeServicesCommand,
-    options?: SimEcsRequestOptions,
-  ): Promise<simEcsCommands.SimDescribeServicesCommandOutput> {
-    return await this.commands.describeServices.handle(command, options);
-  }
-
-  /**
-   * Handle a DeleteService Command from the SDK.
-   */
-  async deleteService(
-    command: simEcsCommands.SimDeleteServiceCommand,
-    options?: SimEcsRequestOptions,
-  ): Promise<simEcsCommands.SimDeleteServiceCommandOutput> {
-    return await this.commands.deleteService.handle(command, options);
   }
 
   /**

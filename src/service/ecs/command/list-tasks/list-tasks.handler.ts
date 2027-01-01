@@ -45,7 +45,8 @@ export class ListTasksCommandHandler
    * List the ARNs of the tasks in a cluster, oldest first.
    *
    * Real ECS gives this action no resource type, so it authorizes against `*`
-   * the way `ListClusters` does. A policy naming one cluster grants no listing.
+   * the way `ListClusters` does. A policy scopes a listing to one cluster with
+   * the `ecs:cluster` condition key.
    */
   async handle(
     command: SimListTasksCommand,
@@ -57,7 +58,13 @@ export class ListTasksCommandHandler
 
     await this.sequence();
 
-    this.authorizer.authorizeAnyResource("ecs:ListTasks", options);
+    this.authorizer.authorizeInCluster(
+      {
+        action: "ecs:ListTasks",
+        clusterArn: this.requestedCluster.arn(command.input.cluster),
+      },
+      options,
+    );
 
     const cluster = this.requestedCluster.active(command.input.cluster);
     const listed = this.tasks.list({

@@ -1,9 +1,11 @@
 import type { SimAwsRunAsOwner } from "../../../aws/caller/sim-aws-run-as-context.js";
 import { simAwsRunAsContext } from "../../../aws/caller/sim-aws-run-as-context.js";
+import type { SimEcsBoundContainer } from "../../bind/sim-ecs-bound-container.js";
 import type { SimEcsContainerBindings } from "../../bind/sim-ecs-container-bindings.js";
 import type { SimEcsContainerDefinition } from "../../task-definition/container/sim-ecs-container-definition.js";
 import type { SimEcsTask } from "../sim-ecs-task.js";
 import { SimEcsContainerEnvironments } from "./sim-ecs-container-environments.js";
+import type { SimEcsContainerOutcome } from "./sim-ecs-container-order.js";
 import {
   simEcsConsumingContainerReason,
   simEcsContainerFailureReason,
@@ -48,14 +50,35 @@ interface SimEcsContainerRunnerProperties {
 export class SimEcsContainerRunner {
   private readonly bindings: SimEcsContainerBindings;
   private readonly runAsOwner: SimAwsRunAsOwner;
+  private readonly overrides: SimEcsTaskOverrides;
   private readonly taskRoleArn: string | undefined;
   private readonly environments: SimEcsContainerEnvironments;
 
   constructor(properties: SimEcsContainerRunnerProperties) {
     this.bindings = properties.bindings;
     this.runAsOwner = properties.runAsOwner;
+    this.overrides = properties.overrides;
     this.taskRoleArn = properties.taskRoleArn;
     this.environments = new SimEcsContainerEnvironments(properties);
+  }
+
+  /**
+   * Why a container of a run task does not run, where it does not.
+   */
+  private static notRunReason(
+    bound: SimEcsBoundContainer | undefined,
+  ): string | undefined {
+    if (bound === undefined) {
+      return simEcsNotSimulatedContainerReason;
+    }
+
+    if (bound.consumes !== undefined) {
+      return simEcsConsumingContainerReason;
+    }
+
+    return bound.serves === undefined
+      ? undefined
+      : simEcsServingContainerReason;
   }
 
   /**
@@ -65,36 +88,34 @@ export class SimEcsContainerRunner {
     task: SimEcsTask,
     declared: SimEcsContainerDefinition,
     secrets: Record<string, string>,
-  ): Promise<void> {
+  ): Promise<SimEcsContainerOutcome> {
     const container = task.container(declared.name);
     const bound = this.bindings.find(task.family, declared);
+    const notRun = SimEcsContainerRunner.notRunReason(bound);
 
-    if (bound === undefined) {
-      container.neverStarted(simEcsNotSimulatedContainerReason);
-      return;
+    if (bound === undefined || notRun !== undefined) {
+      container.neverStarted(notRun ?? simEcsNotSimulatedContainerReason);
+
+      return "unsimulated";
     }
 
-    if (bound.consumes !== undefined) {
-      container.neverStarted(simEcsConsumingContainerReason);
-      return;
-    }
-
-    if (bound.serves !== undefined) {
-      container.neverStarted(simEcsServingContainerReason);
-      return;
-    }
+    const command = this.overrides.commandFor(declared);
 
     container.start();
 
     try {
       await this.asTaskRole(async () => {
         await this.environments.for(declared, secrets).runWith(async () => {
-          await bound.runHandler();
+          await bound.runHandler({ command });
         });
       });
       container.exited();
+
+      return "exited";
     } catch (error) {
       container.failedWith(simEcsContainerFailureReason(error));
+
+      return "failed";
     }
   }
 

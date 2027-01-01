@@ -24,22 +24,20 @@ describe("Refusing a simulated ECS RunTask request", () => {
     await simEcsClusterFactory.make({}, simAws);
     await simEcsRegisteredTaskDefinitionFactory.make({}, simAws);
 
-    // When a task is run with a network configuration.
+    // When a task is run with a volume to attach.
     const error = await assertThrowsErrorAsync(async () =>
       simAws.ecs().runTask(
         new RunTaskCommand({
           taskDefinition: "checkout",
-          networkConfiguration: {
-            awsvpcConfiguration: { subnets: ["subnet-1"] },
-          },
+          volumeConfigurations: [{ name: "scratch" }],
         }),
       ),
     );
 
-    // Then it is refused rather than dropped, since there is no network here
-    // for it to mean anything in.
+    // Then it is refused by name, since no container here has a file system
+    // for a volume to be mounted in.
     assertInstanceOf(error, SimEcsClientException);
-    assertStringIncludes(error.message, "networkConfiguration");
+    assertStringIncludes(error.message, "volumeConfigurations");
     assertStringIncludes(error.message, "not simulated");
   });
 
@@ -49,19 +47,18 @@ describe("Refusing a simulated ECS RunTask request", () => {
     await simEcsClusterFactory.make({}, simAws);
     await simEcsRegisteredTaskDefinitionFactory.make({}, simAws);
 
-    // When a task is run overriding the task's cpu.
-    const error = await assertThrowsErrorAsync(async () =>
-      simAws.ecs().runTask(
-        new RunTaskCommand({
-          taskDefinition: "checkout",
-          overrides: { cpu: "1024" },
+    // When a task is run with an override ECS has never had.
+    const overrides = { cpu: "256", gpu: "1" };
+    const error = await assertThrowsErrorAsync(
+      async () =>
+        await simAws.ecs().runTask({
+          input: { taskDefinition: "checkout", overrides },
         }),
-      ),
     );
 
-    // Then it is refused: nothing here has cpu to override.
+    // Then it is refused: nothing would act on it.
     assertInstanceOf(error, SimEcsClientException);
-    assertStringIncludes(error.message, "RunTask overrides cpu");
+    assertStringIncludes(error.message, "RunTask overrides gpu");
   });
 
   it("refuses a container override this simulation does not hold", async () => {
@@ -70,22 +67,28 @@ describe("Refusing a simulated ECS RunTask request", () => {
     await simEcsClusterFactory.make({}, simAws);
     await simEcsRegisteredTaskDefinitionFactory.make({}, simAws);
 
-    // When a task is run overriding the container's command.
+    // When a task is run giving the container an environment file.
     const error = await assertThrowsErrorAsync(async () =>
       simAws.ecs().runTask(
         new RunTaskCommand({
           taskDefinition: "checkout",
           overrides: {
-            containerOverrides: [{ name: "app", command: ["node", "job.js"] }],
+            containerOverrides: [
+              {
+                name: "app",
+                environmentFiles: [
+                  { type: "s3", value: "arn:aws:s3:::orders/app.env" },
+                ],
+              },
+            ],
           },
         }),
       ),
     );
 
-    // Then it is refused, since Yulin never runs an image and has no command
-    // to replace.
+    // Then it is refused, since nothing here reads the file.
     assertInstanceOf(error, SimEcsClientException);
-    assertStringIncludes(error.message, "RunTask containerOverrides command");
+    assertStringIncludes(error.message, "environmentFiles");
   });
 
   it("refuses a container override naming a container that is not declared", async () => {

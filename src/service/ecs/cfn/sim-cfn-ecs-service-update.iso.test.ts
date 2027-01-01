@@ -1,14 +1,19 @@
 import { UpdateStackCommand } from "@aws-sdk/client-cloudformation";
 import { ListTasksCommand } from "@aws-sdk/client-ecs";
 import {
+  assertArrayEmpty,
   assertArrayLength,
   assertFalse,
   assertIdentical,
+  assertObjectEquals,
+  assertObjectMatches,
+  assertTrue,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
 import { jsonStringify } from "../../../util/type-guard/json.js";
 import { SimAws } from "../../aws/sim-aws.js";
+import type { SimCfnTemplateValue } from "../../cloudformation/template/value/sim-cfn-template-value.js";
 import type { CfnTemplateBodyRecord } from "../../cloudformation/template/sim-cfn-template.js";
 
 const imageUri = "example.dkr.ecr.eu-west-2.amazonaws.com/orders-worker";
@@ -19,6 +24,7 @@ const imageUri = "example.dkr.ecr.eu-west-2.amazonaws.com/orders-worker";
 function ordersTemplate(properties: {
   readonly desiredCount: number;
   readonly imageTag: string;
+  readonly service?: Readonly<Record<string, SimCfnTemplateValue>>;
 }): CfnTemplateBodyRecord {
   return {
     Resources: {
@@ -42,6 +48,7 @@ function ordersTemplate(properties: {
           Cluster: { Ref: "OrdersCluster" },
           TaskDefinition: { Ref: "WorkerTaskDefinition" },
           DesiredCount: properties.desiredCount,
+          ...properties.service,
         },
       },
     },
@@ -85,6 +92,8 @@ describe("An AWS::ECS::Service a stack update changes", () => {
     // Given a deployed service keeping one task running.
     const simAws = new SimAws();
     await deployedOrdersStack(simAws);
+    const deployed = simAws.ecs().service("orders-worker", "orders");
+    const [running] = deployed.tasks.running();
 
     // When the stack is updated with a higher desired count.
     await updateOrdersStack(
@@ -92,9 +101,12 @@ describe("An AWS::ECS::Service a stack update changes", () => {
       ordersTemplate({ desiredCount: 3, imageTag: "1" }),
     );
 
-    // Then the simulated service is keeping that many tasks running.
+    // Then the service is keeping that many tasks running, and it is still the
+    // service that was deployed.
     const service = simAws.ecs().service("orders-worker", "orders");
 
+    assertIdentical(service, deployed);
+    assertIdentical(service.tasks.running()[0], running);
     assertIdentical(service.desiredCount, 3);
 
     const listed = await simAws.ecs().listTasks(
@@ -147,5 +159,66 @@ describe("An AWS::ECS::Service a stack update changes", () => {
 
     // And the revision it was running is the one the update deregistered.
     assertFalse(simAws.ecs().taskDefinition("orders-worker:1").isActive());
+  });
+
+  it("takes a service's tags and tag settings from the new template", async () => {
+    // Given a deployed service with a tag and a way of passing it on.
+    const simAws = new SimAws();
+    await deployedOrdersStack(simAws);
+    const service = simAws.ecs().service("orders-worker", "orders");
+    const update = async (
+      properties: Readonly<Record<string, SimCfnTemplateValue>>,
+    ): Promise<void> => {
+      await updateOrdersStack(
+        simAws,
+        ordersTemplate({ desiredCount: 1, imageTag: "1", service: properties }),
+      );
+    };
+
+    // When one update tags the service, and the next takes it all off.
+    await update({
+      Tags: [{ Key: "team", Value: "orders" }],
+      PropagateTags: "SERVICE",
+      EnableECSManagedTags: true,
+      EnableExecuteCommand: "true",
+    });
+    const tagged = service.toOutput({ tags: true });
+    await update({});
+    const plain = service.toOutput({ tags: true });
+
+    // Then the service had what each template said and nothing else.
+    assertObjectMatches(tagged, {
+      propagateTags: "SERVICE",
+      enableECSManagedTags: true,
+      enableExecuteCommand: true,
+    });
+    assertObjectEquals(tagged.tags, [{ key: "team", value: "orders" }]);
+    assertObjectMatches(plain, {
+      propagateTags: "NONE",
+      enableECSManagedTags: false,
+      enableExecuteCommand: false,
+    });
+    assertArrayEmpty(plain.tags);
+  });
+
+  it("replaces a service that is given another name", async () => {
+    // Given a deployed service.
+    const simAws = new SimAws();
+    await deployedOrdersStack(simAws);
+    const deployed = simAws.ecs().service("orders-worker", "orders");
+
+    // When the stack is updated with a new name for it.
+    await updateOrdersStack(
+      simAws,
+      ordersTemplate({
+        desiredCount: 1,
+        imageTag: "1",
+        service: { ServiceName: "orders-consumer" },
+      }),
+    );
+
+    // Then the old service is gone and the new one is running.
+    assertFalse(deployed.isActive());
+    assertTrue(simAws.ecs().service("orders-consumer", "orders").isActive());
   });
 });

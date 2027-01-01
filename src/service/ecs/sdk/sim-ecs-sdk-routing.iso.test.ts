@@ -10,22 +10,31 @@ import {
   DescribeTasksCommand,
   ECSClient,
   ListClustersCommand,
+  ListServicesCommand,
+  ListTagsForResourceCommand,
   ListTaskDefinitionFamiliesCommand,
   ListTaskDefinitionsCommand,
   ListTasksCommand,
   RegisterTaskDefinitionCommand,
   RunTaskCommand,
   StopTaskCommand,
+  TagResourceCommand,
+  UntagResourceCommand,
   UpdateServiceCommand,
+  waitUntilServicesStable,
 } from "@aws-sdk/client-ecs";
 import {
   assertArrayIncludesAll,
   assertArrayLength,
   assertIdentical,
+  assertObjectEquals,
   assertUndefined,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 import { SimSdk } from "../../../sdk/index.js";
+import { simEcsClusterFactory } from "../cluster/sim-ecs-cluster.factory.js";
+import { simEcsServiceFactory } from "../service/sim-ecs-service.factory.js";
+import { simEcsRegisteredTaskDefinitionFactory } from "../task-definition/sim-ecs-registered-task-definition.factory.js";
 import { SimEcs } from "../sim-ecs.js";
 
 describe("ECS SDK interception", () => {
@@ -199,6 +208,58 @@ describe("ECS SDK interception", () => {
     assertIdentical(deleted.service?.status, "INACTIVE");
   });
 
+  it("routes intercepted tagging commands to simulated ECS", async () => {
+    // Given an intercepted ECS SDK client and a cluster running a service.
+    using simSdk = new SimSdk();
+    simSdk.intercept(ECSClient);
+    await simEcsClusterFactory.make({}, simSdk.simAws);
+    await simEcsRegisteredTaskDefinitionFactory.make({}, simSdk.simAws);
+    await simEcsServiceFactory.make({}, simSdk.simAws);
+
+    const ecs = new ECSClient({});
+
+    // When ordinary SDK code finds the service, and tags and untags it.
+    const services = await ecs.send(new ListServicesCommand({}));
+    const resourceArn = services.serviceArns?.[0] ?? "";
+    await ecs.send(
+      new TagResourceCommand({
+        resourceArn,
+        tags: [
+          { key: "team", value: "payments" },
+          { key: "stage", value: "test" },
+        ],
+      }),
+    );
+    await ecs.send(
+      new UntagResourceCommand({ resourceArn, tagKeys: ["stage"] }),
+    );
+    const listed = await ecs.send(
+      new ListTagsForResourceCommand({ resourceArn }),
+    );
+
+    // Then the tag that was left is the one it reports.
+    assertObjectEquals(listed.tags, [{ key: "team", value: "payments" }]);
+  });
+
+  it("waits for a service to settle with the SDK's own waiter", async () => {
+    // Given an intercepted ECS SDK client and a service just created.
+    using simSdk = new SimSdk();
+    simSdk.intercept(ECSClient);
+    await simEcsClusterFactory.make({}, simSdk.simAws);
+    await simEcsRegisteredTaskDefinitionFactory.make({}, simSdk.simAws);
+    await simEcsServiceFactory.make({ desiredCount: 2 }, simSdk.simAws);
+    await simSdk.simAws.backgroundTasksComplete();
+
+    // When ordinary SDK code waits for it to be stable.
+    const waited = await waitUntilServicesStable(
+      { client: new ECSClient({}), maxWaitTime: 20 },
+      { services: ["checkout"] },
+    );
+
+    // Then it is, since its one deployment is running every task it wants.
+    assertIdentical(waited.state, "SUCCESS");
+  });
+
   it("supports every ECS operation this service simulates", () => {
     // Given simulated ECS.
     const simEcs = new SimEcs();
@@ -225,6 +286,10 @@ describe("ECS SDK interception", () => {
       UpdateServiceCommand.name,
       DescribeServicesCommand.name,
       DeleteServiceCommand.name,
+      ListServicesCommand.name,
+      TagResourceCommand.name,
+      UntagResourceCommand.name,
+      ListTagsForResourceCommand.name,
     ]);
   });
 
@@ -233,7 +298,7 @@ describe("ECS SDK interception", () => {
     const simEcs = new SimEcs();
 
     // When a command it does not handle is looked up.
-    const route = simEcs.sdkCommandRouter().route("ListServicesCommand");
+    const route = simEcs.sdkCommandRouter().route("StartTaskCommand");
 
     // Then there is no route for it, so interception reports it as
     // unsupported rather than answering with nothing.

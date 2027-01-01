@@ -1,3 +1,4 @@
+import { SimAwsEcsEventBus } from "../../ecs/event/sim-aws-ecs-event-bus.js";
 import { SimAwsEcsTargetGroups } from "../../ecs/service/load-balancer/sim-aws-ecs-target-groups.js";
 import { SimAwsEcsSecretStores } from "../../ecs/task/run/secret/sim-aws-ecs-secret-stores.js";
 import { SimSqsCommandPollQueues } from "../../sqs/poll/sim-sqs-command-poll-queues.js";
@@ -12,6 +13,7 @@ interface SimAwsEcsCollaborators {
   readonly secretStores: SimAwsEcsSecretStores;
   readonly consumerQueues: SimSqsCommandPollQueues;
   readonly targetGroups: SimAwsEcsTargetGroups;
+  readonly eventBus: SimAwsEcsEventBus;
 }
 
 /**
@@ -31,6 +33,8 @@ interface SimAwsEcsCollaborators {
  * looked for where its ARN says it is. A service is refused a target group
  * outside its own Account and Region before it gets that far, so the two come
  * to the same place by different routes.
+ *
+ * Task state changes go to the default event bus of this scope.
  */
 export function simAwsEcsCollaborators(
   simAws: SimAws,
@@ -44,5 +48,6 @@ export function simAwsEcsCollaborators(
     }),
     consumerQueues: new SimSqsCommandPollQueues({ sqs: scope.sqs() }),
     targetGroups: new SimAwsEcsTargetGroups({ simAws }),
+    eventBus: new SimAwsEcsEventBus({ scope }),
   };
 }

@@ -17,6 +17,13 @@ const acceptedInput: readonly string[] = [
   "service",
   "taskDefinition",
   "desiredCount",
+  "forceNewDeployment",
+  "capacityProviderStrategy",
+  "platformVersion",
+  "networkConfiguration",
+  "enableExecuteCommand",
+  "propagateTags",
+  "enableECSManagedTags",
 ];
 
 /**
@@ -48,7 +55,12 @@ export class UpdateServiceCommandHandler
    * A new desired count starts or stops tasks to reach it. A new task
    * definition moves the service onto that revision, which replaces every task
    * it is running: real ECS replaces them a few at a time under a deployment
-   * configuration, and nothing here takes any time to start.
+   * configuration, and nothing here takes any time to start. So does
+   * `forceNewDeployment`, or a change of network configuration or platform
+   * version. The other settings apply to the tasks started from then on.
+   *
+   * A request naming a task definition hands ECS the Roles of its tasks, which
+   * needs `iam:PassRole` on them.
    */
   async handle(
     command: SimUpdateServiceCommand,
@@ -69,16 +81,28 @@ export class UpdateServiceCommandHandler
 
     const clusterName = this.requestedCluster.name(command.input.cluster);
 
-    this.authorizer.authorizeService(
-      "ecs:UpdateService",
-      this.requestedService.arn(named, clusterName),
+    this.authorizer.authorizeInCluster(
+      {
+        action: "ecs:UpdateService",
+        resource: this.requestedService.arn(named, clusterName),
+        clusterArn: this.requestedCluster.arn(command.input.cluster),
+      },
       options,
     );
 
     const cluster = this.requestedCluster.active(command.input.cluster);
     const service = this.requestedService.active(named, cluster.clusterName);
 
-    this.updated.apply(service, cluster, request);
+    const taskDefinition = this.updated.revisionFor(service, request);
+
+    if (request.taskDefinitionId !== undefined) {
+      this.authorizer.authorizePassRole(
+        taskDefinition.settings.roleArns,
+        options,
+      );
+    }
+
+    this.updated.apply({ service, cluster, taskDefinition }, request);
 
     return { $metadata: {}, service: service.toOutput() };
   }

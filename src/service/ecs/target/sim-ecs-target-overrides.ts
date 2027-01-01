@@ -1,5 +1,5 @@
 import { isRecord } from "../../../util/type-guard/record.js";
-import type { SimEcsTaskOverrideType } from "../task/run/sim-ecs-task-overrides.js";
+import type { SimEcsTaskOverrideType } from "../task/run/sim-ecs-task-override.type.js";
 
 /**
  * Read a target's fixed `Input` as the overrides the task runs with.

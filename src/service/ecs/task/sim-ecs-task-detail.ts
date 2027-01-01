@@ -1,4 +1,6 @@
 import type { SimArn } from "../../aws/arn.js";
+import type { SimEcsTag } from "../task-definition/sim-ecs-task-definition-parts.js";
+import type { SimEcsTaskOverrideType } from "./run/sim-ecs-task-override.type.js";
 import type { SimEcsTaskContainerDetail } from "./sim-ecs-task-container.js";
 
 /**
@@ -21,7 +23,8 @@ export type SimEcsTaskDesiredStatus = "RUNNING" | "STOPPED";
 export type SimEcsTaskStopCode =
   | "TaskFailedToStart"
   | "EssentialContainerExited"
-  | "UserInitiated";
+  | "UserInitiated"
+  | "ServiceSchedulerInitiated";
 
 /**
  * Minimal structural sim ECS described task.
@@ -38,6 +41,11 @@ export interface SimEcsTaskDetail {
   readonly group?: string | undefined;
   readonly launchType?: string | undefined;
   readonly startedBy?: string | undefined;
+  readonly capacityProviderName?: string | undefined;
+  readonly platformVersion?: string | undefined;
+  readonly enableExecuteCommand?: boolean | undefined;
+  readonly overrides?: SimEcsTaskOverrideType | undefined;
+  readonly tags?: readonly SimEcsTag[] | undefined;
   readonly createdAt?: Date | undefined;
   readonly startedAt?: Date | undefined;
   readonly stoppedAt?: Date | undefined;

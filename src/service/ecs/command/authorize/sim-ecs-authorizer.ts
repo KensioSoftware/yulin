@@ -21,6 +21,23 @@ import type { SimEcsRequestOptions } from "../sim-ecs-request-options.js";
  */
 const noResource = "*";
 
+/**
+ * The condition key naming the cluster a task or service operation is in.
+ */
+export const simEcsClusterCondition = "ecs:cluster";
+
+/**
+ * One action on something held in a cluster.
+ */
+interface SimEcsActionInCluster {
+  readonly action: string;
+
+  /** The task or service, or nothing where the action has no resource type. */
+  readonly resource?: string | undefined;
+
+  readonly clusterArn: string;
+}
+
 interface SimEcsAuthorizerProperties {
   readonly iam: SimIamInterServiceAuthZ;
 }
@@ -40,9 +57,9 @@ interface SimEcsAuthorizerProperties {
  * shared IAM error, because that is the error a real ECS caller would have to
  * handle.
  *
- * A registration carrying a `taskRoleArn` or an `executionRoleArn` hands ECS
- * Roles it runs the task as later, and each one is authorized as
- * `iam:PassRole` against the Role itself.
+ * A registration, a `RunTask` or a service naming a `taskRoleArn` or an
+ * `executionRoleArn` hands ECS Roles it runs the task as later. Each one is
+ * authorized as `iam:PassRole` against the Role itself.
  */
 export class SimEcsAuthorizer {
   private readonly iam: SimIamInterServiceAuthZ;
@@ -88,47 +105,19 @@ export class SimEcsAuthorizer {
   }
 
   /**
-   * Ensure the caller may perform an action on a task, named by its ARN.
+   * Ensure the caller may perform an action on something in a cluster.
    *
-   * The task need not exist, as the cluster need not for a cluster action.
+   * A policy sees the cluster as `ecs:cluster`. A task or service named by its
+   * ARN need not exist, as the cluster need not for a cluster action.
+   * `CreateService` authorizes against the ARN the service is about to have.
    */
-  authorizeTask(
-    action: string,
-    taskArn: string,
+  authorizeInCluster(
+    { action, resource = noResource, clusterArn }: SimEcsActionInCluster,
     options?: SimEcsRequestOptions,
   ): SimAwsResolvedCaller {
-    return this.authorizeResource(action, taskArn, options);
-  }
-
-  /**
-   * Ensure the caller may perform an action on a service, named by its ARN.
-   *
-   * The service need not exist, as the cluster need not for a cluster action.
-   * `CreateService` authorizes against the ARN the service is about to have,
-   * which is what real ECS does with it.
-   */
-  authorizeService(
-    action: string,
-    serviceArn: string,
-    options?: SimEcsRequestOptions,
-  ): SimAwsResolvedCaller {
-    return this.authorizeResource(action, serviceArn, options);
-  }
-
-  /**
-   * Ensure the caller may perform an action on a task definition revision.
-   *
-   * `RunTask` is the one operation here whose resource is a task definition.
-   * The revision it authorizes against is the one the request resolved to, so
-   * a request naming a family alone is authorized against the revision it
-   * would run.
-   */
-  authorizeTaskDefinition(
-    action: string,
-    taskDefinitionArn: string,
-    options?: SimEcsRequestOptions,
-  ): SimAwsResolvedCaller {
-    return this.authorizeResource(action, taskDefinitionArn, options);
+    return this.authorizeResource(action, resource, options, {
+      [simEcsClusterCondition]: clusterArn,
+    });
   }
 
   /**

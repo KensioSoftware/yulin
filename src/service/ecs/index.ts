@@ -8,6 +8,7 @@ export {
 } from "./cluster/sim-ecs-cluster-arn.js";
 export {
   SimEcsCluster,
+  type SimEcsClusterActivity,
   type SimEcsClusterDetail,
   type SimEcsClusterIncludes,
   type SimEcsClusterSetting,
@@ -62,6 +63,7 @@ export type {
   SimEcsContainerConsumeHandler,
   SimEcsContainerHttpHandler,
   SimEcsContainerQueueConsumer,
+  SimEcsContainerRunContext,
   SimEcsContainerRunHandler,
   SimEcsQueueMessage,
 } from "./bind/sim-ecs-container-binding.type.js";
@@ -74,7 +76,7 @@ export type {
   SimCfnEcsTaskDefinitionBindingTarget,
 } from "./cfn/bind/sim-cfn-ecs-container-binding.type.js";
 export { SimEcsCfnResourceFactory } from "./cfn/sim-ecs-cfn-resource-factory.js";
-export { SimEcsTask } from "./task/sim-ecs-task.js";
+export { SimEcsTask, type SimEcsTaskObserver } from "./task/sim-ecs-task.js";
 export type {
   SimEcsTaskDesiredStatus,
   SimEcsTaskDetail,
@@ -97,8 +99,14 @@ export {
 export {
   simEcsReplicaSchedulingStrategy,
   SimEcsService,
+  type SimEcsServiceSettingsChanges,
 } from "./service/sim-ecs-service.js";
+export {
+  SimEcsServiceTagging,
+  type SimEcsServiceTaggingType,
+} from "./service/sim-ecs-service-tagging.js";
 export type {
+  SimEcsServiceDeploymentDetail,
   SimEcsServiceDetail,
   SimEcsServiceLoadBalancer,
   SimEcsServiceStatus,
@@ -124,11 +132,21 @@ export {
 } from "./service/load-balancer/sim-ecs-target-groups.js";
 export { SimAwsEcsTargetGroups } from "./service/load-balancer/sim-aws-ecs-target-groups.js";
 export type { SimEcsServiceDeployment } from "./service/run/sim-ecs-service-deployment.js";
+export { SimEcsTaskOverrides } from "./task/run/sim-ecs-task-overrides.js";
+export type {
+  SimEcsContainerOverrideType,
+  SimEcsTaskOverrideType,
+} from "./task/run/sim-ecs-task-override.type.js";
+export { SimEcsLaunchSettings } from "./launch/sim-ecs-launch-settings.js";
+export type * from "./launch/sim-ecs-launch-settings.type.js";
+export { SimEcsTags } from "./tag/sim-ecs-tags.js";
+export type { SimEcsTagInclude } from "./tag/sim-ecs-tag-include.js";
 export {
-  SimEcsTaskOverrides,
-  type SimEcsContainerOverrideType,
-  type SimEcsTaskOverrideType,
-} from "./task/run/sim-ecs-task-overrides.js";
+  SimEcsUnreachableEventBus,
+  type SimEcsEvent,
+  type SimEcsEventBus,
+} from "./event/sim-ecs-event-bus.js";
+export { SimAwsEcsEventBus } from "./event/sim-aws-ecs-event-bus.js";
 export {
   SimEcsTargetParameters,
   type SimEcsTargetParametersType,
@@ -141,8 +159,12 @@ export type * from "./command/sim-ecs-command.types.js";
 export {
   SimEcsAccessDeniedException,
   SimEcsClientException,
+  SimEcsClusterContainsServicesException,
+  SimEcsClusterContainsTasksException,
   SimEcsClusterNotFoundException,
+  SimEcsConflictException,
   SimEcsError,
   SimEcsInvalidParameterException,
+  SimEcsResourceNotFoundException,
   SimEcsServiceNotFoundException,
 } from "./error/sim-ecs.error.js";

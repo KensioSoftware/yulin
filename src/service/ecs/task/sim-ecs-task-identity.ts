@@ -1,4 +1,6 @@
 import type { SimArn } from "../../aws/arn.js";
+import type { SimEcsLaunchSettings } from "../launch/sim-ecs-launch-settings.js";
+import type { SimEcsTaskOverrideType } from "./run/sim-ecs-task-override.type.js";
 import type { SimEcsTaskDetail } from "./sim-ecs-task-detail.js";
 
 /**
@@ -13,7 +15,8 @@ export interface SimEcsTaskIdentityProperties {
   readonly family: string;
   readonly group: string;
   readonly createdAt: Date;
-  readonly launchType?: string | undefined;
+  readonly launch: SimEcsLaunchSettings;
+  readonly overrides: SimEcsTaskOverrideType;
   readonly startedBy?: string | undefined;
   /**
    * The service keeping this task running, where one is.
@@ -38,6 +41,7 @@ type SimEcsTaskIdentityDetail = Omit<
   | "stoppedAt"
   | "stopCode"
   | "stoppedReason"
+  | "tags"
 >;
 
 /**
@@ -64,7 +68,7 @@ export class SimEcsTaskIdentity {
     this.taskArn = declared.taskArn;
     this.clusterName = declared.clusterName;
     this.family = declared.family;
-    this.launchType = declared.launchType;
+    this.launchType = declared.launch.launchType;
     this.startedBy = declared.startedBy;
     this.serviceName = declared.serviceName;
   }
@@ -75,6 +79,9 @@ export class SimEcsTaskIdentity {
   toOutput(): SimEcsTaskIdentityDetail {
     const { taskArn, clusterArn, taskDefinitionArn, group, createdAt } =
       this.declared;
+    const { capacityProviderName } = this.declared.launch;
+    const { platformVersion, enableExecuteCommand = false } =
+      this.declared.launch.toOutput();
 
     return {
       taskArn,
@@ -82,6 +89,10 @@ export class SimEcsTaskIdentity {
       taskDefinitionArn,
       group,
       createdAt,
+      enableExecuteCommand,
+      overrides: structuredClone(this.declared.overrides),
+      ...(capacityProviderName !== undefined && { capacityProviderName }),
+      ...(platformVersion !== undefined && { platformVersion }),
       ...(this.launchType !== undefined && { launchType: this.launchType }),
       ...(this.startedBy !== undefined && { startedBy: this.startedBy }),
     };

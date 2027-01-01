@@ -3,11 +3,13 @@ import type { SimAwsRunAsOwner } from "../../aws/caller/sim-aws-run-as-context.j
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import type { SimEcsContainerBindings } from "../bind/sim-ecs-container-bindings.js";
 import type { SimEcsClusterArn } from "../cluster/sim-ecs-cluster-arn.js";
+import type { SimEcsClusterCounts } from "../cluster/sim-ecs-cluster-counts.js";
 import type { SimEcsClusterStore } from "../cluster/sim-ecs-cluster-store.js";
 import type { SimEcsServiceTargets } from "../service/load-balancer/sim-ecs-service-targets.js";
 import type { SimEcsServiceTasks } from "../service/run/sim-ecs-service-tasks.js";
 import type { SimEcsServiceArn } from "../service/sim-ecs-service-arn.js";
 import type { SimEcsServiceStore } from "../service/sim-ecs-service-store.js";
+import type { SimEcsTaggedResources } from "../tag/sim-ecs-tagged-resources.js";
 import type { SimEcsSecretStores } from "../task/run/secret/sim-ecs-secret-stores.js";
 import type { SimEcsTaskArn } from "../task/sim-ecs-task-arn.js";
 import type { SimEcsTaskStore } from "../task/sim-ecs-task-store.js";
@@ -31,6 +33,7 @@ interface SimEcsCommandCollaborators {
  * What a simulated ECS cluster command handler is built with.
  */
 export interface SimEcsClusterCommandContext extends SimEcsCommandCollaborators {
+  readonly clusterCounts: SimEcsClusterCounts;
   readonly clusters: SimEcsClusterStore;
   readonly clusterArn: SimEcsClusterArn;
 }
@@ -89,4 +92,11 @@ export interface SimEcsServiceCommandContext extends SimEcsTaskCommandContext {
   readonly serviceArn: SimEcsServiceArn;
   readonly serviceTasks: SimEcsServiceTasks;
   readonly serviceTargets: SimEcsServiceTargets;
+}
+
+/**
+ * What a simulated ECS tagging command handler is built with.
+ */
+export interface SimEcsTagCommandContext extends SimEcsCommandCollaborators {
+  readonly tagged: SimEcsTaggedResources;
 }

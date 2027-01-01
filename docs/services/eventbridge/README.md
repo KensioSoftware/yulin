@@ -921,7 +921,9 @@ console.log(imported); // ["order-1"]
 
 The target ARN names the cluster. An ARN naming anything else in ECS is refused when the target is
 added. `EcsParameters` names the task definition, as a family, a `family:revision` or a full ARN,
-and the same one `RunTask` would take.
+and the same one `RunTask` would take. The launch type, network configuration and tag settings beside
+it are passed to `RunTask`. A task definition on the `awsvpc` network mode needs the network
+configuration.
 
 An ECS target's `Input` is the task's overrides, because a task has nowhere to receive a payload. So
 container environment variables are set the way the CDK sets them, with a `containerOverrides` list
@@ -930,7 +932,7 @@ event never reaches the container.
 
 The role is the whole of the decision. It has to trust `events.amazonaws.com` in its
 `AssumeRolePolicyDocument`, and it has to be allowed `ecs:RunTask` on the task definition revision
-the target runs. A role that may not becomes a recorded
+the target runs, and `iam:PassRole` on the roles that revision names. A role that may not becomes a recorded
 [delivery failure](#reading-back-a-failed-delivery), and the caller who put the event sees no error.
 
 The trust policy may carry the condition AWS recommends against the confused deputy problem. The
@@ -1642,10 +1644,8 @@ its own account and region.
   24 hours and 185 times. Retry waits are deterministic powers of two seconds, where real
   EventBridge uses exponential backoff with jitter. The fixed sequence lets a test move the clock to
   a known retry.
-- An ECS target's `EcsParameters` takes `TaskDefinitionArn` and `TaskCount`, and takes and ignores
-  `LaunchType`, `PlatformVersion`, `NetworkConfiguration` and `CapacityProviderStrategy`, since
-  there is no placement and no network here for them to apply to. Anything else it can carry, such
-  as `Group`, `Tags` or `PropagateTags`, is refused outright.
+- An ECS target's `EcsParameters` refuses `Tags`, `ReferenceId`, `PlacementConstraints` and
+  `PlacementStrategy`.
 - An ECS target's `Input` is read as the task's overrides, and a `containerOverrides` list is how a
   rule sets a container's environment. A target with no `Input` runs the task with no overrides, and
   the matched event never reaches the container.

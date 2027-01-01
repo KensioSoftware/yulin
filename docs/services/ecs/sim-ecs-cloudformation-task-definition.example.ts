@@ -59,11 +59,16 @@ console.log(stack.output("TaskDefinition"));
 // "arn:aws:ecs:us-east-1:888888888888:task-definition/orders-worker:1"
 
 // Running a task from the deployed task definition runs the bound handler.
-await simAws
-  .ecs()
-  .runTask(
-    new RunTaskCommand({ cluster: "orders", taskDefinition: "orders-worker" }),
-  );
+await simAws.ecs().runTask(
+  new RunTaskCommand({
+    cluster: "orders",
+    taskDefinition: "orders-worker",
+    launchType: "FARGATE",
+    networkConfiguration: {
+      awsvpcConfiguration: { subnets: ["subnet-0a1b2c3d"] },
+    },
+  }),
+);
 
 await simAws.backgroundTasksComplete();
 

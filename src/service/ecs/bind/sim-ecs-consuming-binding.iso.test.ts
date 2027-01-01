@@ -91,7 +91,7 @@ describe("Binding a simulated ECS container that consumes a queue", () => {
 
     // When something asks it to run once.
     const error = await assertThrowsErrorAsync(async () => {
-      await bound?.runHandler();
+      await bound?.runHandler({ command: [] });
     });
 
     // Then it says that what it supplies is the body of a loop.

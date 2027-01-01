@@ -20,6 +20,10 @@ const stack = await simAws.cloudFormation().deployTemplate({
         Type: "AWS::ECS::TaskDefinition",
         Properties: {
           Family: "orders-worker",
+          Cpu: "512",
+          Memory: "1024",
+          NetworkMode: "awsvpc",
+          RequiresCompatibilities: ["FARGATE"],
           ContainerDefinitions: [
             {
               Name: "app",
@@ -36,6 +40,9 @@ const stack = await simAws.cloudFormation().deployTemplate({
           TaskDefinition: { Ref: "WorkerTaskDefinition" },
           DesiredCount: 2,
           LaunchType: "FARGATE",
+          NetworkConfiguration: {
+            AwsvpcConfiguration: { Subnets: ["subnet-0a1b2c3d"] },
+          },
         },
       },
     },

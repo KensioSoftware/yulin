@@ -114,6 +114,8 @@ const serviceResources: CfnTemplateBodyRecord["Resources"] = {
       Family: names.family,
       TaskRoleArn: { "Fn::GetAtt": ["OrdersTaskRole", "Arn"] },
       NetworkMode: "awsvpc",
+      Cpu: "256",
+      Memory: "512",
       ContainerDefinitions: [
         {
           Name: names.proxy,
@@ -139,6 +141,9 @@ const serviceResources: CfnTemplateBodyRecord["Resources"] = {
       TaskDefinition: { Ref: "OrdersTaskDefinition" },
       DesiredCount: 2,
       LaunchType: "FARGATE",
+      NetworkConfiguration: {
+        AwsvpcConfiguration: { Subnets: ["subnet-1111", "subnet-2222"] },
+      },
       LoadBalancers: [
         {
           TargetGroupArn: { Ref: "OrdersTargetGroup" },

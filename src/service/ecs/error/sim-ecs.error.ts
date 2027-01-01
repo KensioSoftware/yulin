@@ -74,3 +74,53 @@ export class SimEcsAccessDeniedException extends SimEcsError {
     super(message, { httpStatusCode: 400 });
   }
 }
+
+/**
+ * Simulated ECS ConflictException error.
+ *
+ * A `RunTask` client token used again with other parameters raises it, naming
+ * the tasks the first request started.
+ */
+export class SimEcsConflictException extends SimEcsError {
+  public override readonly name = "ConflictException";
+
+  constructor(
+    message: string,
+    public readonly resourceIds: readonly string[],
+  ) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated ECS ResourceNotFoundException error.
+ */
+export class SimEcsResourceNotFoundException extends SimEcsError {
+  public override readonly name = "ResourceNotFoundException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated ECS ClusterContainsServicesException error.
+ */
+export class SimEcsClusterContainsServicesException extends SimEcsError {
+  public override readonly name = "ClusterContainsServicesException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
+ * Simulated ECS ClusterContainsTasksException error.
+ */
+export class SimEcsClusterContainsTasksException extends SimEcsError {
+  public override readonly name = "ClusterContainsTasksException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}

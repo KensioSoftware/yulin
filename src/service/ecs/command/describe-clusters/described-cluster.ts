@@ -1,4 +1,5 @@
 import type { SimEcsClusterArn } from "../../cluster/sim-ecs-cluster-arn.js";
+import type { SimEcsClusterCounts } from "../../cluster/sim-ecs-cluster-counts.js";
 import type {
   SimEcsCluster,
   SimEcsClusterDetail,
@@ -13,6 +14,7 @@ interface DescribedClusterProperties {
   readonly clusters: SimEcsClusterStore;
   readonly clusterArn: SimEcsClusterArn;
   readonly authorizer: SimEcsAuthorizer;
+  readonly clusterCounts: SimEcsClusterCounts;
 }
 
 /**
@@ -34,11 +36,13 @@ export class SimEcsClusterDescriber {
   private readonly clusters: SimEcsClusterStore;
   private readonly clusterArn: SimEcsClusterArn;
   private readonly authorizer: SimEcsAuthorizer;
+  private readonly counts: SimEcsClusterCounts;
 
   constructor(properties: DescribedClusterProperties) {
     this.clusters = properties.clusters;
     this.clusterArn = properties.clusterArn;
     this.authorizer = properties.authorizer;
+    this.counts = properties.clusterCounts;
   }
 
   /**
@@ -63,7 +67,9 @@ export class SimEcsClusterDescriber {
       return { failure: { arn, reason: "MISSING" } };
     }
 
-    return { detail: cluster.toOutput(includes) };
+    return {
+      detail: cluster.toOutput(includes, this.counts.of(cluster.clusterName)),
+    };
   }
 
   private arnFor(identifier: string, clusterName: string | undefined): string {

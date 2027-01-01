@@ -4,6 +4,7 @@ import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template
 import type { SimEcsService } from "../../service/sim-ecs-service.js";
 import type { SimEcs } from "../../sim-ecs.js";
 import { SimCfnEcsServiceProperties } from "./sim-cfn-ecs-service-properties.js";
+import { SimCfnEcsServiceTags } from "./sim-cfn-ecs-service-tags.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
 interface SimCfnEcsServiceCreatorProperties {
@@ -11,7 +12,7 @@ interface SimCfnEcsServiceCreatorProperties {
 }
 
 /**
- * Creates simulated services from AWS::ECS::Service Resources.
+ * Creates, updates and deletes simulated services from AWS::ECS::Service Resources.
  *
  * The service is created through the ordinary CreateService command rather
  * than constructed directly, so a service a template deployed is the same
@@ -26,9 +27,11 @@ interface SimCfnEcsServiceCreatorProperties {
  */
 export class SimCfnEcsServiceCreator {
   private readonly ecs: SimEcs;
+  private readonly tags: SimCfnEcsServiceTags;
 
   constructor(properties: SimCfnEcsServiceCreatorProperties) {
     this.ecs = properties.ecs;
+    this.tags = new SimCfnEcsServiceTags(properties.ecs);
   }
 
   /**
@@ -56,6 +59,40 @@ export class SimCfnEcsServiceCreator {
     );
 
     return this.ecs.service(serviceArn);
+  }
+
+  /**
+   * Bring a deployed service to a changed AWS::ECS::Service Resource.
+   *
+   * The change goes through UpdateService, so the service keeps its ARN and
+   * its tasks are only replaced where the change is a new deployment.
+   * UpdateService takes no tags, and those are changed separately.
+   */
+  async update(
+    service: SimEcsService,
+    updated: SimCfnResource,
+    properties: SimCfnTemplateValueRecord,
+    options?: SimCfnResourceCallerOptions,
+  ): Promise<SimEcsService> {
+    const serviceProperties = new SimCfnEcsServiceProperties({
+      resource: updated,
+      properties,
+    });
+
+    const input = serviceProperties.updateServiceInput(service);
+
+    serviceProperties.recordIgnoredProperties();
+
+    await this.tags.changeAround(
+      service,
+      serviceProperties.tags() ?? [],
+      async () => {
+        await this.ecs.updateService({ input }, options);
+      },
+      options,
+    );
+
+    return service;
   }
 
   /**

@@ -4,12 +4,18 @@ import type { SimEcsContainerBindings } from "../../bind/sim-ecs-container-bindi
 import type { SimEcsServiceTargets } from "../load-balancer/sim-ecs-service-targets.js";
 import type { SimEcsServiceServers } from "../serve/sim-ecs-service-servers.js";
 import type { SimEcsSecretStores } from "../../task/run/secret/sim-ecs-secret-stores.js";
+import { SimEcsTaskOverrides } from "../../task/run/sim-ecs-task-overrides.js";
 import type { SimEcsTaskArn } from "../../task/sim-ecs-task-arn.js";
 import { SimEcsTaskFactory } from "../../task/sim-ecs-task-factory.js";
 import type { SimEcsTaskStore } from "../../task/sim-ecs-task-store.js";
 import type { SimEcsServiceConsumers } from "../consume/sim-ecs-service-consumers.js";
 import { SimEcsServiceContainers } from "./sim-ecs-service-containers.js";
 import type { SimEcsServiceDeployment } from "./sim-ecs-service-deployment.js";
+
+/**
+ * A service starts its own tasks, so no request overrides anything on them.
+ */
+const noOverrides = new SimEcsTaskOverrides(undefined);
 
 /**
  * What starting and stopping a service's tasks is done with.
@@ -79,9 +85,11 @@ export class SimEcsServiceTaskStarter {
       taskDefinition,
       createdAt: this.background.now(),
       group: `service:${service.serviceName}`,
-      startedBy: `ecs-svc/${service.serviceName}`,
+      startedBy: service.deploymentId,
       serviceName: service.serviceName,
-      launchType: service.launchType,
+      launch: service.launch,
+      overrides: noOverrides,
+      tags: service.tagging.taskTags(service, taskDefinition.tags.toOutput()),
     });
 
     this.tasks.put(task);

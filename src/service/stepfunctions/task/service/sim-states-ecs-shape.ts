@@ -19,18 +19,39 @@ const requestFields = [
   "Group",
   "LaunchType",
   "StartedBy",
+  "NetworkConfiguration",
+  "CapacityProviderStrategy",
+  "PlatformVersion",
+  "PlacementConstraints",
+  "PlacementStrategy",
+  "EnableECSManagedTags",
+  "EnableExecuteCommand",
+  "PropagateTags",
+  "Tags",
 ];
 
-const containerFields = ["Name", "Environment"];
+const overrideFields = [
+  "TaskRoleArn",
+  "ExecutionRoleArn",
+  "Cpu",
+  "Memory",
+  "EphemeralStorage",
+];
+
+const containerFields = [
+  "Name",
+  "Command",
+  "Environment",
+  "Cpu",
+  "Memory",
+  "MemoryReservation",
+];
 
 /**
  * What `ecs:runTask` does to the request and the response.
  *
- * A real definition says which subnets a task runs in and how much CPU it gets.
- * Simulated ECS has neither, and refuses a request carrying them. They are left
- * out here, since a definition carrying them is a good one. The `Command` of a
- * container override goes the same way, because the handler bound to a
- * container is not started by a command.
+ * A field simulated ECS refuses, such as `VolumeConfigurations`, is left out
+ * here, since a definition carrying it is a good one.
  */
 export const simStatesEcsShape: SimStatesServiceShape = {
   request: (parameters): JSONObject => {
@@ -48,7 +69,7 @@ function overridesRequest(overrides: JSONObject): JSONObject {
   const containers = overrides["ContainerOverrides"];
 
   return {
-    ...picked(overrides, ["TaskRoleArn"]),
+    ...picked(overrides, overrideFields),
     ...(Array.isArray(containers) && {
       ContainerOverrides: containers.map((container): JSONValue =>
         isRecord(container) ? picked(container, containerFields) : container,

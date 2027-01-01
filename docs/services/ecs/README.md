@@ -70,6 +70,14 @@ Container definitions retain their images, port mappings, environment variables 
 A registration that declares something this simulation has no room for is refused outright, and
 never trimmed. That way a declaration cannot go missing from the revision it made.
 
+A definition no task could start from is refused as well. It needs at least one essential container
+(a container is essential unless it says otherwise). Container `secrets` need an `executionRoleArn`.
+`requiresCompatibilities: ["FARGATE"]` needs the `awsvpc` network mode with task `cpu` and `memory`.
+
+Every `dependsOn` entry has to name another container of the definition, and the entries may not form
+a cycle. Waiting for `COMPLETE` or `SUCCESS` is refused on an essential container, and waiting for
+`HEALTHY` is refused on a container with no `healthCheck`.
+
 ## Revisions
 
 Each registration of a family takes the next revision number. Naming the family alone means its
@@ -267,7 +275,11 @@ console.log(listed.clusterArns?.[0]);
 Settings, configuration and tags are reported only where the request asked for them by name, as they
 are on real ECS. A request naming no cluster means the `default` cluster.
 
-`DeleteCluster` marks a cluster `INACTIVE`. It stays describable and drops out of `ListClusters`,
+A described cluster counts its active services and its running and pending tasks.
+
+`DeleteCluster` refuses a cluster with an active service (`ClusterContainsServicesException`) or a
+task that has yet to stop (`ClusterContainsTasksException`). Otherwise it marks the cluster
+`INACTIVE`. The cluster stays describable and drops out of `ListClusters`,
 and creating a cluster of the same name again makes a new active one, listed in the position it was
 created in. Unlike the operations that read a cluster, `DeleteCluster` needs one to be named. A
 request naming none is refused, and never read as meaning the `default` cluster.
@@ -359,6 +371,148 @@ A handler that throws stops its container with an exit code of 1 and the error m
 reason. The `RunTask` call itself still succeeds, because a real container fails with nobody
 watching the call either. A task definition where nothing at all is bound still creates the task.
 The task stops with a `stopCode` of `TaskFailedToStart` saying that nothing ran.
+
+### Container commands and overrides
+
+A handler is given the container's `command`. It is the one the task definition declares, or the one
+a `containerOverrides` entry puts in its place. One image can then run a different job for each
+command, as a migration or a batch job often does.
+
+```typescript sim-ecs-container-command
+/**
+ * Running a simulated ECS container with a command of its own.
+ */
+
+import {
+  CreateClusterCommand,
+  RegisterTaskDefinitionCommand,
+  RunTaskCommand,
+} from "@aws-sdk/client-ecs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const ecs = simAws.ecs();
+
+await ecs.createCluster(new CreateClusterCommand({}));
+
+const jobs: string[] = [];
+
+ecs.bindContainer({
+  family: "orders-jobs",
+  containerName: "app",
+  run: ({ command }) => {
+    jobs.push(command.join(" "));
+  },
+});
+
+await ecs.registerTaskDefinition(
+  new RegisterTaskDefinitionCommand({
+    family: "orders-jobs",
+    containerDefinitions: [
+      { name: "app", image: "orders-jobs:1", command: ["report"] },
+    ],
+  }),
+);
+
+await ecs.runTask(
+  new RunTaskCommand({
+    taskDefinition: "orders-jobs",
+    overrides: {
+      containerOverrides: [{ name: "app", command: ["migrate", "--all"] }],
+    },
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+console.log(jobs); // ["migrate --all"]
+```
+
+The task reports its overrides, with an entry for each container. `cpu`, `memory` and
+`ephemeralStorage` overrides are reported and change nothing else. An override naming a container the
+task definition lacks is refused, and so are overrides longer than 8192 characters.
+
+### Container order
+
+Containers run one at a time, and `dependsOn` decides the order. A container waiting for `START` or
+`HEALTHY` runs after the one it names has run. One waiting for `COMPLETE` runs after it has exited,
+whatever the exit code, and one waiting for `SUCCESS` needs an exit code of 0.
+
+```typescript sim-ecs-container-order
+/**
+ * A simulated ECS task that runs a migration before its application.
+ */
+
+import {
+  CreateClusterCommand,
+  RegisterTaskDefinitionCommand,
+  RunTaskCommand,
+} from "@aws-sdk/client-ecs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const ecs = simAws.ecs();
+
+await ecs.createCluster(new CreateClusterCommand({}));
+
+const ran: string[] = [];
+
+for (const containerName of ["app", "migrate"]) {
+  ecs.bindContainer({
+    family: "orders",
+    containerName,
+    run: () => {
+      ran.push(containerName);
+    },
+  });
+}
+
+await ecs.registerTaskDefinition(
+  new RegisterTaskDefinitionCommand({
+    family: "orders",
+    containerDefinitions: [
+      {
+        name: "app",
+        image: "orders:1",
+        dependsOn: [{ containerName: "migrate", condition: "SUCCESS" }],
+      },
+      { name: "migrate", image: "orders:1", essential: false },
+    ],
+  }),
+);
+
+await ecs.runTask(new RunTaskCommand({ taskDefinition: "orders" }));
+await simAws.backgroundTasksComplete();
+
+console.log(ran); // ["migrate", "app"]
+```
+
+If the migration throws, the application never starts. The task stops with `TaskFailedToStart`, and
+the container's reason names the one it was waiting for.
+
+The task ends when an essential container exits. Containers that were able to start alongside it
+still run, and any still waiting at that point never start. A dependency on an unbound container
+counts as met, which lets an application wait for a proxy Yulin cannot run.
+
+### Launch settings
+
+`RunTask` and `CreateService` check the launch settings as ECS does, and report them back.
+
+- A task definition on the `awsvpc` network mode needs a `networkConfiguration` with subnets. Any
+  other network mode refuses one.
+- `launchType` and `capacityProviderStrategy` cannot be given together.
+- `FARGATE`, as a launch type or a capacity provider, needs a task definition Fargate can run.
+
+The subnets and security groups themselves are never looked up. A task given a capacity provider
+strategy is placed on the provider with the `base`, or else the one with the most `weight`.
+
+### Repeating a request
+
+A `RunTask` request with a `clientToken` can be sent again safely. The same token with the same
+parameters answers with the tasks the first request started. With other parameters it is refused with
+a `ConflictException` naming those tasks. A token belongs to one cluster, and lasts 24 hours or until
+an hour after its tasks have stopped, whichever comes first.
 
 ### Binding by image repository
 
@@ -575,7 +729,8 @@ Take the policy away and the same run stops the container with an exit code of 1
 denial as its reason. That is the test worth writing. A task role missing a permission fails in the
 test, ahead of the deployment.
 
-A `RunTask` request can override the role with `overrides.taskRoleArn`. A task definition declaring
+A `RunTask` request can override the role with `overrides.taskRoleArn`, and the execution role with
+`overrides.executionRoleArn`. A task definition declaring
 no task role runs its containers as nobody, and their AWS calls are denied. A real task without one
 has no credentials of its own, and taking the identity of whoever called `RunTask` would let a test
 pass on permissions the deployed task lacks. The execution role covers a container's `secrets`
@@ -703,8 +858,8 @@ secretsmanager:GetSecretValue on resource: arn:aws:secretsmanager:...
 ```
 
 The task stops with `TaskFailedToStart`, never reaches `RUNNING`, and the bound handler stays unrun.
-A secret that was never created, a task definition declaring secrets with no `executionRoleArn`, and
-a JSON key the secret lacks each stop it the same way with their own reason.
+A secret that was never created and a JSON key the secret lacks each stop it the same way with their
+own reason.
 
 ## Running a task from a rule or a schedule
 
@@ -715,12 +870,10 @@ event or the schedule falls due. That is the usual shape of a nightly batch job 
 off by something happening.
 
 Both go through `RunTask`, and a task started that way is the same task as one started by a caller.
-That means the same cluster and revision lookups, the same IAM decision against `ecs:RunTask`, and
-the same task state afterwards. What a target may ask for differs, though. `EcsParameters` takes and
-ignores the launch type, platform version, network configuration and capacity provider strategy that
-`RunTask` refuses, since a target written for real AWS carries them and refusing one would make an
-otherwise workable target unusable. The other difference is who runs it. A rule or a schedule runs
-the task as the role on its target, and that role needs `ecs:RunTask` on the revision. The task role
+That means the same cluster and revision lookups, the same IAM decision against `ecs:RunTask`, the
+same checks on the launch settings, and the same task state afterwards. A rule or a schedule runs
+the task as the role on its target, and that role needs `ecs:RunTask` on the revision, and
+`iam:PassRole` on the roles the task definition names. The task role
 inside the task definition is still what the containers' own AWS calls are attributed to.
 
 The container model applies unchanged. Only a bound container runs, and a target naming a task
@@ -743,6 +896,125 @@ A task that has finished is only listed by asking for the stopped ones with `des
 yet to start runs none of them, and one stopped part way through runs no more. A test can therefore
 stop a task between `RunTask` and the background work that runs it. A task that has already stopped
 is reported as it stands, keeping the reason it stopped for.
+
+Stopping a task a service is keeping makes the service start another one in its place.
+
+## Task state change events
+
+ECS sends an `ECS Task State Change` event to the default event bus each time the status of a task or
+one of its containers changes, and Yulin sends the same one. A simulated EventBridge rule can match
+it, including the pattern below for tasks whose container failed.
+
+```typescript sim-ecs-task-state-change
+/**
+ * Running a Lambda function when a simulated ECS task fails.
+ */
+
+import {
+  CreateClusterCommand,
+  RegisterTaskDefinitionCommand,
+  RunTaskCommand,
+} from "@aws-sdk/client-ecs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const ecs = simAws.ecs();
+
+const failures: string[] = [];
+
+const stack = await simAws.cloudFormation().deployTemplate({
+  stackName: "alerts",
+  template: {
+    Resources: {
+      AlertRole: {
+        Type: "AWS::IAM::Role",
+        Properties: {
+          AssumeRolePolicyDocument: {
+            Version: "2012-10-17",
+            Statement: {
+              Effect: "Allow",
+              Principal: { Service: "lambda.amazonaws.com" },
+              Action: "sts:AssumeRole",
+            },
+          },
+        },
+      },
+      AlertFunction: {
+        Type: "AWS::Lambda::Function",
+        Properties: {
+          Runtime: "nodejs22.x",
+          Handler: "index.handler",
+          Code: { ZipFile: "// bound below" },
+          Role: { "Fn::GetAtt": ["AlertRole", "Arn"] },
+        },
+      },
+      FailedTasks: {
+        Type: "AWS::Events::Rule",
+        Properties: {
+          EventPattern: {
+            source: ["aws.ecs"],
+            "detail-type": ["ECS Task State Change"],
+            detail: {
+              lastStatus: ["STOPPED"],
+              containers: { exitCode: [{ "anything-but": 0 }] },
+            },
+          },
+          Targets: [
+            { Id: "alert", Arn: { "Fn::GetAtt": ["AlertFunction", "Arn"] } },
+          ],
+        },
+      },
+      AllowRule: {
+        Type: "AWS::Lambda::Permission",
+        Properties: {
+          Action: "lambda:InvokeFunction",
+          FunctionName: { Ref: "AlertFunction" },
+          Principal: "events.amazonaws.com",
+          SourceArn: { "Fn::GetAtt": ["FailedTasks", "Arn"] },
+        },
+      },
+    },
+  },
+  bindings: [
+    {
+      logicalId: "AlertFunction",
+      handler: (event: { detail: { group: string } }): void => {
+        failures.push(event.detail.group);
+      },
+    },
+  ],
+});
+
+await stack.waitForDeployComplete();
+
+await ecs.createCluster(new CreateClusterCommand({}));
+
+ecs.bindContainer({
+  family: "order-import",
+  containerName: "app",
+  run: () => {
+    throw new Error("No orders to import");
+  },
+});
+
+await ecs.registerTaskDefinition(
+  new RegisterTaskDefinitionCommand({
+    family: "order-import",
+    containerDefinitions: [{ name: "app", image: "order-import:1" }],
+  }),
+);
+
+await ecs.runTask(new RunTaskCommand({ taskDefinition: "order-import" }));
+await simAws.backgroundTasksComplete();
+
+console.log(failures); // ["family:order-import"]
+```
+
+The `detail` is the task as `DescribeTasks` reports it, with a `version` that goes up by one with
+each change. The tasks of a service send the same events. A running task sends an event as each of its
+containers starts and finishes, and a rule matching `lastStatus: ["RUNNING"]` alone matches all of
+them.
 
 ## Services
 
@@ -821,6 +1093,9 @@ async function handleOneRequest(): Promise<void> {
 
 Each of those tasks is a task like any other. `ListTasks` returns its ARN, `DescribeTasks` describes
 it, and its containers report which of them Yulin is simulating.
+
+`ListServices` lists the ARNs of a cluster's active services, ten to a page unless `maxResults` asks
+for more. It filters by `launchType` and `schedulingStrategy`.
 
 ### What the desired count models
 
@@ -1179,10 +1454,16 @@ container as not simulated, with a reason saying to create a service instead.
 
 ### Updating and deleting a service
 
-`UpdateService` changes the desired count, the task definition, or both. A new count starts or stops
-tasks to reach it. A new revision moves the service onto it and replaces every task the service is
-running. Real ECS replaces them a few at a time under a deployment configuration, and Yulin replaces
-them at once because nothing here takes any time to start.
+`UpdateService` changes the desired count, the task definition, the launch settings or the tag
+settings. A new count starts or stops tasks to reach it.
+
+A new task definition, `networkConfiguration` or `platformVersion` starts a deployment, and so does
+`forceNewDeployment`. A deployment replaces every task the service is running. Real ECS replaces them
+a few at a time under a deployment configuration, and Yulin replaces them at once because nothing
+here takes any time to start. The other settings apply to the tasks the service starts next.
+
+A `capacityProviderStrategy` takes the place of the service's launch type. An empty one takes the
+service back to the launch type it was created with.
 
 ```typescript sim-ecs-update-service
 /**
@@ -1256,6 +1537,10 @@ const listed = await ecs.listTasks(
 console.log(listed.taskArns?.length); // 4, all of them on the new revision
 ```
 
+`DescribeServices` reports the service's one deployment, which is `PRIMARY`. Its `rolloutState` goes
+from `IN_PROGRESS` to `COMPLETED` once the tasks are running, and the SDK's `waitUntilServicesStable`
+works against it. Each task is `startedBy` the ID of the deployment that started it.
+
 `DeleteService` stops the service and its tasks. A service still scaled above zero is refused unless
 the request forces it, as real ECS refuses one. Scaling to zero first is the ordinary way round. A
 deleted service is still describable as `INACTIVE`, and its name is free to create again.
@@ -1322,6 +1607,62 @@ console.log(described.services?.[0]?.runningCount); // 0
 Closing the simulated environment with `simAws.close()` stops the tasks of every service in it. A
 service is kept as state, and nothing is left scheduled either way. A test that finishes with a
 service running leaves nothing behind it.
+
+## Tags
+
+Clusters, services, tasks and task definitions all take tags when they are created. `TagResource`,
+`UntagResource` and `ListTagsForResource` change and read them afterwards, by ARN. `DescribeTasks` and
+`DescribeServices` report tags under `include: ["TAGS"]`.
+
+```typescript sim-ecs-propagate-tags
+/**
+ * Passing the tags of a simulated ECS service on to its tasks.
+ */
+
+import {
+  CreateClusterCommand,
+  CreateServiceCommand,
+  DescribeTasksCommand,
+  ListTasksCommand,
+  RegisterTaskDefinitionCommand,
+} from "@aws-sdk/client-ecs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const ecs = simAws.ecs();
+
+await ecs.createCluster(new CreateClusterCommand({}));
+await ecs.registerTaskDefinition(
+  new RegisterTaskDefinitionCommand({
+    family: "checkout",
+    containerDefinitions: [{ name: "app", image: "checkout:1" }],
+  }),
+);
+await ecs.createService(
+  new CreateServiceCommand({
+    serviceName: "checkout",
+    taskDefinition: "checkout",
+    desiredCount: 1,
+    propagateTags: "SERVICE",
+    tags: [{ key: "team", value: "orders" }],
+  }),
+);
+
+const { taskArns = [] } = await ecs.listTasks(
+  new ListTasksCommand({ serviceName: "checkout" }),
+);
+const described = await ecs.describeTasks(
+  new DescribeTasksCommand({ tasks: [...taskArns], include: ["TAGS"] }),
+);
+
+console.log(described.tasks?.[0]?.tags); // [{ key: "team", value: "orders" }]
+```
+
+`propagateTags: "TASK_DEFINITION"` takes the tags of the task definition, on a service or on
+`RunTask`. `enableECSManagedTags` adds `aws:ecs:clusterName`, and `aws:ecs:serviceName` on a
+service's tasks. A task keeps the tags it started with when the service or task definition is tagged
+again.
 
 ## Deploying ECS from CloudFormation
 
@@ -1402,11 +1743,16 @@ console.log(stack.output("TaskDefinition"));
 // "arn:aws:ecs:us-east-1:888888888888:task-definition/orders-worker:1"
 
 // Running a task from the deployed task definition runs the bound handler.
-await simAws
-  .ecs()
-  .runTask(
-    new RunTaskCommand({ cluster: "orders", taskDefinition: "orders-worker" }),
-  );
+await simAws.ecs().runTask(
+  new RunTaskCommand({
+    cluster: "orders",
+    taskDefinition: "orders-worker",
+    launchType: "FARGATE",
+    networkConfiguration: {
+      awsvpcConfiguration: { subnets: ["subnet-0a1b2c3d"] },
+    },
+  }),
+);
 
 await simAws.backgroundTasksComplete();
 
@@ -1536,6 +1882,10 @@ const stack = await simAws.cloudFormation().deployTemplate({
         Type: "AWS::ECS::TaskDefinition",
         Properties: {
           Family: "orders-worker",
+          Cpu: "512",
+          Memory: "1024",
+          NetworkMode: "awsvpc",
+          RequiresCompatibilities: ["FARGATE"],
           ContainerDefinitions: [
             {
               Name: "app",
@@ -1552,6 +1902,9 @@ const stack = await simAws.cloudFormation().deployTemplate({
           TaskDefinition: { Ref: "WorkerTaskDefinition" },
           DesiredCount: 2,
           LaunchType: "FARGATE",
+          NetworkConfiguration: {
+            AwsvpcConfiguration: { Subnets: ["subnet-0a1b2c3d"] },
+          },
         },
       },
     },
@@ -1594,10 +1947,17 @@ An unnamed service is named after the stack, the logical ID and a tail derived f
 cluster and a family are. `Fn::GetAtt ... Name` answers with the generated name. A service declaring
 no `DesiredCount` keeps one task running, which is what real CloudFormation gives a new service.
 
-Updating the stack moves the service. A changed `DesiredCount` scales it, and a changed task
-definition moves it onto the revision the update registered, replacing the tasks it was keeping.
-Tearing the stack down deletes the service, stopping its tasks and leaving it `INACTIVE`, whatever
-it was scaled to.
+Updating the stack updates the service in place. A changed `DesiredCount` scales it, and changed
+launch or tag settings are applied through `UpdateService`. The service keeps its ARN, and its tasks
+unless the change starts a deployment. A template with no `DesiredCount` leaves the count alone. One
+that drops `PlatformVersion` moves the service to `LATEST`.
+
+Changed tags go through `TagResource` and `UntagResource`, and the principal the stack is deployed as
+needs to be allowed them. A refused update leaves the service with the tags it had.
+
+A changed task definition, `Cluster`, `ServiceName`, `LaunchType` or `LoadBalancers` replaces the
+service. Its tasks stop and new ones start. Tearing the stack down deletes the service, stopping its
+tasks and leaving it `INACTIVE`, whatever it was scaled to.
 
 `LoadBalancers` registers the service's tasks into the target group it names. A template that
 declares a load balancer, a target group and a service therefore deploys something that answers. The
@@ -1611,8 +1971,7 @@ console.log(simAws.ecs().service("orders-worker", "orders").loadBalancers);
 Everything else the three Resource types declare is stored as declared, or recorded as ignored where
 this simulation has no use for it. `CapacityProviders`, `DefaultCapacityProviderStrategy` and
 `ServiceConnectDefaults` on a cluster, `InferenceAccelerators` and `EnableFaultInjection` on a task
-definition, and a service's `NetworkConfiguration`, `CapacityProviderStrategy`,
-`DeploymentConfiguration` and `ServiceRegistries` among the rest, are read and ignored while the
+definition, and a service's `DeploymentConfiguration` and `ServiceRegistries` among the rest, are read and ignored while the
 stack deploys, and each one is reported on the Resource:
 
 ```typescript
@@ -1624,16 +1983,26 @@ console.log(stack.getResource("OrdersCluster")?.ignoredProperties);
 Every operation is authorized by simulated IAM against the real ECS action.
 
 Real ECS gives the task definition operations no resource type at all, and gives `CreateCluster`,
-`ListClusters` and `ListTasks` none either, and all of those authorize against `*`. A policy naming
-a task definition ARN grants none of them, here as on AWS. The operations that do take a resource
-are `DescribeClusters` and `DeleteCluster`, which take the cluster's ARN, `RunTask`, which takes the
-task definition revision it would run, `DescribeTasks` and `StopTask`, which take the task's ARN,
-and the service operations, which take the service's ARN. `CreateService` authorizes against the ARN
-the service is about to have, and a policy can therefore name one service by name before it exists.
+`ListClusters`, `ListTasks` and `ListServices` none either, and all of those authorize against `*`. A
+policy naming a task definition ARN grants none of them, here as on AWS. The operations that do take
+a resource are:
 
-A registration carrying a `taskRoleArn` or an `executionRoleArn` hands ECS a Role it runs the task
-as, and `RegisterTaskDefinition` authorizes `iam:PassRole` against each of them. Either Role left out
-passes nothing. See [passing a Role to a service](https://yulinsim.dev/services/iam/#passing-a-role-to-a-service) in the IAM docs.
+- `DescribeClusters` and `DeleteCluster`, which take the cluster's ARN
+- `RunTask`, which takes the task definition revision it would run
+- `DescribeTasks` and `StopTask`, which take the task's ARN
+- the service operations, which take the service's ARN. `CreateService` authorizes against the ARN
+  the service is about to have, and a policy can therefore name one service before it exists.
+- `TagResource`, `UntagResource` and `ListTagsForResource`, which take the ARN they are given
+
+The task and service operations carry the cluster's ARN as the `ecs:cluster` condition key. A policy
+can use it to keep a role to one cluster. The tags of the resource are there as
+`aws:ResourceTag/<key>`.
+
+ECS runs a task as the roles its task definition names, and a caller needs `iam:PassRole` on each of
+them. `RegisterTaskDefinition`, `RunTask` and `CreateService` all check it, and `UpdateService` checks
+it when the request names a task definition. `RunTask` checks the roles in its overrides in place of
+the ones they replace. A definition with neither role passes nothing. See
+[passing a Role to a service](https://yulinsim.dev/services/iam/#passing-a-role-to-a-service) in the IAM docs.
 
 ```typescript sim-ecs-iam-policy
 /**
@@ -1781,12 +2150,20 @@ console.log(described.taskDefinition?.revision); // 1
 - `CreateClusterCommand`, `DescribeClustersCommand`, `ListClustersCommand` and
   `DeleteClusterCommand`
 - `RunTaskCommand`, running the handlers bound to a task definition's containers, up to a `count` of
-  ten tasks at a time
+  ten tasks at a time, with a `clientToken` for repeating a request
+- `networkConfiguration`, `launchType`, `capacityProviderStrategy` and `platformVersion`, checked and
+  reported on tasks and services
+- Containers run in the order `dependsOn` gives them, with `essential` deciding when the task ends
 - `DescribeTasksCommand`, `ListTasksCommand` and `StopTaskCommand`
+- `ECS Task State Change` events on the default event bus
+- `TagResourceCommand`, `UntagResourceCommand` and `ListTagsForResourceCommand` for clusters,
+  services, tasks and task definitions
 - Tasks run from an EventBridge rule target or a Scheduler schedule target, through that target's
   role
 - `CreateServiceCommand`, keeping a desired count of tasks running from a task definition
-- `UpdateServiceCommand`, changing the desired count, the task definition, or both
+- `UpdateServiceCommand`, changing the desired count, the task definition, the launch settings and the
+  tag settings, with `forceNewDeployment`
+- `ListServicesCommand`, filtering by launch type and scheduling strategy
 - `DescribeServicesCommand` and `DeleteServiceCommand`, with the `force` a scaled-up service needs
 - `ListTasks` filtering by `serviceName`, listing a service's tasks on their own
 - `bindContainer`, targeting a container by family and container name or by image repository
@@ -1796,8 +2173,8 @@ console.log(described.taskDefinition?.revision); // 1
 - `AWS::ECS::TaskDefinition`, registering a revision and answering `Ref` with its ARN
 - `AWS::ECS::Service`, running the task definition it names at the desired count it declares, and
   answering `Ref` with the service ARN and `Fn::GetAtt` with `Name` and `ServiceArn`
-- A stack update that scales a service or moves it onto a new revision, and a teardown that deletes
-  it
+- A stack update that scales or reconfigures a service in place or moves it onto a new revision, and a
+  teardown that deletes it
 - A container binding that answers `http` requests, called once per request a load balancer routes
   to the container
 - `loadBalancers` on a service, registering each of its tasks into the target group it names and
@@ -1808,14 +2185,17 @@ console.log(described.taskDefinition?.revision); // 1
   definition's logical ID or CDK construct ID, or by its image repository, and declaring `run` or
   `consumes` as a directly bound container does
 - Task and execution roles resolved from a `Ref` to a same-stack role or from an ARN
-- Container environment variables and `RunTask` container overrides, through `process.env`
+- Container environment variables and `RunTask` container overrides, through `process.env`, and the
+  container's command, given to the handler
 - Container AWS calls authorized as the task role, including a `RunTask` `taskRoleArn` override
+- Tags passed on to tasks with `propagateTags` and `enableECSManagedTags`
 - Container `secrets` resolved from simulated Secrets Manager and SSM Parameter Store as the
   execution role, including a JSON key selector and a `SecureString` parameter
 - Container definitions stored and reported as declared, whatever their image
-- Task definition tags, reported under `include: ["TAGS"]`
+- Task definition, service and task tags, reported under `include: ["TAGS"]`
 - Cluster settings, configuration and tags, reported under their matching `include` values
-- Authorization of every operation by simulated IAM, against the real IAM action and resource
+- Authorization of every operation by simulated IAM, against the real IAM action and resource, with
+  the `ecs:cluster` and `aws:ResourceTag/<key>` condition keys
 - Clusters, task definitions, tasks and services scoped by account and region
 - ECS SDK clients intercepted by `SimSdk`
 
@@ -1839,16 +2219,22 @@ Current documented limitations:
   back to whatever credentials a container instance role might have supplied.
 - Only a bound container runs. A container with no binding never starts and is reported with a
   reason saying so, and a task with no binding at all stops with `TaskFailedToStart`.
-- Containers run one after another in the order the task definition declares them, and never
-  alongside each other. `dependsOn`, `essential`, health checks and `startTimeout` are stored and
-  ignored.
-- `RunTask` refuses `networkConfiguration`, `capacityProviderStrategy`, `platformVersion`, `tags`,
-  `placementConstraints`, `placementStrategy` and the rest of what it takes. There is no network and
-  no capacity here for any of them to apply to.
-- A `RunTask` override may name `taskRoleArn` and a container's `environment`. A `command`, `cpu` or
-  `memory` override is refused, since Yulin never runs an image and has no capacity to allocate.
-- The execution role resolves container `secrets` and does nothing else. There is no image to pull
-  and no log driver to write to.
+- Containers run one after another and never alongside each other, in `dependsOn` order and then the
+  order the task definition declares them. Health checks and `startTimeout` are stored and ignored,
+  and a `HEALTHY` condition is met once the container has run.
+- AWS documents no `stopCode` for a task whose container dependency failed. Yulin reports
+  `TaskFailedToStart`.
+- Launch settings are checked for shape and for contradicting each other. Subnets, security groups,
+  platform versions and capacity providers are never looked up, and one that does not exist is taken
+  as given. A capacity provider need not be associated with the cluster.
+- `RunTask` takes `placementConstraints` and `placementStrategy` and ignores them, since there are no
+  container instances to place a task on. `volumeConfigurations` and `referenceId` are refused.
+- `RunTask` refuses the `environmentFiles` and `resourceRequirements` of a container override, and
+  `inferenceAcceleratorOverrides`.
+- An `enableExecuteCommand` setting is reported, and `ExecuteCommand` is absent.
+- The execution role resolves container `secrets` and does nothing else. Yulin pulls no image, and what
+  a container writes to its console never reaches simulated CloudWatch Logs, whatever its
+  `logConfiguration` says.
 - A container secret can only come from simulated Secrets Manager or simulated SSM Parameter Store.
   A `valueFrom` naming anything else stops the task outright. Secret rotation is absent, and a task
   always reads the version that is current when it starts.
@@ -1859,13 +2245,10 @@ Current documented limitations:
   either, but it reports the problem differently.
 - `secretOptions` on a `logConfiguration` are stored and never resolved. There is no log driver here
   for them to configure.
-- A task definition declaring `secrets` and no `executionRoleArn` fails when a task is run, and not
-  when the revision is registered. Real ECS refuses the registration.
-- An EventBridge or Scheduler target's `EcsParameters` takes `TaskDefinitionArn` and `TaskCount`
-  only, taking and ignoring the launch type, platform version, network configuration and capacity
-  provider strategy for the same reason `RunTask` refuses them, which is that there is no placement
-  and no network here. A `TaskCount` above one runs that many simulated tasks, and a bound container
-  handler runs once for each of them, in this process and one after another.
+- An EventBridge or Scheduler target's `EcsParameters` refuses `Tags`, `ReferenceId`,
+  `PlacementConstraints` and `PlacementStrategy`. A `TaskCount` above one runs that many simulated
+  tasks, and a bound container handler runs once for each of them, in this process and one after
+  another.
 - A rule or schedule target's `Input` is read as the task's overrides, since a task has nowhere to
   receive a payload. Container environment variables are set with a `containerOverrides` list naming
   the container.
@@ -1890,9 +2273,9 @@ Current documented limitations:
   that is a Lambda event source feature and not something a worker container has.
 - A consuming or serving container of a task started by `RunTask` records the same not-simulated
   reason an unbound container does. Neither has a handler that ends, and a run task has to end.
-- A service's tasks come up all at once and are replaced all at once. There are no deployments,
-  deployment controllers, circuit breakers or rolling replacement, so `DescribeServices` reports no
-  `deployments` and no `events`, and `UpdateService` refuses `forceNewDeployment`.
+- A service's tasks come up all at once and are replaced all at once. There are no deployment
+  controllers, circuit breakers or rolling replacement. A service has one deployment at a time, and
+  `events` is always empty.
 - A service whose tasks fail to start never starts replacements for them. Real ECS keeps trying,
   which in a test would be an endless retry with nothing to assert on. The service here reports the
   running count it actually has.
@@ -1914,28 +2297,23 @@ Current documented limitations:
   interface to take one from.
 - Requests are never shared between a service's tasks. The desired count is state and not
   concurrency, and a target group holding three targets calls one handler.
-- `CreateService` refuses `serviceRegistries`, `networkConfiguration`, `deploymentConfiguration`,
-  `capacityProviderStrategy` and the rest of what it takes. There is no network or capacity here for
-  any of them to apply to.
-- `UpdateService` changes the desired count and the task definition alone. A service's load balancer
-  registration stays as it was created, and its tasks are registered and deregistered as the count
-  changes.
+- `CreateService` refuses `serviceRegistries`, `deploymentConfiguration`, `placementConstraints` and the
+  rest of what it takes. Nothing here would act on them.
+- `UpdateService` refuses `loadBalancers`. A service's load balancer registration stays as it was
+  created, and its tasks are registered and deregistered as the count changes.
 - `CreateService` refuses a `schedulingStrategy` of `DAEMON`, which places one task on each
   container instance. There are no container instances here to place one on each of.
 - `CreateService` needs a `desiredCount`, as a replica service does on real ECS, and it can be zero.
-- A service's tasks are `startedBy` `ecs-svc/` and the service name. Real ECS uses `ecs-svc/` and a
-  number, which would name nothing here.
-- Service autoscaling, service discovery and `ListServices` are all absent.
-- `StartTask` is absent.
+- Service autoscaling and service discovery are absent.
+- `StartTask` and `DeleteTaskDefinitions` are absent.
 - Closing a `SimAws` stops the tasks of every service in it. The services stay describable with the
   desired count they had, and their tasks are not brought back.
-- `DescribeTasks` refuses `include`, and a task carries no tags, so `RunTask` refuses `tags` too.
 - `ListTasks` refuses a `desiredStatus` of `PENDING`, which real ECS accepts. A simulated task is
   wanted either running or stopped, so the answer would always be an empty listing.
 - A stopped task is kept for as long as the simulation lasts. Real ECS stops reporting one about an
   hour after it stops.
 - A task reports no `cpu`, `memory`, `connectivity`, `attachments` or `availabilityZone`. There is
-  no capacity and no network here to report.
+  no capacity and no network here to report. A state change event leaves the same fields out.
 - A described task definition reports neither `compatibilities` nor `requiresAttributes`. Real ECS
   works both out from what the definition declares, which would mean reading a container
   definition's meaning.
@@ -1945,21 +2323,14 @@ Current documented limitations:
   real ECS would have chosen `bridge`, because that value would be made up here.
 - `CreateCluster` refuses `capacityProviders`, `defaultCapacityProviderStrategy` and
   `serviceConnectDefaults`. There is no capacity and no service discovery here to attach them to.
-- `DescribeClusters` refuses `include` values of `ATTACHMENTS` and `STATISTICS`, and always reports
-  zero for every count, tasks in the cluster included. `ListTasks` is what reports the tasks a
-  cluster holds.
+- `DescribeClusters` refuses `include` values of `ATTACHMENTS` and `STATISTICS`.
 - `ListClusters` leaves out a deleted cluster, which is still describable by name or ARN as
   `INACTIVE`.
 - `CreateCluster` with a name an active cluster already has hands that cluster back, as real ECS
   does. The settings, configuration and tags on the second request are ignored.
-- Deleting a cluster is immediate, and never fails for a cluster still holding running tasks or
-  active services, which real ECS refuses. The services in it go on reporting what they are keeping.
-- `DescribeClusters` reports zero services and zero tasks whatever the cluster holds.
-  `DescribeServices` and `ListTasks` are what report those.
-- Task definition and cluster tags are stored and reported, but `TagResource`, `UntagResource` and
-  `ListTagsForResource` are absent. Creating a cluster or registering a task definition with tags
-  needs `ecs:TagResource` on the new resource as well, with the create action's name as
-  `ecs:CreateAction`. Both actions see the tags as `aws:RequestTag/<key>` and `aws:TagKeys`.
+- Creating something with tags needs `ecs:TagResource` on the new resource as well, with the create
+  action's name as `ecs:CreateAction`. Both actions see the tags as `aws:RequestTag/<key>` and
+  `aws:TagKeys`.
 - An unnamed cluster, task definition or service gets a name composed from the stack name, the
   logical ID and a tail derived from both, in place of the random characters real CloudFormation
   ends one with. The same stack redeployed gets the same names, and a stack deployed twice under
@@ -1973,9 +2344,10 @@ Current documented limitations:
 - An update replaces a task definition Resource in full, registering a new revision and
   deregistering the one it replaced. The family accumulates revisions with only the newest one
   `ACTIVE`, where real CloudFormation leaves the earlier revisions active.
-- An update replaces a service Resource as well, and a scaled or redeployed service is deleted and
-  created again. Its tasks stop and new ones start, and its ARN is unchanged as long as its name is,
-  since a service ARN is its cluster and its name.
+- A stack update that changes the task definition replaces the service as well, because the task
+  definition Resource it names was replaced. A changed `LaunchType` or `LoadBalancers` also replaces
+  it. Real CloudFormation updates the service in place for all three. The service is deleted and
+  created again, and its ARN is unchanged as long as its name is.
 - A stack teardown deletes its cluster, leaving it `INACTIVE`, deregisters the revision it
   registered, leaving that `INACTIVE`, and deletes its service, leaving that `INACTIVE` too. None of
   them is removed, and revision numbers are not freed. The service is deleted with force, because
@@ -1986,9 +2358,8 @@ Current documented limitations:
   differently. `DockerLabels`, `Options`, `DriverOpts` and `Labels` hold keys the template wrote, so
   those are left alone. A name outside all of that is stored under the name lowering gives it.
 - `CapacityProviders`, `DefaultCapacityProviderStrategy` and `ServiceConnectDefaults` on a cluster,
-  `InferenceAccelerators` and `EnableFaultInjection` on a task definition, and everything a service
-  declares beyond its cluster, task definition, count, launch type, scheduling strategy and load
-  balancers, are read and recorded as ignored, where the equivalent SDK request is refused. A stack
+  `InferenceAccelerators` and `EnableFaultInjection` on a task definition, and a service's
+  deployment, placement, discovery and volume settings, are read and recorded as ignored, where the equivalent SDK request is refused. A stack
   that fails to deploy is worth less to a test than a Resource missing a property this simulation
   has no use for.
 - A deploy-time binding is checked against the template as the stack is built. A family, a container
@@ -2000,7 +2371,7 @@ Current documented limitations:
   this way, so the two agree, and naming the role by `Fn::GetAtt` `Arn` gets the real ARN either
   way.
 - Cluster and family names are validated to the 255 letters, numbers, hyphens and underscores real
-  ECS accepts, but error messages differ from the real ones.
+  ECS accepts. Error types follow the ECS API reference, and most error messages are worded by Yulin.
 - Account-wide limits are absent. No request fails for having registered too many task definitions
   or created too many clusters.
 - `serveSimAws` serves no ECS HTTP API.

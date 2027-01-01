@@ -1,8 +1,11 @@
 import type { SimArn } from "../../aws/arn.js";
 import { assertDefined } from "../../../util/type-guard/defined.js";
+import type { SimEcsTagInclude } from "../tag/sim-ecs-tag-include.js";
+import type { SimEcsTags } from "../tag/sim-ecs-tags.js";
 import type { SimEcsTaskContainer } from "./sim-ecs-task-container.js";
 import type {
   SimEcsTaskDesiredStatus,
+  SimEcsTaskStopCode,
   SimEcsTaskDetail,
   SimEcsTaskStatus,
 } from "./sim-ecs-task-detail.js";
@@ -15,8 +18,15 @@ import {
   type SimEcsTaskStop,
 } from "./sim-ecs-task-lifecycle.js";
 
+/**
+ * Told about a task each time its state or that of one of its containers
+ * changes, with how many changes that makes.
+ */
+export type SimEcsTaskObserver = (task: SimEcsTask, version: number) => void;
+
 interface SimEcsTaskProperties extends SimEcsTaskIdentityProperties {
   readonly containers: readonly SimEcsTaskContainer[];
+  readonly tags: SimEcsTags;
 }
 
 /**
@@ -31,13 +41,24 @@ interface SimEcsTaskProperties extends SimEcsTaskIdentityProperties {
  */
 export class SimEcsTask {
   public readonly containers: readonly SimEcsTaskContainer[];
+  public readonly tags: SimEcsTags;
 
   private readonly identity: SimEcsTaskIdentity;
   private readonly lifecycle = new SimEcsTaskLifecycle();
+  #observer: SimEcsTaskObserver | undefined;
+  #version = 0;
+  #isStarting = false;
 
   constructor(properties: SimEcsTaskProperties) {
     this.identity = new SimEcsTaskIdentity(properties);
     this.containers = properties.containers;
+    this.tags = properties.tags;
+
+    for (const container of this.containers) {
+      container.observe(() => {
+        this.changed();
+      });
+    }
   }
 
   /** The id this task is named by, without its ARN around it. */
@@ -85,6 +106,11 @@ export class SimEcsTask {
     return this.lifecycle.lastStatus;
   }
 
+  /** When this task stopped, where it has. */
+  get stoppedAt(): Date | undefined {
+    return this.lifecycle.stoppedAt;
+  }
+
   /**
    * Whether something has asked this task to stop.
    *
@@ -111,16 +137,30 @@ export class SimEcsTask {
 
   /**
    * Mark this task as running its containers.
+   *
+   * Containers that come up along with the task are started by what is passed
+   * here, and the whole of it is one change.
    */
-  start(at: Date): void {
+  start(at: Date, startContainers?: () => void): void {
     this.lifecycle.start(at);
+    this.#isStarting = true;
+
+    try {
+      startContainers?.();
+    } finally {
+      this.#isStarting = false;
+    }
+
+    this.changed();
   }
 
   /**
    * Record that something asked this task to stop.
    */
-  requestStop(reason: string): void {
-    this.lifecycle.requestStop(reason);
+  requestStop(reason: string, stopCode?: SimEcsTaskStopCode): void {
+    if (this.lifecycle.requestStop(reason, stopCode)) {
+      this.changed();
+    }
   }
 
   /**
@@ -144,16 +184,43 @@ export class SimEcsTask {
    */
   stop(stopped: SimEcsTaskStop): void {
     this.lifecycle.stop(stopped);
+
+    for (const container of this.containers) {
+      container.stoppedWithTask();
+    }
+
+    this.changed();
+  }
+
+  /**
+   * Have something told of this task as it is now, and each time it changes.
+   */
+  observe(observer: SimEcsTaskObserver): void {
+    this.#observer = observer;
+    this.changed();
   }
 
   /**
    * This task as `DescribeTasks` reports it.
+   *
+   * Tags are left empty unless they were asked for, as real ECS leaves them
+   * without the matching `include` value.
    */
-  toOutput(): SimEcsTaskDetail {
+  toOutput(included?: SimEcsTagInclude): SimEcsTaskDetail {
     return {
       ...this.identity.toOutput(),
       ...this.lifecycle.toOutput(),
       containers: this.containers.map((container) => container.toOutput()),
+      tags: included?.tags === true ? this.tags.toOutput() : [],
     };
+  }
+
+  private changed(): void {
+    if (this.#isStarting) {
+      return;
+    }
+
+    this.#version += 1;
+    this.#observer?.(this, this.#version);
   }
 }

@@ -471,7 +471,9 @@ console.log(tasks.taskArns?.length); // 1
 
 The target ARN names the cluster. An ARN naming anything else in ECS is refused when the schedule
 is created. `EcsParameters` names the task definition, as a family, a `family:revision` or a full
-ARN, and the same one `RunTask` would take.
+ARN, and the same one `RunTask` would take. The launch type, network configuration and tag settings
+beside it are passed to `RunTask`. A task definition on the `awsvpc` network mode needs the network
+configuration.
 
 An ECS target's `Input` is the task's overrides, since a task has nowhere to receive a payload. A
 target with no `Input` runs the task with no overrides.
@@ -921,10 +923,8 @@ Resources of the same stack.
   `SqsParameters` are refused outright, as is `EcsParameters` on a target whose ARN names something
   other than an ECS cluster. A `DeadLetterConfig` must name a standard SQS queue, as EventBridge
   Scheduler requires.
-- An ECS target's `EcsParameters` takes `TaskDefinitionArn` and `TaskCount`, and takes and ignores
-  `LaunchType`, `PlatformVersion`, `NetworkConfiguration` and `CapacityProviderStrategy`, since
-  there is no placement and no network here for them to apply to. Anything else it can carry, such
-  as `Group`, `Tags` or `PropagateTags`, is refused outright.
+- An ECS target's `EcsParameters` refuses `Tags`, `ReferenceId`, `PlacementConstraints` and
+  `PlacementStrategy`.
 - An ECS target's `Input` is read as the task's overrides. A `containerOverrides` list is how a
   schedule sets a container's environment. An `Input` that is anything but a JSON object is refused
   on an ECS target, where every other target type takes any text.

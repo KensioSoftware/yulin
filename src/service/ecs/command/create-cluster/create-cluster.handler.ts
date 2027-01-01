@@ -1,5 +1,7 @@
 import type { CommandHandler } from "../../../../command/command-handler.js";
 import { simEcsAuthorizeTaggedCreate } from "../authorize/sim-ecs-tag-on-create.js";
+import { simEcsRefuseInvalidTags } from "../../tag/sim-ecs-tag-rules.js";
+import type { SimEcsClusterCounts } from "../../cluster/sim-ecs-cluster-counts.js";
 import type { SimEcsClusterArn } from "../../cluster/sim-ecs-cluster-arn.js";
 import type { SimEcsClusterCommandContext } from "../sim-ecs-command-context.js";
 import { SimEcsCommandHandler } from "../sim-ecs-command-handler.js";
@@ -41,11 +43,13 @@ export class CreateClusterCommandHandler
 {
   private readonly clusterFactory: CreateClusterFactory;
   private readonly clusterArn: SimEcsClusterArn;
+  private readonly counts: SimEcsClusterCounts;
 
   constructor(context: SimEcsClusterCommandContext) {
     super(context, "CreateCluster", acceptedInput);
     this.clusterFactory = new CreateClusterFactory(context);
     this.clusterArn = context.clusterArn;
+    this.counts = context.clusterCounts;
   }
 
   /**
@@ -63,19 +67,26 @@ export class CreateClusterCommandHandler
     this.refuseUnaccepted(command.input);
 
     const clusterName = CreateClusterFactory.clusterName(command.input);
+    simEcsRefuseInvalidTags(command.input.tags);
 
     await this.sequence();
 
     simEcsAuthorizeTaggedCreate(
       this.authorizer,
-      "CreateCluster",
-      this.clusterArn.make(clusterName),
-      command.input.tags,
+      {
+        operation: "CreateCluster",
+        resource: "*",
+        createdArn: this.clusterArn.make(clusterName),
+        tags: command.input.tags,
+      },
       options,
     );
 
     const cluster = this.clusterFactory.make(command.input, clusterName);
 
-    return { $metadata: {}, cluster: cluster.toOutput(everything) };
+    return {
+      $metadata: {},
+      cluster: cluster.toOutput(everything, this.counts.of(clusterName)),
+    };
   }
 }

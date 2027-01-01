@@ -145,6 +145,39 @@ export class SimEcsTaskDefinitionSettings {
   }
 
   /**
+   * The network mode this definition's tasks use, where it declared one.
+   */
+  get networkMode(): string | undefined {
+    return this.settings.networkMode;
+  }
+
+  /** The Roles a task takes from its definition, where it names them. */
+  get roleArns(): readonly (string | undefined)[] {
+    return [this.taskRoleArn, this.executionRoleArn];
+  }
+
+  /**
+   * Whether a task made from this definition could run on Fargate.
+   *
+   * Fargate gives each task a network interface of its own, and sizes it from
+   * the CPU and memory of the task as a whole.
+   */
+  get supportsFargate(): boolean {
+    const { networkMode, cpu, memory } = this.settings;
+
+    return (
+      networkMode === "awsvpc" && cpu !== undefined && memory !== undefined
+    );
+  }
+
+  /**
+   * Whether this definition said its tasks have to be able to run on Fargate.
+   */
+  get requiresFargate(): boolean {
+    return (this.settings.requiresCompatibilities ?? []).includes("FARGATE");
+  }
+
+  /**
    * These settings as a described task definition reports them.
    */
   toOutput(): SimEcsTaskDefinitionSettingsType {

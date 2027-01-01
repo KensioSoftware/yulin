@@ -1,4 +1,4 @@
-import type { SimEcsTaskOverrideType } from "../task/run/sim-ecs-task-overrides.js";
+import type { SimEcsTaskOverrideType } from "../task/run/sim-ecs-task-override.type.js";
 import { simEcsTargetOverrides } from "./sim-ecs-target-overrides.js";
 import { SimEcsTargetParameters } from "./sim-ecs-target-parameters.js";
 

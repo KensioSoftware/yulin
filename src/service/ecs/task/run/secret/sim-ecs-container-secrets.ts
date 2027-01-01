@@ -100,7 +100,7 @@ export class SimEcsContainerSecrets {
     );
     const value = await this.stores.read({
       reference,
-      caller: { kind: "arn", arn: this.requiredExecutionRoleArn() },
+      caller: { kind: "arn", arn: this.executionRole() },
     });
 
     if (reference.jsonKey === undefined) {
@@ -113,15 +113,14 @@ export class SimEcsContainerSecrets {
   /**
    * The Role the read is made as.
    *
-   * A task definition declaring secrets and no `executionRoleArn` says so
-   * rather than being read anonymously and denied. Real ECS refuses the same
-   * thing, and forgetting the execution role is the ordinary way to get here.
+   * `RegisterTaskDefinition` refuses secrets with no `executionRoleArn`, so a
+   * container that has a secret to read has a Role to read it as, unless the
+   * `RunTask` request overrode it with an empty one.
    */
-  private requiredExecutionRoleArn(): string {
+  private executionRole(): string {
     if (this.executionRoleArn === undefined || this.executionRoleArn === "") {
       throw new SimEcsSecretResolutionError(
-        "the task definition declares no executionRoleArn, so there is no " +
-          "Role to read it as.",
+        "the task has no executionRoleArn, so there is no Role to read it as.",
       );
     }
 

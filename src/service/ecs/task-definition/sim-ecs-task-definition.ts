@@ -1,4 +1,5 @@
 import type { SimArn } from "../../aws/arn.js";
+import { SimEcsTags } from "../tag/sim-ecs-tags.js";
 import type { SimEcsContainerDefinitions } from "./container/sim-ecs-container-definitions.js";
 import {
   simEcsTaskDefinitionDetail,
@@ -22,8 +23,8 @@ interface SimEcsTaskDefinitionProperties {
 /**
  * One revision of one simulated ECS task definition family.
  *
- * A revision is immutable once registered. The only thing that ever changes
- * about it is whether it is still active, because deregistering marks a
+ * What a revision declares is immutable once registered. Its tags can change,
+ * and so can whether it is still active, because deregistering marks a
  * revision rather than removing it: something already holding the ARN can
  * still describe what it declared.
  */
@@ -34,8 +35,8 @@ export class SimEcsTaskDefinition {
   public readonly containers: SimEcsContainerDefinitions;
   public readonly settings: SimEcsTaskDefinitionSettings;
   public readonly registeredAt: Date;
+  public readonly tags: SimEcsTags;
 
-  private readonly tags: readonly SimEcsTag[];
   private readonly registeredBy: string | undefined;
   private status: SimEcsTaskDefinitionStatus = "ACTIVE";
   private deregisteredAt: Date | undefined;
@@ -46,7 +47,7 @@ export class SimEcsTaskDefinition {
     this.revision = properties.revision;
     this.containers = properties.containers;
     this.settings = properties.settings;
-    this.tags = structuredClone(properties.tags);
+    this.tags = new SimEcsTags(properties.tags);
     this.registeredAt = properties.registeredAt;
     this.registeredBy = properties.registeredBy;
   }
@@ -64,13 +65,6 @@ export class SimEcsTaskDefinition {
   markDeregistered(deregisteredAt: Date): void {
     this.status = "INACTIVE";
     this.deregisteredAt = deregisteredAt;
-  }
-
-  /**
-   * The tags this revision was registered with.
-   */
-  toTagsOutput(): readonly SimEcsTag[] {
-    return structuredClone(this.tags);
   }
 
   /**

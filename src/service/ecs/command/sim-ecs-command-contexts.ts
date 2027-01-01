@@ -3,6 +3,7 @@ import type { SimAwsRunAsOwner } from "../../aws/caller/sim-aws-run-as-context.j
 import type { SimAwsAccountRegionScope } from "../../aws/sim-aws-account-region-scope.js";
 import type { SimEcsContainerBindings } from "../bind/sim-ecs-container-bindings.js";
 import { SimEcsClusterArn } from "../cluster/sim-ecs-cluster-arn.js";
+import { SimEcsClusterCounts } from "../cluster/sim-ecs-cluster-counts.js";
 import type { SimEcsClusterStore } from "../cluster/sim-ecs-cluster-store.js";
 import { SimEcsServiceConsumers } from "../service/consume/sim-ecs-service-consumers.js";
 import { SimEcsServiceTargets } from "../service/load-balancer/sim-ecs-service-targets.js";
@@ -13,6 +14,7 @@ import { SimEcsTargetGroupContainers } from "../service/serve/sim-ecs-target-gro
 import { SimEcsServiceArn } from "../service/sim-ecs-service-arn.js";
 import type { SimEcsServiceStore } from "../service/sim-ecs-service-store.js";
 import type { SimSqsPollQueues } from "../../sqs/poll/sim-sqs-poll-queues.js";
+import type { SimEcsTaggedResources } from "../tag/sim-ecs-tagged-resources.js";
 import type { SimEcsSecretStores } from "../task/run/secret/sim-ecs-secret-stores.js";
 import { SimEcsTaskArn } from "../task/sim-ecs-task-arn.js";
 import type { SimEcsTaskStore } from "../task/sim-ecs-task-store.js";
@@ -23,6 +25,7 @@ import type {
   SimEcsClusterCommandContext,
   SimEcsRunTaskCommandContext,
   SimEcsServiceCommandContext,
+  SimEcsTagCommandContext,
   SimEcsTaskCommandContext,
   SimEcsTaskDefinitionCommandContext,
 } from "./sim-ecs-command-context.js";
@@ -40,6 +43,7 @@ interface SimEcsCommandContextsProperties {
   readonly secretStores: SimEcsSecretStores;
   readonly consumerQueues: SimSqsPollQueues;
   readonly targetGroups: SimEcsTargetGroups;
+  readonly tagged: SimEcsTaggedResources;
 }
 
 /**
@@ -61,6 +65,7 @@ export class SimEcsCommandContexts {
   public readonly task: SimEcsTaskCommandContext;
   public readonly runTask: SimEcsRunTaskCommandContext;
   public readonly service: SimEcsServiceCommandContext;
+  public readonly tags: SimEcsTagCommandContext;
   public readonly targetGroupContainers: SimEcsTargetGroupContainers;
 
   constructor(properties: SimEcsCommandContextsProperties) {
@@ -71,8 +76,10 @@ export class SimEcsCommandContexts {
       targetGroups: properties.targetGroups,
     });
 
+    this.tags = { ...shared, tagged: properties.tagged };
     this.cluster = {
       ...shared,
+      clusterCounts: new SimEcsClusterCounts(properties),
       clusters: properties.clusters,
       clusterArn: new SimEcsClusterArn(accountRegionScope),
     };

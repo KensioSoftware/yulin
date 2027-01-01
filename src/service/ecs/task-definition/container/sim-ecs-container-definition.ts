@@ -107,6 +107,38 @@ export class SimEcsContainerDefinition {
   }
 
   /**
+   * The command this container runs its image with, where it declared one.
+   *
+   * No image is ever run. The command is handed to the bound handler, which is
+   * how one image that does several jobs is told which to do.
+   */
+  get command(): readonly string[] {
+    return this.declared.command ?? [];
+  }
+
+  /**
+   * Whether the task stops when this container does. A container is essential
+   * unless its definition says otherwise.
+   */
+  get isEssential(): boolean {
+    return this.declared.essential ?? true;
+  }
+
+  /**
+   * The containers this one waits for before it starts.
+   */
+  get dependsOn(): readonly SimEcsContainerDependency[] {
+    return this.declared.dependsOn ?? [];
+  }
+
+  /**
+   * Whether this container declared a health check.
+   */
+  get hasHealthCheck(): boolean {
+    return this.declared.healthCheck !== undefined;
+  }
+
+  /**
    * This container as a described task definition reports it.
    */
   toOutput(): SimEcsContainerDefinitionType {

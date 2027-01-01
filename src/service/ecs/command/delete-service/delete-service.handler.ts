@@ -61,9 +61,12 @@ export class DeleteServiceCommandHandler
 
     const clusterName = this.requestedCluster.name(command.input.cluster);
 
-    this.authorizer.authorizeService(
-      "ecs:DeleteService",
-      this.requestedService.arn(named, clusterName),
+    this.authorizer.authorizeInCluster(
+      {
+        action: "ecs:DeleteService",
+        resource: this.requestedService.arn(named, clusterName),
+        clusterArn: this.requestedCluster.arn(command.input.cluster),
+      },
       options,
     );
 

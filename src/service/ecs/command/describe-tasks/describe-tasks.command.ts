@@ -17,6 +17,7 @@ export interface SimDescribeTasksCommand {
 export interface SimDescribeTasksCommandInput {
   readonly cluster?: string | undefined;
   readonly tasks?: readonly string[] | undefined;
+  readonly include?: readonly string[] | undefined;
 }
 
 /**

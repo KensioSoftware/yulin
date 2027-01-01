@@ -11,6 +11,8 @@ import type { SimEcsService } from "../service/sim-ecs-service.js";
 import type { SimEcsTaskDefinition } from "../task-definition/sim-ecs-task-definition.js";
 import type { SimEcs } from "../sim-ecs.js";
 import { SimCfnEcsClusterCreator } from "./cluster/sim-cfn-ecs-cluster-creator.js";
+import type { SimCloudFormationResourceInPlaceUpdateContext } from "../../cloudformation/resource/sim-cfn-resource.type.js";
+import { simCfnEcsServiceReplaced } from "./service/sim-cfn-ecs-service-change.js";
 import { SimCfnEcsServiceCreator } from "./service/sim-cfn-ecs-service-creator.js";
 import { SimCfnEcsTaskDefinitionCreator } from "./task-definition/sim-cfn-ecs-task-definition-creator.js";
 
@@ -72,6 +74,41 @@ export class SimEcsCfnResourceFactory implements SimCfnServiceResourceFactory {
         );
       }
     }
+  }
+
+  /**
+   * Whether a changed Resource is applied to the resource already deployed.
+   *
+   * A service is updated where it stands for everything but the few properties
+   * `simCfnEcsServiceReplaced` names. A cluster and a task definition are
+   * replaced.
+   */
+  updatesInPlace(
+    resourceTypeName: string,
+    current: SimCfnResource,
+    updated: SimCfnResource,
+  ): boolean {
+    return (
+      resourceTypeName === "Service" &&
+      !simCfnEcsServiceReplaced(current, updated)
+    );
+  }
+
+  /**
+   * Apply a changed AWS::ECS::Service Resource to the deployed service.
+   */
+  async updateInPlace(
+    _resourceTypeName: string,
+    current: SimCfnResource,
+    updated: SimCfnResource,
+    context: SimCloudFormationResourceInPlaceUpdateContext,
+  ): Promise<object | undefined> {
+    return await this.serviceCreator.update(
+      simCfnEcsCreatedResource<SimEcsService>(current, "service"),
+      updated,
+      context.updatedResolvedProperties,
+      simCfnResourceCallerOptions(context.caller),
+    );
   }
 
   /**

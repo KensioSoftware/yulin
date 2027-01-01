@@ -1,4 +1,5 @@
 import type { SimArn } from "../../aws/arn.js";
+import { SimEcsTags } from "../tag/sim-ecs-tags.js";
 import type { SimEcsTag } from "../task-definition/sim-ecs-task-definition-parts.js";
 
 /**
@@ -58,13 +59,13 @@ interface SimEcsClusterProperties {
  *
  * A cluster is little more than a named scope for the tasks and services that
  * will run in it. It holds no capacity here, because there is nothing to hold:
- * a simulated task runs in this process rather than on an instance, so the
- * counts a described cluster reports are the ones it can honestly report.
+ * a simulated task runs in this process rather than on an instance. What it is
+ * running is counted from the tasks and services themselves.
  */
 export class SimEcsCluster {
   public readonly clusterArn: SimArn;
   public readonly clusterName: string;
-  public readonly tags: readonly SimEcsTag[];
+  public readonly tags: SimEcsTags;
 
   private status: SimEcsClusterStatus = "ACTIVE";
   private readonly settings: readonly SimEcsClusterSetting[];
@@ -75,7 +76,7 @@ export class SimEcsCluster {
     this.clusterName = properties.clusterName;
     this.settings = structuredClone(properties.settings ?? []);
     this.configuration = structuredClone(properties.configuration);
-    this.tags = structuredClone(properties.tags ?? []);
+    this.tags = new SimEcsTags(properties.tags);
   }
 
   /**
@@ -102,26 +103,36 @@ export class SimEcsCluster {
    * Tags and settings are only reported when the request asked for them, as
    * real ECS only reports them under the matching `include` value.
    */
-  toOutput(included: SimEcsClusterIncludes): SimEcsClusterDetail {
+  toOutput(
+    included: SimEcsClusterIncludes,
+    activity: SimEcsClusterActivity,
+  ): SimEcsClusterDetail {
     return {
       clusterArn: this.clusterArn,
       clusterName: this.clusterName,
       status: this.status,
       registeredContainerInstancesCount: 0,
-      runningTasksCount: 0,
-      pendingTasksCount: 0,
-      activeServicesCount: 0,
+      ...activity,
       statistics: [],
       capacityProviders: [],
       defaultCapacityProviderStrategy: [],
       settings: included.settings ? structuredClone(this.settings) : [],
-      tags: included.tags ? structuredClone(this.tags) : [],
+      tags: included.tags ? this.tags.toOutput() : [],
       ...(included.configuration &&
         this.configuration !== undefined && {
           configuration: structuredClone(this.configuration),
         }),
     };
   }
+}
+
+/**
+ * How much a cluster is running.
+ */
+export interface SimEcsClusterActivity {
+  readonly runningTasksCount: number;
+  readonly pendingTasksCount: number;
+  readonly activeServicesCount: number;
 }
 
 /**

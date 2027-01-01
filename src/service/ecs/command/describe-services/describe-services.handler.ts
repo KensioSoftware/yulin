@@ -1,5 +1,6 @@
 import type { CommandHandler } from "../../../../command/command-handler.js";
 import { SimEcsClientException } from "../../error/sim-ecs.error.js";
+import { simEcsTagInclude } from "../../tag/sim-ecs-tag-include.js";
 import type { SimEcsServiceArn } from "../../service/sim-ecs-service-arn.js";
 import type { SimEcsServiceCommandContext } from "../sim-ecs-command-context.js";
 import { SimEcsCommandHandler } from "../sim-ecs-command-handler.js";
@@ -11,7 +12,7 @@ import type {
   SimDescribeServicesCommandOutput,
 } from "./describe-services.command.js";
 
-const acceptedInput: readonly string[] = ["cluster", "services"];
+const acceptedInput: readonly string[] = ["cluster", "services", "include"];
 
 /**
  * How many services one request may name, as real ECS limits it.
@@ -82,16 +83,27 @@ export class DescribeServicesCommandHandler
       command.input.services,
     );
 
+    const included = simEcsTagInclude(command.input.include);
+
     await this.sequence();
 
     const clusterName = this.requestedCluster.name(command.input.cluster);
-    this.authorizeEach(identifiers, clusterName, options);
+    this.authorizeEach(
+      identifiers,
+      clusterName,
+      this.requestedCluster.arn(command.input.cluster),
+      options,
+    );
 
     // Raises for a cluster that is not there, as real ECS does, rather than
     // reporting every service in it as missing.
     this.requestedCluster.active(command.input.cluster);
 
-    const described = this.described.describe(identifiers, clusterName);
+    const described = this.described.describe(
+      identifiers,
+      clusterName,
+      included,
+    );
 
     return {
       $metadata: {},
@@ -103,6 +115,7 @@ export class DescribeServicesCommandHandler
   private authorizeEach(
     identifiers: readonly string[],
     clusterName: string,
+    clusterArn: string,
     options: SimEcsRequestOptions | undefined,
   ): void {
     for (const identifier of identifiers) {
@@ -115,7 +128,10 @@ export class DescribeServicesCommandHandler
               named.serviceName,
             );
 
-      this.authorizer.authorizeService("ecs:DescribeServices", arn, options);
+      this.authorizer.authorizeInCluster(
+        { action: "ecs:DescribeServices", resource: arn, clusterArn },
+        options,
+      );
     }
   }
 }

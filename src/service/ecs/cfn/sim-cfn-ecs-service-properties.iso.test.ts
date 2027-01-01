@@ -183,9 +183,9 @@ describe("AWS::ECS::Service properties", () => {
     );
   });
 
-  it("deploys a service declaring a network, without one", async () => {
-    // Given a template declaring the network and the rollout a service has,
-    // which there is neither of here, and a property ECS has never had.
+  it("deploys a service declaring a rollout, without one", async () => {
+    // Given a template declaring how a service rolls out, which nothing here
+    // does, and a property ECS has never had.
     const simAws = new SimAws();
 
     // When it is deployed.
@@ -194,9 +194,6 @@ describe("AWS::ECS::Service properties", () => {
       template: serviceTemplate({
         ServiceName: "orders-worker",
         DesiredCount: 1,
-        NetworkConfiguration: {
-          AwsvpcConfiguration: { Subnets: ["subnet-0e1f2a3b"] },
-        },
         DeploymentConfiguration: { MinimumHealthyPercent: 100 },
         Speed: "quick",
       }),
@@ -212,11 +209,11 @@ describe("AWS::ECS::Service properties", () => {
     const ignored = stack.getResource("WorkerService")?.ignoredProperties;
 
     assertNonNullable(ignored);
-    assertArrayLength(ignored, 3);
+    assertArrayLength(ignored, 2);
 
     const reasons = ignored.map((property) => property.reason).join(" ");
 
-    assertStringIncludes(reasons, "there is no network here");
+    assertStringIncludes(reasons, "there is no rollout");
     assertStringIncludes(
       reasons,
       "Speed is not a property simulated ECS knows about",
@@ -290,5 +287,25 @@ describe("AWS::ECS::Service properties", () => {
     );
 
     await simAws.backgroundTasksComplete();
+  });
+
+  it("refuses a flag that is neither true nor false", async () => {
+    // Given a template switching a setting on with a word of its own.
+    const simAws = new SimAws();
+
+    // When it is deployed.
+    const error = await assertThrowsErrorAsync(
+      async () =>
+        await simAws.cloudFormation().deployTemplate({
+          stackName: "orders-stack",
+          template: serviceTemplate({ EnableExecuteCommand: "yes" }),
+        }),
+    );
+
+    // Then the deployment fails naming the property.
+    assertStringIncludes(
+      error.message,
+      "EnableExecuteCommand is true or false",
+    );
   });
 });

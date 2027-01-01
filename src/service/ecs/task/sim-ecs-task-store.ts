@@ -1,5 +1,8 @@
-import type { SimEcsTaskDesiredStatus } from "./sim-ecs-task-detail.js";
-import type { SimEcsTask } from "./sim-ecs-task.js";
+import type {
+  SimEcsTaskDesiredStatus,
+  SimEcsTaskStatus,
+} from "./sim-ecs-task-detail.js";
+import type { SimEcsTask, SimEcsTaskObserver } from "./sim-ecs-task.js";
 
 /**
  * What a `ListTasks` request asked to be listed.
@@ -27,6 +30,11 @@ export interface SimEcsTaskListing {
  */
 export class SimEcsTaskStore {
   private readonly tasksById = new Map<string, SimEcsTask>();
+  private readonly onChange: SimEcsTaskObserver | undefined;
+
+  constructor(onChange?: SimEcsTaskObserver) {
+    this.onChange = onChange;
+  }
 
   private static matches(
     task: SimEcsTask,
@@ -53,10 +61,27 @@ export class SimEcsTaskStore {
   }
 
   /**
-   * Hold a task that has just been started.
+   * Hold a task that has just been started, and watch it from here on.
    */
   put(task: SimEcsTask): void {
     this.tasksById.set(task.taskId, task);
+
+    if (this.onChange !== undefined) {
+      task.observe(this.onChange);
+    }
+  }
+
+  /**
+   * How many tasks of a cluster have got as far as the status given.
+   */
+  count(clusterName: string, lastStatus: SimEcsTaskStatus): number {
+    return this.tasksById
+      .values()
+      .filter(
+        (task) =>
+          task.clusterName === clusterName && task.lastStatus === lastStatus,
+      )
+      .toArray().length;
   }
 
   /**
