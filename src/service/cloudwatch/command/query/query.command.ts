@@ -80,6 +80,7 @@ export interface SimCloudWatchDatapointDetail {
   readonly Sum?: number | undefined;
   readonly Minimum?: number | undefined;
   readonly Maximum?: number | undefined;
+  readonly ExtendedStatistics?: Readonly<Record<string, number>> | undefined;
   readonly Unit?: string | undefined;
 }
 
@@ -150,5 +151,6 @@ export interface SimGetMetricDataCommandOutput {
   readonly MetricDataResults?:
     | readonly SimCloudWatchMetricDataResult[]
     | undefined;
+  readonly NextToken?: string | undefined;
   readonly $metadata: SimResponseMetadata;
 }

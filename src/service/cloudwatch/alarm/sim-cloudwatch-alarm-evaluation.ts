@@ -1,130 +1,111 @@
 import type { SimCloudWatchAlarmDefinition } from "./sim-cloudwatch-alarm-definition.js";
+import type { SimCloudWatchAlarmPeriod } from "./sim-cloudwatch-alarm-periods.js";
 import type { SimCloudWatchAlarmState } from "./sim-cloudwatch-alarm-state.js";
 import { simCloudWatchBreaches } from "./sim-cloudwatch-comparison.js";
 
 /**
- * What one evaluated period was worth to the alarm.
- *
- * A period is missing when nothing was published into it, which is a different
- * thing from a period whose values happened to sum to zero.
+ * A period holding a value, and whether the value breaches.
  */
-export type SimCloudWatchPeriodVerdict =
-  | "breaching"
-  | "notBreaching"
-  | "absent";
+export interface SimCloudWatchAlarmDatapoint {
+  readonly start: Date;
+  readonly value: number;
+  readonly breaches: boolean;
+}
 
 /**
- * What an evaluation decided, and why.
- *
- * `state` being undefined means the alarm keeps the state it has, which is
- * what `TreatMissingData: ignore` asks for.
+ * What an evaluation decided, and what it decided on.
  */
 export interface SimCloudWatchEvaluation {
+  /** Undefined where the alarm keeps the state it has. */
   readonly state: SimCloudWatchAlarmState | undefined;
-  readonly reason: string;
+
+  /** The datapoints counted, oldest first. */
+  readonly datapoints: readonly SimCloudWatchAlarmDatapoint[];
+
+  /** How many periods short of `EvaluationPeriods` they are. */
+  readonly missing: number;
 }
 
 /**
- * Decide what the periods an alarm just looked at make its state.
+ * Decide what the periods an alarm read, oldest first, make its state.
  *
- * The periods arrive oldest first and are as many as `evaluationPeriods`, with
- * `undefined` for a period nothing was published into.
+ * Enough datapoints for `EvaluationPeriods` decide the state on their own, and
+ * the most recent ones are used wherever they fall in the range. With fewer,
+ * `TreatMissingData` decides what the rest count as.
  *
- * This is CloudWatch's M-of-N rule: the alarm fires when at least
- * `datapointsToAlarm` of the periods breach, whether or not they are
- * consecutive. Everything else is OK, except that an alarm with nothing to go
- * on reports INSUFFICIENT_DATA rather than guessing.
+ * https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarms-and-missing-data.html
  */
 export function evaluateSimCloudWatchAlarm(
-  values: readonly (number | undefined)[],
+  periods: readonly SimCloudWatchAlarmPeriod[],
   definition: SimCloudWatchAlarmDefinition,
 ): SimCloudWatchEvaluation {
-  const verdicts = values.map((value) => verdictFor(value, definition));
-
-  if (keepsItsState(verdicts, definition)) {
-    return {
-      state: undefined,
-      reason:
-        "Insufficient Data: the alarm is configured to ignore missing data, " +
-        "so its state is unchanged",
-    };
-  }
-
-  const breaching = verdicts.filter(
-    (verdict) => verdict === "breaching",
-  ).length;
-
-  if (breaching >= definition.datapointsToAlarm) {
-    return { state: "ALARM", reason: reason(breaching, definition, "") };
-  }
-
-  if (verdicts.every((verdict) => verdict === "absent")) {
-    return {
-      state: "INSUFFICIENT_DATA",
-      reason: `Insufficient Data: ${String(values.length)} datapoints were unknown`,
-    };
-  }
-
-  return { state: "OK", reason: reason(breaching, definition, "only ") };
-}
-
-/**
- * Whether the alarm was told to leave its state alone when data is missing.
- */
-function keepsItsState(
-  verdicts: readonly SimCloudWatchPeriodVerdict[],
-  definition: SimCloudWatchAlarmDefinition,
-): boolean {
-  return (
-    definition.treatMissingData === "ignore" && verdicts.includes("absent")
-  );
-}
-
-/**
- * What one period is worth, once missing data has been treated.
- *
- * `missing` leaves an absent period absent, so it counts towards neither side
- * and only matters if every period is absent. The other two treatments turn it
- * into a period with an opinion.
- */
-function verdictFor(
-  value: number | undefined,
-  definition: SimCloudWatchAlarmDefinition,
-): SimCloudWatchPeriodVerdict {
-  if (value !== undefined) {
-    return simCloudWatchBreaches(
-      value,
-      definition.threshold,
-      definition.comparisonOperator,
+  const { evaluationPeriods, threshold, comparisonOperator } = definition;
+  const datapoints = periods
+    .filter(
+      (period): period is typeof period & { readonly value: number } =>
+        period.value !== undefined,
     )
-      ? "breaching"
-      : "notBreaching";
+    .slice(-evaluationPeriods)
+    .map(({ start, value }) => ({
+      start,
+      value,
+      breaches: simCloudWatchBreaches(value, threshold, comparisonOperator),
+    }));
+
+  return {
+    state: stateFor(periods, datapoints, definition),
+    datapoints,
+    missing: evaluationPeriods - datapoints.length,
+  };
+}
+
+function stateFor(
+  periods: readonly SimCloudWatchAlarmPeriod[],
+  datapoints: readonly SimCloudWatchAlarmDatapoint[],
+  definition: SimCloudWatchAlarmDefinition,
+): SimCloudWatchAlarmState | undefined {
+  const { evaluationPeriods, datapointsToAlarm, treatMissingData } = definition;
+  const missing = evaluationPeriods - datapoints.length;
+  const breaching =
+    datapoints.filter(({ breaches }) => breaches).length +
+    (treatMissingData === "breaching" ? missing : 0);
+
+  if (breaching >= datapointsToAlarm) {
+    return "ALARM";
   }
 
-  switch (definition.treatMissingData) {
-    case "breaching": {
-      return "breaching";
-    }
-    case "notBreaching": {
-      return "notBreaching";
-    }
-    // `missing` leaves the period absent so it counts towards neither side,
-    // and `ignore` never reaches here: an absent period under it stops the
-    // evaluation before any verdict is read.
-    case "missing":
-    case "ignore": {
-      return "absent";
-    }
+  const isDecided =
+    missing === 0 ||
+    treatMissingData === "breaching" ||
+    treatMissingData === "notBreaching" ||
+    datapoints.some(({ breaches }) => !breaches);
+
+  if (isDecided) {
+    return "OK";
   }
+
+  return treatMissingData === "ignore"
+    ? undefined
+    : stateOfSparseData(periods, datapoints, datapointsToAlarm);
 }
 
 /**
- * Why the alarm decided what it did, in the shape real CloudWatch words it.
+ * The state where every datapoint there is breaches and there are too few of
+ * them to count.
+ *
+ * The alarm still fires once the oldest of them is `DatapointsToAlarm` periods
+ * old. Until then it is OK, because the next datapoint may not breach.
  */
-function reason(
-  breaching: number,
-  definition: SimCloudWatchAlarmDefinition,
-  qualifier: string,
-): string {
-  return `Threshold Crossed: ${qualifier}${String(breaching)} out of the last ${String(definition.evaluationPeriods)} datapoints were ${definition.comparisonOperator} the threshold (${String(definition.threshold)})`;
+function stateOfSparseData(
+  periods: readonly SimCloudWatchAlarmPeriod[],
+  datapoints: readonly SimCloudWatchAlarmDatapoint[],
+  datapointsToAlarm: number,
+): SimCloudWatchAlarmState {
+  if (datapoints.length === 0) {
+    return "INSUFFICIENT_DATA";
+  }
+
+  const oldest = periods.findIndex(({ value }) => value !== undefined);
+
+  return periods.length - oldest >= datapointsToAlarm ? "ALARM" : "OK";
 }

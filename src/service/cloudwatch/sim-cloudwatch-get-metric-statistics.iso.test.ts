@@ -178,7 +178,7 @@ describe("SimCloudWatch GetMetricStatistics", () => {
         await metrics.getMetricStatistics(
           new GetMetricStatisticsCommand({
             ...request,
-            ExtendedStatistics: ["p99"],
+            ExtendedStatistics: ["p101"],
             Period: 60,
           }),
         ),

@@ -1,3 +1,4 @@
+import type { SimCloudWatchLowSampleTreatment } from "../../alarm/sim-cloudwatch-alarm-definition.js";
 import {
   SimCloudWatchInvalidParameterValueException,
   SimCloudWatchMissingRequiredParameterException,
@@ -89,4 +90,51 @@ export function requiredSimCloudWatchValue(
   }
 
   return value;
+}
+
+const lowSampleTreatments: readonly SimCloudWatchLowSampleTreatment[] = [
+  "evaluate",
+  "ignore",
+];
+
+const secondsPerHour = 3600;
+const secondsPerDay = 86_400;
+const daysPerWeek = 7;
+
+/**
+ * Refuse an alarm that looks back over more time than CloudWatch allows.
+ *
+ * That is seven days for a period of an hour or more, and one day for anything
+ * shorter.
+ */
+export function requireSimCloudWatchEvaluationSpan(
+  period: number,
+  evaluationPeriods: number,
+): void {
+  const maximum =
+    period < secondsPerHour ? secondsPerDay : secondsPerDay * daysPerWeek;
+
+  if (period * evaluationPeriods > maximum) {
+    throw new SimCloudWatchInvalidParameterValueException(
+      `EvaluationPeriods multiplied by Period must be at most ${maximum} ` +
+        `seconds for a Period of ${period}.`,
+    );
+  }
+}
+
+/**
+ * Read what a percentile alarm does with too few samples.
+ */
+export function simCloudWatchLowSampleTreatment(
+  treatment: string | undefined,
+): SimCloudWatchLowSampleTreatment | undefined {
+  const found = lowSampleTreatments.find((one) => one === treatment);
+
+  if (found !== undefined || treatment === undefined) {
+    return found;
+  }
+
+  throw new SimCloudWatchInvalidParameterValueException(
+    "The parameter EvaluateLowSampleCountPercentile must be evaluate or ignore.",
+  );
 }

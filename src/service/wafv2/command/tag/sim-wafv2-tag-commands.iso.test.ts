@@ -34,7 +34,7 @@ describe("SimWafV2 tag commands", () => {
     );
     using simSdk = new SimSdk({ simAws });
     simSdk.intercept(WAFV2Client);
-    const client = new WAFV2Client({});
+    const client = new WAFV2Client({ region: simAws.defaultRegionName });
 
     // When a tag is replaced, one added and one taken away.
     await client.send(

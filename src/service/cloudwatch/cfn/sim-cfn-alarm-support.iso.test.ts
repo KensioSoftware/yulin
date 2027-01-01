@@ -4,6 +4,7 @@ import {
   assertArrayEmpty,
   assertArrayEquals,
   assertArrayLength,
+  assertIdentical,
   assertNonNullable,
   assertStringIncludes,
   assertUndefined,
@@ -50,16 +51,20 @@ const failedOrders = {
 describe("AWS::CloudWatch::Alarm support", () => {
   it.each([
     [
-      "metric math",
-      { Metrics: [{ Id: "rate", Expression: "errors / calls" }] },
-      "metric math",
+      "a metric math function absent here",
+      {
+        Metrics: [
+          { Id: "all", Expression: "SEARCH('Orders', 'Sum')", Period: 60 },
+        ],
+      },
+      "SEARCH",
     ],
+    ["PromQL", { EvaluationCriteria: {} }, "PromQL"],
     [
       "an anomaly band",
       { Metrics: [{ Id: "m1" }], ThresholdMetricId: "band" },
       "anomaly detection",
     ],
-    ["a percentile", { ...failedOrders, ExtendedStatistic: "p99" }, "extended"],
     [
       "a high-resolution period",
       { ...failedOrders, Statistic: "Sum", Period: 30 },
@@ -86,7 +91,7 @@ describe("AWS::CloudWatch::Alarm support", () => {
   );
 
   it("leaves off an action it cannot carry out and keeps the topic", async () => {
-    // Given an alarm that notifies a topic and invokes a function.
+    // Given an alarm that notifies a topic and stops an instance.
     const simAws = new SimAws();
     const { TopicArn } = await simAws
       .sns()
@@ -99,12 +104,12 @@ describe("AWS::CloudWatch::Alarm support", () => {
       ...failedOrders,
       Statistic: "Sum",
       AlarmActions: [
-        `arn:aws:lambda:${simAws.defaultRegionName}:${simAws.defaultAccountId}:function:page-someone`,
+        `arn:aws:automate:${simAws.defaultRegionName}:ec2:stop`,
         TopicArn,
       ],
     });
 
-    // Then the alarm keeps the topic, and the function is recorded as ignored.
+    // Then the alarm keeps the topic, and the EC2 action is recorded as ignored.
     const alarm = simAws.cloudWatch().findAlarm("OrdersFailing");
     const ignored = stack.getResource(logicalId)?.ignoredProperties ?? [];
 
@@ -114,27 +119,28 @@ describe("AWS::CloudWatch::Alarm support", () => {
       ignored.map((property) => property.path),
       ["AlarmActions.0"],
     );
-    assertStringIncludes(ignored.at(0)?.reason ?? "", "page-someone");
+    assertStringIncludes(ignored.at(0)?.reason ?? "", "ec2:stop");
   });
 
-  it("records the sample count rule as ignored", async () => {
-    // Given an ordinary alarm naming a rule only a percentile alarm uses.
+  it("keeps the percentile and the sample count rule of an alarm", async () => {
+    // Given an alarm on a percentile that sits out thin periods.
     const simAws = new SimAws();
 
     // When it is deployed.
     const stack = await deployAlarm(simAws, {
       ...failedOrders,
-      Statistic: "Sum",
+      ExtendedStatistic: "p99",
       EvaluateLowSampleCountPercentile: "ignore",
     });
 
-    // Then the alarm is there without the rule.
-    assertNonNullable(simAws.cloudWatch().findAlarm("OrdersFailing"));
-    assertArrayEquals(
-      stack
-        .getResource(logicalId)
-        ?.ignoredProperties.map((property) => property.path),
-      ["EvaluateLowSampleCountPercentile"],
+    // Then the alarm has both.
+    const alarm = await simAws.cloudWatch().describeAlarms({ input: {} });
+
+    assertArrayEmpty(stack.getResource(logicalId)?.ignoredProperties ?? []);
+    assertIdentical(alarm.MetricAlarms?.at(0)?.ExtendedStatistic, "p99");
+    assertIdentical(
+      alarm.MetricAlarms.at(0)?.EvaluateLowSampleCountPercentile,
+      "ignore",
     );
   });
 });

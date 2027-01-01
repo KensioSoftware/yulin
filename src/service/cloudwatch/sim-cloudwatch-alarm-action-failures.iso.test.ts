@@ -1,5 +1,6 @@
 import {
   assertArrayEmpty,
+  assertArrayEquals,
   assertArrayLength,
   assertIdentical,
   assertNonNullable,
@@ -54,7 +55,7 @@ describe("SimCloudWatch alarm action failures", () => {
     const failure = simAws.cloudWatch().alarmActionFailures.at(0);
 
     assertNonNullable(failure);
-    assertStringIncludes(failure.reason, "its own Account and Region");
+    assertStringIncludes(failure.reason, "its own account and region");
   });
 
   it("reports an action reaching nothing when built without the simulation", async () => {
@@ -81,8 +82,43 @@ describe("SimCloudWatch alarm action failures", () => {
     assertIdentical(cloudWatch.allAlarms().at(0)?.state, "ALARM");
     assertStringIncludes(
       String(cloudWatch.alarmActionFailures.at(0)?.reason),
-      "no SNS to publish to",
+      "no SNS or Lambda to reach",
     );
+  });
+
+  it("carries out an alarm's actions after losing its event", async () => {
+    // Given an event bus that takes nothing, and somewhere to notify.
+    const notified: string[] = [];
+    const cloudWatch = new SimCloudWatch({
+      alarmTargets: {
+        publish: () => Promise.reject(new Error("Bus is down")),
+        notify: async ({ actionArn }) => {
+          notified.push(actionArn);
+          await Promise.resolve();
+        },
+      },
+    });
+    const topicArn = "arn:aws:sns:us-east-1:111111111111:alerts";
+
+    await cloudWatch.putMetricAlarm({
+      input: { ...valid, AlarmActions: [topicArn] },
+    });
+
+    // When an alarm fires.
+    await cloudWatch.setAlarmState({
+      input: {
+        AlarmName: "OrdersFailing",
+        StateValue: "ALARM",
+        StateReason: "Forced",
+      },
+    });
+
+    // Then the action is carried out, and the lost event is recorded.
+    const [failure] = cloudWatch.alarmActionFailures;
+
+    assertArrayEquals(notified, [topicArn]);
+    assertStringIncludes(failure?.actionArn ?? "", ":event-bus/default");
+    assertIdentical(failure?.reason, "Bus is down");
   });
 
   it("warns once about an action that keeps failing the same way", async () => {

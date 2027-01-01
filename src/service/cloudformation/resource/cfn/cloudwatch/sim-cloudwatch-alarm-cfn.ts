@@ -1,30 +1,33 @@
-import type { SimCloudWatchAlarm } from "../../../../cloudwatch/alarm/sim-cloudwatch-alarm.js";
+import type { SimCloudWatchAnyAlarm } from "../../../../cloudwatch/alarm/sim-cloudwatch-alarm.js";
 import type { SimCfnTemplateValue } from "../../../template/value/sim-cfn-template-value.js";
 import type { SimCfnResourceValueAdapter } from "../sim-cfn-resource-value-adapter.js";
 
 interface SimCloudWatchAlarmCfnProperties {
-  readonly alarm: SimCloudWatchAlarm;
+  readonly alarm: SimCloudWatchAnyAlarm;
+  readonly type: string;
 }
 
 /**
- * CloudFormation-facing values for a simulated CloudWatch alarm.
+ * CloudFormation-facing values for a simulated CloudWatch alarm of either type.
  */
 export class SimCloudWatchAlarmCfn implements SimCfnResourceValueAdapter {
-  readonly #alarm: SimCloudWatchAlarm;
+  readonly #alarm: SimCloudWatchAnyAlarm;
+  readonly #type: string;
 
   constructor(properties: SimCloudWatchAlarmCfnProperties) {
     this.#alarm = properties.alarm;
+    this.#type = properties.type;
   }
 
   /**
-   * AWS::CloudWatch::Alarm Ref returns the alarm name.
+   * Ref returns the alarm name.
    */
   refValue(): SimCfnTemplateValue {
     return this.#alarm.name;
   }
 
   /**
-   * AWS::CloudWatch::Alarm attributes.
+   * The attributes of either alarm Resource.
    *
    * `Arn` is the only one the Resource publishes, and it is the form an SNS
    * topic policy names when it grants CloudWatch permission to publish.
@@ -34,8 +37,6 @@ export class SimCloudWatchAlarmCfn implements SimCfnResourceValueAdapter {
       return this.#alarm.arn;
     }
 
-    throw new Error(
-      `Unsupported AWS::CloudWatch::Alarm attribute ${attributeName}`,
-    );
+    throw new Error(`Unsupported ${this.#type} attribute ${attributeName}`);
   }
 }

@@ -1,4 +1,7 @@
-import { SimCloudWatchAlarm } from "../../../../cloudwatch/alarm/sim-cloudwatch-alarm.js";
+import {
+  SimCloudWatchAlarm,
+  type SimCloudWatchAnyAlarm,
+} from "../../../../cloudwatch/alarm/sim-cloudwatch-alarm.js";
 import type {
   SimCfnResourceValueAdapterProperties,
   SimCfnServiceValueAdapter,
@@ -12,10 +15,14 @@ export function cloudWatchValueAdapter(
   properties: SimCfnResourceValueAdapterProperties,
 ): SimCfnServiceValueAdapter {
   if (
-    properties.type === "AWS::CloudWatch::Alarm" &&
+    (properties.type === "AWS::CloudWatch::Alarm" ||
+      properties.type === "AWS::CloudWatch::CompositeAlarm") &&
     properties.simResource instanceof SimCloudWatchAlarm
   ) {
-    return new SimCloudWatchAlarmCfn({ alarm: properties.simResource });
+    return new SimCloudWatchAlarmCfn({
+      alarm: properties.simResource as SimCloudWatchAnyAlarm,
+      type: properties.type,
+    });
   }
 
   return undefined;

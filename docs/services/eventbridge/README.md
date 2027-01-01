@@ -1619,6 +1619,8 @@ its own account and region.
 - A target's `RetryPolicy`, retried on the simulation's clock, and its `DeadLetterConfig`, with the
   dead-letter message attributes EventBridge documents.
 - The `default` bus in every account and region, without one being created.
+- A `CloudWatch Alarm State Change` event on the default bus for every state change of a
+  [simulated CloudWatch alarm](../cloudwatch/README.md).
 - Bus descriptions, creation timestamps from the simulation's clock, and prefix-narrowed paged
   listings.
 - The event envelope EventBridge builds from an entry, reached through `eventsOn(...)`.

@@ -13,8 +13,10 @@ import type {
   SimSetAlarmStateCommandInput,
 } from "./command/sim-cloudwatch-command.types.js";
 import {
+  SimCloudWatchInvalidParameterCombinationException,
   SimCloudWatchInvalidParameterValueException,
   SimCloudWatchMissingRequiredParameterException,
+  SimCloudWatchUnsimulatedInputException,
 } from "./error/sim-cloudwatch.error.js";
 
 /**
@@ -142,23 +144,42 @@ describe("SimCloudWatch invalid alarm input", () => {
   });
 
   it("refuses the alarm kinds it does not simulate", async () => {
-    // Given the inputs that make an alarm something other than a threshold
-    // over one metric.
+    // Given the inputs that change how an alarm decides or what it sends, in
+    // ways this does not carry out.
     // When each is used.
-    const math = await putting({ Metrics: [{}] });
     const anomaly = await putting({ ThresholdMetricId: "ad1" });
-    const percentile = await putting({ ExtendedStatistic: "p99" });
-    const lowSample = await putting({
-      EvaluateLowSampleCountPercentile: "ignore",
-    });
-    const tags = await putting({ Tags: [{}] });
+    const promQl = await putting({ EvaluationCriteria: {} });
+    const interval = await putting({ EvaluationInterval: 60 });
+    const warmUp = await putting({ WarmUpConfiguration: {} });
+    const actions = await putting({ ActionConfiguration: {} });
+    const wallClock = await putting({ EvaluationWindow: { WallClock: {} } });
+    const highResolution = await putting({ Period: 10 });
 
     // Then each says it is not simulated rather than evaluating something
     // other than what was asked for.
-    for (const error of [math, anomaly, percentile, lowSample, tags]) {
-      assertInstanceOf(error, SimCloudWatchInvalidParameterValueException);
+    for (const error of [
+      anomaly,
+      promQl,
+      interval,
+      warmUp,
+      actions,
+      wallClock,
+      highResolution,
+    ]) {
+      assertInstanceOf(error, SimCloudWatchUnsimulatedInputException);
       assertStringIncludes(error.message, "not simulated");
     }
+  });
+
+  it("refuses both kinds of evaluation window at once", async () => {
+    // Given a window that is sliding and wall clock.
+    // When it is used.
+    const error = await putting({
+      EvaluationWindow: { SlidingWindow: {}, WallClockWindow: {} },
+    });
+
+    // Then it is refused, because a window is one or the other.
+    assertInstanceOf(error, SimCloudWatchInvalidParameterCombinationException);
   });
 
   it("refuses a state that is not one an alarm can be in", async () => {

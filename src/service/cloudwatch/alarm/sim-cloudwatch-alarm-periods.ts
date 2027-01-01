@@ -1,57 +1,83 @@
 import type { SimCloudWatchMetricStore } from "../metric/sim-cloudwatch-metric-store.js";
-import { simCloudWatchPeriodAggregates } from "../metric/sim-cloudwatch-period.js";
-import { simCloudWatchStatisticValue } from "../metric/sim-cloudwatch-statistic.js";
+import { SimCloudWatchQueryEvaluation } from "../metric-query/sim-cloudwatch-query-evaluation.js";
 import type { SimCloudWatchAlarmDefinition } from "./sim-cloudwatch-alarm-definition.js";
 
 const millisecondsPerSecond = 1000;
+const secondsPerMinute = 60;
+const secondsPerHour = 3600;
+const secondsPerDay = 86_400;
 
 /**
- * The instant the period after the one holding an instant begins.
+ * How many periods an alarm reads beyond the ones it decides on.
  *
- * An alarm evaluates on period boundaries, so this is when it next has a
- * complete period to look at.
+ * Real CloudWatch reads more than `EvaluationPeriods` so that a late or missing
+ * datapoint has an older one to stand in for it. AWS documents the number only
+ * by example, where three evaluation periods read five.
  */
-export function simCloudWatchNextPeriodBoundary(
-  now: Date,
-  periodSeconds: number,
-): Date {
-  const periodMilliseconds = periodSeconds * millisecondsPerSecond;
-  const elapsed = Math.floor(now.getTime() / periodMilliseconds);
+const extraPeriods = 2;
 
-  return new Date((elapsed + 1) * periodMilliseconds);
+/**
+ * One period an alarm read, and what the metric came to in it.
+ */
+export interface SimCloudWatchAlarmPeriod {
+  readonly start: Date;
+
+  /** Undefined where nothing was published into the period. */
+  readonly value: number | undefined;
 }
 
 /**
- * Read the periods an alarm looks at when it evaluates at an instant, oldest
- * first.
+ * How often an alarm evaluates, in seconds.
  *
- * The window is the `evaluationPeriods` complete periods before the boundary,
- * so an alarm evaluating at 09:03 with three one-minute periods reads 09:00,
- * 09:01 and 09:02 and not the minute it is standing on, which has not finished.
+ * It evaluates every minute whatever its period is, and every hour once it
+ * looks back over more than a day.
+ */
+function evaluationInterval(definition: SimCloudWatchAlarmDefinition): number {
+  return definition.period * definition.evaluationPeriods > secondsPerDay
+    ? secondsPerHour
+    : secondsPerMinute;
+}
+
+/**
+ * The next instant an alarm evaluates at.
+ */
+export function simCloudWatchNextEvaluation(
+  now: Date,
+  definition: SimCloudWatchAlarmDefinition,
+): Date {
+  const interval = evaluationInterval(definition) * millisecondsPerSecond;
+
+  return new Date((Math.floor(now.getTime() / interval) + 1) * interval);
+}
+
+/**
+ * Read the periods an alarm evaluates at an instant, oldest first.
  *
- * A period nothing was published into comes back as `undefined` rather than
- * being left out, because which period is missing is what `TreatMissingData`
- * decides on.
+ * The periods end at that instant and slide with it. A five-minute alarm
+ * evaluating at 09:03 reads 08:58 to 09:03 as its latest period, and 08:59 to
+ * 09:04 a minute later.
  */
 export function simCloudWatchAlarmPeriods(
   metrics: SimCloudWatchMetricStore,
   definition: SimCloudWatchAlarmDefinition,
-  boundary: Date,
-): readonly (number | undefined)[] {
-  const periodMilliseconds = definition.period * millisecondsPerSecond;
-  const endTime = boundary.getTime();
-  const startTime = endTime - definition.evaluationPeriods * periodMilliseconds;
-  const found = metrics.find(definition.metric);
-  const aggregates = simCloudWatchPeriodAggregates(
-    found?.within({ startTime, endTime, unit: definition.unit }) ?? [],
-    definition.period,
-  );
+  now: Date,
+): readonly SimCloudWatchAlarmPeriod[] {
+  const { watches } = definition;
+  const count = definition.evaluationPeriods + extraPeriods;
+  const milliseconds = definition.period * millisecondsPerSecond;
+  const endTime = now.getTime();
+  const startTime = endTime - count * milliseconds;
+  const single = watches.kind === "metric";
+  const [series] = new SimCloudWatchQueryEvaluation({
+    metrics,
+    queries: single ? [watches.query] : watches.queries,
+    range: { startTime, endTime },
+    measuredFrom: endTime,
+  }).series(single ? watches.query : watches.returned);
 
-  return Array.from({ length: definition.evaluationPeriods }, (_, index) =>
-    aggregates.get(startTime + index * periodMilliseconds),
-  ).map((aggregate) =>
-    aggregate === undefined
-      ? undefined
-      : simCloudWatchStatisticValue(aggregate, definition.statistic),
-  );
+  return Array.from({ length: count }, (_, index) => {
+    const start = startTime + index * milliseconds;
+
+    return { start: new Date(start), value: series?.values.get(start) };
+  });
 }

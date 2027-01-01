@@ -4578,7 +4578,7 @@ The resource types it creates are:
 - `AWS::CloudFront::Distribution`, `AWS::CloudFront::Function`,
   `AWS::CloudFront::ResponseHeadersPolicy`, `AWS::CloudFront::CachePolicy` and
   `AWS::CloudFront::OriginRequestPolicy`
-- `AWS::CloudWatch::Alarm`
+- `AWS::CloudWatch::Alarm` and `AWS::CloudWatch::CompositeAlarm`
 - `AWS::Cognito::UserPool`, `AWS::Cognito::UserPoolClient` and
   `AWS::Cognito::UserPoolGroup`
 - `AWS::DynamoDB::Table` and `AWS::DynamoDB::GlobalTable`

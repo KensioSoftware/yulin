@@ -1,10 +1,12 @@
-import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import type {
+  SimAwsAccountRegionContainer,
+  SimAwsAccountRegionScope,
+} from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
 import { parseSnsTopicArn } from "../../../sns/topic/sim-sns-topic-arn.js";
-import type {
-  SimCloudWatchAlarmNotification,
-  SimCloudWatchAlarmTargets,
-} from "./sim-cloudwatch-alarm-targets.js";
+import type { SimCloudWatchAlarmNotification } from "./sim-cloudwatch-alarm-targets.js";
+
+const servicePrincipal = "cloudwatch.amazonaws.com";
 
 interface SimAwsCloudWatchAlarmTopicsProperties {
   readonly simAws: SimAws;
@@ -12,16 +14,13 @@ interface SimAwsCloudWatchAlarmTopicsProperties {
 }
 
 /**
- * The simulated SNS topics an alarm's actions reach.
+ * The simulated SNS topics an alarm's actions publish to.
  *
  * Real CloudWatch requires an alarm's SNS topic to be in the same Account and
  * Region as the alarm, so a topic ARN naming another one reaches nothing here
  * either, and says so rather than passing quietly.
- *
- * The topic is resolved when the alarm fires rather than when it is created,
- * so a topic made after the alarm is one the alarm can still reach.
  */
-export class SimAwsCloudWatchAlarmTopics implements SimCloudWatchAlarmTargets {
+export class SimAwsCloudWatchAlarmTopics {
   readonly #simAws: SimAws;
   readonly #accountRegionScope: SimAwsAccountRegionScope;
 
@@ -33,38 +32,49 @@ export class SimAwsCloudWatchAlarmTopics implements SimCloudWatchAlarmTargets {
   /**
    * Publish one notification to the topic an action names.
    *
-   * It goes through the ordinary Publish path so a notification fans out to
-   * the topic's subscriptions exactly as an SDK caller's message would, and
-   * with no caller, so it arrives as the Account root. Real CloudWatch
-   * publishes as a service principal that a same-Account topic's default
-   * policy already admits; authorizing here as a principal that policy says
-   * nothing about would fail for requests an account takes.
+   * It goes through the ordinary Publish path and fans out to the topic's
+   * subscriptions as an SDK caller's message would.
+   *
+   * A topic with a policy of its own has to admit CloudWatch as a service. A
+   * topic without one has the default policy, which admits any alarm in the
+   * topic's own account. Simulated SNS holds no document for that policy, and
+   * the Account root stands in for it.
    */
-  async notify(notification: SimCloudWatchAlarmNotification): Promise<void> {
-    const scope = this.#accountRegionScope;
-    const location = parseSnsTopicArn(notification.topicArn);
+  async publish(notification: SimCloudWatchAlarmNotification): Promise<void> {
+    const { actionArn, alarmArn, subject, message } = notification;
+    const { accountId } = this.#accountRegionScope;
+    const sns = this.#scopeOf(actionArn).sns();
+    const topic = sns.findTopic(parseSnsTopicArn(actionArn)?.name ?? "");
+    const hasOwnPolicy = topic?.attributes.policy !== undefined;
+
+    await sns.publish(
+      { input: { TopicArn: actionArn, Subject: subject, Message: message } },
+      hasOwnPolicy
+        ? {
+            caller: { kind: "service", service: servicePrincipal },
+            sourceArn: alarmArn,
+            sourceAccount: accountId,
+          }
+        : undefined,
+    );
+  }
+
+  #scopeOf(topicArn: string): SimAwsAccountRegionContainer {
+    const { accountId, regionName } = this.#accountRegionScope;
+    const location = parseSnsTopicArn(topicArn);
 
     if (
       location === undefined ||
-      location.regionName !== scope.regionName ||
-      location.accountId !== scope.accountId
+      location.accountId !== accountId ||
+      location.regionName !== regionName
     ) {
       throw new Error(
-        `${notification.topicArn} is not a simulated SNS topic in ` +
-          `${scope.accountId} ${scope.regionName}: an alarm can only notify a ` +
-          `topic in its own Account and Region.`,
+        `${topicArn} is not an SNS topic in ${accountId} ${regionName}, ` +
+          `which is where this alarm is. An alarm notifies a topic in its own ` +
+          `account and region.`,
       );
     }
 
-    await this.#simAws
-      .accountRegionScope(scope.accountId, scope.regionName)
-      .sns()
-      .publish({
-        input: {
-          TopicArn: notification.topicArn,
-          Subject: notification.subject,
-          Message: notification.message,
-        },
-      });
+    return this.#simAws.accountRegionScope(accountId, regionName);
   }
 }

@@ -65,7 +65,7 @@ async function stateOf(simAws: SimAws): Promise<string> {
 
   assertNonNullable(alarm);
 
-  return alarm.StateValue;
+  return String(alarm.StateValue);
 }
 
 describe("SimCloudWatch alarm evaluation", () => {
@@ -87,8 +87,8 @@ describe("SimCloudWatch alarm evaluation", () => {
       DatapointsToAlarm: 1,
     });
 
-    // When the clock is advanced by thirty days, crossing 8,640 of its
-    // period boundaries.
+    // When the clock is advanced by thirty days, crossing 43,200 of its
+    // evaluations.
     const realBefore = Date.now();
 
     await simAws.clock().advanceBy({ days: 30 });
@@ -143,9 +143,13 @@ describe("SimCloudWatch alarm evaluation", () => {
 
     const fired = await stateOf(simAws);
 
-    // When quiet minutes pass until the breaching ones are behind the window.
-    await publish(simAws, 1);
-    await simAws.clock().advanceBy({ minutes: 3 });
+    // When enough quiet minutes are published to fill the window.
+    for (let minute = 0; minute < 2; minute += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      await publish(simAws, 1);
+      // oxlint-disable-next-line no-await-in-loop
+      await simAws.clock().advanceBy({ minutes: 1 });
+    }
 
     // Then it recovers on its own.
     assertIdentical(fired, "ALARM");
@@ -181,7 +185,7 @@ describe("SimCloudWatch alarm evaluation", () => {
     assertIdentical(alarm.history.all.at(1)?.state, "OK");
   });
 
-  it("walks one evaluation per period across a long advance", async () => {
+  it("walks one evaluation per minute across a long advance", async () => {
     // Given an alarm over a metric nothing is publishing to, told to treat a
     // missing period as breaching.
     const simAws = await withAlarm({
@@ -209,10 +213,11 @@ describe("SimCloudWatch alarm evaluation", () => {
   });
 
   it("evaluates on the new period when an alarm's period is changed", async () => {
-    // Given an alarm evaluating once an hour.
+    // Given an alarm looking back over two days, and so evaluating once an
+    // hour.
     const simAws = await withAlarm({
-      Period: 3600,
-      EvaluationPeriods: 1,
+      Period: 86_400,
+      EvaluationPeriods: 2,
       DatapointsToAlarm: 1,
       TreatMissingData: "breaching",
     });

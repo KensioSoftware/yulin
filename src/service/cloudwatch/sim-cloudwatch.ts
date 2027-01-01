@@ -3,7 +3,10 @@ import { SimCloudWatchCfnResourceFactory } from "./cfn/sim-cloudwatch-cfn-resour
 import type * as simCloudWatchCommands from "./command/sim-cloudwatch-command.types.js";
 import type { SimCloudWatchRequestOptions } from "./command/sim-cloudwatch-request-options.js";
 import type { SimCloudWatchAlarmActionFailure } from "./alarm/action/sim-cloudwatch-alarm-action-failures.js";
-import type { SimCloudWatchAlarm } from "./alarm/sim-cloudwatch-alarm.js";
+import type {
+  SimCloudWatchAlarm,
+  SimCloudWatchCompositeAlarm,
+} from "./alarm/sim-cloudwatch-alarm.js";
 import type { SimCloudWatchMetric } from "./metric/sim-cloudwatch-metric.js";
 import { SimCloudWatchSdkCommandRouter } from "./sdk/sim-cloudwatch-sdk-command-router.js";
 import type { SimCloudWatchServiceWriter } from "./write/sim-cloudwatch-service-writer.js";
@@ -20,9 +23,8 @@ import {
  * metric published in one region is invisible from another, and there is no
  * ARN to reach one across the boundary.
  *
- * Only custom metrics live here. Nothing in this simulation publishes into the
- * `AWS/` namespaces, so a query for `AWS/Lambda` `Invocations` finds nothing
- * rather than a number that was never measured.
+ * Custom metrics come in through PutMetricData. Other simulated services write
+ * the `AWS/` metrics they can measure through the service writer.
  */
 export class SimCloudWatch {
   readonly #commands: SimCloudWatchCommands;
@@ -57,7 +59,7 @@ export class SimCloudWatch {
   }
 
   /**
-   * Every alarm in this scope, in the order each was created.
+   * Every metric alarm in this scope, in the order each was created.
    *
    * This is the simulator's own accessor, for tests inspecting alarm state
    * without going through a Command and its authorization.
@@ -67,13 +69,25 @@ export class SimCloudWatch {
   }
 
   /**
-   * Find an alarm by name.
+   * Find a metric alarm by name.
    *
    * This is the simulator's own accessor, for tests inspecting one alarm
    * without going through a Command and its authorization.
    */
   findAlarm(alarmName: string): SimCloudWatchAlarm | undefined {
     return this.#commands.alarms.find(alarmName);
+  }
+
+  /**
+   * Find a composite alarm by name.
+   *
+   * This is the simulator's own accessor, for tests inspecting one alarm
+   * without going through a Command and its authorization.
+   */
+  findCompositeAlarm(
+    alarmName: string,
+  ): SimCloudWatchCompositeAlarm | undefined {
+    return this.#commands.alarms.findComposite(alarmName);
   }
 
   /**
@@ -139,7 +153,7 @@ export class SimCloudWatch {
     options?: SimCloudWatchRequestOptions,
   ): Promise<simCloudWatchCommands.SimPutMetricAlarmCommandOutput> {
     await this.#commands.background.sequence();
-    return this.#commands.alarmWrites.putMetricAlarm(command, options);
+    return this.#commands.putAlarm.putMetricAlarm(command, options);
   }
 
   /**
@@ -161,7 +175,7 @@ export class SimCloudWatch {
     options?: SimCloudWatchRequestOptions,
   ): Promise<simCloudWatchCommands.SimDeleteAlarmsCommandOutput> {
     await this.#commands.background.sequence();
-    return this.#commands.alarmWrites.deleteAlarms(command, options);
+    return this.#commands.changeAlarms.deleteAlarms(command, options);
   }
 
   /**
@@ -184,6 +198,78 @@ export class SimCloudWatch {
   ): Promise<simCloudWatchCommands.SimDescribeAlarmHistoryCommandOutput> {
     await this.#commands.background.sequence();
     return this.#commands.alarmReads.describeAlarmHistory(command, options);
+  }
+
+  /**
+   * Handle a PutCompositeAlarm Command from the SDK.
+   */
+  async putCompositeAlarm(
+    command: simCloudWatchCommands.SimPutCompositeAlarmCommand,
+    options?: SimCloudWatchRequestOptions,
+  ): Promise<simCloudWatchCommands.SimPutCompositeAlarmCommandOutput> {
+    await this.#commands.background.sequence();
+
+    return await this.#commands.putAlarm.putCompositeAlarm(command, options);
+  }
+
+  /**
+   * Handle a EnableAlarmActions Command from the SDK.
+   */
+  async enableAlarmActions(
+    command: simCloudWatchCommands.SimSwitchAlarmActionsCommand,
+    options?: SimCloudWatchRequestOptions,
+  ): Promise<simCloudWatchCommands.SimSwitchAlarmActionsCommandOutput> {
+    await this.#commands.background.sequence();
+
+    return this.#commands.changeAlarms.switchActions(true, command, options);
+  }
+
+  /**
+   * Handle a DisableAlarmActions Command from the SDK.
+   */
+  async disableAlarmActions(
+    command: simCloudWatchCommands.SimSwitchAlarmActionsCommand,
+    options?: SimCloudWatchRequestOptions,
+  ): Promise<simCloudWatchCommands.SimSwitchAlarmActionsCommandOutput> {
+    await this.#commands.background.sequence();
+
+    return this.#commands.changeAlarms.switchActions(false, command, options);
+  }
+
+  /**
+   * Handle a TagResource Command from the SDK.
+   */
+  async tagResource(
+    command: simCloudWatchCommands.SimCloudWatchTagResourceCommand,
+    options?: SimCloudWatchRequestOptions,
+  ): Promise<simCloudWatchCommands.SimCloudWatchTagResourceCommandOutput> {
+    await this.#commands.background.sequence();
+
+    return this.#commands.tags.tagResource(command, options);
+  }
+
+  /**
+   * Handle a UntagResource Command from the SDK.
+   */
+  async untagResource(
+    command: simCloudWatchCommands.SimCloudWatchUntagResourceCommand,
+    options?: SimCloudWatchRequestOptions,
+  ): Promise<simCloudWatchCommands.SimCloudWatchUntagResourceCommandOutput> {
+    await this.#commands.background.sequence();
+
+    return this.#commands.tags.untagResource(command, options);
+  }
+
+  /**
+   * Handle a ListTagsForResource Command from the SDK.
+   */
+  async listTagsForResource(
+    command: simCloudWatchCommands.SimCloudWatchListTagsForResourceCommand,
+    options?: SimCloudWatchRequestOptions,
+  ): Promise<simCloudWatchCommands.SimCloudWatchListTagsForResourceCommandOutput> {
+    await this.#commands.background.sequence();
+
+    return this.#commands.tags.listTagsForResource(command, options);
   }
 
   /**

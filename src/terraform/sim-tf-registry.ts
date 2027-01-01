@@ -2,7 +2,7 @@ import type {
   TerraformResourceFold,
   TerraformResourceMapping,
 } from "./sim-tf-mapping.type.js";
-import { metricAlarm } from "./map/sim-tf-map-cloudwatch.js";
+import { compositeAlarm, metricAlarm } from "./map/sim-tf-map-cloudwatch.js";
 import { cognitoUserPool } from "./map/sim-tf-map-cognito.js";
 import { cognitoUserPoolClient } from "./map/sim-tf-map-cognito-client.js";
 import { dynamodbTable } from "./map/sim-tf-map-dynamodb.js";
@@ -49,6 +49,7 @@ export const terraformResourceMappings: ReadonlyMap<
   ["aws_apigatewayv2_integration", httpApiIntegration],
   ["aws_apigatewayv2_route", httpApiRoute],
   ["aws_apigatewayv2_stage", httpApiStage],
+  ["aws_cloudwatch_composite_alarm", compositeAlarm],
   ["aws_cloudwatch_event_rule", eventRule],
   ["aws_cloudwatch_log_group", logGroup],
   ["aws_cloudwatch_metric_alarm", metricAlarm],

@@ -1,3 +1,4 @@
+import type { SimCloudWatchSample } from "./sim-cloudwatch-samples.js";
 import type { SimCloudWatchUnit } from "./sim-cloudwatch-unit.js";
 
 /**
@@ -5,10 +6,10 @@ import type { SimCloudWatchUnit } from "./sim-cloudwatch-unit.js";
  *
  * A single `Value: 3` and a `StatisticValues` block describing a thousand
  * requests are the same shape here, because that shape is what CloudWatch can
- * answer every statistic from: a count, a total, and the two extremes. Storing
- * individual values instead would answer no more questions and would make a
- * `StatisticValues` datum impossible to store at all, since it never carries
- * the values it summarises.
+ * answer the five plain statistics from: a count, a total, and the two extremes.
+ * A percentile needs the values themselves, so an observation of several
+ * different values carries those as well. A `StatisticValues` datum never states
+ * them.
  */
 export interface SimCloudWatchDatapoint {
   /** When the observation was made, in milliseconds since the epoch. */
@@ -18,6 +19,12 @@ export interface SimCloudWatchDatapoint {
   readonly sum: number;
   readonly minimum: number;
   readonly maximum: number;
+
+  /**
+   * The values measured, where the observation held several different ones and
+   * stated them.
+   */
+  readonly samples?: readonly SimCloudWatchSample[] | undefined;
 
   /** The unit given with the observation, if it carried one. */
   readonly unit: SimCloudWatchUnit | undefined;
@@ -33,6 +40,9 @@ export interface SimCloudWatchAggregate {
   readonly maximum: number;
   readonly average: number;
   readonly unit: SimCloudWatchUnit | undefined;
+
+  /** The observations these statistics combine. */
+  readonly observations: SimCloudWatchObservations;
 }
 
 /**
@@ -80,5 +90,6 @@ export function aggregateSimCloudWatchDatapoints(
     maximum,
     average: sum / sampleCount,
     unit: datapoints.find((datapoint) => datapoint.unit !== undefined)?.unit,
+    observations: datapoints,
   };
 }

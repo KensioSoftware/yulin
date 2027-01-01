@@ -88,7 +88,7 @@ export class SimCfnStackResourceDeleter {
       }
 
       // oxlint-disable-next-line no-await-in-loop
-      await this.batchDeleter.delete(deletableResources);
+      await this.batchDeleter.delete(deletableResources, deleting);
 
       pendingDeletions = pendingDeletions.incompleteResources();
     }

@@ -1,9 +1,15 @@
+import {
+  isSimCloudWatchCompositeAlarm,
+  isSimCloudWatchMetricAlarm,
+} from "../../alarm/sim-cloudwatch-alarm.js";
+import { SimCloudWatchInvalidParameterCombinationException } from "../../error/sim-cloudwatch.error.js";
 import { SimCloudWatchPage } from "../sim-cloudwatch-page.js";
 import type { SimCloudWatchRequestOptions } from "../sim-cloudwatch-request-options.js";
 import type {
   SimDescribeAlarmHistoryCommand,
   SimDescribeAlarmHistoryCommandOutput,
   SimDescribeAlarmsCommand,
+  SimDescribeAlarmsCommandInput,
   SimDescribeAlarmsCommandOutput,
 } from "./alarm.command.js";
 import type { SimCloudWatchAlarmContext } from "./sim-cloudwatch-alarm-context.js";
@@ -11,7 +17,11 @@ import {
   selectsSimCloudWatchAlarm,
   simCloudWatchAlarmHistory,
 } from "./sim-cloudwatch-alarm-selection.js";
-import { simCloudWatchMetricAlarmDetail } from "./sim-cloudwatch-alarm-detail.js";
+import {
+  simCloudWatchCompositeAlarmDetail,
+  simCloudWatchMetricAlarmDetail,
+} from "./sim-cloudwatch-alarm-detail.js";
+import { relatedSimCloudWatchAlarms } from "./sim-cloudwatch-related-alarms.js";
 
 const describeAlarmsAction = "cloudwatch:DescribeAlarms";
 const describeAlarmHistoryAction = "cloudwatch:DescribeAlarmHistory";
@@ -45,20 +55,26 @@ export class SimCloudWatchAlarmReads {
 
     this.#context.authorizer.authorize(describeAlarmsAction, options?.caller);
 
+    refuseNamesWithPrefix(input);
+
+    const { alarms } = this.#context;
+    const related = relatedSimCloudWatchAlarms(alarms, input);
     const page = new SimCloudWatchPage({
-      listed: this.#context.alarms.all.filter((alarm) =>
-        selectsSimCloudWatchAlarm(alarm, input),
-      ),
+      listed:
+        related?.alarms ??
+        alarms.every.filter((alarm) => selectsSimCloudWatchAlarm(alarm, input)),
       nextToken: input.NextToken,
       pageSize: input.MaxRecords ?? alarmsPerPage,
     });
 
     return {
       $metadata: {},
-      MetricAlarms: page.items.map((alarm) =>
-        simCloudWatchMetricAlarmDetail(alarm),
-      ),
-      CompositeAlarms: [],
+      MetricAlarms: page.items
+        .filter((alarm) => isSimCloudWatchMetricAlarm(alarm))
+        .map(related?.detail ?? simCloudWatchMetricAlarmDetail),
+      CompositeAlarms: page.items
+        .filter((alarm) => isSimCloudWatchCompositeAlarm(alarm))
+        .map(related?.detail ?? simCloudWatchCompositeAlarmDetail),
       NextToken: page.nextToken,
     };
   }
@@ -81,7 +97,7 @@ export class SimCloudWatchAlarmReads {
     );
 
     const page = new SimCloudWatchPage({
-      listed: simCloudWatchAlarmHistory(this.#context.alarms.all, input),
+      listed: simCloudWatchAlarmHistory(this.#context.alarms.every, input),
       nextToken: input.NextToken,
       pageSize: input.MaxRecords ?? alarmsPerPage,
     });
@@ -91,5 +107,14 @@ export class SimCloudWatchAlarmReads {
       AlarmHistoryItems: page.items,
       NextToken: page.nextToken,
     };
+  }
+}
+
+function refuseNamesWithPrefix(input: SimDescribeAlarmsCommandInput): void {
+  if (input.AlarmNames !== undefined && input.AlarmNamePrefix !== undefined) {
+    throw new SimCloudWatchInvalidParameterCombinationException(
+      "The parameters AlarmNames and AlarmNamePrefix cannot be used in the " +
+        "same request.",
+    );
   }
 }

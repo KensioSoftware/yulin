@@ -1,3 +1,4 @@
+import type { SimCloudWatchAlarmTransition } from "./sim-cloudwatch-alarm.js";
 import type { SimCloudWatchAlarmState } from "./sim-cloudwatch-alarm-state.js";
 
 /**
@@ -12,6 +13,9 @@ export interface SimCloudWatchAlarmHistoryItem {
   readonly previousState: SimCloudWatchAlarmState;
   readonly state: SimCloudWatchAlarmState;
   readonly reason: string;
+
+  /** The whole transition, with the reason data of both states. */
+  readonly transition: SimCloudWatchAlarmTransition;
 }
 
 /**
