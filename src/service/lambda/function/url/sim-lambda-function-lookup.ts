@@ -37,6 +37,11 @@ export class SimLambdaFunctionLookup {
     this.versions = properties.versions;
   }
 
+  /** The Region the functions are in. */
+  get regionName(): string {
+    return this.accountRegionScope.regionName;
+  }
+
   /**
    * Build the ARN a function has, or would have, in this scope, qualified by
    * the version or alias a request named.

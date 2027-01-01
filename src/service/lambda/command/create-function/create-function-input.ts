@@ -48,6 +48,7 @@ export interface CreateFunctionInput {
  */
 export function requireCreateFunctionInput(
   command: SimCreateFunctionCommand,
+  regionName: string,
 ): CreateFunctionInput {
   const { input } = command;
   assertDefined(
@@ -76,7 +77,7 @@ export function requireCreateFunctionInput(
     settings: {
       ...simLambdaChangedSettings(
         simLambdaDefaultSettings(input.FunctionName),
-        requireLambdaFunctionSettings(input),
+        requireLambdaFunctionSettings(input, regionName),
       ),
       architecture: requireLambdaArchitecture(input.Architectures) ?? "x86_64",
       packageType: simLambdaPackageType(input.PackageType, codeSource),

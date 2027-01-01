@@ -20,6 +20,7 @@ import {
 } from "./code/sim-lambda-executable-code.js";
 import type { SimLambdaCodePackage } from "./code/sim-lambda-code-package.js";
 import type { SimLambdaEnvironment } from "./environment/sim-lambda-environment.js";
+import { SimLambdaFunctionExtension } from "./extension/sim-lambda-function-extension.js";
 import { SimLambdaFunctionLogging } from "./logging/sim-lambda-function-logging.js";
 import { simLambdaPlatformLogged } from "./logging/sim-lambda-platform-log.js";
 import type { SimLambdaArchitecture } from "./settings/sim-lambda-architecture.js";
@@ -67,9 +68,8 @@ export class SimLambdaFunction {
   public readonly version: string;
 
   /**
-   * The settings UpdateFunctionConfiguration changes, which is everything
-   * about the function that is neither its identity nor its code. They are
-   * read all over the simulation and written only by updateConfiguration.
+   * The settings UpdateFunctionConfiguration changes. They are read all over
+   * the simulation and written only by updateConfiguration.
    */
   public roleArn: string;
   public handlerName: string | undefined;
@@ -85,9 +85,8 @@ export class SimLambdaFunction {
   /** Where this function's abandoned asynchronous events go, if anywhere. */
   public deadLetterTargetArn: string | undefined;
   /**
-   * This function's resource-based policy, which says who may act on it. It
-   * survives as long as the function does, and it is the only thing that can
-   * allow a principal from another Account.
+   * This function's resource-based policy, which says who may act on it. Only
+   * this can allow a principal from another Account.
    */
   public readonly resourcePolicy = new SimLambdaFunctionPolicy();
   /** The function's tags, shared with every version published from it. */
@@ -105,6 +104,7 @@ export class SimLambdaFunction {
   private readonly runAsOwner: SimAwsRunAsOwner;
   private readonly clock: SimClock;
   private logging: SimLambdaFunctionLogging;
+  private readonly extension: SimLambdaFunctionExtension;
   private readonly outboundHttp: SimLambdaOutboundHttp | undefined;
 
   constructor(properties: SimLambdaFunctionProperties) {
@@ -124,6 +124,7 @@ export class SimLambdaFunction {
     this.properties = properties;
     this.clock = clock;
     this.updates = new SimLambdaFunctionUpdates(clock);
+    this.extension = new SimLambdaFunctionExtension(this, clock);
     this.version = version;
     this.name = name as SimLambdaFunctionName;
     this.roleArn = properties.roleArn;
@@ -203,9 +204,8 @@ export class SimLambdaFunction {
   }
 
   /**
-   * Replace the code this function runs, keeping everything else about it,
-   * as UpdateFunctionCode does. A version published beforehand keeps its own
-   * reference to the code it was published with.
+   * Replace the code this function runs, as UpdateFunctionCode does. A version
+   * published beforehand keeps the code it was published with.
    */
   updateCode(
     code: SimLambdaExecutableCode,
@@ -236,11 +236,10 @@ export class SimLambdaFunction {
    * Invoke this sim Lambda function's handler with an invocation event, as
    * the ARN the caller named (an alias ARN for a call through an alias).
    *
-   * The handler runs as this function's execution Role, the ambient caller
-   * for the run-as owner, with this function's own environment variables.
-   * Cold-start module imports run the same way, as on real Lambda. Resolves
-   * with the handler result, or rejects with the handler or Runtime.*
-   * cold-start error.
+   * The handler and its cold-start imports run as this function's execution
+   * Role, the ambient caller for the run-as owner, with its own environment
+   * variables. Resolves with the handler result, or rejects with the handler
+   * or Runtime.* cold-start error.
    */
   async invoke(
     event: unknown,
@@ -265,7 +264,11 @@ export class SimLambdaFunction {
       await simLambdaPlatformLogged(
         this.logging,
         invocation.platformLog,
-        async () => invocation.run(await this.#code.handlerFunction(), event),
+        async () =>
+          await this.extension.around(
+            async () => await this.#code.handlerFunction(),
+            async (handler) => await invocation.run(handler, event),
+          ),
       );
 
     return await this.concurrency.run(this.metrics, this, async () =>
@@ -281,9 +284,8 @@ export class SimLambdaFunction {
   }
 
   /**
-   * Run an invocation with the process globals host-scope code reads bridged
-   * to this simulation: the current time, the HTTP clients it reaches for,
-   * and the console and streams it prints through.
+   * Run an invocation with the clock, the HTTP clients and the output streams
+   * host-scope code reads from the process bridged to this simulation.
    */
   private async runInHostScope<T>(run: () => Promise<T>): Promise<T> {
     if (!this.#code.runsInHostScope) {

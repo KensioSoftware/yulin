@@ -1,12 +1,32 @@
 import { isRecord } from "../../../../util/type-guard/record.js";
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
+import { isSimParametersSecretsLayer } from "../../function/extension/sim-parameters-secrets-layer.js";
 import type { SimLambdaFunctionSettingsInput } from "../../function/settings/sim-lambda-function-settings.js";
 import { SimCfnLambdaPropertyParser } from "./sim-cfn-lambda-property-parser.js";
 
 /**
+ * The layers of a template function that the simulation runs, which is the AWS
+ * Parameters and Secrets Lambda extension alone. The function is created
+ * without the rest.
+ */
+function simCfnLambdaSimulatedLayers(
+  resource: SimCfnResource,
+  properties: SimCfnTemplateValueRecord,
+): readonly string[] {
+  return [properties["Layers"]]
+    .flat()
+    .filter((layer) =>
+      isSimParametersSecretsLayer(
+        layer,
+        resource.accountRegionScope.regionName,
+      ),
+    );
+}
+
+/**
  * Parses the AWS::Lambda::Function properties holding a function's storage,
- * logging and tracing settings.
+ * layer, logging and tracing settings.
  *
  * Only the shape is checked here. The values are CreateFunction's to refuse.
  */
@@ -38,6 +58,7 @@ export class SimCfnLambdaFunctionSettingsParser {
           "EphemeralStorage.Size",
         ),
       },
+      Layers: simCfnLambdaSimulatedLayers(resource, properties),
       LoggingConfig: logging && {
         LogFormat: text(logging, "LoggingConfig.LogFormat"),
         LogGroup: text(logging, "LoggingConfig.LogGroup"),

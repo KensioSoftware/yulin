@@ -153,7 +153,10 @@ export class CreateFunctionCommandHandler implements CommandHandler<
     command: SimCreateFunctionCommand,
     options?: CreateFunctionCommandHandlerOptions,
   ): Promise<SimCreateFunctionCommandOutput> {
-    const input = requireCreateFunctionInput(command);
+    const input = requireCreateFunctionInput(
+      command,
+      this.accountRegionScope.regionName,
+    );
 
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();

@@ -30,6 +30,8 @@ export function lambdaFunction(
         Role: "role",
         Timeout: "timeout",
         MemorySize: "memory_size",
+        Layers: "layers",
+        Architectures: "architectures",
       }),
       ...properties({
         Environment: environment.property,

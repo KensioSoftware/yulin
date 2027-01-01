@@ -7,6 +7,7 @@ import {
   simLambdaDefaultLogging,
   simLambdaLoggingConfigOutput,
 } from "./sim-lambda-logging-config.js";
+import { requireLambdaLayers } from "./sim-lambda-layers.js";
 import { requireLambdaLoggingConfig } from "./sim-lambda-logging-config-input.js";
 import {
   requireLambdaEnum,
@@ -26,6 +27,7 @@ export interface SimLambdaFunctionSettingsInput {
   readonly EphemeralStorage?:
     | { readonly Size?: number | undefined }
     | undefined;
+  readonly Layers?: readonly string[] | undefined;
   readonly LoggingConfig?: SimLambdaLoggingConfigInput | undefined;
   readonly TracingConfig?: { readonly Mode?: string | undefined } | undefined;
 }
@@ -35,21 +37,23 @@ export interface SimLambdaFunctionSettingsInput {
  */
 export interface SimLambdaFunctionSettingsChange {
   readonly ephemeralStorageMb?: number | undefined;
+  readonly layerArns?: readonly string[] | undefined;
   readonly logging?: SimLambdaLoggingConfigChange | undefined;
   readonly tracingMode?: SimLambdaTracingMode | undefined;
 }
 
 /**
- * A function's storage, tracing and logging settings.
+ * A function's storage, layer, tracing and logging settings.
  *
  * Handlers share the host's temporary directory and nothing records a trace,
  * so storage and tracing are reported and change nothing about a run. Logging
- * decides where the function's output goes.
+ * decides where the function's output goes, and a layer adds an extension.
  */
 export interface SimLambdaFunctionSettings {
   readonly architecture: SimLambdaArchitecture;
   readonly packageType: SimLambdaPackageType;
   readonly ephemeralStorageMb: number;
+  readonly layerArns: readonly string[];
   readonly tracingMode: SimLambdaTracingMode;
   readonly logging: SimLambdaLoggingConfig;
 }
@@ -59,6 +63,7 @@ export interface SimLambdaFunctionSettings {
  */
 export function requireLambdaFunctionSettings(
   input: SimLambdaFunctionSettingsInput,
+  regionName: string,
 ): SimLambdaFunctionSettingsChange {
   const ephemeralStorageMb = input.EphemeralStorage?.Size;
 
@@ -69,6 +74,7 @@ export function requireLambdaFunctionSettings(
 
   return {
     ephemeralStorageMb,
+    layerArns: requireLambdaLayers(input.Layers, regionName),
     logging: requireLambdaLoggingConfig(input.LoggingConfig),
     tracingMode: requireLambdaEnum(
       "tracingConfig.mode",
@@ -88,6 +94,7 @@ export function simLambdaDefaultSettings(
     architecture: "x86_64",
     packageType: "Zip",
     ephemeralStorageMb: 512,
+    layerArns: [],
     tracingMode: "PassThrough",
     logging: simLambdaDefaultLogging(functionName),
   };
@@ -104,13 +111,15 @@ export function simLambdaChangedSettings(
     ...current,
     ephemeralStorageMb:
       change?.ephemeralStorageMb ?? current.ephemeralStorageMb,
+    layerArns: change?.layerArns ?? current.layerArns,
     tracingMode: change?.tracingMode ?? current.tracingMode,
     logging: simLambdaChangedLogging(current.logging, change?.logging),
   };
 }
 
 /**
- * The settings as a function's configuration reports them.
+ * The settings as a function's configuration reports them. `Layers` is absent
+ * from a function that has none.
  */
 export function simLambdaSettingsOutput(settings: SimLambdaFunctionSettings): {
   readonly PackageType: SimLambdaPackageType;
@@ -118,6 +127,7 @@ export function simLambdaSettingsOutput(settings: SimLambdaFunctionSettings): {
   readonly EphemeralStorage: { readonly Size: number };
   readonly TracingConfig: { readonly Mode: SimLambdaTracingMode };
   readonly LoggingConfig: SimLambdaLoggingConfigInput;
+  readonly Layers?: { readonly Arn: string }[];
 } {
   return {
     PackageType: settings.packageType,
@@ -125,5 +135,8 @@ export function simLambdaSettingsOutput(settings: SimLambdaFunctionSettings): {
     EphemeralStorage: { Size: settings.ephemeralStorageMb },
     TracingConfig: { Mode: settings.tracingMode },
     LoggingConfig: simLambdaLoggingConfigOutput(settings.logging),
+    ...(settings.layerArns.length > 0 && {
+      Layers: settings.layerArns.map((Arn) => ({ Arn })),
+    }),
   };
 }

@@ -35,6 +35,7 @@ export interface UpdateFunctionConfigurationInput {
  */
 export function requireUpdateFunctionConfigurationInput(
   command: SimUpdateFunctionConfigurationCommand,
+  regionName: string,
 ): UpdateFunctionConfigurationInput {
   const { input } = command;
   assertDefined(
@@ -62,6 +63,6 @@ export function requireUpdateFunctionConfigurationInput(
         input.DeadLetterConfig,
       ),
     },
-    settings: requireLambdaFunctionSettings(input),
+    settings: requireLambdaFunctionSettings(input, regionName),
   };
 }
