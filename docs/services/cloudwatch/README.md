@@ -76,9 +76,9 @@ the way out. A query naming a unit CloudWatch lacks fails here as it would in an
 
 `ExtendedStatistics` takes percentiles such as `p99`, and the trimmed, winsorized and rank forms
 (`tm90`, `tc90`, `ts90`, `wm90`, `IQM` and `PR(100:200)`). They are worked out from the values behind
-a period. A period holding a `StatisticValues` summary has no percentile, because a summary leaves
-those values out. CloudWatch interpolates percentiles over very large sets, and may differ in the
-last digits.
+a period. A `StatisticValues` summary leaves those values out, and a period holding one has no
+percentile unless the summary is of one value repeated (an equal `Minimum` and `Maximum`).
+CloudWatch interpolates percentiles over very large sets, and may differ in the last digits.
 
 ## Metrics are identified by their dimensions
 
@@ -142,7 +142,8 @@ const read = await metrics.getMetricData(
 console.log(read.MetricDataResults?.at(0)?.Values);
 ```
 
-`MaxDatapoints` limits how many values one response holds. The rest come back through `NextToken`.
+`MaxDatapoints` limits how many metric values one response holds. The rest come back through
+`NextToken`. The values of a math expression all come back in the first response.
 
 `ListMetrics` reads `RecentlyActive: "PT3H"` against the same clock, so advancing time past the
 window drops a metric out of the listing without anything having to expire it.
@@ -559,8 +560,8 @@ See the [EventBridge docs](../eventbridge/README.md) for putting a rule and its 
 the alarm watches that one. The queries are read as `GetMetricData` reads them.
 
 `ExtendedStatistic` takes a percentile in place of a `Statistic`.
-`EvaluateLowSampleCountPercentile: "ignore"` keeps an alarm in its state while a period holds too few
-values for the percentile to mean much.
+`EvaluateLowSampleCountPercentile: "ignore"` keeps an alarm in its state while any period it
+evaluates holds too few values for the percentile to mean much.
 
 ## Composite alarms
 
@@ -808,6 +809,9 @@ deploys without that input or without that alarm.
 - **`Entity` and `EntityMetricData` on `PutMetricData`.** Ignored. An entity links a metric to a
   service in Application Signals.
 - **Dashboards, metric streams, Contributor Insights rules and `GetMetricWidgetImage`.** Absent.
+- **Who may deny an alarm its event.** A default event bus policy that denies `events:PutEvents` to
+  everyone also stops alarm state change events here. CloudWatch sends them without asking the bus
+  policy. Yulin records the lost event in `cloudWatch().alarmActionFailures`.
 - **How old a datapoint may be.** Yulin takes a datapoint more than two weeks old or more than two
   hours in the future. That makes it easier to seed a test window.
 - **How long a datapoint is kept.** Yulin keeps every datapoint at the period it was published with.

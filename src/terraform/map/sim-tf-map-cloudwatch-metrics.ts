@@ -13,22 +13,32 @@ import { readDimensions } from "./sim-tf-map-cloudwatch-dimensions.js";
 interface AlarmMetrics {
   readonly value: SimCfnTemplateValue | undefined;
   readonly lost: readonly string[];
+
+  /** Whether the alarm has queries at all, readable or not. */
+  readonly isStated: boolean;
 }
 
 /**
  * The `Metrics` a metric math alarm watches, from its `metric_query` blocks.
  *
  * A dimension the plan could not resolve is dropped, as one on the alarm
- * itself is, and the blocks are recorded.
+ * itself is, and the blocks are recorded. A query missing something
+ * PutMetricAlarm requires leaves the alarm with no `Metrics`, because an
+ * expression may be reading it.
  */
 export function alarmMetrics(context: TerraformMappingContext): AlarmMetrics {
   const queries = blocks(context, "metric_query").map((query) =>
     metricQuery(query),
   );
 
+  const isStated = queries.length > 0;
+
   return {
+    isStated,
     value:
-      queries.length === 0 ? undefined : queries.map((query) => query.value),
+      isStated && queries.every((query) => query.isComplete)
+        ? queries.map((query) => query.value)
+        : undefined,
     lost: queries.some((query) => query.lost) ? ["metric_query"] : [],
   };
 }
@@ -36,6 +46,7 @@ export function alarmMetrics(context: TerraformMappingContext): AlarmMetrics {
 function metricQuery(query: Record<string, unknown>): {
   readonly value: Record<string, SimCfnTemplateValue>;
   readonly lost: boolean;
+  readonly isComplete: boolean;
 } {
   const metrics = field(query, "metric");
   const metric: unknown = Array.isArray(metrics) ? metrics.at(0) : undefined;
@@ -49,31 +60,49 @@ function metricQuery(query: Record<string, unknown>): {
   });
 
   if (!isRecord(metric)) {
-    return { value: fields, lost: false };
+    return {
+      value: fields,
+      lost: false,
+      isComplete: has(fields, "Id", "Expression"),
+    };
   }
 
   const dimensions = readDimensions(field(metric, "dimensions"));
+  const read = blockFields(withoutEmpty(metric), {
+    Period: "period",
+    Stat: "stat",
+    Unit: "unit",
+  });
+  const named = blockFields(withoutEmpty(metric), {
+    Namespace: "namespace",
+    MetricName: "metric_name",
+  });
 
   return {
     value: {
       ...fields,
       MetricStat: {
-        ...blockFields(withoutEmpty(metric), {
-          Period: "period",
-          Stat: "stat",
-          Unit: "unit",
-        }),
+        ...read,
         Metric: {
-          ...blockFields(metric, {
-            Namespace: "namespace",
-            MetricName: "metric_name",
-          }),
+          ...named,
           ...properties({ Dimensions: dimensions.value }),
         },
       },
     },
     lost: dimensions.lost.length > 0,
+    isComplete:
+      has(fields, "Id") &&
+      has(read, "Period", "Stat") &&
+      has(named, "Namespace", "MetricName"),
   };
+}
+
+function has(
+  record: Readonly<Record<string, SimCfnTemplateValue>>,
+  ...names: readonly string[]
+): boolean {
+  // oxlint-disable-next-line security/detect-object-injection
+  return names.every((name) => record[name] !== undefined);
 }
 
 /** A block without the strings the provider writes empty for a field unset. */

@@ -12,6 +12,7 @@ import {
 import {
   requiredArray,
   requiredScalar,
+  requiredSeries,
   type SimCloudWatchMathScope,
   type SimCloudWatchMathValue,
   scalarOf,
@@ -40,18 +41,25 @@ export function simCloudWatchMathFunction(
   const transform = simCloudWatchMathTransforms.get(name);
 
   return transform === undefined
-    ? gridOrArrayFunction(name, first, scope)
+    ? gridOrArrayFunction(name, parameters, scope)
     : simCloudWatchMathTransform(name, transform, first);
 }
 
 function gridOrArrayFunction(
   name: string,
-  first: SimCloudWatchMathValue | undefined,
+  parameters: readonly SimCloudWatchMathValue[],
   scope: SimCloudWatchMathScope,
 ): SimCloudWatchMathValue {
+  const [first] = parameters;
   const date = simCloudWatchMathDates.get(name);
 
   if (date !== undefined) {
+    if (first === undefined) {
+      throw simCloudWatchMathError(`${name} takes one time series.`);
+    }
+
+    requiredSeries(first, `What ${name} reads`);
+
     return seriesOf(
       scope.label,
       scope.grid.map((instant) => [instant, date(new Date(instant))]),

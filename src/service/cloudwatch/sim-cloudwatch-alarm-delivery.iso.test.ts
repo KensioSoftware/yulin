@@ -6,7 +6,11 @@ import {
   PutMetricAlarmCommand,
   SetAlarmStateCommand,
 } from "@aws-sdk/client-cloudwatch";
-import { PutRuleCommand, PutTargetsCommand } from "@aws-sdk/client-eventbridge";
+import {
+  PutPermissionCommand,
+  PutRuleCommand,
+  PutTargetsCommand,
+} from "@aws-sdk/client-eventbridge";
 import { AddPermissionCommand } from "@aws-sdk/client-lambda";
 import {
   assertArrayEmpty,
@@ -198,6 +202,28 @@ describe("SimCloudWatch alarm delivery", () => {
     assertStringIncludes(failure?.reason ?? "", "AddPermission");
   });
 
+  it("invokes a function in an account whose organization denies it", async () => {
+    // Given an organization denying every principal leave to invoke.
+    const { simAws, received, functionArn } =
+      await withFunction(alarmsPrincipal);
+
+    simAws.organizations().attachServiceControlPolicy(simAws.defaultAccountId, {
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Deny",
+        Action: "lambda:InvokeFunction",
+        Resource: "*",
+      },
+    });
+    await putAlarm(simAws, { AlarmActions: [functionArn] });
+
+    // When the alarm fires.
+    await force(simAws, "ALARM");
+
+    // Then it is invoked, because the policy does not limit AWS services.
+    assertArrayLength(received, 1);
+  });
+
   it("records a function that is not there", async () => {
     // Given an alarm naming a function nobody created.
     const { simAws, functionArn } = await withFunction(alarmsPrincipal);
@@ -287,6 +313,39 @@ describe("SimCloudWatch alarm delivery", () => {
       1,
     );
     assertTrue(described.MetricAlarms?.at(0)?.ActionsEnabled);
+  });
+
+  it("carries out its actions when the bus refuses the event", async () => {
+    // Given a default bus that denies everyone, and an alarm on a function.
+    const { simAws, received, functionArn } =
+      await withFunction(alarmsPrincipal);
+    const busArn = `arn:aws:events:${simAws.defaultRegionName}:${simAws.defaultAccountId}:event-bus/default`;
+
+    await simAws.eventBridge().putPermission(
+      new PutPermissionCommand({
+        Policy: JSON.stringify({
+          Version: "2012-10-17",
+          Statement: {
+            Sid: "DenyAll",
+            Effect: "Deny",
+            Principal: "*",
+            Action: "events:PutEvents",
+            Resource: busArn,
+          },
+        }),
+      }),
+    );
+    await putAlarm(simAws, { AlarmActions: [functionArn] });
+
+    // When the alarm fires.
+    await force(simAws, "ALARM");
+
+    // Then the function is invoked, and the lost event is recorded.
+    assertArrayLength(received, 1);
+    assertIdentical(
+      simAws.cloudWatch().alarmActionFailures.at(0)?.actionArn,
+      busArn,
+    );
   });
 
   it("tells a subscriber about a child before its composite alarm", async () => {

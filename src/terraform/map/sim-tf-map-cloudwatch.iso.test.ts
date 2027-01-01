@@ -25,6 +25,14 @@ function alarmValues(values: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/** A metric block with everything CloudWatch requires stated. */
+const failed = {
+  namespace: "Orders",
+  metric_name: "Failed",
+  period: 60,
+  stat: "Sum",
+};
+
 describe("mapping a CloudWatch metric alarm", () => {
   it("rebuilds the dimensions as the list CloudFormation holds", () => {
     // Given an alarm whose dimensions Terraform states as a map
@@ -237,11 +245,43 @@ describe("mapping a CloudWatch metric alarm", () => {
       },
     ]);
     assertArrayEquals(mapped.requires ?? [], [
+      "Metrics",
       "EvaluationPeriods",
       "Threshold",
       "ComparisonOperator",
     ]);
     assertArrayEquals(mapped.lost ?? [], ["metric_query"]);
+  });
+
+  it.each([
+    ["a metric with no name", { metric: [{ ...failed, metric_name: null }] }],
+    ["a metric with no statistic", { metric: [{ ...failed, stat: null }] }],
+    ["neither a metric nor an expression", { metric: [] }],
+  ])("is refused with a query holding %s", (_case, query) => {
+    // Given an alarm one of whose queries the plan could not fully resolve
+    const context = contextFor({
+      resources: [
+        terraformPlanResourceFactory.make({
+          type: "aws_cloudwatch_metric_alarm",
+          name: "error_rate",
+          values: {
+            evaluation_periods: 1,
+            threshold: 5,
+            comparison_operator: "GreaterThanThreshold",
+            metric_query: [
+              { id: "rate", expression: "failed / 60", return_data: true },
+              { id: "failed", ...query },
+            ],
+          },
+        }),
+      ],
+    });
+    const mapped = metricAlarm(context);
+
+    // When it is mapped
+    // Then it has no Metrics and needs them, so the import leaves it out
+    assertUndefined(mapped.Properties["Metrics"]);
+    assertIdentical(mapped.requires?.[0], "Metrics");
   });
 });
 

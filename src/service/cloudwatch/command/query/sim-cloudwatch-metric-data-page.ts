@@ -2,7 +2,10 @@ import {
   SimCloudWatchInvalidNextToken,
   SimCloudWatchInvalidParameterValueException,
 } from "../../error/sim-cloudwatch.error.js";
-import type { SimCloudWatchMetricDataResult } from "./query.command.js";
+import type {
+  SimCloudWatchMetricDataResult,
+  SimGetMetricDataCommandInput,
+} from "./query.command.js";
 
 /**
  * The most datapoints one response holds, and how many it holds when a request
@@ -21,21 +24,32 @@ export interface SimCloudWatchMetricDataPage {
 /**
  * Take the page of results a request asked for.
  *
- * A page holds up to `MaxDatapoints` values across every query. It reports
+ * A page holds up to `MaxDatapoints` values across every metric. It reports
  * every query, and the ones with values still to come say `PartialData`. A
  * caller joins the values of one Id across pages.
+ *
+ * CloudWatch returns no `NextToken` for a math expression. Its values all come
+ * on the first page and count towards no limit.
  */
 export function simCloudWatchMetricDataPage(
   results: readonly SimCloudWatchMetricDataResult[],
-  maxDatapoints: number | undefined,
-  nextToken: string | undefined,
+  expressionIds: ReadonlySet<string>,
+  request: Pick<SimGetMetricDataCommandInput, "MaxDatapoints" | "NextToken">,
 ): SimCloudWatchMetricDataPage {
-  const total = results.reduce((sum, { Values }) => sum + Values.length, 0);
-  const start = pageStart(nextToken, total);
-  const end = start + pageSize(maxDatapoints);
+  const isExpression = ({ Id }: SimCloudWatchMetricDataResult): boolean =>
+    expressionIds.has(Id);
+  const total = results
+    .filter((result) => !isExpression(result))
+    .reduce((sum, { Values }) => sum + Values.length, 0);
+  const start = pageStart(request.NextToken, total);
+  const end = start + pageSize(request.MaxDatapoints);
   let before = 0;
 
   const paged = results.map((result) => {
+    if (isExpression(result)) {
+      return start === 0 ? result : { ...result, Timestamps: [], Values: [] };
+    }
+
     const from = Math.max(start - before, 0);
     const to = Math.max(end - before, 0);
 

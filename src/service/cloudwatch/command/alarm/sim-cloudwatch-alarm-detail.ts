@@ -75,7 +75,10 @@ function watchedDetail({
   period,
 }: SimCloudWatchAlarmDefinition): SimCloudWatchMetricAlarmDetail {
   if (watches.kind === "queries") {
-    return { Metrics: watches.queries.map((query) => queryDetail(query)) };
+    return {
+      Metrics: watches.queries.map((query) => queryDetail(query)),
+      EvaluateLowSampleCountPercentile: watches.lowSamples,
+    };
   }
 
   const { metric, stat, unit } = watches.query;

@@ -234,6 +234,38 @@ describe("SimCloudWatch GetMetricData", () => {
     assertUndefined(second.NextToken);
   });
 
+  it("returns a math expression whole while a metric pages", async () => {
+    // Given three minutes of failures.
+    const metrics = await withThreeMinutes();
+    const read = async (
+      NextToken?: string,
+    ): ReturnType<typeof metrics.getMetricData> =>
+      await metrics.getMetricData(
+        new GetMetricDataCommand({
+          MetricDataQueries: [
+            { Id: "doubled", Expression: "failed * 2" },
+            failuresPerMinute,
+          ],
+          MaxDatapoints: 2,
+          NextToken,
+          ...window,
+        }),
+      );
+
+    // When two datapoints are asked for at a time.
+    const first = await read();
+    const second = await read(first.NextToken);
+
+    // Then the expression is on the first page, and only the metric goes on.
+    const counts = [first, second].map(({ MetricDataResults = [] }) =>
+      MetricDataResults.map(({ Values }) => Values.length),
+    );
+
+    assertArrayEquals(counts.flat(), [3, 2, 0, 1]);
+    assertIdentical(first.MetricDataResults?.at(0)?.StatusCode, "Complete");
+    assertUndefined(second.NextToken);
+  });
+
   it("refuses a query id and a scan order real CloudWatch would refuse", async () => {
     // Given three minutes of failures.
     const metrics = await withThreeMinutes();

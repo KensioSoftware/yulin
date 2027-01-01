@@ -10,21 +10,28 @@ import {
 } from "../sim-cloudwatch-alarm-text.js";
 
 /**
+ * What a composite alarm is evaluated for, where it is not the change of state
+ * of one of its children.
+ */
+export type SimCloudWatchEvaluationCause =
+  | "created"
+  | "updated"
+  | "released from a cycle";
+
+/**
  * Where a composite alarm's rule puts it, given the states its children are
  * in.
  *
  * It answers undefined for an alarm that is part of a cycle, because
- * CloudWatch stops evaluating those. The rule is evaluated for its creation
- * or an update where `because` says so, and for a child's change of state
- * otherwise.
+ * CloudWatch stops evaluating those.
  */
 export function evaluateSimCloudWatchComposite(
   alarms: SimCloudWatchAlarmStore,
   composite: SimCloudWatchCompositeAlarm,
-  because: SimCloudWatchAnyAlarm | "created" | "updated",
+  because: SimCloudWatchAnyAlarm | SimCloudWatchEvaluationCause,
   at: Date,
 ): SimCloudWatchAlarmStanding | undefined {
-  if (dependsOnACycle(alarms, composite.name, [])) {
+  if (isSimCloudWatchAlarmInCycle(alarms, composite.name)) {
     return undefined;
   }
 
@@ -63,21 +70,68 @@ export function evaluateSimCloudWatchComposite(
  * Whether following an alarm's children comes back to an alarm already on the
  * path.
  */
-function dependsOnACycle(
+export function isSimCloudWatchAlarmInCycle(
   alarms: SimCloudWatchAlarmStore,
   alarmName: string,
-  path: readonly string[],
 ): boolean {
-  if (path.includes(alarmName)) {
-    return true;
-  }
+  const path = new Set<string>();
+  const acyclic = new Set<string>();
 
-  const children =
-    alarms.findComposite(alarmName)?.definition.rule.children ?? [];
+  const leadsToCycle = (name: string): boolean => {
+    if (path.has(name)) {
+      return true;
+    }
 
-  return children.some((child) =>
-    dependsOnACycle(alarms, child, [...path, alarmName]),
-  );
+    if (acyclic.has(name)) {
+      return false;
+    }
+
+    path.add(name);
+
+    if (childrenOf(alarms, name).some((child) => leadsToCycle(child))) {
+      return true;
+    }
+
+    path.delete(name);
+    acyclic.add(name);
+
+    return false;
+  };
+
+  return leadsToCycle(alarmName);
+}
+
+/**
+ * How many composite alarms lie below an alarm that is in no cycle, along its
+ * longest path.
+ */
+export function simCloudWatchCompositeDepth(
+  alarms: SimCloudWatchAlarmStore,
+  alarmName: string,
+): number {
+  const depths = new Map<string, number>();
+
+  const depthOf = (name: string): number => {
+    const depth =
+      depths.get(name) ??
+      Math.max(
+        0,
+        ...childrenOf(alarms, name).map((child) => 1 + depthOf(child)),
+      );
+
+    depths.set(name, depth);
+
+    return depth;
+  };
+
+  return depthOf(alarmName);
+}
+
+function childrenOf(
+  alarms: SimCloudWatchAlarmStore,
+  alarmName: string,
+): readonly string[] {
+  return alarms.findComposite(alarmName)?.definition.rule.children ?? [];
 }
 
 /**

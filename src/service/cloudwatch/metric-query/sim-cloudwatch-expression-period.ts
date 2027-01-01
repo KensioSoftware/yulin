@@ -52,12 +52,13 @@ function metricPeriods(
 
   visited.add(query.id);
 
-  const { names, readsEveryMetric } = simCloudWatchMathReferences(query.math);
+  const { names, metricFilters } = simCloudWatchMathReferences(query.math);
   const read = queries.filter(
     (one) =>
       !visited.has(one.id) &&
       (names.includes(one.id) ||
-        (readsEveryMetric && one.kind === "metricStat")),
+        (one.kind === "metricStat" &&
+          metricFilters.some((filter) => one.id.includes(filter)))),
   );
 
   return new Set(

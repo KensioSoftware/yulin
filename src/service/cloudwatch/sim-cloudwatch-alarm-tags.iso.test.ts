@@ -181,6 +181,27 @@ describe("SimCloudWatch alarm tags", () => {
     );
   });
 
+  it("refuses a request without the tags or keys it is about", async () => {
+    // Given an alarm.
+    const simAws = new SimAws();
+
+    await putAlarm(simAws);
+
+    const input = { ResourceARN: arnOf(simAws, "OrdersFailing") };
+
+    // When it is tagged with no Tags, and untagged with no TagKeys.
+    const tagging = await assertThrowsErrorAsync(
+      async () => await simAws.cloudWatch().tagResource({ input }),
+    );
+    const untagging = await assertThrowsErrorAsync(
+      async () => await simAws.cloudWatch().untagResource({ input }),
+    );
+
+    // Then each is refused, naming what is missing.
+    assertStringIncludes(tagging.message, "Tags must be present");
+    assertStringIncludes(untagging.message, "TagKeys must be present");
+  });
+
   it("allows a change by the tags an alarm holds", async () => {
     // Given a role that may switch off only the alarms of its team.
     const simAws = new SimAws();
@@ -244,6 +265,45 @@ describe("SimCloudWatch alarm tags", () => {
     // Then only the first is there.
     assertInstanceOf(error, SimIamAccessDenied);
     assertArrayLength(simAws.cloudWatch().allAlarms(), 1);
+  });
+
+  it("creates a tagged composite alarm with leave to tag that alarm", async () => {
+    // Given a role that may put any composite alarm and tag only one.
+    const simAws = new SimAws();
+    const role = await asRole(simAws, [
+      {
+        Effect: "Allow",
+        Action: "cloudwatch:PutCompositeAlarm",
+        Resource: "*",
+      },
+      {
+        Effect: "Allow",
+        Action: "cloudwatch:TagResource",
+        Resource: arnOf(simAws, "Checkout"),
+      },
+    ]);
+    const putComposite = async (AlarmName: string): Promise<void> => {
+      await simAws.cloudWatch().putCompositeAlarm(
+        new PutCompositeAlarmCommand({
+          AlarmName,
+          AlarmRule: "FALSE",
+          Tags: [{ Key: "team", Value: "orders" }],
+        }),
+        role,
+      );
+    };
+
+    // When it creates that alarm and another, each with a tag.
+    await putComposite("Checkout");
+
+    const error = await assertThrowsErrorAsync(async () => {
+      await putComposite("Other");
+    });
+
+    // Then only the first is there.
+    assertInstanceOf(error, SimIamAccessDenied);
+    assertStringIncludes(error.message, "cloudwatch:TagResource");
+    assertArrayLength(await tagsOf(simAws, "Checkout"), 1);
   });
 
   it("needs leave to tag an alarm it creates", async () => {

@@ -1,4 +1,5 @@
 import { simCloudWatchMathError } from "./sim-cloudwatch-math-error.js";
+import { refuseExtraSimCloudWatchParameters } from "./sim-cloudwatch-math-parameters.js";
 import type {
   SimCloudWatchMathNode,
   SimCloudWatchMathOperator,
@@ -123,11 +124,11 @@ class SimCloudWatchMathParser {
 
     refuseUnsimulatedSimCloudWatchFunction(token.text);
 
-    return {
-      kind: "call",
-      name: token.text,
-      parameters: this.#listUntil(")"),
-    };
+    const parameters = this.#listUntil(")");
+
+    refuseExtraSimCloudWatchParameters(token.text, parameters.length);
+
+    return { kind: "call", name: token.text, parameters };
   }
 
   #listUntil(close: string): readonly SimCloudWatchMathNode[] {

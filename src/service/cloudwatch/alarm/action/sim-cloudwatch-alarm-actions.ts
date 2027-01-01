@@ -1,4 +1,5 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
+import { eventBusArnPrefix } from "../../../eventbridge/bus/sim-event-bus-arn.js";
 import type {
   SimCloudWatchAlarmTransition,
   SimCloudWatchAnyAlarm,
@@ -48,15 +49,34 @@ export class SimCloudWatchAlarmActions {
     alarm: SimCloudWatchAnyAlarm,
     transition: SimCloudWatchAlarmTransition,
   ): Promise<void> {
-    await this.#targets.publish({
-      alarmArn: alarm.arn,
-      at: transition.at,
-      detail: simCloudWatchAlarmData(alarm, transition),
-    });
+    await this.#publish(alarm, transition);
 
     if (alarm.definition.actionsEnabled) {
       await this.#fire(alarm, transition);
     }
+  }
+
+  /**
+   * Put the change on the default event bus.
+   *
+   * A bus that refuses it is recorded like a failed action, and the alarm's
+   * actions still run.
+   */
+  async #publish(
+    alarm: SimCloudWatchAnyAlarm,
+    transition: SimCloudWatchAlarmTransition,
+  ): Promise<void> {
+    await this.#attempt(
+      alarm,
+      `${eventBusArnPrefix(this.#accountRegionScope)}default`,
+      async () => {
+        await this.#targets.publish({
+          alarmArn: alarm.arn,
+          at: transition.at,
+          detail: simCloudWatchAlarmData(alarm, transition),
+        });
+      },
+    );
   }
 
   /**
@@ -94,17 +114,27 @@ export class SimCloudWatchAlarmActions {
 
     await Promise.all(
       actions.map(async (actionArn) => {
-        try {
+        await this.#attempt(alarm, actionArn, async () => {
           await this.#targets.notify({ ...notification, actionArn });
-        } catch (error) {
-          this.failures.record({
-            alarmName: alarm.name,
-            alarmArn: alarm.arn,
-            actionArn,
-            error,
-          });
-        }
+        });
       }),
     );
+  }
+
+  async #attempt(
+    alarm: SimCloudWatchAnyAlarm,
+    actionArn: string,
+    send: () => Promise<void>,
+  ): Promise<void> {
+    try {
+      await send();
+    } catch (error) {
+      this.failures.record({
+        alarmName: alarm.name,
+        alarmArn: alarm.arn,
+        actionArn,
+        error,
+      });
+    }
   }
 }

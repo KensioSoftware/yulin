@@ -36,8 +36,16 @@ export const simCloudWatchMathStatistics: ReadonlyMap<string, Reduce> = new Map<
 >([
   ["SUM", total],
   ["AVG", average],
-  ["MIN", (values): number => Math.min(...values)],
-  ["MAX", (values): number => Math.max(...values)],
+  [
+    "MIN",
+    (values): number =>
+      values.reduce((least, value) => Math.min(least, value), Infinity),
+  ],
+  [
+    "MAX",
+    (values): number =>
+      values.reduce((most, value) => Math.max(most, value), -Infinity),
+  ],
   ["STDDEV", deviation],
   ["DATAPOINT_COUNT", (values): number => values.length],
 ]);

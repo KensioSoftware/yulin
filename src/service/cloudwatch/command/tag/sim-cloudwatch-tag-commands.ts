@@ -52,12 +52,14 @@ export class SimCloudWatchTagCommands {
     { input }: SimCloudWatchTagResourceCommand,
     options?: SimCloudWatchRequestOptions,
   ): SimCloudWatchTagResourceCommandOutput {
+    const tags = required("Tags", input.Tags);
+
     this.#tagsOf(
       "cloudwatch:TagResource",
       input.ResourceARN,
       options,
-      simIamRequestTagConditions(input.Tags),
-    ).apply(simCloudWatchTagPairs(input.Tags));
+      simIamRequestTagConditions(tags),
+    ).apply(simCloudWatchTagPairs(tags));
 
     return { $metadata: {} };
   }
@@ -69,12 +71,14 @@ export class SimCloudWatchTagCommands {
     { input }: SimCloudWatchUntagResourceCommand,
     options?: SimCloudWatchRequestOptions,
   ): SimCloudWatchUntagResourceCommandOutput {
+    const tagKeys = required("TagKeys", input.TagKeys);
+
     this.#tagsOf(
       "cloudwatch:UntagResource",
       input.ResourceARN,
       options,
-      simIamTagKeyConditions(input.TagKeys),
-    ).remove(input.TagKeys ?? []);
+      simIamTagKeyConditions(tagKeys),
+    ).remove(tagKeys);
 
     return { $metadata: {} };
   }
@@ -98,16 +102,11 @@ export class SimCloudWatchTagCommands {
 
   #tagsOf(
     action: string,
-    arn: string | undefined,
+    resourceArn: string | undefined,
     options: SimCloudWatchRequestOptions | undefined,
     conditions: SimIamConditions,
   ): SimAwsResourceTags {
-    if (arn === undefined) {
-      throw new SimCloudWatchMissingRequiredParameterException(
-        "The parameter ResourceARN must be present.",
-      );
-    }
-
+    const arn = required("ResourceARN", resourceArn);
     const prefix = simCloudWatchAlarmArn(this.#accountRegionScope, "");
     const alarmName = arn.startsWith(prefix) ? arn.slice(prefix.length) : "";
 
@@ -128,4 +127,14 @@ export class SimCloudWatchTagCommands {
 
     return alarm.tags;
   }
+}
+
+function required<T>(name: string, value: T | undefined): T {
+  if (value === undefined) {
+    throw new SimCloudWatchMissingRequiredParameterException(
+      `The parameter ${name} must be present.`,
+    );
+  }
+
+  return value;
 }

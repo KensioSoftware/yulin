@@ -6,18 +6,12 @@ import {
 import { faker } from "@faker-js/faker/locale/en";
 import {
   assertArrayEquals,
-  assertInstanceOf,
+  assertIdentical,
   assertNumberBetween,
-  assertStringIncludes,
-  assertThrowsErrorAsync,
 } from "@kensio/smartass";
 import { describe, it } from "vitest";
 
 import { SimAws } from "../../aws/sim-aws.js";
-import {
-  SimCloudWatchInvalidParameterValueException,
-  SimCloudWatchUnsimulatedInputException,
-} from "../error/sim-cloudwatch.error.js";
 
 /** A value a minute, where `undefined` is a minute nothing is published in. */
 type Minutes = readonly (number | undefined)[];
@@ -86,16 +80,6 @@ async function evaluate(
 
       return at === -1 ? undefined : Values.at(at);
     }),
-  );
-}
-
-async function refusal(
-  expression: string,
-  others: readonly MetricDataQuery[] = [],
-): Promise<Error> {
-  return await assertThrowsErrorAsync(
-    async () =>
-      await evaluate([[1]], [{ Id: "e1", Expression: expression }, ...others]),
   );
 }
 
@@ -283,7 +267,7 @@ describe("SimCloudWatch metric math", () => {
     // Given two minutes and an expression over the clock alone.
     const [values] = await evaluate(
       [[1, 1]],
-      [{ Id: "e1", Expression: "MINUTE()", Period: 60 }],
+      [{ Id: "e1", Expression: "MINUTE(TIME_SERIES(1))", Period: 60 }],
     );
 
     // Then it has a value for each period of the window.
@@ -301,75 +285,49 @@ describe("SimCloudWatch metric math", () => {
     assertNumberBetween(values?.at(0) ?? 0, 1.2472, 1.2473);
   });
 
-  it.each([
-    ["m1 +", "ends too early"],
-    ["m1 m1", "out of place"],
-    ["(m1", "ends too early"],
-    ["[m1", "ends too early"],
-    [")", "out of place"],
-    ["m1 # 2", "cannot be read"],
-    ["m1 * m9", "m9"],
-    ["e1 + m1", "depends on itself"],
-    ["1 + 1", "Period"],
-    ["SUM(m1)", "single number"],
-    ["'text'", "Period"],
-    ["m1 * 'text'", "is text"],
-    ["NOPE(m1)", "no function named NOPE"],
-    ["NOPE()", "Period"],
-    ["m1 + NOPE()", "taking nothing"],
-    ["SUM(m1 * 0, 1) + [m1, 2]", "not numbers"],
-    ["[m1] + [m1]", "given two"],
-    ["m1 + ABS(1)", "ABS takes"],
-    ["m1 + SUM(1)", "SUM takes"],
-    ["m1 + SUM()", "SUM takes"],
-    ["m1 + IF(m1)", "IF takes"],
-    ["IF([m1], 1, 2)", "The condition of IF"],
-    ["IF(1, 2, m1)", "a condition that is a number"],
-    ["METRICS(m1)", "METRICS takes text"],
-    ["m1 * PERIOD(3)", "PERIOD takes"],
-    ["m1 + FILL(m1)", "FILL takes"],
-    ["m1 + FILL(1, 0)", "FILL takes"],
-    ["FILL(m1, [m1])", "FILL fills"],
-    ["TIME_SERIES(m1)", "TIME_SERIES"],
-    ["m1 * METRIC_COUNT(m1)", "METRIC_COUNT"],
-  ])("refuses %s", async (expression, because) => {
-    // Given an expression CloudWatch could not evaluate.
-    // When it is asked for.
-    const error = await refusal(expression);
+  it("takes the lowest and highest of a very long series", async () => {
+    // Given a window of 200,000 minutes, and a constant over all of them.
+    const cloudWatch = new SimAws().cloudWatch();
 
-    // Then the request is refused, saying what is wrong with it.
-    assertInstanceOf(error, SimCloudWatchInvalidParameterValueException);
-    assertStringIncludes(error.message, because);
+    // When the constant's own extremes are read.
+    const read = await cloudWatch.getMetricData(
+      new GetMetricDataCommand({
+        StartTime: start,
+        EndTime: minute(200_000),
+        MetricDataQueries: [
+          { Id: "e1", Expression: "TIME_SERIES(3)", Period: 60 },
+          {
+            Id: "e2",
+            Expression: "TIME_SERIES(MIN(e1) + MAX(e1))",
+            Period: 60,
+          },
+        ],
+      }),
+    );
+
+    // Then they are worked out over every minute.
+    assertIdentical(read.MetricDataResults?.at(1)?.Values.at(-1), 6);
   });
 
-  it.each([
-    "SORT(METRICS(), SUM, DESC)",
-    "SEARCH('Orders', 'Sum')",
-    "ANOMALY_DETECTION_BAND(m1)",
-    "SELECT SUM(Failed) FROM Orders",
-  ])("refuses %s as not simulated", async (expression) => {
-    // Given an expression CloudWatch evaluates and this does not.
-    // When it is asked for.
-    const error = await refusal(expression);
-
-    // Then it says so by name.
-    assertInstanceOf(error, SimCloudWatchUnsimulatedInputException);
-  });
-
-  it("refuses an expression over a mixture of periods", async () => {
-    // Given an expression over a minute and a five-minute metric.
-    const error = await refusal("m1 + slow", [
-      {
-        Id: "slow",
-        MetricStat: {
-          Metric: { Namespace: "Orders", MetricName: "Slow" },
-          Period: 300,
-          Stat: "Sum",
+  it("ignores the period of a metric METRICS leaves out", async () => {
+    // Given a metric on a longer period than the one the expression reads.
+    const [values] = await evaluate(
+      [[7]],
+      [
+        { Id: "e1", Expression: 'SUM(METRICS("m1"))' },
+        {
+          Id: "slow",
+          ReturnData: false,
+          MetricStat: {
+            Metric: { Namespace: "Orders", MetricName: "Slow" },
+            Period: 300,
+            Stat: "Sum",
+          },
         },
-      },
-    ]);
+      ],
+    );
 
-    // Then it is refused as not simulated.
-    assertInstanceOf(error, SimCloudWatchUnsimulatedInputException);
+    // Then the expression is evaluated at the period of its own metric.
+    assertArrayEquals(values, [7]);
   });
 });

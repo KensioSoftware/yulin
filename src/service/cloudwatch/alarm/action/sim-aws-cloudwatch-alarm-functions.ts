@@ -1,9 +1,12 @@
 import { assertDefined } from "../../../../util/type-guard/defined.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
-import { makeSimAwsAccountRootPrincipal } from "../../../aws/caller/sim-aws-account-root-principal.js";
 import { simScopeIamAuthZ } from "../../../iam/authorize/sim-iam-region-auth-z.js";
 import { SimLambdaServiceInvokeAuthorizer } from "../../../lambda/command/authorize/sim-lambda-service-invoke-authorizer.js";
+import {
+  simLambdaSourceAccountConditionKey,
+  simLambdaSourceArnConditionKey,
+} from "../../../lambda/function/policy/sim-lambda-permission.js";
 import { parseSimLambdaFunctionArn } from "../../../lambda/function/sim-lambda-function-arn-parts.js";
 import type { SimCloudWatchAlarmNotification } from "./sim-cloudwatch-alarm-targets.js";
 
@@ -64,8 +67,9 @@ export class SimAwsCloudWatchAlarmFunctions {
       );
     }
 
-    // The policy has already admitted the alarm. Invoke authorizes its caller
-    // too, and the function's own Account root always passes.
+    // Invoke authorizes its caller too. CloudWatch is named again, because a
+    // service control policy limits every principal of the Account and no
+    // service.
     await scope.lambda().invoke(
       {
         input: {
@@ -74,7 +78,14 @@ export class SimAwsCloudWatchAlarmFunctions {
           Payload: JSON.stringify(event),
         },
       },
-      { caller: makeSimAwsAccountRootPrincipal(accountId) },
+      {
+        caller: { kind: "service", service: servicePrincipal },
+        requestConditions: {
+          [simLambdaSourceArnConditionKey]: alarmArn,
+          [simLambdaSourceAccountConditionKey]:
+            this.#accountRegionScope.accountId,
+        },
+      },
     );
   }
 }

@@ -137,26 +137,56 @@ describe("SimCloudWatch alarms on more than a plain statistic", () => {
     assertIdentical(simAws.cloudWatch().findAlarm("Watched")?.state, "ALARM");
   });
 
-  it("sits out a percentile over too few values when told to", async () => {
+  it.each<[string, Partial<PutMetricAlarmCommand["input"]>]>([
+    [
+      "metric",
+      {
+        Namespace: "Orders",
+        MetricName: "Latency",
+        Period: 60,
+        ExtendedStatistic: "p99",
+      },
+    ],
+    [
+      "query",
+      {
+        Metrics: [
+          {
+            Id: "slow",
+            MetricStat: {
+              Metric: { Namespace: "Orders", MetricName: "Latency" },
+              Period: 60,
+              Stat: "p99",
+            },
+          },
+        ],
+      },
+    ],
+  ])("sits out a %s percentile over too few values", async (_kind, watched) => {
     // Given an alarm on p99, which needs 1,000 values to be meaningful.
     const simAws = new SimAws();
 
     await simAws.clock().setTo(startedAt);
     await putAlarm(simAws, {
-      Namespace: "Orders",
-      MetricName: "Latency",
-      Period: 60,
-      ExtendedStatistic: "p99",
+      ...watched,
       EvaluateLowSampleCountPercentile: "ignore",
     });
 
     // When a minute has two slow values in it.
     await publishMinute(simAws, { Latency: [90, 95] });
 
-    // Then the alarm keeps its state.
+    // Then the alarm keeps its state, and reads back as it was put.
     assertIdentical(
       simAws.cloudWatch().findAlarm("Watched")?.state,
       "INSUFFICIENT_DATA",
+    );
+    const { MetricAlarms } = await simAws
+      .cloudWatch()
+      .describeAlarms(new DescribeAlarmsCommand({}));
+
+    assertIdentical(
+      MetricAlarms?.at(0)?.EvaluateLowSampleCountPercentile,
+      "ignore",
     );
   });
 

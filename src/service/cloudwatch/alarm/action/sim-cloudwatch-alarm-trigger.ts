@@ -23,8 +23,7 @@ export function simCloudWatchAlarmTrigger(
     ComparisonOperator: definition.comparisonOperator,
     Threshold: definition.threshold,
     TreatMissingData: definition.treatMissingData,
-    EvaluateLowSampleCountPercentile:
-      (watches.kind === "metric" ? watches.lowSamples : undefined) ?? null,
+    EvaluateLowSampleCountPercentile: watches.lowSamples ?? null,
   };
 }
 

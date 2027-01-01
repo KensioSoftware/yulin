@@ -41,6 +41,7 @@ export interface SimCloudWatchWatchedQueries {
   readonly kind: "queries";
   readonly queries: readonly SimCloudWatchMetricQuery[];
   readonly returned: SimCloudWatchMetricQuery;
+  readonly lowSamples: SimCloudWatchLowSampleTreatment | undefined;
 }
 
 /**

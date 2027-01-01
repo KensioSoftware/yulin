@@ -123,7 +123,15 @@ describe("SimCloudWatch extended statistics", () => {
     assertArrayEmpty(Datapoints ?? []);
   });
 
-  it("has a percentile for a statistic set of one repeated value", async () => {
+  it.each([
+    ["p90", 5],
+    ["IQM", 5],
+    ["TM(25%:75%)", 5],
+    ["TC(25%:75%)", 2],
+    ["TS(25%:75%)", 10],
+    ["tc90", 3.6],
+    ["WM(25%:75%)", 5],
+  ])("reads %s from one repeated value", async (statistic, expected) => {
     // Given a statistic set whose extremes meet.
     const cloudWatch = new SimAws().cloudWatch();
 
@@ -145,9 +153,9 @@ describe("SimCloudWatch extended statistics", () => {
       }),
     );
 
-    // When a percentile is read.
-    // Then every value was that one.
-    assertIdentical(await read(cloudWatch, "p90"), 5);
+    // When the statistic is read.
+    // Then the range holds its share of the four, each of them that value.
+    assertIdentical(await read(cloudWatch, statistic), expected);
   });
 
   it.each(["p101", "p", "q50", "TM(10:x)", "TM(:)", "TM(10%:120%)", "PR(1)"])(

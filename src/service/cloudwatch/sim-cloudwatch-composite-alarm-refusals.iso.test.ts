@@ -82,6 +82,7 @@ describe("SimCloudWatch composite alarm refusals", () => {
     assertStringIncludes(error.message, "Checkout");
     assertIdentical(survived?.name, "Errors");
     assertArrayEmpty(cloudWatch.allAlarms());
+    assertUndefined(cloudWatch.findCompositeAlarm("Checkout"));
   });
 
   it("refuses to delete two composite alarms at once", async () => {

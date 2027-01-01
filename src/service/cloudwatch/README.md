@@ -11,7 +11,8 @@ with none, not the total of every channel, which is exactly the mistake teams ma
 Alarms are here too, under `alarm/`. The decision that shapes them is that nothing uses a real
 timer. Each alarm's next evaluation is scheduled on the background scheduler at the next minute, and
 every evaluation schedules the one after it. A frozen clock evaluates nothing. Advancing time walks
-one evaluation per minute and settles before the call returns.
+one evaluation per minute and settles before the call returns. An alarm looking back over more than a
+day evaluates at the next hour, and every hour after that.
 
 ## Entry points
 
@@ -35,7 +36,8 @@ forms, `Value`, `StatisticValues` and `Values`/`Counts`, all reduce to one shape
 `command/data/sim-cloudwatch-metric-datum.ts`. Nothing downstream has to know which one was used.
 
 Percentiles and the other extended statistics are worked out from the values. A period with a summary
-in it has none, as on real CloudWatch. `sim-cloudwatch-extended-statistic.ts` parses the statistic's
+in it has none, as on real CloudWatch. A summary of one value repeated is the exception, because its
+values can be worked out. `sim-cloudwatch-extended-statistic.ts` parses the statistic's
 name, and `sim-cloudwatch-stat.ts` reads either kind off a period.
 
 ## Metric math
@@ -45,9 +47,10 @@ one reader and one evaluator.
 
 `metric-query/math/` parses an expression into nodes before anything is read. A malformed expression,
 or one calling a function missing here, is refused whatever the metrics hold. A value is a number, a
-series, or a list of series, and an operation between two series keeps the instants both have.
+series, or a list of series. An operation between two series keeps every instant either has, and reads
+a missing value as 0.
 
-## Names are checked## Names are checked loosely on purpose
+## Names are checked loosely on purpose
 
 `sim-cloudwatch-name.ts` accepts any printable ASCII with at least one non-whitespace character,
 because that is what real CloudWatch documents for a namespace, a metric name and both halves of a

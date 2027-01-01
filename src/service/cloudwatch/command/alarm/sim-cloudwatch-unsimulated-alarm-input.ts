@@ -1,4 +1,7 @@
-import { SimCloudWatchUnsimulatedInputException } from "../../error/sim-cloudwatch.error.js";
+import {
+  SimCloudWatchInvalidParameterCombinationException,
+  SimCloudWatchUnsimulatedInputException,
+} from "../../error/sim-cloudwatch.error.js";
 import type { SimPutMetricAlarmCommandInput } from "./alarm.command.js";
 
 /**
@@ -41,10 +44,23 @@ export function refuseUnsimulatedSimCloudWatchAlarmInput(
     }
   }
 
-  const window = input.EvaluationWindow;
+  refuseUnsimulatedWindow(input.EvaluationWindow ?? { SlidingWindow: {} });
+}
 
-  // A sliding window is what an alarm has when the parameter is left out.
-  if (window !== undefined && !("SlidingWindow" in window)) {
+/**
+ * A sliding window is what an alarm has when the parameter is left out.
+ */
+function refuseUnsimulatedWindow(window: object): void {
+  const slides = "SlidingWindow" in window;
+
+  if (slides && "WallClockWindow" in window) {
+    throw new SimCloudWatchInvalidParameterCombinationException(
+      "The parameter EvaluationWindow takes one of SlidingWindow and " +
+        "WallClockWindow.",
+    );
+  }
+
+  if (!slides) {
     throw new SimCloudWatchUnsimulatedInputException(
       "The parameter EvaluationWindow is not simulated: an alarm here has a " +
         "SlidingWindow, and wall clock windows are not simulated.",

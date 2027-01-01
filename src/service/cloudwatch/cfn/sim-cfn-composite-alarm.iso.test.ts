@@ -98,6 +98,41 @@ describe("AWS::CloudWatch::CompositeAlarm", () => {
     assertUndefined(simAws.cloudWatch().findCompositeAlarm("Checkout"));
   });
 
+  it("goes with its stack when its rule names an alarm as text", async () => {
+    // Given a stack whose rules give CloudFormation no Ref to order by.
+    const simAws = new SimAws();
+    const composite = (
+      AlarmName: string,
+      AlarmRule: string,
+    ): SimCfnTemplateValueRecord => ({
+      Type: "AWS::CloudWatch::CompositeAlarm",
+      Properties: { AlarmName, AlarmRule },
+    });
+
+    const stack = await simAws.cloudFormation().deployTemplate({
+      stackName: "orders",
+      template: {
+        Resources: {
+          Failing: metricAlarm,
+          Checkout: composite("Checkout", 'ALARM("OrdersFailing")'),
+          Shop: composite("Shop", 'ALARM("Checkout")'),
+        },
+      },
+    });
+
+    // When the stack is deleted.
+    await simAws
+      .cloudFormation()
+      .deleteStack(new DeleteStackCommand({ StackName: "orders" }));
+    await simAws.backgroundTasksComplete();
+
+    // Then every alarm has gone.
+    assertIdentical(stack.status, "DELETE_COMPLETE");
+    assertArrayEmpty(simAws.cloudWatch().allAlarms());
+    assertUndefined(simAws.cloudWatch().findCompositeAlarm("Checkout"));
+    assertUndefined(simAws.cloudWatch().findCompositeAlarm("Shop"));
+  });
+
   it("names an alarm, and records the suppressor it leaves out", async () => {
     // Given a composite alarm with no name, a suppressor, tags and an action
     // nothing here carries out.

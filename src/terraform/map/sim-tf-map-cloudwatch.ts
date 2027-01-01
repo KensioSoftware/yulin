@@ -22,9 +22,10 @@ const required = ["EvaluationPeriods", "Threshold", "ComparisonOperator"];
  */
 function requiredToWatch(
   watched: Readonly<Record<string, SimCfnTemplateValue>>,
+  hasQueries: boolean,
 ): readonly string[] {
-  if (watched["Metrics"] !== undefined) {
-    return [];
+  if (hasQueries) {
+    return ["Metrics"];
   }
 
   return [
@@ -94,7 +95,7 @@ export function metricAlarm(
         TreatMissingData: "treat_missing_data",
       }),
     },
-    requires: [...requiredToWatch(watched), ...required],
+    requires: [...requiredToWatch(watched, queries.isStated), ...required],
     lost: [...identified.lost, ...queries.lost],
   };
 }

@@ -75,9 +75,17 @@ export function simCloudWatchAlarmMessage(
 function triggeringChildren({
   reasonData = "{}",
 }: SimCloudWatchAlarmTransition): readonly string[] {
-  const { triggeringAlarms = [] } = JSON.parse(reasonData) as {
-    readonly triggeringAlarms?: readonly { readonly arn: string }[];
-  };
+  const triggering = property(JSON.parse(reasonData), "triggeringAlarms");
 
-  return triggeringAlarms.map(({ arn }) => arn);
+  return Array.isArray(triggering)
+    ? triggering
+        .map((alarm: unknown) => property(alarm, "arn"))
+        .filter((arn) => typeof arn === "string")
+    : [];
+}
+
+function property(value: unknown, name: string): unknown {
+  return typeof value === "object" && value !== null
+    ? Object.entries(value).find(([key]) => key === name)?.[1]
+    : undefined;
 }

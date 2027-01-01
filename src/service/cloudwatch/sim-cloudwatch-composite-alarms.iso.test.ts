@@ -155,6 +155,27 @@ describe("SimCloudWatch composite alarms", () => {
     assertIdentical(cloudWatch.findCompositeAlarm("Checkout")?.state, "ALARM");
   });
 
+  it("evaluates many layers of alarms sharing their children", async () => {
+    // Given thirty layers, where each alarm watches both of the layer below.
+    const cloudWatch = await withAlarms("Left0", "Right0");
+
+    for (let layer = 1; layer <= 30; layer += 1) {
+      const below = layer - 1;
+      const rule = `ALARM(Left${below}) OR ALARM(Right${below})`;
+
+      // oxlint-disable-next-line no-await-in-loop
+      await put(cloudWatch, `Left${layer}`, rule);
+      // oxlint-disable-next-line no-await-in-loop
+      await put(cloudWatch, `Right${layer}`, rule);
+    }
+
+    // When an alarm at the bottom fires.
+    await set(cloudWatch, "Left0", "ALARM");
+
+    // Then it reaches the top.
+    assertIdentical(cloudWatch.findCompositeAlarm("Left30")?.state, "ALARM");
+  });
+
   it("stops evaluating alarms that depend on each other", async () => {
     // Given two composite alarms, the first redefined to watch the second.
     const cloudWatch = await withAlarms("Errors");
@@ -277,6 +298,32 @@ describe("SimCloudWatch composite alarms", () => {
     assertInstanceOf(both, SimCloudWatchInvalidParameterCombinationException);
     assertInstanceOf(missing, SimCloudWatchResourceNotFound);
     assertInstanceOf(names, SimCloudWatchInvalidParameterCombinationException);
+  });
+
+  it("catches up the alarms a cycle had stopped once it is broken", async () => {
+    // Given a cycle of two composite alarms, and one more over them, put
+    // together while every alarm was OK.
+    const cloudWatch = await withAlarms("Errors");
+
+    await set(cloudWatch, "Errors", "OK");
+    await put(cloudWatch, "First", "FALSE");
+    await put(cloudWatch, "Second", "ALARM(First) OR ALARM(Errors)");
+    await put(cloudWatch, "Third", "ALARM(Second)");
+    await put(cloudWatch, "First", "ALARM(Second)");
+
+    // When a metric alarm fires, and the cycle is then broken by a rule that
+    // leaves the alarm it is given to in the state it was in.
+    await set(cloudWatch, "Errors", "ALARM");
+
+    const stopped = cloudWatch.findCompositeAlarm("Second")?.state;
+
+    await put(cloudWatch, "First", "FALSE");
+
+    // Then the alarms above it read what they had missed.
+    assertIdentical(stopped, "OK");
+    assertIdentical(cloudWatch.findCompositeAlarm("First")?.state, "OK");
+    assertIdentical(cloudWatch.findCompositeAlarm("Second")?.state, "ALARM");
+    assertIdentical(cloudWatch.findCompositeAlarm("Third")?.state, "ALARM");
   });
 
   it("keeps history for a composite alarm, asked for by type", async () => {

@@ -55,22 +55,18 @@ function fillFrom(
   filler: SimCloudWatchMathFiller,
   grid: SimCloudWatchGrid,
 ): (instant: number) => number | undefined {
-  const known = grid.filter((instant) => series.values.has(instant));
-  const before = (instant: number): number | undefined =>
-    known.findLast((one) => one < instant);
-
   if (filler === "REPEAT") {
-    return (instant) => valueAt(series, before(instant));
+    const before = lastKnown(series, grid);
+
+    return (instant) => valueAt(series, before.get(instant));
   }
 
   if (filler === "LINEAR") {
+    const before = lastKnown(series, grid);
+    const after = lastKnown(series, grid.toReversed());
+
     return (instant) =>
-      between(
-        series,
-        instant,
-        before(instant),
-        known.find((one) => one > instant),
-      );
+      between(series, instant, before.get(instant), after.get(instant));
   }
 
   if (filler.kind === "array") {
@@ -82,6 +78,28 @@ function fillFrom(
   return filler.kind === "scalar"
     ? (): number => filler.value
     : (instant): number | undefined => valueAt(filler.series, instant);
+}
+
+/**
+ * For each instant without a value, the last one before it that has one, going
+ * through the instants in the order given.
+ */
+function lastKnown(
+  series: SimCloudWatchSeries,
+  instants: SimCloudWatchGrid,
+): ReadonlyMap<number, number> {
+  const found = new Map<number, number>();
+  let last: number | undefined;
+
+  for (const instant of instants) {
+    if (series.values.has(instant)) {
+      last = instant;
+    } else if (last !== undefined) {
+      found.set(instant, last);
+    }
+  }
+
+  return found;
 }
 
 function between(

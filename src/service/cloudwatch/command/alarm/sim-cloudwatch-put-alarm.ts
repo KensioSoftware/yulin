@@ -89,7 +89,8 @@ export class SimCloudWatchPutAlarm {
   /**
    * Create or update a composite alarm, and evaluate its rule.
    *
-   * Real CloudWatch grants this action on `*` alone.
+   * Real CloudWatch grants this action on `*` alone. Tagging the new alarm is
+   * granted on the alarm.
    */
   async putCompositeAlarm(
     command: SimPutCompositeAlarmCommand,
@@ -106,8 +107,18 @@ export class SimCloudWatchPutAlarm {
       "cloudwatch:PutCompositeAlarm",
       definition,
       command.input.Tags,
-      (action, conditions) =>
-        authorizer.authorize(action, options?.caller, conditions),
+      (action, conditions) => {
+        if (action === tagResourceAction) {
+          authorizer.authorizeAlarm(
+            action,
+            alarmName,
+            options?.caller,
+            conditions,
+          );
+        } else {
+          authorizer.authorize(action, options?.caller, conditions);
+        }
+      },
     );
 
     const existing = alarms.findComposite(alarmName);
@@ -117,13 +128,14 @@ export class SimCloudWatchPutAlarm {
     }
 
     requireSimCloudWatchChildren(definition, alarms);
-    existing?.redefine(definition, clock.now());
 
-    await transitions.evaluate(
-      existing ?? this.#create(definition, command.input.Tags),
-      existing === undefined ? "created" : "updated",
-      clock.now(),
-    );
+    await (existing === undefined
+      ? transitions.evaluate(
+          this.#create(definition, command.input.Tags),
+          "created",
+          clock.now(),
+        )
+      : transitions.redefine(existing, definition, clock.now()));
 
     return { $metadata: {} };
   }

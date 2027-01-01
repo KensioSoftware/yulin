@@ -1,5 +1,6 @@
 import type { SimAwsAccountId } from "../../../aws/sim-aws-account.js";
 import type {
+  SimCloudWatchLowSampleTreatment,
   SimCloudWatchWatchedMetric,
   SimCloudWatchWatchedQueries,
 } from "../../alarm/sim-cloudwatch-alarm-definition.js";
@@ -58,9 +59,12 @@ export function readSimCloudWatchWatched(
   accountId: SimAwsAccountId,
 ): SimCloudWatchWatched {
   const { Metrics: metrics } = input;
+  const lowSamples = simCloudWatchLowSampleTreatment(
+    input.EvaluateLowSampleCountPercentile,
+  );
 
   if (metrics === undefined) {
-    return readMetric(input);
+    return readMetric(input, lowSamples);
   }
 
   // oxlint-disable-next-line security/detect-object-injection
@@ -72,11 +76,15 @@ export function readSimCloudWatchWatched(
     );
   }
 
-  return readQueries(readSimCloudWatchMetricQueries(metrics, accountId));
+  return readQueries(
+    readSimCloudWatchMetricQueries(metrics, accountId),
+    lowSamples,
+  );
 }
 
 function readMetric(
   input: SimPutMetricAlarmCommandInput,
+  lowSamples: SimCloudWatchLowSampleTreatment | undefined,
 ): SimCloudWatchWatched {
   const period = requiredSimCloudWatchPeriod(input.Period);
   const stat = readStat(input);
@@ -99,9 +107,7 @@ function readMetric(
         unit: simCloudWatchUnitOrUndefined("Unit", input.Unit),
         returnData: true,
       },
-      lowSamples: simCloudWatchLowSampleTreatment(
-        input.EvaluateLowSampleCountPercentile,
-      ),
+      lowSamples,
     },
   };
 }
@@ -139,6 +145,7 @@ function readStat({
 
 function readQueries(
   queries: SimCloudWatchWatchedQueries["queries"],
+  lowSamples: SimCloudWatchLowSampleTreatment | undefined,
 ): SimCloudWatchWatched {
   const expressions = queries.filter((query) => query.kind === "expression");
 
@@ -168,7 +175,10 @@ function readQueries(
 
   requireSingleSeries(queries, returned, period);
 
-  return { period, watches: { kind: "queries", queries, returned } };
+  return {
+    period,
+    watches: { kind: "queries", queries, returned, lowSamples },
+  };
 }
 
 /**

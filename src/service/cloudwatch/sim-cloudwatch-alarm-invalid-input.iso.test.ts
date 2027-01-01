@@ -13,6 +13,7 @@ import type {
   SimSetAlarmStateCommandInput,
 } from "./command/sim-cloudwatch-command.types.js";
 import {
+  SimCloudWatchInvalidParameterCombinationException,
   SimCloudWatchInvalidParameterValueException,
   SimCloudWatchMissingRequiredParameterException,
   SimCloudWatchUnsimulatedInputException,
@@ -168,6 +169,17 @@ describe("SimCloudWatch invalid alarm input", () => {
       assertInstanceOf(error, SimCloudWatchUnsimulatedInputException);
       assertStringIncludes(error.message, "not simulated");
     }
+  });
+
+  it("refuses both kinds of evaluation window at once", async () => {
+    // Given a window that is sliding and wall clock.
+    // When it is used.
+    const error = await putting({
+      EvaluationWindow: { SlidingWindow: {}, WallClockWindow: {} },
+    });
+
+    // Then it is refused, because a window is one or the other.
+    assertInstanceOf(error, SimCloudWatchInvalidParameterCombinationException);
   });
 
   it("refuses a state that is not one an alarm can be in", async () => {

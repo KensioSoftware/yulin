@@ -15,32 +15,60 @@ export interface SimCloudWatchSampleBounds {
 }
 
 /**
- * A range of values, excluding its lowest value and including its highest.
+ * The part of some samples a statistic reads, and the values at its edges.
  */
 export interface SimCloudWatchSampleRange {
-  readonly above: number;
-  readonly upTo: number;
+  readonly lowest: number;
+  readonly highest: number;
+  readonly within: readonly SimCloudWatchSample[];
 }
 
 /**
- * Turn the edges a statistic names into values, reading a percentage off the
- * samples it applies to.
+ * Find the samples between the edges a statistic names.
  */
 export function resolveSimCloudWatchBounds(
   samples: readonly SimCloudWatchSample[],
   bounds: SimCloudWatchSampleBounds,
 ): SimCloudWatchSampleRange {
   const { lower, upper } = bounds;
+  const lowest = lower === undefined ? -Infinity : valueAt(samples, lower);
+  const highest = upper === undefined ? Infinity : valueAt(samples, upper);
 
   return {
-    // Zero per cent trims nothing, so it leaves the range open rather than
-    // excluding the smallest value.
-    above:
-      lower === undefined || (lower.isPercentage && lower.value === 0)
-        ? -Infinity
-        : valueAt(samples, lower),
-    upTo: upper === undefined ? Infinity : valueAt(samples, upper),
+    lowest,
+    highest,
+    within:
+      (lower ?? upper)?.isPercentage === true
+        ? share(samples, lower?.value ?? 0, upper?.value ?? 100)
+        : samples.filter(({ value }) => value > lowest && value <= highest),
   };
+}
+
+/**
+ * The samples between two percentages of the whole, counted from the smallest.
+ *
+ * A value measured many times can cross an edge. It keeps the part of its count
+ * inside the range, so the middle half of one repeated value is that value.
+ */
+function share(
+  samples: readonly SimCloudWatchSample[],
+  from: number,
+  to: number,
+): readonly SimCloudWatchSample[] {
+  const total = simCloudWatchSampleTotal(samples);
+  const start = (from * total) / 100;
+  const end = (to * total) / 100;
+  let seen = 0;
+
+  return samples
+    .map(({ value, count }) => {
+      const before = seen;
+
+      seen += count;
+
+      return { value, count: Math.min(seen, end) - Math.max(before, start) };
+    })
+    .filter(({ count }) => count > 0);
 }
 
 /**

@@ -73,8 +73,10 @@ export class SimCloudWatchGetMetricData {
       );
     const page = simCloudWatchMetricDataPage(
       results,
-      input.MaxDatapoints,
-      input.NextToken,
+      new Set(
+        queries.flatMap(({ id, kind }) => (kind === "expression" ? [id] : [])),
+      ),
+      input,
     );
 
     return {

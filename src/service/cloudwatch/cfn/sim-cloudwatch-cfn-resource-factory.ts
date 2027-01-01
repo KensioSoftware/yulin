@@ -6,7 +6,10 @@ import type {
   SimCloudFormationResourceDeleteContext,
 } from "../../cloudformation/resource/sim-cfn-resource.js";
 import { simCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
-import type { SimCloudWatchAnyAlarm } from "../alarm/sim-cloudwatch-alarm.js";
+import type {
+  SimCloudWatchAnyAlarm,
+  SimCloudWatchCompositeAlarm,
+} from "../alarm/sim-cloudwatch-alarm.js";
 import type { SimCloudWatch } from "../sim-cloudwatch.js";
 import { SimCfnAlarmCreator } from "./alarm/sim-cfn-alarm-creator.js";
 import type { SimCfnAlarmResourceType } from "./alarm/sim-cfn-alarm-property-rules.js";
@@ -50,8 +53,13 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
   /**
    * Delete a simulated CloudWatch resource created from a CloudFormation
    * Resource.
+   *
+   * A rule can name an alarm of its own stack as plain text. CloudFormation
+   * then sees no dependency, and deletes both alarms at once. The composite
+   * alarms being deleted alongside this one go first, because CloudWatch keeps
+   * an alarm that a composite alarm names.
    */
-  delete(
+  async delete(
     resourceTypeName: string,
     resource: SimCfnResource,
     context: SimCloudFormationResourceDeleteContext,
@@ -65,11 +73,35 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
       `sim CloudWatch alarm for CloudFormation Resource ${resource.logicalId}`,
     );
 
-    return this.#alarmCreator.delete(
+    for (const parent of context.resources.values()) {
+      if (isBeingDeleted(parent) && names(parent, alarm.name)) {
+        // oxlint-disable-next-line no-await-in-loop
+        await this.delete("CompositeAlarm", parent, context);
+      }
+    }
+
+    await this.#alarmCreator.delete(
       alarm,
       simCfnResourceCallerOptions(context.caller),
     );
   }
+}
+
+function isBeingDeleted(resource: SimCfnResource): boolean {
+  return resource.status === "DELETE_IN_PROGRESS";
+}
+
+/** Whether a Resource is a composite alarm with a rule naming an alarm. */
+function names(resource: SimCfnResource, alarmName: string): boolean {
+  if (resource.type !== "AWS::CloudWatch::CompositeAlarm") {
+    return false;
+  }
+
+  const composite = resource.simResource as
+    | SimCloudWatchCompositeAlarm
+    | undefined;
+
+  return composite?.definition.rule.children.includes(alarmName) ?? false;
 }
 
 function requiredAlarmResourceType(

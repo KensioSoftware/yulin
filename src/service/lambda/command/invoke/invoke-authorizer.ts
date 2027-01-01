@@ -1,7 +1,7 @@
-import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimIamInterServiceAuthZ } from "../../../iam/authorize/sim-iam-inter-service-auth-z.js";
 import { SimIamAccessDenied } from "../../../iam/error/sim-iam.error.js";
 import type { SimLambdaPolicyResource } from "../../function/policy/sim-lambda-policy-resource.js";
+import type { SimLambdaRequestOptions } from "../../sim-lambda-request-options.js";
 import { simLambdaResourcePolicies } from "../authorize/sim-lambda-resource-policies.js";
 
 interface InvokeAuthorizerProperties {
@@ -40,14 +40,15 @@ export class InvokeAuthorizer {
    */
   authorize(
     functionArn: string,
-    caller?: SimAwsCaller,
+    options?: SimLambdaRequestOptions,
     resource?: SimLambdaPolicyResource,
   ): void {
     const decision = this.iam.authorize({
       action: InvokeAuthorizer.action,
       resource: functionArn,
-      caller,
+      caller: options?.caller,
       resourcePolicies: simLambdaResourcePolicies(resource),
+      conditionContext: options?.requestConditions,
     });
 
     if (decision.isDenied) {

@@ -1,6 +1,9 @@
 import type { SimCloudWatchAlarmActions } from "./action/sim-cloudwatch-alarm-actions.js";
 import {
   evaluateSimCloudWatchComposite,
+  isSimCloudWatchAlarmInCycle,
+  type SimCloudWatchEvaluationCause,
+  simCloudWatchCompositeDepth,
   simCloudWatchCompositeParents,
 } from "./composite/sim-cloudwatch-composite-evaluation.js";
 import type {
@@ -9,6 +12,7 @@ import type {
   SimCloudWatchAnyAlarm,
   SimCloudWatchCompositeAlarm,
 } from "./sim-cloudwatch-alarm.js";
+import type { SimCloudWatchCompositeAlarmDefinition } from "./sim-cloudwatch-alarm-definition.js";
 import type { SimCloudWatchAlarmStore } from "./sim-cloudwatch-alarm-store.js";
 
 interface SimCloudWatchAlarmTransitionsProperties {
@@ -52,11 +56,11 @@ export class SimCloudWatchAlarmTransitions {
   }
 
   /**
-   * Evaluate a composite alarm that has just been created or updated.
+   * Evaluate a composite alarm outside a change of state in its children.
    */
   async evaluate(
     composite: SimCloudWatchCompositeAlarm,
-    because: "created" | "updated",
+    because: SimCloudWatchEvaluationCause,
     at: Date,
   ): Promise<void> {
     const standing = evaluateSimCloudWatchComposite(
@@ -69,6 +73,44 @@ export class SimCloudWatchAlarmTransitions {
     if (standing !== undefined) {
       await this.move(composite, standing);
     }
+  }
+
+  /**
+   * Give a composite alarm a new configuration, and evaluate it.
+   *
+   * The new rule can break a cycle. Every alarm the cycle had stopped is then
+   * evaluated too, children first, to catch up with what it missed.
+   */
+  async redefine(
+    composite: SimCloudWatchCompositeAlarm,
+    definition: SimCloudWatchCompositeAlarmDefinition,
+    at: Date,
+  ): Promise<void> {
+    const stopped = this.#stopped();
+
+    composite.redefine(definition, at);
+    await this.evaluate(composite, "updated", at);
+
+    const stillStopped = this.#stopped();
+    const released = stopped
+      .filter((alarm) => alarm !== composite && !stillStopped.includes(alarm))
+      .toSorted((left, right) => this.#depth(left) - this.#depth(right));
+
+    for (const alarm of released) {
+      // oxlint-disable-next-line no-await-in-loop
+      await this.evaluate(alarm, "released from a cycle", at);
+    }
+  }
+
+  /** The composite alarms a cycle keeps from being evaluated. */
+  #stopped(): readonly SimCloudWatchCompositeAlarm[] {
+    return this.#alarms.composites.filter(({ name }) =>
+      isSimCloudWatchAlarmInCycle(this.#alarms, name),
+    );
+  }
+
+  #depth(alarm: SimCloudWatchCompositeAlarm): number {
+    return simCloudWatchCompositeDepth(this.#alarms, alarm.name);
   }
 
   #moves(

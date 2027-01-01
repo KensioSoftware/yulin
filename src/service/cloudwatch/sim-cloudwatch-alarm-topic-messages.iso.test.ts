@@ -242,4 +242,42 @@ describe("SimCloudWatch alarm topic messages", () => {
       '"TriggeringChildren":["arn:aws:cloudwatch:',
     );
   });
+
+  it.each([
+    "null",
+    "[]",
+    '{"triggeringAlarms":null}',
+    '{"triggeringAlarms":[1]}',
+  ])(
+    "notifies for a composite alarm forced with reason data %s",
+    async (StateReasonData) => {
+      // Given a composite alarm on a topic.
+      const { simAws, topicArn, messages } = await withTopic();
+
+      await simAws.cloudWatch().putCompositeAlarm(
+        new PutCompositeAlarmCommand({
+          AlarmName: "Checkout",
+          AlarmRule: "FALSE",
+          AlarmActions: [topicArn],
+        }),
+      );
+
+      // When it is forced with reason data that names no alarms.
+      await simAws.cloudWatch().setAlarmState(
+        new SetAlarmStateCommand({
+          AlarmName: "Checkout",
+          StateValue: "ALARM",
+          StateReason: "Forced",
+          StateReasonData,
+        }),
+      );
+      await simAws.backgroundTasksComplete();
+
+      // Then the message goes out with no children in it.
+      assertStringIncludes(
+        JSON.stringify(messages.at(0)),
+        '"TriggeringChildren":[]',
+      );
+    },
+  );
 });

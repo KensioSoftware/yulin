@@ -3,7 +3,6 @@ import {
   BackgroundTasks,
 } from "../../../../util/background/background.js";
 import { assertDefined } from "../../../../util/type-guard/defined.js";
-import type { SimAwsCaller } from "../../../aws/caller/sim-aws-caller.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import {
   SimIamAllowAllAuth,
@@ -21,6 +20,7 @@ import {
   simLambdaFunctionArn,
   simLambdaInvokedFunctionArn,
 } from "../../function/sim-lambda-function-configuration.js";
+import type { SimLambdaRequestOptions } from "../../sim-lambda-request-options.js";
 import { InvokeAuthorizer } from "./invoke-authorizer.js";
 
 export interface SimLambdaInvokeTargetsProperties {
@@ -31,9 +31,7 @@ export interface SimLambdaInvokeTargetsProperties {
   background?: BackgroundScheduler;
 }
 
-export interface SimLambdaInvokeOptions {
-  readonly caller?: SimAwsCaller;
-}
+export type SimLambdaInvokeOptions = SimLambdaRequestOptions;
 
 /** The function an invocation request runs, and what the request called it. */
 export interface SimLambdaInvokeTarget {
@@ -104,7 +102,7 @@ export class SimLambdaInvokeTargets {
     // that alias and a grant on the function admits an unqualified call.
     this.authorizer.authorize(
       functionArn,
-      options?.caller,
+      options,
       this.versions.findResource(simFunction, qualifier),
     );
 
