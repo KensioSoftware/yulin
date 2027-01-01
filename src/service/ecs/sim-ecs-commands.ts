@@ -206,10 +206,10 @@ export class SimEcsCommands {
    * round there is nothing running to stop.
    */
   closeServices(): void {
-    this.events.close();
-
-    for (const service of this.services.active()) {
-      this.serviceTasks.stopAll(service, closedReason);
-    }
+    this.events.withhold(() => {
+      for (const service of this.services.active()) {
+        this.serviceTasks.stopAll(service, closedReason);
+      }
+    });
   }
 }

@@ -41,7 +41,13 @@ export class TagResourceCommandHandler
   ): Promise<SimTagResourceCommandOutput> {
     this.refuseUnaccepted(command.input);
 
-    const { tags = [] } = command.input;
+    const { tags } = command.input;
+    if (tags === undefined) {
+      throw new SimEcsInvalidParameterException(
+        "TagResource needs the tags to add.",
+      );
+    }
+
     const resourceArn = SimEcsRequestedTags.requiredArn(
       command.input.resourceArn,
     );

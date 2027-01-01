@@ -19,8 +19,8 @@ import {
 } from "./sim-ecs-task-lifecycle.js";
 
 /**
- * Told about a task each time its state changes, with how many changes that
- * makes.
+ * Told about a task each time its state or that of one of its containers
+ * changes, with how many changes that makes.
  */
 export type SimEcsTaskObserver = (task: SimEcsTask, version: number) => void;
 
@@ -47,11 +47,18 @@ export class SimEcsTask {
   private readonly lifecycle = new SimEcsTaskLifecycle();
   #observer: SimEcsTaskObserver | undefined;
   #version = 0;
+  #isStarting = false;
 
   constructor(properties: SimEcsTaskProperties) {
     this.identity = new SimEcsTaskIdentity(properties);
     this.containers = properties.containers;
     this.tags = properties.tags;
+
+    for (const container of this.containers) {
+      container.observe(() => {
+        this.changed();
+      });
+    }
   }
 
   /** The id this task is named by, without its ARN around it. */
@@ -130,9 +137,20 @@ export class SimEcsTask {
 
   /**
    * Mark this task as running its containers.
+   *
+   * Containers that come up along with the task are started by what is passed
+   * here, and the whole of it is one change.
    */
-  start(at: Date): void {
+  start(at: Date, startContainers?: () => void): void {
     this.lifecycle.start(at);
+    this.#isStarting = true;
+
+    try {
+      startContainers?.();
+    } finally {
+      this.#isStarting = false;
+    }
+
     this.changed();
   }
 
@@ -198,6 +216,10 @@ export class SimEcsTask {
   }
 
   private changed(): void {
+    if (this.#isStarting) {
+      return;
+    }
+
     this.#version += 1;
     this.#observer?.(this, this.#version);
   }

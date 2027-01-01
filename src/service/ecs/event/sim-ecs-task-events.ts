@@ -8,14 +8,15 @@ interface SimEcsTaskEventsProperties {
 }
 
 /**
- * Sends an `ECS Task State Change` event each time a simulated task changes.
+ * Sends an `ECS Task State Change` event each time a simulated task, or
+ * a container of one, changes.
  *
  * https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_task_events.html
  */
 export class SimEcsTaskEvents {
   private readonly bus: SimEcsEventBus;
   private readonly background: BackgroundScheduler;
-  #isClosed = false;
+  #isWithholding = false;
 
   constructor(properties: SimEcsTaskEventsProperties) {
     this.bus = properties.bus;
@@ -23,13 +24,20 @@ export class SimEcsTaskEvents {
   }
 
   /**
-   * Send nothing more.
+   * Send nothing about what one piece of work does to tasks.
    *
-   * Closing an environment stops the tasks still running in it, and nothing is
-   * left to hear about them.
+   * Closing an environment stops the tasks its services are running, and that
+   * is not to leave new work behind it. The environment carries on working
+   * afterwards, and so do the events.
    */
-  close(): void {
-    this.#isClosed = true;
+  withhold(work: () => void): void {
+    this.#isWithholding = true;
+
+    try {
+      work();
+    } finally {
+      this.#isWithholding = false;
+    }
   }
 
   /**
@@ -39,7 +47,7 @@ export class SimEcsTaskEvents {
    * event has the state the task was in at the time.
    */
   report(task: SimEcsTask, version: number): void {
-    if (this.#isClosed) {
+    if (this.#isWithholding) {
       return;
     }
 

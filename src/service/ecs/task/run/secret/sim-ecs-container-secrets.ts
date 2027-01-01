@@ -1,4 +1,3 @@
-import { assertDefined } from "../../../../../util/type-guard/defined.js";
 import type { SimEcsContainerDefinition } from "../../../task-definition/container/sim-ecs-container-definition.js";
 import type { SimEcsSecret } from "../../../task-definition/container/sim-ecs-container-parts.js";
 import { SimEcsSecretJsonKey } from "./sim-ecs-secret-json-key.js";
@@ -115,13 +114,15 @@ export class SimEcsContainerSecrets {
    * The Role the read is made as.
    *
    * `RegisterTaskDefinition` refuses secrets with no `executionRoleArn`, so a
-   * container that has a secret to read has a Role to read it as.
+   * container that has a secret to read has a Role to read it as, unless the
+   * `RunTask` request overrode it with an empty one.
    */
   private executionRole(): string {
-    assertDefined(
-      this.executionRoleArn,
-      "executionRoleArn of a task definition declaring secrets",
-    );
+    if (this.executionRoleArn === undefined || this.executionRoleArn === "") {
+      throw new SimEcsSecretResolutionError(
+        "the task has no executionRoleArn, so there is no Role to read it as.",
+      );
+    }
 
     return this.executionRoleArn;
   }

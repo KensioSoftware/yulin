@@ -74,8 +74,9 @@ export class SimEcsServiceContainers {
       return;
     }
 
-    task.start(this.background.now());
-    this.markContainers(task, deployment, secrets);
+    task.start(this.background.now(), () => {
+      this.markContainers(task, deployment, secrets);
+    });
   }
 
   private markContainers(

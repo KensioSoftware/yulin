@@ -159,8 +159,9 @@ starts with are worked out once by `sim-ecs-propagated-tags.ts`, for `RunTask` a
 `event/` sends `ECS Task State Change` events. The task store gives each task an observer, and
 `SimEcsTaskEvents` turns each change into an event. `SimEcsEventBus` is the seam to EventBridge.
 `SimAwsEcsEventBus` looks EventBridge up when it sends, because EventBridge has ECS targets and
-neither can be built before the other. Closing the environment stops the events before it stops the
-services, or the stopped tasks would schedule work on a closed scheduler.
+neither can be built before the other. It sends as the ECS service principal, and EventBridge lets one
+onto the default bus with no policy check. Closing the environment withholds the events of the service
+tasks it stops, and a task run afterwards sends its events as usual.
 
 `SimEcsContainerRunner` runs one container: it finds the binding, applies the environment, and runs
 the handler as the task Role. The task Role is applied through `simAwsRunAsContext`, exactly as a sim

@@ -57,6 +57,73 @@ describe("Overriding a simulated ECS task", () => {
     assertObjectEquals(commands, ["serve", "migrate --all"]);
   });
 
+  it.each(["migrate", ["migrate", 1]])(
+    "refuses a command that is not a list of strings",
+    async (command) => {
+      // Given a task definition.
+      const simAws = new SimAws();
+      await simEcsClusterFactory.make({}, simAws);
+      await simEcsRegisteredTaskDefinitionFactory.make({}, simAws);
+
+      // When a caller with no types to stop it overrides the command so.
+      const error = await assertThrowsErrorAsync(
+        async () =>
+          await simAws.ecs().runTask({
+            input: {
+              taskDefinition: "checkout",
+              overrides: {
+                containerOverrides: [
+                  { name: "app", command: command as string[] },
+                ],
+              },
+            },
+          }),
+      );
+
+      // Then the request is refused before any handler could be given it.
+      assertInstanceOf(error, SimEcsInvalidParameterException);
+      assertStringIncludes(error.message, "list of strings");
+    },
+  );
+
+  it("reads no secret as an execution Role overridden with nothing", async () => {
+    // Given a task definition with a secret and a Role to read it as.
+    const simAws = new SimAws();
+    const ecs = simAws.ecs();
+    await simEcsClusterFactory.make({}, simAws);
+    await ecs.registerTaskDefinition(
+      new RegisterTaskDefinitionCommand({
+        family: "jobs",
+        executionRoleArn: `arn:aws:iam::${simAws.defaultAccountId}:role/Pull`,
+        containerDefinitions: [
+          {
+            name: "app",
+            image: "jobs:1",
+            secrets: [{ name: "PASSWORD", valueFrom: "/orders/password" }],
+          },
+        ],
+      }),
+    );
+
+    // When a task is run with an empty Role in its place.
+    const run = await ecs.runTask(
+      new RunTaskCommand({
+        taskDefinition: "jobs",
+        overrides: { executionRoleArn: "" },
+      }),
+    );
+    await simAws.backgroundTasksComplete();
+
+    // Then the task says it had no Role to read the secret as.
+    const described = await ecs.describeTasks(
+      new DescribeTasksCommand({ tasks: [run.tasks?.[0]?.taskArn ?? ""] }),
+    );
+    assertStringIncludes(
+      described.tasks?.[0]?.stoppedReason ?? "",
+      "no executionRoleArn",
+    );
+  });
+
   it("reports what a task was run with", async () => {
     // Given a registered task definition.
     const simAws = new SimAws();

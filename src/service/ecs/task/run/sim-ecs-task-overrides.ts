@@ -75,6 +75,18 @@ export class SimEcsTaskOverrides {
       acceptedContainerOverrides,
     );
 
+    // Plain JavaScript can send anything here, whatever the type says.
+    const command: unknown = override.command ?? [];
+
+    if (
+      !Array.isArray(command) ||
+      command.some((part) => typeof part !== "string")
+    ) {
+      throw new SimEcsInvalidParameterException(
+        "The command of a container override is a list of strings.",
+      );
+    }
+
     if (override.name === undefined && Object.keys(override).length > 0) {
       throw new SimEcsInvalidParameterException(
         "A container override needs the name of the container it applies to.",

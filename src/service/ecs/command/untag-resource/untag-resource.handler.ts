@@ -1,6 +1,7 @@
 import type { CommandHandler } from "../../../../command/command-handler.js";
 import { simIamTagKeyConditions } from "../../../iam/tag/sim-iam-tag-conditions.js";
 import { SimEcsInvalidParameterException } from "../../error/sim-ecs.error.js";
+import { simEcsRefuseInvalidTagKey } from "../../tag/sim-ecs-tag-rules.js";
 import type { SimEcsTagCommandContext } from "../sim-ecs-command-context.js";
 import { SimEcsCommandHandler } from "../sim-ecs-command-handler.js";
 import type { SimEcsRequestOptions } from "../sim-ecs-request-options.js";
@@ -43,6 +44,10 @@ export class UntagResourceCommandHandler
       throw new SimEcsInvalidParameterException(
         "UntagResource needs the tagKeys to remove.",
       );
+    }
+
+    for (const key of tagKeys) {
+      simEcsRefuseInvalidTagKey(key);
     }
 
     const resourceArn = SimEcsRequestedTags.requiredArn(

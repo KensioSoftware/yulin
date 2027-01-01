@@ -83,6 +83,7 @@ export class SimCfnEcsServiceProperties {
    */
   updateServiceInput(service: SimEcsService): SimUpdateServiceCommandInput {
     const reader = this.reader;
+    const { platformVersion, networkConfiguration } = service.launch.toOutput();
 
     return {
       cluster: service.clusterName,
@@ -90,8 +91,12 @@ export class SimCfnEcsServiceProperties {
       taskDefinition: reader.text("TaskDefinition"),
       desiredCount: reader.wholeNumber("DesiredCount"),
       capacityProviderStrategy: reader.apiList(capacityProviderStrategy) ?? [],
-      platformVersion: reader.text("PlatformVersion"),
-      networkConfiguration: reader.apiRecord("NetworkConfiguration"),
+      platformVersion:
+        reader.text("PlatformVersion") ??
+        (platformVersion === undefined ? undefined : "LATEST"),
+      networkConfiguration:
+        reader.apiRecord("NetworkConfiguration") ??
+        (networkConfiguration === undefined ? undefined : {}),
       enableExecuteCommand: reader.flag("EnableExecuteCommand") ?? false,
       enableECSManagedTags: reader.flag("EnableECSManagedTags") ?? false,
       propagateTags: reader.text("PropagateTags") ?? "NONE",

@@ -165,8 +165,12 @@ export class SimEcsService {
    * Change how this service launches and tags the tasks it starts from now on.
    */
   settleOn(changes: SimEcsServiceSettingsChanges): void {
-    this.#launch = this.#launch.updatedWith(changes);
-    this.#tagging = this.#tagging.updatedWith(changes);
+    // Both are made before either is kept, since making one can refuse.
+    const launch = this.#launch.updatedWith(changes);
+    const tagging = this.#tagging.updatedWith(changes);
+
+    this.#launch = launch;
+    this.#tagging = tagging;
   }
 
   /**

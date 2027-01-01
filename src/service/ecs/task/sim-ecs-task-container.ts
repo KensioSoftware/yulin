@@ -54,6 +54,7 @@ export class SimEcsTaskContainer {
   #exitCode: number | undefined;
   #reason: string | undefined;
   #isBlocked = false;
+  #observer: (() => void) | undefined;
 
   constructor(properties: SimEcsTaskContainerProperties) {
     this.containerArn = properties.containerArn;
@@ -70,10 +71,18 @@ export class SimEcsTaskContainer {
   }
 
   /**
+   * Have something told each time this container starts or finishes.
+   */
+  observe(observer: () => void): void {
+    this.#observer = observer;
+  }
+
+  /**
    * Mark this container's handler as running.
    */
   start(): void {
     this.#lastStatus = "RUNNING";
+    this.#observer?.();
   }
 
   /**
@@ -82,6 +91,7 @@ export class SimEcsTaskContainer {
   exited(): void {
     this.#lastStatus = "STOPPED";
     this.#exitCode = 0;
+    this.#observer?.();
   }
 
   /**
@@ -91,6 +101,7 @@ export class SimEcsTaskContainer {
     this.#lastStatus = "STOPPED";
     this.#exitCode = failedExitCode;
     this.#reason = reason;
+    this.#observer?.();
   }
 
   /**

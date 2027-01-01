@@ -15,7 +15,7 @@ const publicIpSettings: ReadonlySet<string> = new Set(["ENABLED", "DISABLED"]);
 export function simEcsRefuseInvalidNetwork(
   network: SimEcsNetworkConfiguration | undefined,
 ): void {
-  if (network === undefined) {
+  if (network?.awsvpcConfiguration === undefined) {
     return;
   }
 
@@ -23,7 +23,7 @@ export function simEcsRefuseInvalidNetwork(
     subnets = [],
     securityGroups = [],
     assignPublicIp = "DISABLED",
-  } = network.awsvpcConfiguration ?? {};
+  } = network.awsvpcConfiguration;
 
   if (subnets.length === 0 || subnets.length > maximumSubnets) {
     throw new SimEcsInvalidParameterException(
@@ -57,15 +57,16 @@ export function simEcsRefuseUnfitNetwork(
   taskDefinition: SimEcsTaskDefinition,
 ): void {
   const usesAwsVpc = taskDefinition.settings.networkMode === "awsvpc";
+  const awsvpc = network?.awsvpcConfiguration;
 
-  if (usesAwsVpc && network === undefined) {
+  if (usesAwsVpc && awsvpc === undefined) {
     throw new SimEcsInvalidParameterException(
       "Network Configuration must be provided when networkMode 'awsvpc' is " +
         "specified.",
     );
   }
 
-  if (!usesAwsVpc && network !== undefined) {
+  if (!usesAwsVpc && awsvpc !== undefined) {
     throw new SimEcsInvalidParameterException(
       "Network Configuration is not valid for the given networkMode of this " +
         "task definition.",

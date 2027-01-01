@@ -1,8 +1,6 @@
-import {
-  SimEcsClientException,
-  SimEcsInvalidParameterException,
-} from "../error/sim-ecs.error.js";
+import { SimEcsInvalidParameterException } from "../error/sim-ecs.error.js";
 import type { SimEcsTaskDefinition } from "../task-definition/sim-ecs-task-definition.js";
+import { simEcsRefuseInvalidStrategy } from "./sim-ecs-capacity-strategy.js";
 import type {
   SimEcsCapacityProviderStrategyItem,
   SimEcsLaunchSettingsType,
@@ -42,7 +40,16 @@ const fargateProviders: ReadonlySet<string | undefined> = new Set([
 export class SimEcsLaunchSettings {
   private readonly settings: SimEcsLaunchSettingsType;
 
-  constructor(declared: SimEcsLaunchSettingsType) {
+  /**
+   * The launch type to go back to once a strategy is taken off a service.
+   */
+  private readonly ownLaunchType: string | undefined;
+
+  constructor(
+    declared: SimEcsLaunchSettingsType,
+    ownLaunchType: string | undefined = declared.launchType,
+  ) {
+    this.ownLaunchType = ownLaunchType;
     this.settings = structuredClone(
       Object.fromEntries(
         simEcsLaunchSettingNames
@@ -53,6 +60,7 @@ export class SimEcsLaunchSettings {
     );
 
     this.refuseBothCapacities();
+    simEcsRefuseInvalidStrategy(this.strategy);
     simEcsRefuseInvalidNetwork(this.settings.networkConfiguration);
   }
 
@@ -99,6 +107,17 @@ export class SimEcsLaunchSettings {
       );
     }
 
+    if (
+      this.launchType !== undefined &&
+      this.launchType !== "FARGATE" &&
+      this.settings.platformVersion !== undefined
+    ) {
+      throw new SimEcsInvalidParameterException(
+        `A platformVersion is for tasks on Fargate, and these have the ` +
+          `launch type ${this.launchType}.`,
+      );
+    }
+
     simEcsRefuseUnfitNetwork(
       this.settings.networkConfiguration,
       taskDefinition,
@@ -108,20 +127,23 @@ export class SimEcsLaunchSettings {
   /**
    * These settings with the ones an update supplied laid over them.
    *
-   * A strategy replaces the launch type and a launch type the strategy, since
-   * a service has one or the other. An empty strategy takes the service back
-   * to its launch type.
+   * A strategy stands in for the launch type, since a service has one or the
+   * other. An empty strategy takes the service back to the launch type it was
+   * created with.
    */
   updatedWith(changes: SimEcsLaunchSettingsType): SimEcsLaunchSettings {
-    const current = this.settings;
-    const replacesLaunchType =
-      (changes.capacityProviderStrategy ?? []).length > 0;
+    const { capacityProviderStrategy: strategy } = changes;
 
-    return new SimEcsLaunchSettings({
-      ...current,
-      ...(replacesLaunchType && { launchType: undefined }),
-      ...new SimEcsLaunchSettings(changes).settings,
-    });
+    return new SimEcsLaunchSettings(
+      {
+        ...this.settings,
+        ...(strategy !== undefined && {
+          launchType: strategy.length > 0 ? undefined : this.ownLaunchType,
+        }),
+        ...new SimEcsLaunchSettings(changes).settings,
+      },
+      this.ownLaunchType,
+    );
   }
 
   /**
@@ -140,12 +162,6 @@ export class SimEcsLaunchSettings {
       throw new SimEcsInvalidParameterException(
         "Specifying both a launch type and capacity provider strategy is not " +
           "supported. Remove one and try again.",
-      );
-    }
-
-    if (this.strategy.some((item) => item.capacityProvider === undefined)) {
-      throw new SimEcsClientException(
-        "Each item of a capacityProviderStrategy names a capacityProvider.",
       );
     }
   }

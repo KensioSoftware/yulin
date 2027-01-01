@@ -1,6 +1,5 @@
 import { jsonStringify } from "../../../util/type-guard/json.js";
 import type { SimAwsAccountRegionContainer } from "../../aws/sim-aws-account-region-scope.js";
-import { makeSimAwsAccountRootPrincipal } from "../../aws/caller/sim-aws-account-root-principal.js";
 import type { SimEcsEvent, SimEcsEventBus } from "./sim-ecs-event-bus.js";
 
 interface SimAwsEcsEventBusProperties {
@@ -22,6 +21,9 @@ export class SimAwsEcsEventBus implements SimEcsEventBus {
 
   /**
    * Put one event on the default event bus, as ECS itself does.
+   *
+   * ECS is the caller, so no policy of the Account decides whether its events
+   * arrive.
    */
   async send(event: SimEcsEvent): Promise<void> {
     await this.scope.eventBridge().putEvents(
@@ -38,11 +40,7 @@ export class SimAwsEcsEventBus implements SimEcsEventBus {
           ],
         },
       },
-      {
-        caller: makeSimAwsAccountRootPrincipal(
-          this.scope.accountRegionScope.accountId,
-        ),
-      },
+      { caller: { kind: "service", service: "ecs.amazonaws.com" } },
     );
   }
 }

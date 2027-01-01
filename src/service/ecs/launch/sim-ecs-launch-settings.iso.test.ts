@@ -172,6 +172,61 @@ describe("Launching simulated ECS tasks", () => {
       },
       "assignPublicIp is ENABLED or DISABLED",
     ],
+    [
+      "a platform version away from Fargate",
+      {
+        taskDefinition: "bridge",
+        launchType: "EC2",
+        platformVersion: "1.4.0",
+      },
+      "platformVersion is for tasks on Fargate",
+    ],
+    [
+      "providers that all have no weight",
+      {
+        capacityProviderStrategy: [
+          { capacityProvider: "FARGATE" },
+          { capacityProvider: "FARGATE_SPOT" },
+        ],
+      },
+      "weight greater than zero",
+    ],
+    [
+      "two providers with a base",
+      {
+        capacityProviderStrategy: [
+          { capacityProvider: "FARGATE", base: 1, weight: 1 },
+          { capacityProvider: "FARGATE_SPOT", base: 1 },
+        ],
+      },
+      "Only one capacity provider",
+    ],
+    [
+      "a weight below zero",
+      {
+        capacityProviderStrategy: [{ capacityProvider: "FARGATE", weight: -1 }],
+      },
+      "weight of a capacity provider is a whole number from 0 to 1000",
+    ],
+    [
+      "a base past the most there is",
+      {
+        capacityProviderStrategy: [
+          { capacityProvider: "FARGATE", base: 100_001 },
+        ],
+      },
+      "base of a capacity provider is a whole number from 0 to 100000",
+    ],
+    [
+      "more providers than a strategy takes",
+      {
+        capacityProviderStrategy: Array.from({ length: 21 }, (_, index) => ({
+          capacityProvider: `provider-${String(index)}`,
+          weight: 1,
+        })),
+      },
+      "at most 20 capacity providers",
+    ],
   ])("refuses %s", async (_name, input, message) => {
     // Given a definition Fargate can run and one it cannot.
     const simAws = await givenBothDefinitions();

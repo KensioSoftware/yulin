@@ -24,7 +24,12 @@ describe("ECS Task State Change events", () => {
     readonly source: string;
     readonly "detail-type": string;
     readonly resources: readonly string[];
-    readonly detail: Readonly<Record<string, unknown>>;
+    readonly detail: {
+      readonly version: number;
+      readonly group: string;
+      readonly lastStatus: string;
+      readonly containers: readonly { readonly lastStatus: string }[];
+    };
   }
 
   /**
@@ -84,7 +89,7 @@ describe("ECS Task State Change events", () => {
     };
   }
 
-  it("sends one for each state a task goes through", async () => {
+  it("sends one for each state a task and its container go through", async () => {
     // Given a queue listening for task state changes.
     const simAws = new SimAws();
     const events = await givenAListeningQueue(simAws);
@@ -102,15 +107,21 @@ describe("ECS Task State Change events", () => {
 
     // Then there is an event for each state, and the last says how it ended.
     assertObjectEquals(
-      received.map(({ detail }) => [detail["version"], detail["lastStatus"]]),
+      received.map(({ detail }) => [
+        detail.version,
+        detail.lastStatus,
+        detail.containers[0]?.lastStatus,
+      ]),
       [
-        [1, "PROVISIONING"],
-        [2, "RUNNING"],
-        [3, "STOPPED"],
+        [1, "PROVISIONING", "PENDING"],
+        [2, "RUNNING", "PENDING"],
+        [3, "RUNNING", "RUNNING"],
+        [4, "RUNNING", "STOPPED"],
+        [5, "STOPPED", "STOPPED"],
       ],
     );
-    assertObjectEquals(received[2]?.resources, [run.tasks?.[0]?.taskArn]);
-    assertObjectMatches(received[2].detail, {
+    assertObjectEquals(received[4]?.resources, [run.tasks?.[0]?.taskArn]);
+    assertObjectMatches(received[4].detail, {
       taskArn: run.tasks?.[0]?.taskArn,
       group: "family:checkout",
       desiredStatus: "STOPPED",
@@ -153,7 +164,7 @@ describe("ECS Task State Change events", () => {
 
     // Then only the failed one is there.
     assertArrayLength(received, 1);
-    assertIdentical(received[0].detail["group"], "family:failing");
+    assertIdentical(received[0].detail.group, "family:failing");
   });
 
   it("sends the desired status changing before the task stops", async () => {
@@ -173,8 +184,8 @@ describe("ECS Task State Change events", () => {
     const received = await events();
 
     // Then the first event has the task still where it had got to.
-    assertIdentical(received[0]?.detail["lastStatus"], "PROVISIONING");
-    assertIdentical(received.at(-1)?.detail["lastStatus"], "STOPPED");
+    assertIdentical(received[0]?.detail.lastStatus, "PROVISIONING");
+    assertIdentical(received.at(-1)?.detail.lastStatus, "STOPPED");
   });
 
   it("sends the events of a service's tasks as well", async () => {
@@ -184,14 +195,66 @@ describe("ECS Task State Change events", () => {
       lastStatus: ["RUNNING"],
       desiredStatus: ["RUNNING"],
     });
+    simAws.ecs().bindContainer({
+      family: "checkout",
+      containerName: "app",
+      run: () => undefined,
+    });
 
     // When a service brings up two.
     await simEcsServiceFactory.make({ desiredCount: 2 }, simAws);
     const received = await events();
 
-    // Then each of them is there, under the service's name.
+    // Then each of them is there once, under the service's name, with its
+    // container up.
     assertArrayLength(received, 2);
-    assertIdentical(received[0].detail["group"], "service:checkout");
+    assertIdentical(received[0].detail.group, "service:checkout");
+    assertIdentical(received[0].detail.containers[0]?.lastStatus, "RUNNING");
+  });
+
+  it("sends them whatever the Account is denied", async () => {
+    // Given an Account no principal of which may put events on a bus.
+    const simAws = new SimAws();
+    const events = await givenAListeningQueue(simAws, {
+      lastStatus: ["STOPPED"],
+    });
+    simAws.organizations().attachServiceControlPolicy(simAws.defaultAccountId, {
+      Version: "2012-10-17",
+      Statement: {
+        Effect: "Deny",
+        Action: "events:PutEvents",
+        Resource: "*",
+      },
+    });
+
+    // When a task runs.
+    await simAws
+      .ecs()
+      .runTask(new RunTaskCommand({ taskDefinition: "checkout" }));
+
+    // Then its events arrive, since ECS is what puts them there.
+    assertArrayLength(await events(), 1);
+  });
+
+  it("goes on sending them after the environment is closed", async () => {
+    // Given an environment with a service, which has been closed.
+    const simAws = new SimAws();
+    const events = await givenAListeningQueue(simAws, {
+      lastStatus: ["STOPPED"],
+    });
+    await simEcsServiceFactory.make({}, simAws);
+    await simAws.backgroundTasksComplete();
+    await simAws.close();
+
+    // When another task is run in it.
+    await simAws
+      .ecs()
+      .runTask(new RunTaskCommand({ taskDefinition: "checkout" }));
+    const received = await events();
+
+    // Then there is an event for that task, and none for the service's.
+    assertArrayLength(received, 1);
+    assertIdentical(received[0].detail.group, "family:checkout");
   });
 
   it("sends nothing from simulated ECS on its own", async () => {

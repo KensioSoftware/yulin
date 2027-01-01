@@ -1,4 +1,5 @@
 import type { SimEcsTag } from "../task-definition/sim-ecs-task-definition-parts.js";
+import { isSimEcsReservedTagKey } from "./sim-ecs-tag-rules.js";
 
 /**
  * The tags one simulated ECS resource carries.
@@ -16,9 +17,12 @@ export class SimEcsTags {
     }
   }
 
-  /** How many tags are held. */
+  /** How many tags are held, leaving out the ones AWS put there itself. */
   get count(): number {
-    return this.#tags.size;
+    return this.#tags
+      .keys()
+      .filter((key) => !isSimEcsReservedTagKey(key))
+      .toArray().length;
   }
 
   /**

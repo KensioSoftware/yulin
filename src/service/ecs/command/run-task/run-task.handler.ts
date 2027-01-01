@@ -98,7 +98,9 @@ export class RunTaskCommandHandler
    *
    * The task definition is resolved before the caller is authorized, because
    * `RunTask` authorizes against the revision it would run and a family named
-   * on its own does not say which revision that is.
+   * on its own does not say which revision that is. A repeated request is
+   * authorized against the revision it ran the first time, which may have been
+   * deregistered since.
    *
    * A placement constraint or strategy is taken and changes nothing, since
    * every simulated task runs in this process.
@@ -117,9 +119,13 @@ export class RunTaskCommandHandler
     await this.sequence();
 
     const cluster = this.requestedCluster.active(command.input.cluster);
-    const taskDefinition = requiredRunnableTaskDefinition(
-      this.taskDefinitions.resolve(request.taskDefinitionId),
-    );
+    const taskDefinition =
+      this.tokens
+        .find(cluster.clusterName, command.input, this.background.now())
+        ?.revisionFor(command.input) ??
+      requiredRunnableTaskDefinition(
+        this.taskDefinitions.resolve(request.taskDefinitionId),
+      );
     request.overrides.refuseUnknownContainers(taskDefinition.containers);
     request.launch.refuseUnfit(taskDefinition);
 
@@ -176,21 +182,22 @@ export class RunTaskCommandHandler
     starting: SimEcsStartingTask,
     input: SimRunTaskCommandInput,
   ): readonly SimEcsTaskDetail[] {
-    const { clusterName } = starting.cluster;
-    const now = this.background.now();
-    const repeated = this.tokens.find(clusterName, input, now);
+    const { cluster, taskDefinition } = starting;
+    const { clusterName } = cluster;
+    const at = this.background.now();
+    const remembered = this.tokens.find(clusterName, input, at);
 
-    if (repeated !== undefined) {
-      return repeated;
+    if (remembered !== undefined) {
+      return remembered.repeat(input);
     }
 
-    const started = Array.from({ length: starting.request.count }, () =>
+    const tasks = Array.from({ length: starting.request.count }, () =>
       this.startTask(starting, input),
     );
 
-    this.tokens.remember(clusterName, input, started, now);
+    this.tokens.remember({ clusterName, input, taskDefinition, tasks, at });
 
-    return started.map((task) => task.toOutput({ tags: true }));
+    return tasks.map((task) => task.toOutput({ tags: true }));
   }
 
   private startTask(

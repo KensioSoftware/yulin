@@ -1,4 +1,5 @@
 import {
+  DeregisterTaskDefinitionCommand,
   ListTasksCommand,
   RunTaskCommand,
   type RunTaskCommandInput,
@@ -68,6 +69,24 @@ describe("Repeating an ECS RunTaskCommand with its client token", () => {
     ]);
   });
 
+  it("answers after the revision it ran was deregistered", async () => {
+    // Given a request whose task definition has since been deregistered.
+    const simAws = new SimAws();
+    const taskArn = await givenATaskWasRun(simAws);
+    await simAws
+      .ecs()
+      .deregisterTaskDefinition(
+        new DeregisterTaskDefinitionCommand({ taskDefinition: "checkout:1" }),
+      );
+
+    // When it is sent again.
+    const again = await simAws.ecs().runTask(new RunTaskCommand(input));
+
+    // Then it still names the task it started.
+    assertIdentical(again.tasks?.[0]?.taskArn, taskArn);
+    await simAws.backgroundTasksComplete();
+  });
+
   it("refuses the token on a different request", async () => {
     // Given a request that started a task.
     const simAws = new SimAws();
@@ -96,7 +115,9 @@ describe("Repeating an ECS RunTaskCommand with its client token", () => {
     const again = await simAws.ecs().runTask(new RunTaskCommand(input));
 
     // Then it starts another task.
-    assertNotEqual(again.tasks?.[0]?.taskArn, taskArn);
+    const anotherArn = again.tasks?.[0]?.taskArn;
+    assertNonNullable(anotherArn);
+    assertNotEqual(anotherArn, taskArn);
     await simAws.backgroundTasksComplete();
   });
 });

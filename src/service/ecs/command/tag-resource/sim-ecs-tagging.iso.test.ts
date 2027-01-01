@@ -139,6 +139,12 @@ describe("Tagging simulated ECS resources", () => {
   it.each<[string, readonly Tag[], string]>([
     ["a key AWS keeps for itself", [{ key: "AWS:x", value: "1" }], "aws:"],
     ["an empty key", [{ key: "", value: "1" }], "from 1 to 128"],
+    ["a mark ECS takes in no key", [{ key: "team!" }], "a character other"],
+    [
+      "a mark ECS takes in no value",
+      [{ key: "team", value: "orders!" }],
+      "a character other",
+    ],
     [
       "the same key twice",
       [
@@ -239,6 +245,22 @@ describe("Tagging simulated ECS resources", () => {
     // Then the request is refused.
     assertInstanceOf(error, SimEcsInvalidParameterException);
     assertStringIncludes(error.message, message);
+  });
+
+  it("refuses a tag request with no tags", async () => {
+    // Given a cluster.
+    const simAws = new SimAws();
+    const { clusterArn } = await simEcsClusterFactory.make({}, simAws);
+
+    // When it is tagged without saying with what.
+    const error = await assertThrowsErrorAsync(
+      async () =>
+        await simAws.ecs().tagResource({ input: { resourceArn: clusterArn } }),
+    );
+
+    // Then the request is refused.
+    assertInstanceOf(error, SimEcsInvalidParameterException);
+    assertStringIncludes(error.message, "tags");
   });
 
   it("refuses an untag request with no keys", async () => {

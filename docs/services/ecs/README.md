@@ -901,9 +901,9 @@ Stopping a task a service is keeping makes the service start another one in its 
 
 ## Task state change events
 
-ECS sends an `ECS Task State Change` event to the default event bus each time the status of a task
-changes, and Yulin sends the same one. A simulated EventBridge rule can match it, including the
-pattern below for tasks whose container failed.
+ECS sends an `ECS Task State Change` event to the default event bus each time the status of a task or
+one of its containers changes, and Yulin sends the same one. A simulated EventBridge rule can match
+it, including the pattern below for tasks whose container failed.
 
 ```typescript sim-ecs-task-state-change
 /**
@@ -1012,7 +1012,9 @@ console.log(failures); // ["family:order-import"]
 ```
 
 The `detail` is the task as `DescribeTasks` reports it, with a `version` that goes up by one with
-each change. The tasks of a service send the same events.
+each change. The tasks of a service send the same events. A running task sends an event as each of its
+containers starts and finishes, and a rule matching `lastStatus: ["RUNNING"]` alone matches all of
+them.
 
 ## Services
 
@@ -1459,6 +1461,9 @@ A new task definition, `networkConfiguration` or `platformVersion` starts a depl
 `forceNewDeployment`. A deployment replaces every task the service is running. Real ECS replaces them
 a few at a time under a deployment configuration, and Yulin replaces them at once because nothing
 here takes any time to start. The other settings apply to the tasks the service starts next.
+
+A `capacityProviderStrategy` takes the place of the service's launch type. An empty one takes the
+service back to the launch type it was created with.
 
 ```typescript sim-ecs-update-service
 /**
@@ -1944,7 +1949,11 @@ no `DesiredCount` keeps one task running, which is what real CloudFormation give
 
 Updating the stack updates the service in place. A changed `DesiredCount` scales it, and changed
 launch or tag settings are applied through `UpdateService`. The service keeps its ARN, and its tasks
-unless the change starts a deployment. A template with no `DesiredCount` leaves the count alone.
+unless the change starts a deployment. A template with no `DesiredCount` leaves the count alone. One
+that drops `PlatformVersion` moves the service to `LATEST`.
+
+Changed tags go through `TagResource` and `UntagResource`, and the principal the stack is deployed as
+needs to be allowed them. A refused update leaves the service with the tags it had.
 
 A changed task definition, `Cluster`, `ServiceName`, `LaunchType` or `LoadBalancers` replaces the
 service. Its tasks stop and new ones start. Tearing the stack down deletes the service, stopping its
