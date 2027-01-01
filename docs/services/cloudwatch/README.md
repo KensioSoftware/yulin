@@ -1,11 +1,12 @@
 # Simulated CloudWatch Metrics
 
 Yulin simulates CloudWatch metrics and alarms in memory. Application code can publish datapoints and
-read their statistics through the normal CloudWatch commands. Alarms evaluate on simulated time and
-can notify simulated SNS topics.
+read their statistics through the normal CloudWatch commands. Alarms evaluate on simulated time. They
+can notify simulated SNS topics, invoke simulated Lambda functions and send events to simulated
+EventBridge.
 
-Simulated Lambda publishes `AWS/Lambda` metrics, and simulated Cognito publishes `AWS/Cognito`
-metrics. Tests can seed other AWS-managed metrics through the service writer described below.
+Simulated Lambda publishes `AWS/Lambda` metrics, simulated SQS publishes `AWS/SQS` metrics, and
+simulated Cognito publishes `AWS/Cognito` metrics. Tests can seed other AWS-managed metrics through the service writer described below.
 
 A custom metric's datapoints arrive either from `PutMetricData` or from a CloudWatch Logs metric
 filter counting matching log events. See the [CloudWatch Logs docs](../logs/README.md) for the
@@ -73,6 +74,12 @@ never `NaN` or an infinity, runs to at most 150 unique values in one datum, and 
 only alongside the `Values` it counts. `Unit` is the closed `StandardUnit` set on the way in and on
 the way out. A query naming a unit CloudWatch lacks fails here as it would in an account.
 
+`ExtendedStatistics` takes percentiles such as `p99`, and the trimmed, winsorized and rank forms
+(`tm90`, `tc90`, `ts90`, `wm90`, `IQM` and `PR(100:200)`). They are worked out from the values behind
+a period. A period holding a `StatisticValues` summary has no percentile, because a summary leaves
+those values out. CloudWatch interpolates percentiles over very large sets, and may differ in the
+last digits.
+
 ## Metrics are identified by their dimensions
 
 CloudWatch treats each exact set of dimensions as a separate metric. Publishing the same metric name
@@ -135,19 +142,97 @@ const read = await metrics.getMetricData(
 console.log(read.MetricDataResults?.at(0)?.Values);
 ```
 
+`MaxDatapoints` limits how many values one response holds. The rest come back through `NextToken`.
+
 `ListMetrics` reads `RecentlyActive: "PT3H"` against the same clock, so advancing time past the
 window drops a metric out of the listing without anything having to expire it.
+
+## Metric math
+
+A `GetMetricData` query may carry an `Expression` over the ids of the other queries. This one turns
+two counts into an error rate:
+
+```typescript sim-cloudwatch-metric-math
+/**
+ * Reading an error rate worked out from two metrics.
+ */
+
+import {
+  GetMetricDataCommand,
+  type MetricDataQuery,
+  PutMetricDataCommand,
+} from "@aws-sdk/client-cloudwatch";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const metrics = simAws.cloudWatch();
+
+await metrics.putMetricData(
+  new PutMetricDataCommand({
+    Namespace: "Orders",
+    MetricData: [
+      {
+        MetricName: "Failed",
+        Value: 2,
+        Timestamp: new Date("2026-08-16T09:00:10.000Z"),
+      },
+      {
+        MetricName: "Placed",
+        Value: 50,
+        Timestamp: new Date("2026-08-16T09:00:20.000Z"),
+      },
+    ],
+  }),
+);
+
+const sumOf = (Id: string, MetricName: string): MetricDataQuery => ({
+  Id,
+  MetricStat: {
+    Metric: { Namespace: "Orders", MetricName },
+    Period: 60,
+    Stat: "Sum",
+  },
+  ReturnData: false,
+});
+
+const read = await metrics.getMetricData(
+  new GetMetricDataCommand({
+    MetricDataQueries: [
+      { Id: "rate", Expression: "100 * failed / placed", Label: "Error rate" },
+      sumOf("failed", "Failed"),
+      sumOf("placed", "Placed"),
+    ],
+    StartTime: new Date("2026-08-16T09:00:00.000Z"),
+    EndTime: new Date("2026-08-16T09:05:00.000Z"),
+  }),
+);
+
+// [4]
+console.log(read.MetricDataResults?.at(0)?.Values);
+```
+
+Expressions take the arithmetic, comparison and logical operators, and these functions: `ABS`, `AVG`,
+`CEIL`, `DATAPOINT_COUNT`, `DATE`, `DAY`, `DIFF`, `DIFF_TIME`, `EPOCH`, `FILL`, `FIRST`, `FLOOR`,
+`HOUR`, `IF`, `LAST`, `LOG`, `LOG10`, `MAX`, `METRICS`, `METRIC_COUNT`, `MIN`, `MINUTE`, `MONTH`,
+`PERIOD`, `RATE`, `RUNNING_SUM`, `STDDEV`, `SUM`, `TIME_SERIES` and `YEAR`. A division by zero leaves
+its datapoint out. The metrics of one expression must share a period.
 
 ## Metrics a simulated service publishes
 
 Callers publish custom metrics through `PutMetricData`. AWS-managed metrics use namespaces beginning
 with `AWS/`, which callers cannot publish into.
 
-Simulated Cognito publishes counts under `AWS/Cognito`, dimensioned by `UserPool` and
-`UserPoolClient`. See the [Cognito docs](../cognito/README.md).
+Simulated Cognito publishes counts of requests that succeeded and requests it throttled under
+`AWS/Cognito`, dimensioned by `UserPool` and `UserPoolClient`. See the [Cognito docs](../cognito/README.md).
 
-Simulated Lambda publishes `Invocations`, `Duration`, and `Errors` under `AWS/Lambda`, dimensioned by
-`FunctionName`. These metrics require no extra configuration or execution-role permission.
+Simulated SQS publishes queue depth, message age and message counts under `AWS/SQS`, dimensioned by
+`QueueName`. An alarm on a dead-letter queue's `ApproximateNumberOfMessagesVisible` fires when a
+message lands there. See the [SQS docs](../sqs/README.md#cloudwatch-metrics).
+
+Simulated Lambda publishes `Invocations`, `Duration`, `Errors` and `Throttles` under `AWS/Lambda`,
+dimensioned by `FunctionName`. `Throttles` counts the invocations a reserved concurrency limit turned
+away. These metrics require no extra configuration or execution-role permission.
 
 ```typescript sim-cloudwatch-lambda-errors
 /**
@@ -235,10 +320,10 @@ await simAws.clock().setTo(new Date("2026-08-30T09:00:00Z"));
 
 await simAws.cloudWatch().putMetricAlarm(
   new PutMetricAlarmCommand({
-    AlarmName: "SignInsThrottling",
-    Namespace: "AWS/Cognito",
-    MetricName: "SignInThrottles",
-    Dimensions: [{ Name: "UserPool", Value: "eu-west-1_pool" }],
+    AlarmName: "OrdersThrottled",
+    Namespace: "AWS/DynamoDB",
+    MetricName: "ReadThrottleEvents",
+    Dimensions: [{ Name: "TableName", Value: "orders" }],
     Statistic: "Sum",
     Period: 300,
     EvaluationPeriods: 3,
@@ -249,15 +334,15 @@ await simAws.cloudWatch().putMetricAlarm(
   }),
 );
 
-// The pool would have published this. Nothing here does, so the test does.
+// Real DynamoDB publishes this. Simulated DynamoDB publishes no metrics.
 simAws
   .cloudWatch()
   .serviceWriter()
   .publish([
     {
-      namespace: "AWS/Cognito",
-      metricName: "SignInThrottles",
-      dimensions: [{ Name: "UserPool", Value: "eu-west-1_pool" }],
+      namespace: "AWS/DynamoDB",
+      metricName: "ReadThrottleEvents",
+      dimensions: [{ Name: "TableName", Value: "orders" }],
       value: 4,
       unit: "Count",
     },
@@ -269,7 +354,7 @@ await simAws.clock().advanceBy({ minutes: 6 });
 const { MetricAlarms } = await simAws
   .cloudWatch()
   .describeAlarms(
-    new DescribeAlarmsCommand({ AlarmNames: ["SignInsThrottling"] }),
+    new DescribeAlarmsCommand({ AlarmNames: ["OrdersThrottled"] }),
   );
 
 // ALARM.
@@ -282,9 +367,9 @@ The service writer is a test setup API. `PutMetricData` keeps its reserved-names
 
 ## Alarms
 
-An alarm watches one metric and changes state on the simulation's clock. Each evaluation is scheduled
-at the next period boundary. Advancing time by twenty minutes runs twenty one-minute evaluations and
-settles before the next line of the test.
+An alarm changes state on the simulation's clock. It evaluates at the start of every minute, or once an
+hour where `EvaluationPeriods` times `Period` is more than a day. Advancing time by twenty minutes
+runs twenty evaluations and settles before the next line of the test.
 
 ```typescript sim-cloudwatch-alarm
 /**
@@ -343,10 +428,12 @@ const described = await metrics.describeAlarms(
 console.log(described.MetricAlarms?.at(0)?.StateValue);
 ```
 
-A new alarm is in `INSUFFICIENT_DATA` until it has evaluated a period, as on real CloudWatch. The
-window it looks back over reaches behind the moment the alarm was created. An alarm over an empty
-metric, with `TreatMissingData: "breaching"`, therefore fires on its first
-evaluation, without waiting for the periods to accumulate. That is what an account does too.
+A new alarm is in `INSUFFICIENT_DATA` until its first evaluation. Each evaluation reads back past
+`EvaluationPeriods` for datapoints, as real CloudWatch does. `TreatMissingData` applies only where
+those periods and the ones before them hold too few datapoints. An alarm over an empty metric with
+`TreatMissingData: "breaching"` fires on its first evaluation.
+
+The datapoints that moved an alarm are in its `StateReason` and `StateReasonData`.
 
 ### Reaching a subscriber
 
@@ -358,8 +445,12 @@ Only a change fires anything, and an alarm that stays in `ALARM` across ten peri
 `SetAlarmState` forces a transition and fires its actions. That is how a test exercises a subscriber
 without arranging for a metric to breach at all.
 
-The topic has to be in the same account and region as the alarm, as real CloudWatch requires. An
-action that lands nowhere is recorded, never passed over quietly:
+`DisableAlarmActions` turns an alarm's actions off and `EnableAlarmActions` turns them on again. The
+alarm goes on evaluating in between.
+
+A topic whose policy leaves out `cloudwatch.amazonaws.com` refuses the notification. The topic a
+`CreateTopic` makes admits its own account. The topic has to be in the same region as the alarm. An
+action that fails is recorded:
 
 ```typescript sim-cloudwatch-alarm-failures
 /**
@@ -376,24 +467,179 @@ for (const failure of simAws.cloudWatch().alarmActionFailures) {
 }
 ```
 
-Real CloudWatch tells nobody when an alarm action fails, and this tells nobody either. The alarm
-changes state regardless. Keeping the failure is what stops a subscriber's queue being mysteriously
-empty.
+The alarm changes state regardless of the failure, as on real CloudWatch.
 
-### What an alarm can watch and do
+### Invoking a Lambda function
 
-- The four threshold comparison operators, `DatapointsToAlarm` for M-of-N evaluation, and all four
-  `TreatMissingData` treatments including `ignore`, which leaves the alarm where it is.
-- `ActionsEnabled: false` still evaluates and records state. It just publishes no notification.
-- `DescribeAlarmHistory` reports the state changes with the simulated time each happened at.
-- An SNS topic ARN is the only action target. `PutMetricAlarm` refuses Auto Scaling, EC2, Systems
-  Manager and Lambda actions.
-- Composite alarms, anomaly detection and metric math alarms are all refused.
+A function's ARN is an alarm action too, with or without a version or an alias. The function's
+resource policy has to admit `lambda.alarms.cloudwatch.amazonaws.com`:
+
+```typescript sim-cloudwatch-alarm-lambda-action
+/**
+ * An alarm that invokes a function when it fires.
+ */
+
+import {
+  PutMetricAlarmCommand,
+  SetAlarmStateCommand,
+} from "@aws-sdk/client-cloudwatch";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+const received: unknown[] = [];
+
+const respond = await simAws.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "respond",
+    Role: `arn:aws:iam::${simAws.defaultAccountId}:role/RespondRole`,
+    Code: {
+      ZipFile: makeLambdaZipFileInput((event: unknown) => {
+        received.push(event);
+      }),
+    },
+  }),
+);
+
+await simAws.lambda().addPermission(
+  new AddPermissionCommand({
+    FunctionName: "respond",
+    StatementId: "alarms",
+    Action: "lambda:InvokeFunction",
+    Principal: "lambda.alarms.cloudwatch.amazonaws.com",
+    SourceAccount: simAws.defaultAccountId,
+  }),
+);
+
+await simAws.cloudWatch().putMetricAlarm(
+  new PutMetricAlarmCommand({
+    AlarmName: "OrdersFailing",
+    Namespace: "Orders",
+    MetricName: "Failed",
+    Statistic: "Sum",
+    Period: 60,
+    EvaluationPeriods: 1,
+    Threshold: 5,
+    ComparisonOperator: "GreaterThanThreshold",
+    AlarmActions: [respond.FunctionArn],
+  }),
+);
+
+await simAws.cloudWatch().setAlarmState(
+  new SetAlarmStateCommand({
+    AlarmName: "OrdersFailing",
+    StateValue: "ALARM",
+    StateReason: "Exercising the responder",
+  }),
+);
+await simAws.backgroundTasksComplete();
+
+// One event, with the alarm under `alarmData`.
+console.log(received.length);
+```
+
+### State change events
+
+Every state change puts a `CloudWatch Alarm State Change` event from `aws.cloudwatch` on the default
+event bus of the alarm's account and region. An alarm with no actions sends one, and so does an alarm
+whose actions are off. This rule pattern matches an alarm firing:
+
+```json
+{
+  "source": ["aws.cloudwatch"],
+  "detail-type": ["CloudWatch Alarm State Change"],
+  "detail": { "state": { "value": ["ALARM"] } }
+}
+```
+
+See the [EventBridge docs](../eventbridge/README.md) for putting a rule and its targets.
+
+### Alarms on metric math and percentiles
+
+`PutMetricAlarm` takes `Metrics` in place of a namespace and metric name. One query returns data, and
+the alarm watches that one. The queries are read as `GetMetricData` reads them.
+
+`ExtendedStatistic` takes a percentile in place of a `Statistic`.
+`EvaluateLowSampleCountPercentile: "ignore"` keeps an alarm in its state while a period holds too few
+values for the percentile to mean much.
+
+## Composite alarms
+
+A composite alarm has a rule over the states of other alarms. It is evaluated when it is created, and
+again whenever one of those alarms changes state:
+
+```typescript sim-cloudwatch-composite-alarm
+/**
+ * A composite alarm that fires only while two alarms are both in ALARM.
+ */
+
+import {
+  PutCompositeAlarmCommand,
+  PutMetricAlarmCommand,
+  SetAlarmStateCommand,
+} from "@aws-sdk/client-cloudwatch";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const metrics = simAws.cloudWatch();
+
+for (const AlarmName of ["OrdersFailing", "OrdersSlow"]) {
+  await metrics.putMetricAlarm(
+    new PutMetricAlarmCommand({
+      AlarmName,
+      Namespace: "Orders",
+      MetricName: AlarmName,
+      Statistic: "Sum",
+      Period: 60,
+      EvaluationPeriods: 1,
+      Threshold: 5,
+      ComparisonOperator: "GreaterThanThreshold",
+    }),
+  );
+}
+
+await metrics.putCompositeAlarm(
+  new PutCompositeAlarmCommand({
+    AlarmName: "Checkout",
+    AlarmRule: "ALARM(OrdersFailing) AND ALARM(OrdersSlow)",
+  }),
+);
+
+for (const AlarmName of ["OrdersFailing", "OrdersSlow"]) {
+  await metrics.setAlarmState(
+    new SetAlarmStateCommand({
+      AlarmName,
+      StateValue: "ALARM",
+      StateReason: "Exercising the composite alarm",
+    }),
+  );
+}
+
+// "ALARM"
+console.log(metrics.findCompositeAlarm("Checkout")?.state);
+```
+
+A rule takes `ALARM`, `OK`, `INSUFFICIENT_DATA`, `AT_LEAST`, `TRUE` and `FALSE`, joined by `AND`, `OR`
+and `NOT`. It names an alarm by name or ARN. The alarms it names have to exist, and cannot be deleted
+while it names them. Composite alarms that name each other stop being evaluated until one of their
+rules changes.
+
+`DescribeAlarms` returns metric alarms unless `AlarmTypes` asks for `CompositeAlarm`. It also answers
+`ChildrenOfAlarmName` and `ParentsOfAlarmName`.
+
+A composite alarm's actions are SNS topics and Lambda functions.
 
 ## Declaring an alarm in a template
 
 Alarms are nearly always declared in infrastructure rather than created through the SDK, so
-`AWS::CloudWatch::Alarm` is deployed by simulated CloudFormation. The alarm a stack creates is the
+`AWS::CloudWatch::Alarm` and `AWS::CloudWatch::CompositeAlarm` are deployed by simulated
+CloudFormation. A CDK `MathExpression` alarm deploys too. The alarm a stack creates is the
 same thing `PutMetricAlarm` creates. It evaluates on the clock, fires on a transition, and refuses
 what the command refuses.
 
@@ -427,23 +673,18 @@ every deployment. `simAws.cloudWatch().allAlarms()` hands a test the name to pas
 `DescribeAlarms`, and [the CloudFormation docs](https://yulinsim.dev/services/cloudformation/#names-cloudformation-generates "Names CloudFormation generates")
 cover how a long name is trimmed.
 
-These are the properties acted on: `AlarmName`, `AlarmDescription`, `ActionsEnabled`,
-`AlarmActions`, `OKActions`, `InsufficientDataActions`, `Namespace`, `MetricName`, `Dimensions`,
-`Statistic`, `Unit`, `Period`, `EvaluationPeriods`, `DatapointsToAlarm`, `Threshold`,
-`ComparisonOperator` and `TreatMissingData`.
+`Tags` are put on the alarm, along with the `aws:cloudformation:` tags of its stack.
 
-An alarm Yulin has no way to evaluate is skipped, and the rest of the stack deploys. That covers
-metric math and multi-metric alarms (`Metrics`), anomaly detection (`ThresholdMetricId`), percentiles
-(`ExtendedStatistic`) and a `Period` of 10, 20 or 30 seconds. `stack.skippedResources` says which
-alarms went and why. `PutMetricAlarm` refuses the same alarms by name.
+An alarm on anomaly detection (`ThresholdMetricId`), on a `Period` under a minute or on an expression
+Yulin has no way to evaluate is skipped, and the rest of the stack deploys. `stack.skippedResources`
+says which alarms went and why. `PutMetricAlarm` refuses the same alarms by name.
 
-An action other than an SNS topic is left off the alarm and recorded as an ignored property. The
-alarm still evaluates, and still notifies any topic it names. `Tags` and
-`EvaluateLowSampleCountPercentile` are recorded as ignored properties too. `PutMetricAlarm` refuses
-all three.
+An action other than an SNS topic or a Lambda function is left off the alarm and recorded as an
+ignored property. The alarm still evaluates, and still carries out the actions it keeps. A composite
+alarm's `ActionsSuppressor` properties are recorded as ignored too, and its actions always run.
 
-`AWS::CloudWatch::CompositeAlarm`, `AWS::CloudWatch::Dashboard` and
-`AWS::CloudWatch::AnomalyDetector` are left undeployed, and recorded as gaps in the stack.
+`AWS::CloudWatch::Dashboard` and `AWS::CloudWatch::AnomalyDetector` are left undeployed, and recorded
+as gaps in the stack.
 
 ## Permissions
 
@@ -451,9 +692,16 @@ CloudWatch metrics have no ARN, so every metric action uses a resource of `*`. A
 against a fabricated metric ARN such as
 `arn:aws:cloudwatch:eu-west-2:111111111111:metric/Orders/Failed` is invalid in Yulin and AWS.
 
-Alarms are the exception, and do have an ARN. `PutMetricAlarm`, `DeleteAlarms` and `SetAlarmState`
-authorize against `arn:aws:cloudwatch:<region>:<account>:alarm:<name>`, while `DescribeAlarms` and
-`DescribeAlarmHistory` take no resource-level permission at all, exactly as on real CloudWatch.
+Alarms are the exception, and do have an ARN. `PutMetricAlarm`, `DeleteAlarms`, `SetAlarmState`,
+`EnableAlarmActions`, `DisableAlarmActions` and the three tag commands authorize against
+`arn:aws:cloudwatch:<region>:<account>:alarm:<name>`. `DescribeAlarms`, `DescribeAlarmHistory` and
+`PutCompositeAlarm` authorize against `*`, as on real CloudWatch.
+
+An alarm can be given `Tags` when it is created, and `TagResource`, `UntagResource` and
+`ListTagsForResource` work on it afterwards. Tags on an update are ignored. Creating a tagged alarm
+needs `cloudwatch:TagResource` as well. A policy can read an alarm's tags as `aws:ResourceTag/<key>`,
+the tags of a request as `aws:RequestTag/<key>`, and the actions a request sets as
+`cloudwatch:AlarmActions`.
 
 The one way to narrow publishing is the `cloudwatch:namespace` condition key:
 
@@ -518,20 +766,27 @@ await simAws.cloudWatch().putMetricData(
 - `PutMetricData`, with `Value`, `StatisticValues` and `Values`/`Counts`.
 - `ListMetrics`, filtered by namespace, metric name and dimensions, with `RecentlyActive` and
   `NextToken` paging.
-- `GetMetricStatistics`, with `SampleCount`, `Average`, `Sum`, `Minimum` and `Maximum` over periods
-  of a whole number of minutes, filtered by `Unit`.
-- `GetMetricData`, with `MetricStat` queries, `ScanBy` and `ReturnData`.
-- `PutMetricAlarm`, `DescribeAlarms`, `DeleteAlarms`, `SetAlarmState` and `DescribeAlarmHistory`,
-  with evaluation on the simulation's clock and SNS notifications on a state change.
-- IAM authorization on each action, including the `cloudwatch:namespace` condition key and
-  alarm-ARN resources.
-- `AWS/Lambda` `Invocations`, `Errors`, `Duration` and `IteratorAge`, published by simulated Lambda
-  itself and read back the way a custom metric is.
-- `AWS/Cognito` `SignInSuccesses`, `SignUpSuccesses`, `TokenRefreshSuccesses` and
-  `FederationSuccesses`, published by a simulated user pool.
+- `GetMetricStatistics`, with `SampleCount`, `Average`, `Sum`, `Minimum`, `Maximum` and extended
+  statistics over periods of a whole number of minutes, filtered by `Unit`.
+- `GetMetricData`, with `MetricStat` queries, metric math, `ScanBy`, `ReturnData`, and paging by
+  `MaxDatapoints` and `NextToken`.
+- `PutMetricAlarm`, on a metric, a percentile or metric math, and `PutCompositeAlarm`.
+- `DescribeAlarms`, `DeleteAlarms`, `SetAlarmState`, `EnableAlarmActions`, `DisableAlarmActions` and
+  `DescribeAlarmHistory`.
+- SNS and Lambda alarm actions, and a `CloudWatch Alarm State Change` event to EventBridge.
+- `TagResource`, `UntagResource` and `ListTagsForResource` on alarms.
+- IAM authorization on each action, including alarm-ARN resources, tag conditions,
+  `cloudwatch:namespace` and `cloudwatch:AlarmActions`.
+- `AWS/Lambda` `Invocations`, `Errors`, `Duration`, `Throttles` and `IteratorAge`, published by
+  simulated Lambda itself and read back the way a custom metric is.
+- `AWS/SQS` `ApproximateNumberOfMessagesVisible`, `ApproximateNumberOfMessagesNotVisible`,
+  `ApproximateAgeOfOldestMessage`, `NumberOfMessagesSent`, `NumberOfMessagesReceived` and
+  `NumberOfMessagesDeleted`, published by a simulated queue.
+- `AWS/Cognito` `SignIn`, `SignUp`, `TokenRefresh` and `Federation` metrics, each as `Successes` and
+  `Throttles`, published by a simulated user pool.
 - Seeding a metric AWS publishes, through `cloudWatch().serviceWriter()`, so an alarm on one can be
   driven to a state change from a test.
-- `AWS::CloudWatch::Alarm` in simulated CloudFormation, deployed through `PutMetricAlarm` and taken
+- `AWS::CloudWatch::Alarm` and `AWS::CloudWatch::CompositeAlarm` in simulated CloudFormation, taken
   down with the stack.
 
 ## Limitations
@@ -539,31 +794,25 @@ await simAws.cloudWatch().putMetricData(
 `PutMetricAlarm` and the metric operations refuse an input Yulin cannot act on. A template using one
 deploys without that input or without that alarm.
 
-- **Composite and anomaly detection alarms.** `Metrics` and `ThresholdMetricId` on `PutMetricAlarm`
-  are refused. There is no trained model here for an anomaly band to come from.
-- **Metric math.** A `GetMetricData` query carrying an `Expression` is refused.
-- **Percentiles and other extended statistics.** They need the individual values behind a period,
-  which a `StatisticValues` datum never carries, so CloudWatch itself cannot report one for a metric
-  published that way.
-- **High-resolution metrics.** `StorageResolution: 1` is refused. Every period here is a whole
-  number of minutes.
-- **`MaxDatapoints`.** Real CloudWatch answers it by widening the period, and every result here
-  comes back at the period its query asked for.
-- **Cross-account metrics.** `IncludeLinkedAccounts` and `OwningAccount` are refused. There is no
-  monitoring account.
-- **Most metrics AWS publishes.** The `AWS/Lambda` and `AWS/Cognito` metrics above are the only ones
-  a simulated service writes. `Throttles` and `ConcurrentExecutions` need concurrency limits, which
-  simulated Lambda has none of, and every other `AWS/` namespace needs a source event built before a
-  metric can come from one. A test seeds what it needs from one of those
-  through the service writer. A CloudWatch Logs metric filter naming a reserved namespace is refused
-  when it publishes, as `PutMetricData` refuses a caller naming one.
-- **Alarm actions other than an SNS topic.** Lambda, Auto Scaling, EC2 and Systems Manager actions.
-- **`EnableAlarmActions` and `DisableAlarmActions`.** Absent. `PutMetricAlarm` with `ActionsEnabled`
-  turns an alarm's actions on and off.
-- **Tags.** `PutMetricAlarm` refuses `Tags`, and `TagResource`, `UntagResource` and
-  `ListTagsForResource` are absent.
-- **Alarm state change events.** A real alarm sends EventBridge a `CloudWatch Alarm State Change`
-  event. An alarm here sends none, and a rule matching one never fires.
+- **Anomaly detection.** `ThresholdMetricId` and `ANOMALY_DETECTION_BAND` are refused. There is no
+  trained model here for a band to come from.
+- **Some metric math.** `SEARCH`, `SORT`, `SLICE`, `REMOVE_EMPTY`, `LAMBDA`, `SERVICE_QUOTA`,
+  `INSIGHT_RULE_METRIC` and `DB_PERF_INSIGHTS` are refused by name, and so are Metrics Insights
+  queries (`SELECT`). An expression over metrics with different periods is refused.
+- **High-resolution metrics.** `StorageResolution: 1` and periods under a minute are refused. Every
+  period here is a whole number of minutes.
+- **Cross-account metrics and alarms.** `IncludeLinkedAccounts`, `OwningAccount` and a query's
+  `AccountId` for another account are refused. There is no monitoring account.
+- **Most metrics AWS publishes.** The `AWS/Lambda`, `AWS/SQS` and `AWS/Cognito` metrics above are
+  the only ones a simulated service writes. Lambda's `ConcurrentExecutions` is absent. A test seeds what it needs through the service writer. A CloudWatch Logs metric filter naming
+  a reserved namespace is refused when it publishes, as `PutMetricData` refuses a caller naming one.
+- **Auto Scaling, EC2, Systems Manager and other alarm actions.** SNS topics and Lambda functions are
+  the only targets.
+- **Action suppression and mute rules.** `ActionsSuppressor` on `PutCompositeAlarm` is refused, and
+  the alarm mute rule commands are absent.
+- **Newer alarm settings.** `PutMetricAlarm` refuses warm-up periods, wall clock evaluation windows,
+  PromQL alarms and tags in notifications.
+- **Log alarms.** `PutLogAlarm` is absent.
 - **`Entity` and `EntityMetricData` on `PutMetricData`.** Ignored. An entity links a metric to a
   service in Application Signals.
 - **Dashboards, metric streams, Contributor Insights rules and `GetMetricWidgetImage`.** Absent.

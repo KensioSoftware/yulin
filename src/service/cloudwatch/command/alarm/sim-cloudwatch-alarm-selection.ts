@@ -1,4 +1,4 @@
-import type { SimCloudWatchAlarm } from "../../alarm/sim-cloudwatch-alarm.js";
+import type { SimCloudWatchAnyAlarm } from "../../alarm/sim-cloudwatch-alarm.js";
 import type {
   SimCloudWatchAlarmHistoryItemDetail,
   SimDescribeAlarmHistoryCommand,
@@ -10,10 +10,11 @@ import { simCloudWatchAlarmHistoryDetail } from "./sim-cloudwatch-alarm-detail.j
  * Whether a DescribeAlarms request selects one alarm.
  */
 export function selectsSimCloudWatchAlarm(
-  alarm: SimCloudWatchAlarm,
+  alarm: SimCloudWatchAnyAlarm,
   input: SimDescribeAlarmsCommand["input"],
 ): boolean {
   return (
+    hasSimCloudWatchAlarmType(alarm, input.AlarmTypes) &&
     (input.AlarmNames === undefined || input.AlarmNames.includes(alarm.name)) &&
     alarm.name.startsWith(input.AlarmNamePrefix ?? "") &&
     (input.StateValue === undefined || alarm.state === input.StateValue) &&
@@ -22,12 +23,29 @@ export function selectsSimCloudWatchAlarm(
 }
 
 /**
+ * Whether an alarm is of a type a request asked for.
+ *
+ * A request that names no type gets metric alarms only, even where composite
+ * alarms exist.
+ */
+function hasSimCloudWatchAlarmType(
+  alarm: SimCloudWatchAnyAlarm,
+  alarmTypes: readonly string[] = [],
+): boolean {
+  const { type } = alarm.definition;
+
+  return alarmTypes.length === 0
+    ? type === "MetricAlarm"
+    : alarmTypes.includes(type);
+}
+
+/**
  * Whether an alarm carries an action starting with a prefix, in any of its
  * three lists. Real CloudWatch filters on the actions an alarm uses, not on
  * the ones it uses for one state.
  */
 function usesAction(
-  alarm: SimCloudWatchAlarm,
+  alarm: SimCloudWatchAnyAlarm,
   actionPrefix: string | undefined,
 ): boolean {
   if (actionPrefix === undefined) {
@@ -48,20 +66,21 @@ function usesAction(
  * asked for.
  */
 export function simCloudWatchAlarmHistory(
-  alarms: readonly SimCloudWatchAlarm[],
+  alarms: readonly SimCloudWatchAnyAlarm[],
   input: SimDescribeAlarmHistoryCommand["input"],
 ): readonly SimCloudWatchAlarmHistoryItemDetail[] {
   const items = alarms
     .filter(
       (alarm) =>
-        input.AlarmName === undefined || alarm.name === input.AlarmName,
+        (input.AlarmName === undefined || alarm.name === input.AlarmName) &&
+        hasSimCloudWatchAlarmType(alarm, input.AlarmTypes),
     )
     .flatMap((alarm) =>
       alarm.history.all
         .filter((item) =>
           withinSimCloudWatchHistoryWindow(item.timestamp, input),
         )
-        .map((item) => simCloudWatchAlarmHistoryDetail(alarm.name, item)),
+        .map((item) => simCloudWatchAlarmHistoryDetail(alarm, item)),
     )
     .filter(
       (item) =>

@@ -44,6 +44,23 @@ export class SimSqsQueueStore {
   }
 
   /**
+   * Find the queue a request names, bringing every queue up to date first.
+   *
+   * The request keeps the queue active, which is what real SQS goes by when it
+   * decides whether to publish metrics for one. AWS documents a refused request
+   * as doing so too, and this runs before the request is authorized.
+   */
+  reachedAt(name: string, instant: Date): SimSqsQueue | undefined {
+    this.applyLifecycle(instant);
+
+    const queue = this.find(name);
+
+    queue?.history.accessed(instant);
+
+    return queue;
+  }
+
+  /**
    * Find a queue by its ARN.
    *
    * Whole ARNs are compared rather than the name being read out of one, which
@@ -73,8 +90,22 @@ export class SimSqsQueueStore {
    * visibility has lapsed, and nothing schedules that. A test that only reads
    * the dead-letter queue would otherwise find it empty, so every queue is
    * brought up to date before any one of them is answered from.
+   *
+   * Messages move in the order they ran out of receives, each at the instant it
+   * did. The depth a dead-letter queue reports for a minute then stays the same
+   * however long after it the queues are looked at.
    */
   applyLifecycle(instant: Date): void {
+    const moves = this.all
+      .flatMap((queue) =>
+        queue.deadLetterInstants(instant).map((at) => ({ queue, at })),
+      )
+      .toSorted((left, right) => left.at.getTime() - right.at.getTime());
+
+    for (const { queue, at } of moves) {
+      queue.applyLifecycle(at);
+    }
+
     for (const queue of this.all) {
       queue.applyLifecycle(instant);
     }

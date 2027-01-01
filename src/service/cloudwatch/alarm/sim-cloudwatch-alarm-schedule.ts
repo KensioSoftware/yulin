@@ -3,17 +3,22 @@ import type {
   BackgroundTask,
 } from "../../../util/background/background.js";
 import type { SimCloudWatchMetricStore } from "../metric/sim-cloudwatch-metric-store.js";
-import type { SimCloudWatchAlarmActions } from "./action/sim-cloudwatch-alarm-actions.js";
 import type { SimCloudWatchAlarm } from "./sim-cloudwatch-alarm.js";
 import { evaluateSimCloudWatchAlarm } from "./sim-cloudwatch-alarm-evaluation.js";
 import {
   simCloudWatchAlarmPeriods,
-  simCloudWatchNextPeriodBoundary,
+  simCloudWatchNextEvaluation,
 } from "./sim-cloudwatch-alarm-periods.js";
+import {
+  simCloudWatchAlarmReason,
+  simCloudWatchAlarmReasonData,
+} from "./sim-cloudwatch-alarm-reason.js";
+import type { SimCloudWatchAlarmTransitions } from "./sim-cloudwatch-alarm-transitions.js";
+import { hasTooFewSimCloudWatchSamples } from "./sim-cloudwatch-low-samples.js";
 
 interface SimCloudWatchAlarmScheduleProperties {
   readonly metrics: SimCloudWatchMetricStore;
-  readonly actions: SimCloudWatchAlarmActions;
+  readonly transitions: SimCloudWatchAlarmTransitions;
   readonly background: BackgroundScheduler;
 }
 
@@ -21,8 +26,8 @@ interface SimCloudWatchAlarmScheduleProperties {
  * Runs each alarm's evaluation on the simulation's clock.
  *
  * Nothing here uses a real timer. An alarm's next evaluation is scheduled on
- * the background scheduler at the next period boundary, and every evaluation
- * schedules the one after it, so a frozen clock evaluates nothing and
+ * the background scheduler at the next minute, and every evaluation schedules
+ * the one after it, so a frozen clock evaluates nothing and
  * `advanceBy({ minutes: 20 })` walks twenty one-minute evaluations and settles
  * before the call returns.
  *
@@ -32,24 +37,22 @@ interface SimCloudWatchAlarmScheduleProperties {
  */
 export class SimCloudWatchAlarmSchedule {
   readonly #metrics: SimCloudWatchMetricStore;
-  readonly #actions: SimCloudWatchAlarmActions;
+  readonly #transitions: SimCloudWatchAlarmTransitions;
   readonly #background: BackgroundScheduler;
   readonly #tasks = new Map<string, BackgroundTask>();
 
   constructor(properties: SimCloudWatchAlarmScheduleProperties) {
     this.#metrics = properties.metrics;
-    this.#actions = properties.actions;
+    this.#transitions = properties.transitions;
     this.#background = properties.background;
   }
 
   /**
-   * Start evaluating an alarm, from the next period boundary.
+   * Start evaluating an alarm, from the next minute.
    *
    * An alarm already being evaluated has its existing turn taken back off the
-   * clock first, so it never gains a second one and never keeps a turn due at
-   * the boundary of a period it no longer has: an alarm moved from an hourly
-   * to a one-minute period would otherwise sit unevaluated until the hour it
-   * was first scheduled for came round.
+   * clock first. An alarm looking back over more than a day evaluates hourly,
+   * and one redefined to look back over less would otherwise wait out the hour.
    */
   start(alarm: SimCloudWatchAlarm): void {
     this.stop(alarm.name);
@@ -80,10 +83,10 @@ export class SimCloudWatchAlarmSchedule {
   }
 
   /**
-   * Evaluate an alarm against the periods behind it, then schedule the next
-   * turn.
+   * Schedule the next turn, then evaluate an alarm against the periods behind
+   * it.
    *
-   * The clock reads the boundary this turn was due at while this runs, so a
+   * The clock reads the instant this turn was due at while this runs, so a
    * transition is stamped with when it happened rather than with wherever time
    * was eventually advanced to.
    */
@@ -94,29 +97,36 @@ export class SimCloudWatchAlarmSchedule {
       return;
     }
 
+    const { definition } = alarm;
     const now = this.#background.now();
-    const evaluation = evaluateSimCloudWatchAlarm(
-      simCloudWatchAlarmPeriods(this.#metrics, alarm.definition, now),
-      alarm.definition,
-    );
-    const transition =
-      evaluation.state === undefined
-        ? undefined
-        : alarm.moveTo(evaluation.state, evaluation.reason, now);
 
     this.scheduleNext(alarm, task);
 
-    if (transition !== undefined) {
-      await this.#actions.fire(alarm, transition);
+    if (hasTooFewSimCloudWatchSamples(this.#metrics, definition, now)) {
+      return;
     }
+
+    const evaluation = evaluateSimCloudWatchAlarm(
+      simCloudWatchAlarmPeriods(this.#metrics, definition, now),
+      definition,
+    );
+    const { state } = evaluation;
+
+    if (state === undefined || state === alarm.state) {
+      return;
+    }
+
+    await this.#transitions.move(alarm, {
+      state,
+      reason: simCloudWatchAlarmReason(state, evaluation, definition),
+      reasonData: simCloudWatchAlarmReasonData(evaluation, definition, now),
+      at: now,
+    });
   }
 
   private scheduleNext(alarm: SimCloudWatchAlarm, task: BackgroundTask): void {
     this.#background.scheduleAt(
-      simCloudWatchNextPeriodBoundary(
-        this.#background.now(),
-        alarm.definition.period,
-      ),
+      simCloudWatchNextEvaluation(this.#background.now(), alarm.definition),
       task,
     );
   }

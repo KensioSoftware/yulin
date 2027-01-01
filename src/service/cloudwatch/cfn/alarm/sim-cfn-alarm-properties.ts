@@ -1,10 +1,19 @@
 import { SimCfnGeneratedResourceName } from "../../../cloudformation/resource/name/sim-cfn-generated-resource-name.js";
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
-import type { SimPutMetricAlarmCommandInput } from "../../command/alarm/alarm.command.js";
+import type {
+  SimPutCompositeAlarmCommandInput,
+  SimPutMetricAlarmCommandInput,
+} from "../../command/alarm/alarm.command.js";
 import { simCloudWatchMaximumNameLength } from "../../metric/sim-cloudwatch-name.js";
-import { SimCfnAlarmPropertyRules } from "./sim-cfn-alarm-property-rules.js";
+import { simCfnAlarmMetrics } from "./sim-cfn-alarm-metrics.js";
 import { SimCfnAlarmValues } from "./sim-cfn-alarm-values.js";
+
+/** The properties both alarm Resources have. */
+type SimCfnAlarmSettings = Omit<
+  SimPutCompositeAlarmCommandInput,
+  "AlarmRule" | `ActionsSuppressor${string}`
+>;
 
 interface SimCfnAlarmPropertiesProperties {
   readonly resource: SimCfnResource;
@@ -12,8 +21,8 @@ interface SimCfnAlarmPropertiesProperties {
 }
 
 /**
- * Reads AWS::CloudWatch::Alarm CloudFormation properties into the request
- * PutMetricAlarm takes.
+ * Reads the CloudFormation properties of an alarm Resource into the request
+ * PutMetricAlarm or PutCompositeAlarm takes.
  *
  * Nothing is decided here beyond the shapes the template wrote. An alarm a
  * stack deployed is created through the ordinary command, so it evaluates and
@@ -22,17 +31,12 @@ interface SimCfnAlarmPropertiesProperties {
 export class SimCfnAlarmProperties {
   readonly #resource: SimCfnResource;
   readonly #values: SimCfnAlarmValues;
-  readonly #rules: SimCfnAlarmPropertyRules;
 
   constructor(properties: SimCfnAlarmPropertiesProperties) {
     this.#resource = properties.resource;
     this.#values = new SimCfnAlarmValues({
       logicalId: properties.resource.logicalId,
       properties: properties.properties,
-    });
-    this.#rules = new SimCfnAlarmPropertyRules({
-      properties: properties.properties,
-      ignorer: properties.resource,
     });
   }
 
@@ -41,16 +45,17 @@ export class SimCfnAlarmProperties {
    */
   input(): SimPutMetricAlarmCommandInput {
     return {
-      AlarmName: this.alarmName(),
-      AlarmDescription: this.#values.string("AlarmDescription"),
-      ActionsEnabled: this.#values.boolean("ActionsEnabled"),
-      OKActions: this.#values.strings("OKActions"),
-      AlarmActions: this.#values.strings("AlarmActions"),
-      InsufficientDataActions: this.#values.strings("InsufficientDataActions"),
+      ...this.#settings(),
       Namespace: this.#values.string("Namespace"),
       MetricName: this.#values.string("MetricName"),
       Dimensions: this.#values.dimensions(),
       Statistic: this.#values.string("Statistic"),
+      ExtendedStatistic: this.#values.string("ExtendedStatistic"),
+      EvaluateLowSampleCountPercentile: this.#values.string(
+        "EvaluateLowSampleCountPercentile",
+      ),
+      Metrics: simCfnAlarmMetrics(this.#values),
+      ThresholdMetricId: this.#values.string("ThresholdMetricId"),
       Unit: this.#values.string("Unit"),
       Period: this.#values.number("Period"),
       EvaluationPeriods: this.#values.number("EvaluationPeriods"),
@@ -62,10 +67,13 @@ export class SimCfnAlarmProperties {
   }
 
   /**
-   * Record the properties the alarm is created without acting on.
+   * The PutCompositeAlarm request this Resource declares.
    */
-  recordIgnoredProperties(): void {
-    this.#rules.apply();
+  compositeInput(): SimPutCompositeAlarmCommandInput {
+    return {
+      ...this.#settings(),
+      AlarmRule: this.#values.string("AlarmRule"),
+    };
   }
 
   /**
@@ -86,5 +94,20 @@ export class SimCfnAlarmProperties {
         maximumLength: simCloudWatchMaximumNameLength,
       }).value
     );
+  }
+
+  #settings(): SimCfnAlarmSettings {
+    return {
+      AlarmName: this.alarmName(),
+      AlarmDescription: this.#values.string("AlarmDescription"),
+      ActionsEnabled: this.#values.boolean("ActionsEnabled"),
+      OKActions: this.#values.strings("OKActions"),
+      AlarmActions: this.#values.strings("AlarmActions"),
+      InsufficientDataActions: this.#values.strings("InsufficientDataActions"),
+      Tags: this.#values.nestedList("Tags")?.map((tag) => ({
+        Key: tag.string("Key"),
+        Value: tag.string("Value"),
+      })),
+    };
   }
 }

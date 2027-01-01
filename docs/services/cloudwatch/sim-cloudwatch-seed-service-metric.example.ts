@@ -15,10 +15,10 @@ await simAws.clock().setTo(new Date("2026-08-30T09:00:00Z"));
 
 await simAws.cloudWatch().putMetricAlarm(
   new PutMetricAlarmCommand({
-    AlarmName: "SignInsThrottling",
-    Namespace: "AWS/Cognito",
-    MetricName: "SignInThrottles",
-    Dimensions: [{ Name: "UserPool", Value: "eu-west-1_pool" }],
+    AlarmName: "OrdersThrottled",
+    Namespace: "AWS/DynamoDB",
+    MetricName: "ReadThrottleEvents",
+    Dimensions: [{ Name: "TableName", Value: "orders" }],
     Statistic: "Sum",
     Period: 300,
     EvaluationPeriods: 3,
@@ -29,15 +29,15 @@ await simAws.cloudWatch().putMetricAlarm(
   }),
 );
 
-// The pool would have published this. Nothing here does, so the test does.
+// Real DynamoDB publishes this. Simulated DynamoDB publishes no metrics.
 simAws
   .cloudWatch()
   .serviceWriter()
   .publish([
     {
-      namespace: "AWS/Cognito",
-      metricName: "SignInThrottles",
-      dimensions: [{ Name: "UserPool", Value: "eu-west-1_pool" }],
+      namespace: "AWS/DynamoDB",
+      metricName: "ReadThrottleEvents",
+      dimensions: [{ Name: "TableName", Value: "orders" }],
       value: 4,
       unit: "Count",
     },
@@ -49,7 +49,7 @@ await simAws.clock().advanceBy({ minutes: 6 });
 const { MetricAlarms } = await simAws
   .cloudWatch()
   .describeAlarms(
-    new DescribeAlarmsCommand({ AlarmNames: ["SignInsThrottling"] }),
+    new DescribeAlarmsCommand({ AlarmNames: ["OrdersThrottled"] }),
   );
 
 // ALARM.

@@ -7,7 +7,7 @@ import {
 
 interface SimSqsQueueIntakeProperties {
   readonly fifo: boolean;
-  readonly add: (message: SimSqsMessage) => void;
+  readonly add: (message: SimSqsMessage, instant: Date) => void;
   readonly announce: (instant: Date) => void;
 }
 
@@ -22,7 +22,7 @@ export class SimSqsQueueIntake {
   private readonly window = new SimSqsDeduplicationWindow();
   private readonly sequenceNumbers = new SimSqsSequenceNumbers();
   private readonly fifo: boolean;
-  private readonly add: (message: SimSqsMessage) => void;
+  private readonly add: (message: SimSqsMessage, instant: Date) => void;
   private readonly announce: (instant: Date) => void;
 
   /**
@@ -74,7 +74,7 @@ export class SimSqsQueueIntake {
       sequenceNumber: stored.ordering.sequenceNumber,
     };
 
-    this.add(stored);
+    this.add(stored, instant);
 
     if (deduplicationKey !== undefined) {
       this.window.remember(deduplicationKey, send, instant);

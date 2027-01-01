@@ -25,6 +25,10 @@ export interface SimSqsDeadLetterSource {
  */
 export interface SimSqsDeadLetterMove {
   readonly policy: SimSqsRedrivePolicy | undefined;
+
+  /** The earliest the policy can have applied from. */
+  readonly policySince: Date;
+
   readonly messages: SimSqsMessageStore;
   readonly sourceQueueArn: string;
   readonly instant: Date;
@@ -122,8 +126,36 @@ export class SimSqsDeadLetterTargets {
           sourceQueueArn,
           toFifoQueue: target.name.isFifo,
         }),
+        instant,
       );
     }
+  }
+
+  /**
+   * When each message a move at an instant would take became movable.
+   *
+   * That is when its last visibility timeout lapsed, or when the policy and
+   * the dead-letter queue were both there to move it, whichever came later.
+   */
+  instants(request: SimSqsDeadLetterMove): readonly Date[] {
+    const { policy, messages, policySince, instant } = request;
+
+    if (policy === undefined) {
+      return [];
+    }
+
+    const target = this.find(policy);
+
+    if (target === undefined) {
+      return [];
+    }
+
+    const since = Math.max(policySince.getTime(), target.createdAt.getTime());
+
+    return messages
+      .exhausted(instant, policy.maxReceiveCount)
+      .map(({ availableFrom }) => Math.max(availableFrom.getTime(), since))
+      .map((movable) => new Date(Math.min(movable, instant.getTime())));
   }
 
   /**

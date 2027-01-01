@@ -1,5 +1,6 @@
 import type { SimSqsRequestOptions } from "../sim-sqs-request-options.js";
 import type { SimSqsMessageWriter } from "../../message/sim-sqs-message-writer.js";
+import type { SimSqsMetrics } from "../../metric/sim-sqs-metrics.js";
 import type { SimSqsQueue } from "../../queue/sim-sqs-queue.js";
 import type { SimSqsAcceptedSend } from "../../queue/sim-sqs-deduplication-window.js";
 import type { SimSqsQueueAccess } from "../queue/sim-sqs-queue-access.js";
@@ -29,6 +30,7 @@ interface SimSqsSendMessageCommandsProperties {
   readonly access: SimSqsQueueAccess;
   readonly writer: SimSqsMessageWriter;
   readonly senders: SimSqsSenders;
+  readonly metrics: SimSqsMetrics;
 }
 
 /**
@@ -38,11 +40,13 @@ export class SimSqsSendMessageCommands {
   private readonly access: SimSqsQueueAccess;
   private readonly writer: SimSqsMessageWriter;
   private readonly senders: SimSqsSenders;
+  private readonly metrics: SimSqsMetrics;
 
   constructor(properties: SimSqsSendMessageCommandsProperties) {
     this.access = properties.access;
     this.writer = properties.writer;
     this.senders = properties.senders;
+    this.metrics = properties.metrics;
   }
 
   /**
@@ -112,6 +116,12 @@ export class SimSqsSendMessageCommands {
       queue,
       sentMessageWrite(sent, senderId),
     );
+
+    // A duplicate on a FIFO queue is answered with the id of the message it
+    // repeats, and nothing was added to the queue to count.
+    if (accepted.messageId === message.messageId) {
+      this.metrics.sent(queue);
+    }
 
     return {
       MessageId: accepted.messageId,

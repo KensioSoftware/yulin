@@ -44,9 +44,14 @@ export class SimSqsQueueArnAccess {
       );
     }
 
-    this.queues.applyLifecycle(this.clock.now());
+    const now = this.clock.now();
+
+    this.queues.applyLifecycle(now);
 
     const queue = this.queues.findByArn(arn);
+
+    queue?.history.accessed(now);
+
     const [caller] = actions.map((action) =>
       this.authorizer.authorizeQueue({
         action,

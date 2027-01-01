@@ -8,8 +8,8 @@ import type { SimCloudWatchObservation } from "./sim-cloudwatch-observation.js";
 /**
  * Read a datum stating measurements and how often each of them was seen.
  *
- * They collapse into one observation, because nothing this simulation reports
- * could tell the individual measurements apart afterwards.
+ * They collapse into one observation, which keeps the values beside its totals
+ * for the percentiles that need them.
  */
 export function readSimCloudWatchValues(
   values: readonly number[] | undefined,
@@ -19,21 +19,17 @@ export function readSimCloudWatchValues(
 
   refuseSimCloudWatchValuesShape(measured, counts);
 
-  return measured.entries().reduce<SimCloudWatchObservation>(
-    (observation, [index, value]) => {
-      const measure = requiredSimCloudWatchMetricValue("Values", value);
-      const count = requiredSimCloudWatchCount(
-        "Counts",
-        counts?.at(index) ?? 1,
-      );
+  const samples = measured.map((value, index) => ({
+    value: requiredSimCloudWatchMetricValue("Values", value),
+    count: requiredSimCloudWatchCount("Counts", counts?.at(index) ?? 1),
+  }));
+  const seen = samples.map((sample) => sample.value);
 
-      return {
-        sampleCount: observation.sampleCount + count,
-        sum: observation.sum + measure * count,
-        minimum: Math.min(observation.minimum, measure),
-        maximum: Math.max(observation.maximum, measure),
-      };
-    },
-    { sampleCount: 0, sum: 0, minimum: Infinity, maximum: -Infinity },
-  );
+  return {
+    sampleCount: samples.reduce((total, { count }) => total + count, 0),
+    sum: samples.reduce((total, { value, count }) => total + value * count, 0),
+    minimum: Math.min(...seen),
+    maximum: Math.max(...seen),
+    samples,
+  };
 }

@@ -3,6 +3,10 @@ import {
   requiredSimCloudWatchDimensions,
   type SimCloudWatchDimensionInput,
 } from "../metric/sim-cloudwatch-dimension.js";
+import {
+  type SimCloudWatchGauge,
+  simCloudWatchSingleValue,
+} from "../metric/sim-cloudwatch-gauge.js";
 import type { SimCloudWatchMetricStore } from "../metric/sim-cloudwatch-metric-store.js";
 import type { SimCloudWatchUnit } from "../metric/sim-cloudwatch-unit.js";
 
@@ -25,6 +29,18 @@ export interface SimCloudWatchServiceDatum {
    * arrives without it.
    */
   readonly timestamp?: number | undefined;
+}
+
+/**
+ * A metric whose value is a level the publishing service can work out for any
+ * minute that has passed.
+ */
+export interface SimCloudWatchServiceGauge {
+  readonly namespace: string;
+  readonly metricName: string;
+  readonly dimensions: readonly SimCloudWatchDimensionInput[];
+  readonly unit?: SimCloudWatchUnit | undefined;
+  readonly gauge: SimCloudWatchGauge;
 }
 
 interface SimCloudWatchServiceWriterProperties {
@@ -76,14 +92,26 @@ export class SimCloudWatchServiceWriter {
           metricName: datum.metricName,
           dimensions: requiredSimCloudWatchDimensions(datum.dimensions),
         })
-        .record({
-          timestamp: datum.timestamp ?? now,
-          sampleCount: 1,
-          sum: datum.value,
-          minimum: datum.value,
-          maximum: datum.value,
-          unit: datum.unit,
-        });
+        .record(
+          simCloudWatchSingleValue(
+            datum.timestamp ?? now,
+            datum.value,
+            datum.unit,
+          ),
+        );
     }
+  }
+
+  /**
+   * Attach a gauge to a metric, to be sampled whenever the metric is read.
+   */
+  observe(observed: SimCloudWatchServiceGauge): void {
+    this.#metrics
+      .ensure({
+        namespace: observed.namespace,
+        metricName: observed.metricName,
+        dimensions: requiredSimCloudWatchDimensions(observed.dimensions),
+      })
+      .observe(observed.gauge, observed.unit);
   }
 }

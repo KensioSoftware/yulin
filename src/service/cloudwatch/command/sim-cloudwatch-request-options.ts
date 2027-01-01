@@ -11,6 +11,15 @@ import type { SimAwsCaller } from "../../aws/caller/sim-aws-caller.js";
 export const simCloudWatchNamespaceConditionKey = "cloudwatch:namespace";
 
 /**
+ * The condition key naming every action a request gives an alarm, whichever
+ * state each is for.
+ *
+ * A policy uses it to stop a principal pointing an alarm at a topic of its own
+ * choosing.
+ */
+export const simCloudWatchAlarmActionsConditionKey = "cloudwatch:AlarmActions";
+
+/**
  * What a simulated CloudWatch request carries besides its command input.
  */
 export interface SimCloudWatchRequestOptions {

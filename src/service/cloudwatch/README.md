@@ -9,9 +9,9 @@ is what makes a test here worth writing: a query naming no dimensions reaches th
 with none, not the total of every channel, which is exactly the mistake teams make on a dashboard.
 
 Alarms are here too, under `alarm/`. The decision that shapes them is that nothing uses a real
-timer: each alarm's next evaluation is scheduled on the background scheduler at the next period
-boundary, and every evaluation schedules the one after it. A frozen clock therefore evaluates
-nothing, and advancing time walks one evaluation per period and settles before the call returns.
+timer. Each alarm's next evaluation is scheduled on the background scheduler at the next minute, and
+every evaluation schedules the one after it. A frozen clock evaluates nothing. Advancing time walks
+one evaluation per minute and settles before the call returns.
 
 ## Entry points
 
@@ -27,20 +27,31 @@ facade can stay one method per SDK Command.
 
 ## The datapoint model
 
-Everything under `metric/` turns on one decision in `sim-cloudwatch-datapoint.ts`: a stored
-datapoint is a count, a total and the two extremes, never a list of values.
+A stored datapoint in `sim-cloudwatch-datapoint.ts` is a count, a total, the two extremes, and the
+values behind them where the caller sent them.
 
-That is not a shortcut. A `StatisticValues` datum summarises many observations and never carries the
-values behind them, so there is nothing to store individually even if we wanted to. The three input
-forms, `Value`, `StatisticValues` and `Values`/`Counts`, all reduce to the same shape in
-`command/data/sim-cloudwatch-metric-datum.ts`, and nothing downstream has to know which one was
-used.
+A `StatisticValues` datum summarises many observations and leaves the values out. The three input
+forms, `Value`, `StatisticValues` and `Values`/`Counts`, all reduce to one shape in
+`command/data/sim-cloudwatch-metric-datum.ts`. Nothing downstream has to know which one was used.
 
-It also settles what cannot be answered. Percentiles need the individual values, so real CloudWatch
-cannot report one for a metric published as a statistic set either. Rather than answer for some
-metrics and not others, `ExtendedStatistics` is refused.
+Percentiles and the other extended statistics are worked out from the values. A period with a summary
+in it has none, as on real CloudWatch. `sim-cloudwatch-extended-statistic.ts` parses the statistic's
+name, and `sim-cloudwatch-stat.ts` reads either kind off a period.
 
-## Names are checked loosely on purpose
+A metric can also have gauges (`sim-cloudwatch-gauge.ts`), attached with the service writer's `observe`.
+A gauge belongs to a simulated service and answers with a level for any minute that has passed. The
+metric asks it whenever it is read. SQS reports queue depth this way.
+
+## Metric math
+
+`metric-query/` answers the queries of `GetMetricData` and of an alarm's `Metrics`. Both go through
+one reader and one evaluator.
+
+`metric-query/math/` parses an expression into nodes before anything is read. A malformed expression,
+or one calling a function missing here, is refused whatever the metrics hold. A value is a number, a
+series, or a list of series, and an operation between two series keeps the instants both have.
+
+## Names are checked## Names are checked loosely on purpose
 
 `sim-cloudwatch-name.ts` accepts any printable ASCII with at least one non-whitespace character,
 because that is what real CloudWatch documents for a namespace, a metric name and both halves of a
@@ -70,16 +81,22 @@ because taking a scheduled turn back off the clock is done by task identity: a f
 evaluation could be scheduled and never cancelled, and a deleted alarm would keep waking up and keep
 the simulation from settling.
 
-Evaluation itself is a pure function in `sim-cloudwatch-alarm-evaluation.ts`, taking the periods and
-the definition and answering with a state. That is deliberate: the M-of-N rule and the four
-`TreatMissingData` treatments are the part worth reading and testing on their own, and none of it
-needs a clock or a store to do so.
+Evaluation is a pure function in `sim-cloudwatch-alarm-evaluation.ts`. It takes the periods and the
+definition and answers with a state. The M-of-N rule and the four `TreatMissingData` treatments are
+tested through the tables AWS publishes for them.
 
-`sim-cloudwatch-alarm-periods.ts` decides which periods those are: the `evaluationPeriods` complete
-periods before the boundary, never the period the clock is standing in, which has not finished. The
-window reaches back before the alarm was created, and periods there are as missing as any other,
-which is why an alarm with `TreatMissingData: breaching` over a quiet metric fires immediately. Real
-CloudWatch does the same.
+`sim-cloudwatch-alarm-periods.ts` decides which periods those are. It reads `evaluationPeriods` and a
+few before them, the evaluation range AWS describes. Missing data is treated only where the range
+holds fewer datapoints than `evaluationPeriods`. AWS leaves the size of the range out of its docs, and
+two extra periods is what its tables imply.
+
+`SimCloudWatchAlarmTransitions` owns a change of state. It records the history, carries out the
+actions, sends the EventBridge event and then re-evaluates the composite alarms naming that alarm. A
+composite alarm has no schedule of its own. `alarm/composite/` parses its rule into a function from
+alarm states to true or false.
+
+`alarm/action/` reaches the other services through `SimCloudWatchAlarmTargets`. Each target is called
+as the service principal AWS documents, and the topic's or function's own policy decides.
 
 An alarm's actions fire only on a transition, so an alarm sitting in ALARM across ten periods
 notifies once. A failing action never stops the others and never stops the alarm: the state has
@@ -92,28 +109,23 @@ was missing.
 CloudWatch metrics have no ARN. A policy naming a metric resource is always wrong, and the
 authorizer is shaped so that it cannot accidentally start accepting one.
 
-Alarms are the exception: they do have an ARN, so `PutMetricAlarm`, `DeleteAlarms` and
-`SetAlarmState` authorize against it, while the two describe operations take no resource-level
-permission at all. That split is real CloudWatch's, not a simplification.
+Alarms do have an ARN. The commands that change one alarm authorize against it, with the alarm's tags
+as `aws:ResourceTag/<key>`. The two describe operations and `PutCompositeAlarm` authorize against `*`,
+following the service authorization reference.
 
 `PutMetricData` additionally supplies the namespace to IAM as `cloudwatch:namespace`, which is the
 only way a policy can narrow publishing, and the way AWS's own documented policies do it.
 
 ## Refusing rather than ignoring
 
-Several inputs real CloudWatch accepts are refused here: metric math expressions, extended
-statistics, high-resolution storage, `MaxDatapoints`, and cross-account listing. Each throws
-`SimCloudWatchInvalidParameterValueException` with a message saying it is not simulated, which
-follows the same call simulated SSM makes for its unsimulated `PutParameter` options.
-
-The reason is the same each time. A dropped `MaxDatapoints` would hand back values at a resolution
-real AWS would have widened, and `SUM(errors)/SUM(calls)` quietly answered as `SUM(errors)` would
-make a test pass on a number nobody asked for.
+Inputs real CloudWatch accepts and nothing here acts on are refused with
+`SimCloudWatchUnsimulatedInputException`. Anomaly detection, high-resolution storage, action
+suppression and cross-account reads are the main ones. A dropped input would make a test pass on a
+number or a state nobody asked for.
 
 A template is treated differently. `cfn/alarm/sim-cfn-alarm-support.ts` skips an alarm this
 simulation cannot evaluate and leaves off an action it cannot carry out. Both are recorded, and the
 rest of the stack deploys.
 
-`SimCloudWatchInvalidParameterValueException` doing double duty, for both real refusals and
-unsimulated input, is deliberate: CloudWatch has no `UnsupportedOperationException` of its own, and
-inventing an error name the SDK has never seen would be a worse divergence than reusing this one.
+CloudWatch has no error of its own for an unsupported operation. The exception extends
+`SimCloudWatchInvalidParameterValueException`, and its name on the wire is one the SDK knows.

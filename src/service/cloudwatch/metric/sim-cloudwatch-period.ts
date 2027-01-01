@@ -1,6 +1,7 @@
 import {
   SimCloudWatchInvalidParameterValueException,
   SimCloudWatchMissingRequiredParameterException,
+  SimCloudWatchUnsimulatedInputException,
 } from "../error/sim-cloudwatch.error.js";
 import {
   aggregateSimCloudWatchDatapoints,
@@ -12,6 +13,9 @@ import {
  * The shortest period real CloudWatch offers a standard-resolution metric.
  */
 export const simCloudWatchMinimumPeriodSeconds = 60;
+
+/** The periods, in seconds, only a high-resolution metric takes. */
+const highResolutionPeriods: ReadonlySet<number> = new Set([1, 5, 10, 20, 30]);
 
 const millisecondsPerSecond = 1000;
 
@@ -28,6 +32,14 @@ export function requiredSimCloudWatchPeriod(period?: number): number {
     );
   }
 
+  if (highResolutionPeriods.has(period)) {
+    throw new SimCloudWatchUnsimulatedInputException(
+      `The parameter Period must be at least ` +
+        `${simCloudWatchMinimumPeriodSeconds} seconds. The high-resolution ` +
+        `period ${period} is not simulated.`,
+    );
+  }
+
   if (
     !Number.isSafeInteger(period) ||
     period < simCloudWatchMinimumPeriodSeconds ||
@@ -36,8 +48,7 @@ export function requiredSimCloudWatchPeriod(period?: number): number {
     throw new SimCloudWatchInvalidParameterValueException(
       `The parameter Period must be a multiple of ` +
         `${simCloudWatchMinimumPeriodSeconds} seconds and at least ` +
-        `${simCloudWatchMinimumPeriodSeconds}. High-resolution metrics are ` +
-        `not simulated.`,
+        `${simCloudWatchMinimumPeriodSeconds}.`,
     );
   }
 
@@ -51,14 +62,21 @@ export function requiredSimCloudWatchPeriod(period?: number): number {
  * time, so the same observation lands in the same bucket whatever window is
  * asked for. That is what real CloudWatch does for every period that divides an
  * hour, which is every period a test is likely to ask for.
+ *
+ * An alarm is the exception. Its window slides a minute at a time, so it passes
+ * the end of its window as the instant its periods are measured from.
  */
 export function simCloudWatchPeriodStart(
   timestamp: number,
   periodSeconds: number,
+  measuredFrom = 0,
 ): number {
   const periodMilliseconds = periodSeconds * millisecondsPerSecond;
+  const elapsed = timestamp - measuredFrom;
 
-  return Math.floor(timestamp / periodMilliseconds) * periodMilliseconds;
+  return (
+    measuredFrom + Math.floor(elapsed / periodMilliseconds) * periodMilliseconds
+  );
 }
 
 /**
@@ -73,6 +91,7 @@ export function simCloudWatchPeriodStart(
 export function simCloudWatchPeriodAggregates(
   datapoints: readonly SimCloudWatchDatapoint[],
   periodSeconds: number,
+  measuredFrom = 0,
 ): ReadonlyMap<number, SimCloudWatchAggregate> {
   const buckets = new Map<
     number,
@@ -80,7 +99,11 @@ export function simCloudWatchPeriodAggregates(
   >();
 
   for (const datapoint of datapoints) {
-    const start = simCloudWatchPeriodStart(datapoint.timestamp, periodSeconds);
+    const start = simCloudWatchPeriodStart(
+      datapoint.timestamp,
+      periodSeconds,
+      measuredFrom,
+    );
     const bucket = buckets.get(start);
 
     if (bucket === undefined) {

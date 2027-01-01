@@ -54,7 +54,7 @@ describe("SimCloudWatch alarm action failures", () => {
     const failure = simAws.cloudWatch().alarmActionFailures.at(0);
 
     assertNonNullable(failure);
-    assertStringIncludes(failure.reason, "its own Account and Region");
+    assertStringIncludes(failure.reason, "its own account and region");
   });
 
   it("reports an action reaching nothing when built without the simulation", async () => {
@@ -81,7 +81,7 @@ describe("SimCloudWatch alarm action failures", () => {
     assertIdentical(cloudWatch.allAlarms().at(0)?.state, "ALARM");
     assertStringIncludes(
       String(cloudWatch.alarmActionFailures.at(0)?.reason),
-      "no SNS to publish to",
+      "no SNS or Lambda to reach",
     );
   });
 

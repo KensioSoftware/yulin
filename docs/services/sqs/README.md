@@ -387,6 +387,103 @@ The caller needs `sqs:StartMessageMoveTask`, `sqs:ReceiveMessage`, `sqs:DeleteMe
 `sqs:GetQueueAttributes` on the dead-letter queue, and `sqs:SendMessage` on every queue the messages
 go to.
 
+## CloudWatch metrics
+
+A queue publishes its metrics to [simulated CloudWatch](../cloudwatch/README.md) under `AWS/SQS`,
+dimensioned by `QueueName`. An alarm on a dead-letter queue fires when a message lands there:
+
+```typescript sim-sqs-dead-letter-alarm
+/**
+ * An alarm firing on a message that reached the dead-letter queue.
+ */
+
+import {
+  DescribeAlarmsCommand,
+  PutMetricAlarmCommand,
+} from "@aws-sdk/client-cloudwatch";
+import {
+  CreateQueueCommand,
+  ReceiveMessageCommand,
+  SendMessageCommand,
+} from "@aws-sdk/client-sqs";
+
+import { SimAws } from "@kensio/yulin";
+
+const simAws = new SimAws();
+const sqs = simAws.sqs();
+
+await simAws.clock().setTo(new Date("2026-08-30T09:00:00Z"));
+await sqs.createQueue(new CreateQueueCommand({ QueueName: "orders-dlq" }));
+
+const { QueueUrl } = await sqs.createQueue(
+  new CreateQueueCommand({
+    QueueName: "orders",
+    Attributes: {
+      RedrivePolicy: JSON.stringify({
+        deadLetterTargetArn: `arn:aws:sqs:${simAws.defaultRegionName}:${simAws.defaultAccountId}:orders-dlq`,
+        maxReceiveCount: 1,
+      }),
+    },
+  }),
+);
+
+await simAws.cloudWatch().putMetricAlarm(
+  new PutMetricAlarmCommand({
+    AlarmName: "OrdersDeadLettered",
+    Namespace: "AWS/SQS",
+    MetricName: "ApproximateNumberOfMessagesVisible",
+    Dimensions: [{ Name: "QueueName", Value: "orders-dlq" }],
+    Statistic: "Maximum",
+    Period: 60,
+    EvaluationPeriods: 1,
+    Threshold: 0,
+    ComparisonOperator: "GreaterThanThreshold",
+  }),
+);
+
+// A consumer takes the message and never deletes it.
+await sqs.sendMessage(
+  new SendMessageCommand({ QueueUrl, MessageBody: "order-1" }),
+);
+await sqs.receiveMessage(new ReceiveMessageCommand({ QueueUrl }));
+await simAws.clock().advanceBy({ minutes: 2 });
+
+const { MetricAlarms } = await simAws
+  .cloudWatch()
+  .describeAlarms(
+    new DescribeAlarmsCommand({ AlarmNames: ["OrdersDeadLettered"] }),
+  );
+
+// ALARM.
+console.log(MetricAlarms?.[0]?.StateValue);
+```
+
+Three of the metrics are levels, with one value for each minute of simulated time:
+
+| Metric                                  | Unit    | Reported for                                     |
+| --------------------------------------- | ------- | ------------------------------------------------ |
+| `ApproximateNumberOfMessagesVisible`    | Count   | Every minute the queue is active, zeros included |
+| `ApproximateNumberOfMessagesNotVisible` | Count   | Minutes with a message in flight                 |
+| `ApproximateAgeOfOldestMessage`         | Seconds | Minutes with a message to age                    |
+
+The value is what the queue held as the minute ended, and its timestamp is the start of that minute.
+The minute still running has no value yet.
+
+A queue is active while it holds a message, and for six hours after its last message or request. An
+idle queue holding a message goes on reporting it until the retention period drops it. After six
+hours empty and untouched the levels stop, and an alarm on one goes to `INSUFFICIENT_DATA` unless
+`TreatMissingData` says otherwise.
+
+On a dead-letter queue `ApproximateAgeOfOldestMessage` counts from when the message was moved there. A
+standard queue leaves a message received three or more times out of the age.
+
+The other three are counts, stamped with the time of the request:
+
+- `NumberOfMessagesSent` counts messages added by `SendMessage` and `SendMessageBatch`. A move to a
+  dead-letter queue is left out, and so is a duplicate dropped by a FIFO queue.
+- `NumberOfMessagesReceived` counts the messages each receive returned.
+- `NumberOfMessagesDeleted` counts accepted deletes. Deleting the same message twice counts twice.
+
 ## Delays
 
 `DelaySeconds` hides a new message until it lapses, either set on the queue for every message or on
@@ -1565,6 +1662,8 @@ Sim SQS currently supports:
 - The `SentTimestamp`, `ApproximateReceiveCount`, `ApproximateFirstReceiveTimestamp`,
   `DeadLetterQueueSourceArn`, `MessageGroupId`, `MessageDeduplicationId`, `SequenceNumber` and
   `SenderId` system attributes
+- `AWS/SQS` metrics in simulated CloudWatch for queue depth, message age, and messages sent, received
+  and deleted
 - Authorization of every operation by simulated IAM, against the real IAM action and queue ARN
 - The `Policy` attribute as the queue's resource policy, admitting another account's principal or a
   service principal, with `aws:SourceArn` and `aws:SourceAccount` conditions honoured
@@ -1600,6 +1699,10 @@ Current documented limitations:
   `PurgeQueueInProgress`.
 - `RedriveAllowPolicy` is checked when a queue's `RedrivePolicy` is set. Tightening it afterwards
   leaves the queues already redriving to it as they are.
+- The other `AWS/SQS` metrics are absent. They include `ApproximateNumberOfMessagesDelayed`,
+  `NumberOfEmptyReceives`, `SentMessageSize`, and the FIFO and fair queue metrics.
+- Metrics are exact and arrive as each minute ends. Real SQS reports approximate values, and takes up
+  to 15 minutes to start again for a queue that was inactive.
 - `CancelMessageMoveTask` stops a task at once, and the task never reports the `CANCELLING` status. The
   36 hour limit on one task and the limit of 100 running tasks in an account are absent.
 - A message move task moves as many messages as could be received when it started. A message in flight

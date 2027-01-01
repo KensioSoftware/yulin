@@ -3835,8 +3835,8 @@ condition on `AWS:SourceAccount`. Both are evaluated when another simulated serv
 function on a resource's behalf, and every simulated service that does so supplies them. That covers
 a simulated API Gateway HTTP API invoking it through a Lambda proxy integration or as a `REQUEST`
 authorizer, a simulated S3 Bucket delivering an event notification, a simulated SNS topic delivering
-a message, a simulated Cognito user pool running a Lambda trigger, and an EventBridge or ELBv2
-target. The source ARN is what that service is invoking the function for, and the source Account is
+a message, a simulated Cognito user pool running a Lambda trigger, a simulated CloudWatch alarm
+carrying out its action, and an EventBridge or ELBv2 target. The source ARN is what that service is invoking the function for, and the source Account is
 that service's resource's own. See
 [Granting the API permission to invoke the function](https://yulinsim.dev/services/apigatewayv2/#granting-the-api-permission-to-invoke-the-function)
 and [Lambda triggers](https://yulinsim.dev/services/cognito/#lambda-triggers). A served Function URL request carries a

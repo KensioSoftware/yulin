@@ -1,5 +1,6 @@
 import type { BackgroundScheduler } from "../../../../util/background/background.js";
 import type { SimSqsRequestOptions } from "../sim-sqs-request-options.js";
+import type { SimSqsMetrics } from "../../metric/sim-sqs-metrics.js";
 import type { SimSqsQueue } from "../../queue/sim-sqs-queue.js";
 import type { SimSqsQueueAccess } from "../queue/sim-sqs-queue-access.js";
 import { requireBatchEntries, runBatch } from "./sim-sqs-batch-entries.js";
@@ -20,6 +21,7 @@ import type {
 const messageDeletionAction = "sqs:DeleteMessage";
 
 interface SimSqsDeleteMessageCommandsProperties {
+  readonly metrics: SimSqsMetrics;
   readonly access: SimSqsQueueAccess;
   readonly clock: BackgroundScheduler;
 }
@@ -28,11 +30,13 @@ interface SimSqsDeleteMessageCommandsProperties {
  * The commands a consumer finishes a message with.
  */
 export class SimSqsDeleteMessageCommands {
+  private readonly metrics: SimSqsMetrics;
   private readonly access: SimSqsQueueAccess;
   private readonly clock: BackgroundScheduler;
   private readonly handles: SimSqsMessageHandles;
 
   constructor(properties: SimSqsDeleteMessageCommandsProperties) {
+    this.metrics = properties.metrics;
     this.access = properties.access;
     this.clock = properties.clock;
     this.handles = new SimSqsMessageHandles({ clock: properties.clock });
@@ -107,5 +111,7 @@ export class SimSqsDeleteMessageCommands {
     if (message.holdsReceiptHandle(receiptHandle)) {
       queue.removeMessage(message, this.clock.now());
     }
+
+    this.metrics.deleted(queue);
   }
 }

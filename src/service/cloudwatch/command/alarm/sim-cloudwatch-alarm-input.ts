@@ -1,50 +1,41 @@
+import type { SimAwsAccountId } from "../../../aws/sim-aws-account.js";
 import type { SimCloudWatchAlarmDefinition } from "../../alarm/sim-cloudwatch-alarm-definition.js";
 import { requiredSimCloudWatchComparisonOperator } from "../../alarm/sim-cloudwatch-comparison.js";
 import { simCloudWatchMissingDataOrDefault } from "../../alarm/sim-cloudwatch-missing-data.js";
-import { requiredSimCloudWatchDimensions } from "../../metric/sim-cloudwatch-dimension.js";
-import { requiredSimCloudWatchName } from "../../metric/sim-cloudwatch-name.js";
-import { requiredSimCloudWatchNamespace } from "../../metric/sim-cloudwatch-namespace.js";
-import { requiredSimCloudWatchPeriod } from "../../metric/sim-cloudwatch-period.js";
-import { requiredSimCloudWatchStatistic } from "../../metric/sim-cloudwatch-statistic.js";
-import { simCloudWatchUnitOrUndefined } from "../../metric/sim-cloudwatch-unit.js";
 import type { SimPutMetricAlarmCommandInput } from "./alarm.command.js";
-import {
-  refuseUnsimulatedSimCloudWatchAlarmInput,
-  simCloudWatchAlarmActions,
-} from "./sim-cloudwatch-alarm-action-input.js";
+import { readSimCloudWatchAlarmSettings } from "./sim-cloudwatch-alarm-action-input.js";
 import {
   requiredSimCloudWatchThreshold,
-  requiredSimCloudWatchValue,
   requiredSimCloudWatchWholeNumber,
+  requireSimCloudWatchEvaluationSpan,
   simCloudWatchDatapointsToAlarm,
 } from "./sim-cloudwatch-alarm-numbers.js";
+import { refuseUnsimulatedSimCloudWatchAlarmInput } from "./sim-cloudwatch-unsimulated-alarm-input.js";
+import { readSimCloudWatchWatched } from "./sim-cloudwatch-watched-input.js";
 
 /**
  * Read what an alarm watches for, refusing what real CloudWatch would refuse.
  */
 export function readSimCloudWatchAlarmDefinition(
   input: SimPutMetricAlarmCommandInput,
+  accountId: SimAwsAccountId,
 ): SimCloudWatchAlarmDefinition {
   refuseUnsimulatedSimCloudWatchAlarmInput(input);
 
+  const settings = readSimCloudWatchAlarmSettings(input);
+  const { watches, period } = readSimCloudWatchWatched(input, accountId);
   const evaluationPeriods = requiredSimCloudWatchWholeNumber(
     "EvaluationPeriods",
     input.EvaluationPeriods,
   );
 
+  requireSimCloudWatchEvaluationSpan(period, evaluationPeriods);
+
   return {
-    alarmName: requiredSimCloudWatchName("AlarmName", input.AlarmName),
-    alarmDescription: input.AlarmDescription,
-    metric: {
-      namespace: requiredSimCloudWatchNamespace(input.Namespace),
-      metricName: requiredSimCloudWatchName("MetricName", input.MetricName),
-      dimensions: requiredSimCloudWatchDimensions(input.Dimensions),
-    },
-    statistic: requiredSimCloudWatchStatistic(
-      requiredSimCloudWatchValue("Statistic", input.Statistic),
-    ),
-    unit: simCloudWatchUnitOrUndefined("Unit", input.Unit),
-    period: requiredSimCloudWatchPeriod(input.Period),
+    ...settings,
+    type: "MetricAlarm",
+    watches,
+    period,
     evaluationPeriods,
     datapointsToAlarm: simCloudWatchDatapointsToAlarm(
       input.DatapointsToAlarm,
@@ -55,12 +46,5 @@ export function readSimCloudWatchAlarmDefinition(
       input.ComparisonOperator,
     ),
     treatMissingData: simCloudWatchMissingDataOrDefault(input.TreatMissingData),
-    actionsEnabled: input.ActionsEnabled ?? true,
-    alarmActions: simCloudWatchAlarmActions("AlarmActions", input.AlarmActions),
-    okActions: simCloudWatchAlarmActions("OKActions", input.OKActions),
-    insufficientDataActions: simCloudWatchAlarmActions(
-      "InsufficientDataActions",
-      input.InsufficientDataActions,
-    ),
   };
 }

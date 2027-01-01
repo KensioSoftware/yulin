@@ -1,3 +1,7 @@
+import {
+  type SimSqsQueueDepth,
+  simSqsQueueDepthAt,
+} from "../metric/sim-sqs-queue-depth.js";
 import type { SimSqsMessage } from "./sim-sqs-message.js";
 import { simSqsFifoReceivable } from "./sim-sqs-fifo-receivable.js";
 
@@ -146,6 +150,18 @@ export class SimSqsMessageStore {
       inFlight: this.countWhere((message) => message.isInFlightAt(instant)),
       delayed: this.countWhere((message) => message.isDelayedAt(instant)),
     };
+  }
+
+  /**
+   * What the queue's metrics report for an instant, in milliseconds since the
+   * epoch, if no request changes the messages before it.
+   */
+  depthAt(instant: number, retentionSeconds: number): SimSqsQueueDepth {
+    return simSqsQueueDepthAt(this.messages, {
+      instant,
+      retentionSeconds,
+      fifo: this.fifo,
+    });
   }
 
   private countWhere(matches: (message: SimSqsMessage) => boolean): number {

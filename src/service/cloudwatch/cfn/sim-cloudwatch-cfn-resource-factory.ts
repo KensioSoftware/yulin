@@ -6,11 +6,10 @@ import type {
   SimCloudFormationResourceDeleteContext,
 } from "../../cloudformation/resource/sim-cfn-resource.js";
 import { simCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
-import type { SimCloudWatchAlarm } from "../alarm/sim-cloudwatch-alarm.js";
+import type { SimCloudWatchAnyAlarm } from "../alarm/sim-cloudwatch-alarm.js";
 import type { SimCloudWatch } from "../sim-cloudwatch.js";
 import { SimCfnAlarmCreator } from "./alarm/sim-cfn-alarm-creator.js";
-
-const alarmResourceTypeName = "Alarm";
+import type { SimCfnAlarmResourceType } from "./alarm/sim-cfn-alarm-property-rules.js";
 
 interface SimCloudWatchCfnResourceFactoryProperties {
   readonly cloudWatch: SimCloudWatch;
@@ -19,10 +18,9 @@ interface SimCloudWatchCfnResourceFactoryProperties {
 /**
  * CloudFormation Resource factory for simulated CloudWatch resources.
  *
- * AWS::CloudWatch::Alarm is the only Resource type here. A composite alarm
- * watches other alarms, an anomaly detector needs a trained model, and a
- * dashboard is a picture nothing in a test can read, so none of the three has
- * anything to be here yet.
+ * AWS::CloudWatch::Alarm and AWS::CloudWatch::CompositeAlarm are the Resource
+ * types here. An anomaly detector needs a trained model, and a dashboard is a
+ * picture nothing in a test can read.
  */
 export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFactory {
   readonly #alarmCreator: SimCfnAlarmCreator;
@@ -41,9 +39,8 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
     resource: SimCfnResource,
     context: SimCloudFormationResourceCreateContext,
   ): Promise<object | undefined> {
-    requireAlarmResourceType(resourceTypeName, "");
-
     return this.#alarmCreator.create(
+      requiredAlarmResourceType(resourceTypeName, ""),
       resource,
       context.resolvedProperties ?? resource.properties,
       simCfnResourceCallerOptions(context.caller),
@@ -59,9 +56,9 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
     resource: SimCfnResource,
     context: SimCloudFormationResourceDeleteContext,
   ): Promise<void> {
-    requireAlarmResourceType(resourceTypeName, " deletion");
+    requiredAlarmResourceType(resourceTypeName, " deletion");
 
-    const alarm = resource.simResource as SimCloudWatchAlarm | undefined;
+    const alarm = resource.simResource as SimCloudWatchAnyAlarm | undefined;
 
     assertDefined(
       alarm,
@@ -75,14 +72,16 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
   }
 }
 
-function requireAlarmResourceType(
+function requiredAlarmResourceType(
   resourceTypeName: string,
   operationSuffix: string,
-): void {
-  if (resourceTypeName !== alarmResourceTypeName) {
-    throw new Error(
-      `Unsupported sim CloudWatch CloudFormation Resource ` +
-        `${resourceTypeName}${operationSuffix}`,
-    );
+): SimCfnAlarmResourceType {
+  if (resourceTypeName === "Alarm" || resourceTypeName === "CompositeAlarm") {
+    return resourceTypeName;
   }
+
+  throw new Error(
+    `Unsupported sim CloudWatch CloudFormation Resource ` +
+      `${resourceTypeName}${operationSuffix}`,
+  );
 }

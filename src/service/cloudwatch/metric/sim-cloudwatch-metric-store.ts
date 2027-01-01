@@ -35,10 +35,17 @@ export class SimCloudWatchMetricStore {
   readonly #metrics = new Map<string, SimCloudWatchMetric>();
 
   /**
-   * Every metric in this scope, in the order each was first written to.
+   * Every metric in this scope with something written to it, in the order each
+   * was first written to.
+   *
+   * A gauge is attached before it has sampled anything, and real CloudWatch
+   * lists no metric until a datapoint has reached it.
    */
   get all(): readonly SimCloudWatchMetric[] {
-    return this.#metrics.values().toArray();
+    return this.#metrics
+      .values()
+      .filter((metric) => metric.lastWrittenAt !== undefined)
+      .toArray();
   }
 
   /**

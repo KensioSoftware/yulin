@@ -110,7 +110,7 @@ describe("AWS::CloudWatch::Alarm", () => {
     assertIdentical(alarm.Threshold, 5);
     assertIdentical(alarm.TreatMissingData, "notBreaching");
     assertArrayEquals(
-      alarm.Dimensions.map(
+      alarm.Dimensions?.map(
         (dimension) => `${String(dimension.Name)}=${String(dimension.Value)}`,
       ),
       ["Service=checkout"],
@@ -274,23 +274,23 @@ describe("AWS::CloudWatch::Alarm", () => {
     // do with, and one CloudWatch has never had.
     const { stack } = await deployAlarm({
       ...failingOrders,
-      Tags: [{ Key: "team", Value: "platform" }],
+      WarmUpConfiguration: { WarmUpPeriod: 60 },
       Nonsense: true,
     });
 
     // Then both are recorded, told apart, so a reader can see what a deployed
-    // alarm is not doing without a stack failing over a tag it carries because
-    // every Resource in it does.
+    // alarm is not doing.
     const ignored = stack.getResource("OrdersAlarm")?.ignoredProperties ?? [];
 
     assertArrayEquals(
       ignored
         .map((property) => property.path)
         .toSorted((left, right) => left.localeCompare(right)),
-      ["Nonsense", "Tags"],
+      ["Nonsense", "WarmUpConfiguration"],
     );
     assertStringIncludes(
-      ignored.find((property) => property.path === "Tags")?.reason ?? "",
+      ignored.find((property) => property.path === "WarmUpConfiguration")
+        ?.reason ?? "",
       "does not act on",
     );
     assertStringIncludes(

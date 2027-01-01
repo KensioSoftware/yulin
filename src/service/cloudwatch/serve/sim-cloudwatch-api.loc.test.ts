@@ -1,7 +1,7 @@
 import {
   CloudWatchClient,
+  DeleteDashboardsCommand,
   DescribeAlarmsCommand,
-  DisableAlarmActionsCommand,
   ListMetricsCommand,
   PutMetricAlarmCommand,
   PutMetricDataCommand,
@@ -154,14 +154,14 @@ describe("Serving simulated CloudWatch on an endpoint URL", () => {
     const error = await assertThrowsErrorAsync(
       async () =>
         await client.send(
-          new DisableAlarmActionsCommand({ AlarmNames: ["FailedOrders"] }),
+          new DeleteDashboardsCommand({ DashboardNames: ["orders"] }),
         ),
     );
 
     // Then the refusal comes back as an error the SDK raises under the name
     // the endpoint gave it, naming the operation it turned down
     assertIdentical(error.name, "SimSdkUnsupportedCommandError");
-    assertStringIncludes(error.message, "DisableAlarmActionsCommand");
+    assertStringIncludes(error.message, "DeleteDashboardsCommand");
     assertStringIncludes(error.message, "Simulated CloudWatch");
   });
 
