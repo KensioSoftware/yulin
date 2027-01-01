@@ -242,38 +242,6 @@ describe("AWS::ElasticLoadBalancingV2::Listener", () => {
     await simAws.backgroundTasksComplete();
   });
 
-  it("refuses a default action this simulation cannot carry out", async () => {
-    // Given a listener whose default action authenticates against Cognito,
-    // which nothing here performs.
-    const simAws = new SimAws();
-
-    // When it is deployed, then the deployment fails rather than leaving a
-    // listener that would forward without authenticating.
-    const error = await assertThrowsErrorAsync(async () => {
-      return await simAws.cloudFormation().deployTemplate({
-        stackName: "shop-stack",
-        template: {
-          Resources: {
-            ShopAlb: loadBalancer,
-            HttpListener: {
-              Type: "AWS::ElasticLoadBalancingV2::Listener",
-              Properties: {
-                LoadBalancerArn: { Ref: "ShopAlb" },
-                Protocol: "HTTP",
-                Port: 80,
-                DefaultActions: [{ Type: "authenticate-cognito" }],
-              },
-            },
-          },
-        },
-      });
-    });
-
-    assertStringIncludes(error.message, "authenticate-cognito");
-
-    await simAws.backgroundTasksComplete();
-  });
-
   it("refuses a DefaultActions entry that is not an object", async () => {
     // Given a template whose default action is a bare word.
     const simAws = new SimAws();

@@ -6,6 +6,12 @@ import { simCfnElbV2GeneratedName } from "../name/sim-cfn-elbv2-name.js";
 import type { SimCfnElbV2DeclaredResource } from "../property/sim-cfn-elbv2-declared-resource.js";
 import { SimCfnElbV2PropertyReader } from "../property/sim-cfn-elbv2-property-reader.js";
 import { SimCfnElbV2PropertyRules } from "../property/sim-cfn-elbv2-property-rules.js";
+import type { SimElbV2AttributeView } from "../../attribute/sim-elbv2-attribute-set.js";
+import {
+  simElbV2IpTargetGroupAttributes,
+  simElbV2LambdaTargetGroupAttributes,
+} from "../../target-group/sim-elbv2-target-group-attributes.js";
+import { simCfnElbV2DeclaredAttributes } from "../property/sim-cfn-elbv2-declared-attributes.js";
 import { simCfnElbV2DeclaredTargets } from "./sim-cfn-elbv2-declared-targets.js";
 import {
   simCfnElbV2HealthCheckInput,
@@ -24,21 +30,20 @@ const actedOnProperties: ReadonlySet<string> = new Set([
   "VpcId",
   "IpAddressType",
   "Targets",
+  "TargetGroupAttributes",
   "Tags",
   ...simCfnElbV2HealthCheckProperties,
 ]);
 
 /**
- * The real AWS::ElasticLoadBalancingV2::TargetGroup properties this simulation
- * has nothing to act on, and why.
+ * Every attribute a simulated target group of one type or another has.
  */
-const unsimulatedPropertyReasons: ReadonlyMap<string, string> = new Map([
+const knownAttributes: ReadonlySet<string> = new Set(
   [
-    "TargetGroupAttributes",
-    "the attributes change how a real load balancer holds connections to a " +
-      "target, and a simulated one invokes the target instead",
-  ],
-]);
+    ...simElbV2IpTargetGroupAttributes,
+    ...simElbV2LambdaTargetGroupAttributes,
+  ].map((attribute) => attribute.key),
+);
 
 /**
  * Reads AWS::ElasticLoadBalancingV2::TargetGroup properties into
@@ -60,7 +65,7 @@ export class SimCfnElbV2TargetGroupProperties {
       properties,
       ignorer: resource,
       actedOn: actedOnProperties,
-      unsimulated: unsimulatedPropertyReasons,
+      unsimulated: new Map(),
     });
   }
 
@@ -98,6 +103,34 @@ export class SimCfnElbV2TargetGroupProperties {
    */
   targets(): readonly SimElbV2TargetDescription[] | undefined {
     return simCfnElbV2DeclaredTargets(this.reader);
+  }
+
+  /**
+   * The attributes this Resource declares, which are set once the group exists.
+   *
+   * An attribute no simulated target group has is recorded and left out. One
+   * that only another type of target group has is kept, and fails the
+   * deployment as it does on AWS.
+   */
+  attributes(): readonly SimElbV2AttributeView[] {
+    const declared = simCfnElbV2DeclaredAttributes(
+      this.reader,
+      "TargetGroupAttributes",
+    );
+
+    return declared.filter(({ Key: key }) => {
+      if (knownAttributes.has(key)) {
+        return true;
+      }
+
+      this.resource.ignoreProperty(
+        `TargetGroupAttributes.${key}`,
+        `${key} is not an attribute simulated target groups have, so the ` +
+          `target group is created without it`,
+      );
+
+      return false;
+    });
   }
 
   /**

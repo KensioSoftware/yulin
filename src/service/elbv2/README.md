@@ -95,8 +95,9 @@ what refuses to delete a group anything still forwards to.
 AWS SDK-style operations are implemented under `command/`, one directory per resource and one
 handler per operation, so the `SimElbV2` facade stays a list of delegations:
 
-- `command/load-balancer/` — `CreateLoadBalancer`, `DescribeLoadBalancers`, `DeleteLoadBalancer`
-- `command/target-group/` — the target group create, describe, modify and delete
+- `command/load-balancer/` — `CreateLoadBalancer`, `DescribeLoadBalancers`, `SetIpAddressType`,
+  `DeleteLoadBalancer`
+- `command/target-group/` — the target group create, describe, modify and delete, and its attributes
 - `command/target/` — `RegisterTargets`, `DeregisterTargets`, `DescribeTargetHealth`
 - `command/listener/` — the listener create, describe, modify and delete
 - `command/listener-certificate/` — `AddListenerCertificates`, `RemoveListenerCertificates` and
@@ -162,9 +163,11 @@ is refused at runtime with an explanation rather than by the type checker with n
 - `sim-elbv2-event-builder.ts` and `sim-elbv2-response-builder.ts` hold the ALB shapes, which are
   ELB's own rather than either API Gateway payload format. `sim-elbv2-body-encoding.ts` is separate
   because its list of text media types is ELB's too, and is shorter than API Gateway's.
-- `sim-elbv2-invoke-authorizer.ts` asks simulated Lambda whether the load balancer may invoke the
-  function, supplying the target group as the source ARN. Who may invoke a function is Lambda's rule,
-  so the decision is made there and only the ELB-shaped part of the question is here.
+- `target-group/sim-elbv2-target-functions.ts` finds the function a target names (through its alias
+  or version, where the ARN has one) and asks simulated Lambda whether the load balancer may invoke
+  it, supplying the target group as the source ARN. `RegisterTargets` refuses a target on its answer
+  and the router asks again on each request, because a permission can be removed in between. Who may
+  invoke a function is Lambda's rule and is decided there.
 
 `SimElbV2ServiceController` implements `SimAwsServiceController`, and simulated Route53 resolves a
 load balancer's DNS name to it, so a Route53 record pointing at that name is served over localhost
@@ -206,12 +209,25 @@ already are. `SecurityGroups` and `LoadBalancerArns` are refused rather than ans
 list, which would read as a load balancer that has no security groups rather than a simulation that
 has none.
 
+`cfn/update/` applies a changed Resource to the deployed one. `sim-cfn-elbv2-replacement.ts` lists the
+properties real CloudFormation replaces each type for, and any other change goes through the Modify
+commands. The template is the desired state there, where a Modify command leaves alone whatever it
+is not given. Settings a new template drops are therefore put back to their defaults explicitly.
+
+## Attributes
+
+`attribute/` holds what every kind of ELB attribute has in common. A definition is a key, a default
+and the values it takes, and `SimElbV2AttributeSet` holds one resource's values. A change is checked
+whole before any of it is applied, including the rules between attributes. Which attributes a target group has is its target type's answer,
+listed in `target-group/sim-elbv2-target-group-attributes.ts`.
+
 ## Authorization
 
 `SimElbV2Authorizer` serves the whole service rather than one authorizer per command, because ELBv2
 has one action prefix for all four resources and the resource an action names is the ARN of whichever
-of them it operates on. An operation naming nothing that exists yet, such as `CreateLoadBalancer` or
-a describe, authorizes against `*`, so only a policy whose Resource is `*` allows it.
+of them it operates on. An operation naming nothing that exists yet, such as `CreateLoadBalancer`,
+authorizes against `*`, so only a policy whose Resource is `*` allows it. Every describe does too,
+even one that names a target group, because ELB supports no resource-level permission on a describe.
 
 There is no resource policy support here, and none to add: ELBv2 has none on real AWS either.
 
@@ -229,13 +245,10 @@ There is no resource policy support here, and none to add: ELBv2 has none on rea
   simulated Route53 resolves an alias by looking the target up rather than by its zone id.
 - Deregistration is immediate, where real ELB drains connections first, because there are no
   connections to drain.
-- The invoke permission is checked when a request arrives, where real ELB checks it when a Lambda
-  target is registered. That is why a target group here can be built in any order, and why removing
-  the permission afterwards stops the requests.
-- Target group attributes are not simulated, so `lambda.multi_value_headers.enabled` cannot be
-  turned on. A repeated query string key keeps its last value, as real ELB does with the attribute
-  off, while repeated request headers arrive already joined by the Fetch API and cannot be reduced
-  to the last one or split back apart.
+- `lambda.multi_value_headers.enabled` is the only target group attribute anything acts on. The
+  others are validated, held and reported.
+- Repeated request headers arrive already joined by the Fetch API and cannot be reduced to the last
+  one or split back apart. With multi-value headers on, each header is an array of one joined value.
 - Subnets, security groups and availability zones are accepted and left out of a describe rather
   than invented.
 - ARN ids and DNS name suffixes count rather than being random, so a test can assert on an ARN it

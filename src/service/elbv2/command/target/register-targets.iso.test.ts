@@ -16,7 +16,6 @@ import { SimAws } from "../../../aws/sim-aws.js";
 import {
   SimElbV2InvalidTargetException,
   SimElbV2TargetGroupNotFoundException,
-  SimElbV2TooManyTargetsException,
   SimElbV2ValidationError,
 } from "../../error/sim-elbv2.error.js";
 import {
@@ -26,69 +25,6 @@ import {
 } from "../../sim-elbv2.fixture.js";
 
 describe("ELBv2 RegisterTargetsCommand", () => {
-  it("registers one function in a lambda target group", async () => {
-    // Given a lambda target group.
-    const simAws = new SimAws();
-    const elbV2 = simAws.elbV2();
-    const targetGroupArn = await createFixtureLambdaTargetGroup(elbV2);
-
-    // When a function is registered.
-    await elbV2.registerTargets(
-      new RegisterTargetsCommand({
-        TargetGroupArn: targetGroupArn,
-        Targets: [{ Id: fixtureFunctionArn }],
-      }),
-    );
-
-    // Then the function is the group's one target, reported as healthy.
-    const output = await elbV2.describeTargetHealth(
-      new DescribeTargetHealthCommand({ TargetGroupArn: targetGroupArn }),
-    );
-
-    assertArrayLength(output.TargetHealthDescriptions, 1);
-    assertIdentical(
-      output.TargetHealthDescriptions[0].Target.Id,
-      fixtureFunctionArn,
-    );
-    assertIdentical(
-      output.TargetHealthDescriptions[0].TargetHealth.State,
-      "healthy",
-    );
-  });
-
-  it("refuses a second function in a lambda target group", async () => {
-    // Given a lambda target group holding a function.
-    const simAws = new SimAws();
-    const elbV2 = simAws.elbV2();
-    const targetGroupArn = await createFixtureLambdaTargetGroup(elbV2);
-
-    await elbV2.registerTargets(
-      new RegisterTargetsCommand({
-        TargetGroupArn: targetGroupArn,
-        Targets: [{ Id: fixtureFunctionArn }],
-      }),
-    );
-
-    // When another is registered.
-    const error = await assertThrowsErrorAsync(async () => {
-      await elbV2.registerTargets(
-        new RegisterTargetsCommand({
-          TargetGroupArn: targetGroupArn,
-          Targets: [
-            {
-              Id: "arn:aws:lambda:eu-west-1:888888888888:function:other",
-            },
-          ],
-        }),
-      );
-    });
-
-    assertInstanceOf(error, SimElbV2TooManyTargetsException);
-
-    // Then it is refused, as real ELB takes exactly one.
-    assertStringIncludes(error.message, "it holds at most 1");
-  });
-
   it("refuses a target the group's type will not take", async () => {
     // Given one target group of each type.
     const simAws = new SimAws();

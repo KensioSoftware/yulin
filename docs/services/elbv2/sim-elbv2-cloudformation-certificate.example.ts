@@ -21,6 +21,12 @@ const stack = await simAws.cloudFormation().deployTemplate({
         Properties: {
           DomainName: "shop.example.test",
           ValidationMethod: "DNS",
+          DomainValidationOptions: [
+            {
+              DomainName: "shop.example.test",
+              HostedZoneId: { Ref: "ShopZone" },
+            },
+          ],
         },
       },
       ShopAlb: {

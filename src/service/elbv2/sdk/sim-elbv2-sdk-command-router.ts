@@ -35,6 +35,14 @@ export class SimElbV2SdkCommandRouter implements SimSdkCommandRouter {
           ),
       ],
       [
+        "SetIpAddressTypeCommand",
+        async (command, context): Promise<unknown> =>
+          await simElbV2.setIpAddressType(
+            command as elbV2.SimSetIpAddressTypeCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
         "DeleteLoadBalancerCommand",
         async (command, context): Promise<unknown> =>
           await simElbV2.deleteLoadBalancer(
@@ -63,6 +71,22 @@ export class SimElbV2SdkCommandRouter implements SimSdkCommandRouter {
         async (command, context): Promise<unknown> =>
           await simElbV2.modifyTargetGroup(
             command as elbV2.SimModifyTargetGroupCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "DescribeTargetGroupAttributesCommand",
+        async (command, context): Promise<unknown> =>
+          await simElbV2.describeTargetGroupAttributes(
+            command as elbV2.SimDescribeTargetGroupAttributesCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
+        "ModifyTargetGroupAttributesCommand",
+        async (command, context): Promise<unknown> =>
+          await simElbV2.modifyTargetGroupAttributes(
+            command as elbV2.SimModifyTargetGroupAttributesCommand,
             simSdkCallerOptions(context),
           ),
       ],

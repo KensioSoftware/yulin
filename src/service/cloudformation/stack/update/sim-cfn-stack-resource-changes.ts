@@ -47,6 +47,10 @@ export interface SimCfnStackResourceChanges {
  * Resource that has gone. That reaches a claimed Resource as well, and takes
  * the claim back. An in-place update never starts a spread of its own, since
  * the Resource keeps the physical name its dependents already hold.
+ *
+ * A claimed Resource naming one the update adds is replaced too. In-place
+ * updates run before anything is created, and there would be nothing for the
+ * reference to resolve to.
  */
 export function simCfnStackResourceChanges(
   properties: SimCfnStackResourceChangesProperties,
@@ -61,6 +65,7 @@ export function simCfnStackResourceChanges(
       return (
         currentResource !== undefined &&
         updatedResource !== undefined &&
+        updatedResource.dependencies().every((id) => current.has(id)) &&
         inPlaceUpdates?.updatesInPlace(currentResource, updatedResource) ===
           true
       );

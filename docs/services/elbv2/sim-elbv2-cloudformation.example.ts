@@ -30,6 +30,8 @@ const stack = await simAws.cloudFormation().deployTemplate({
       },
       CheckoutTargets: {
         Type: "AWS::ElasticLoadBalancingV2::TargetGroup",
+        // The permission has to be there before the function is registered.
+        DependsOn: "InvokePermission",
         Properties: {
           Name: "checkout-tg",
           TargetType: "lambda",
@@ -43,7 +45,6 @@ const stack = await simAws.cloudFormation().deployTemplate({
           FunctionName: { Ref: "CheckoutFunction" },
           Action: "lambda:InvokeFunction",
           Principal: "elasticloadbalancing.amazonaws.com",
-          SourceArn: { Ref: "CheckoutTargets" },
         },
       },
       HttpListener: {
@@ -104,7 +105,7 @@ const dnsName = stack.output("DnsName");
 
 console.log(dnsName); // "shop-alb-0000000001.us-east-1.elb.amazonaws.com"
 console.log(stack.output("FullName"));
-// "app/shop-alb/0000000001"
+// "app/shop-alb/0000000000000001"
 
 const claimed = await simElbV2Fetch(simAws, `http://${dnsName}/checkout/42`);
 

@@ -91,6 +91,28 @@ export function simElbV2QueryTargetGroupOperations(): SimQueryOperations {
       },
     ],
     [
+      "DescribeTargetGroupAttributes",
+      {
+        input: (fields): Record<string, unknown> => ({
+          TargetGroupArn: fields.text("TargetGroupArn"),
+        }),
+        result: attributeListing,
+      },
+    ],
+    [
+      "ModifyTargetGroupAttributes",
+      {
+        input: (fields): Record<string, unknown> => ({
+          TargetGroupArn: fields.text("TargetGroupArn"),
+          Attributes: fields.list("Attributes", (attribute) => ({
+            Key: attribute.text("Key"),
+            Value: attribute.text("Value"),
+          })),
+        }),
+        result: attributeListing,
+      },
+    ],
+    [
       "DeleteTargetGroup",
       {
         input: (fields): Record<string, unknown> => ({
@@ -132,6 +154,12 @@ function healthCheckInput(fields: SimQueryFields): Record<string, unknown> {
       GrpcCode: fields.text("Matcher.GrpcCode"),
     }),
   };
+}
+
+function attributeListing(output: SimQueryOutput): string {
+  return queryList(output, "Attributes", (attribute) =>
+    queryMembers(attribute, ["Key", "Value"]),
+  );
 }
 
 function targetGroupListing(output: SimQueryOutput): string {

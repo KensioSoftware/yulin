@@ -3,7 +3,7 @@ import { SimElbV2InvalidConfigurationRequestException } from "../error/sim-elbv2
 /**
  * The security policy real ELB gives an HTTPS listener that names none.
  */
-const defaultSslPolicy = "ELBSecurityPolicy-2016-08";
+export const simElbV2DefaultSslPolicy = "ELBSecurityPolicy-2016-08";
 
 /**
  * What a listener's protocol decides about its TLS settings.
@@ -27,7 +27,7 @@ export function simElbV2ListenerSslPolicy(
     return undefined;
   }
 
-  return sslPolicy ?? defaultSslPolicy;
+  return sslPolicy ?? simElbV2DefaultSslPolicy;
 }
 
 /**

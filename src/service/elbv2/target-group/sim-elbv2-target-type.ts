@@ -1,10 +1,20 @@
 import { isIP } from "node:net";
 
+import type {
+  SimElbV2AttributeDefinition,
+  SimElbV2AttributeRequirement,
+} from "../attribute/sim-elbv2-attribute-definition.js";
 import {
   SimElbV2InvalidConfigurationRequestException,
   SimElbV2InvalidTargetException,
   SimElbV2UnsimulatedInputException,
 } from "../error/sim-elbv2.error.js";
+import {
+  simElbV2IpTargetGroupAttributes,
+  simElbV2IpTargetGroupRequirements,
+  simElbV2LambdaTargetGroupAttributes,
+} from "./sim-elbv2-target-group-attributes.js";
+import type { SimElbV2TargetFunctions } from "./sim-elbv2-target-functions.js";
 
 /**
  * What a target group holds, and the rules that follow from it.
@@ -32,6 +42,16 @@ export abstract class SimElbV2TargetType {
   abstract readonly maximumTargets: number;
 
   /**
+   * The attributes a group of this type has.
+   */
+  abstract readonly attributes: readonly SimElbV2AttributeDefinition[];
+
+  /**
+   * The rules between those attributes.
+   */
+  readonly attributeRequirements: readonly SimElbV2AttributeRequirement[] = [];
+
+  /**
    * Refuse a target group whose other properties contradict this type.
    */
   abstract validateGroup(properties: SimElbV2TargetGroupShape): void;
@@ -40,6 +60,20 @@ export abstract class SimElbV2TargetType {
    * Refuse a target this type would not take.
    */
   abstract validateTarget(target: SimElbV2TargetShape): void;
+
+  /**
+   * Refuse a target of the right shape that cannot be used.
+   *
+   * An address needs nothing more than its shape. Registering one says nothing
+   * about whether anything answers on it.
+   */
+  validateRegistration(
+    target: SimElbV2TargetShape,
+    targetGroupArn: string,
+    functions: SimElbV2TargetFunctions | undefined,
+  ): void;
+  // oxlint-disable-next-line typescript/no-empty-function -- see above.
+  validateRegistration(): void {}
 }
 
 /**
@@ -60,8 +94,12 @@ export interface SimElbV2TargetShape {
 
 /**
  * A function ARN, which is the only Id a `lambda` target takes.
+ *
+ * It can carry a qualifier. The ELB documentation recommends registering an
+ * alias, which can then be moved to a new version of the function.
  */
-const functionArn = /^arn:aws:lambda:[\da-z-]+:\d{12}:function:[\w-]+$/u;
+const functionArn =
+  /^arn:aws:lambda:[\da-z-]+:\d{12}:function:[\w-]+(?::\$LATEST|:[\w-]+|)$/u;
 
 /**
  * A target group holding one Lambda function.
@@ -74,6 +112,8 @@ class SimElbV2LambdaTargetType extends SimElbV2TargetType {
    * a Lambda target group a pointer at a function rather than a pool.
    */
   public override readonly maximumTargets = 1;
+
+  public override readonly attributes = simElbV2LambdaTargetGroupAttributes;
 
   /**
    * Refuse a protocol or port, which a function has no use for.
@@ -105,6 +145,18 @@ class SimElbV2LambdaTargetType extends SimElbV2TargetType {
       );
     }
   }
+
+  /**
+   * Refuse a function that is not there, or that does not let the load balancer
+   * invoke it.
+   */
+  override validateRegistration(
+    target: SimElbV2TargetShape,
+    targetGroupArn: string,
+    functions: SimElbV2TargetFunctions | undefined,
+  ): void {
+    functions?.assertRegistrable(target.id, targetGroupArn);
+  }
 }
 
 /**
@@ -119,6 +171,11 @@ class SimElbV2IpTargetType extends SimElbV2TargetType {
    * registers reaches it.
    */
   public override readonly maximumTargets = 1000;
+
+  public override readonly attributes = simElbV2IpTargetGroupAttributes;
+
+  public override readonly attributeRequirements =
+    simElbV2IpTargetGroupRequirements;
 
   /**
    * Require the protocol and port real ELB requires of an address group.

@@ -4,6 +4,7 @@ import type { SimCfnTemplateValueRecord } from "../../../cloudformation/template
 import type { SimElbV2Listener } from "../../listener/sim-elbv2-listener.js";
 import type { SimElbV2 } from "../../sim-elbv2.js";
 import type { SimElbV2Stores } from "../../sim-elbv2-stores.js";
+import { assertSimCfnElbV2ActionsSimulated } from "../property/sim-cfn-elbv2-authenticate-action.js";
 import { SimCfnElbV2ListenerProperties } from "./sim-cfn-elbv2-listener-properties.js";
 import type { SimCfnResourceCallerOptions } from "../../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 
@@ -39,6 +40,8 @@ export class SimCfnElbV2ListenerCreator {
     properties: SimCfnTemplateValueRecord,
     options?: SimCfnResourceCallerOptions,
   ): Promise<SimElbV2Listener> {
+    assertSimCfnElbV2ActionsSimulated("Listener", properties);
+
     const declared = new SimCfnElbV2ListenerProperties({
       resource,
       properties,

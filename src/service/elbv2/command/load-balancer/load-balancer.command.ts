@@ -64,6 +64,29 @@ export interface SimDescribeLoadBalancersCommandOutput {
 }
 
 /**
+ * Minimal structural sim ELBv2 SetIpAddressType command.
+ */
+export interface SimSetIpAddressTypeCommand {
+  readonly input: SimSetIpAddressTypeCommandInput;
+}
+
+/**
+ * Minimal structural sim ELBv2 SetIpAddressType input.
+ */
+export interface SimSetIpAddressTypeCommandInput {
+  readonly LoadBalancerArn?: string | undefined;
+  readonly IpAddressType?: string | undefined;
+}
+
+/**
+ * Minimal structural sim ELBv2 SetIpAddressType output.
+ */
+export interface SimSetIpAddressTypeCommandOutput {
+  readonly IpAddressType?: string | undefined;
+  readonly $metadata: SimResponseMetadata;
+}
+
+/**
  * Minimal structural sim ELBv2 DeleteLoadBalancer command.
  */
 export interface SimDeleteLoadBalancerCommand {

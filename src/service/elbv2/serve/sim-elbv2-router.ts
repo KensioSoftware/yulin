@@ -2,14 +2,12 @@ import type { SimAwsServiceTarget } from "../../../serve/controller/sim-service-
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimAws } from "../../aws/sim-aws.js";
 import type { SimEcsContainerServer } from "../../ecs/service/serve/sim-ecs-container-server.js";
-import type { SimIamInterServiceAuthZ } from "../../iam/authorize/sim-iam-inter-service-auth-z.js";
-import { parseSimLambdaFunctionArn } from "../../lambda/function/sim-lambda-function-arn-parts.js";
-import type { SimLambdaFunction } from "../../lambda/function/sim-lambda-function.js";
+import type { SimLambdaFunctionTarget } from "../../lambda/function/version/sim-lambda-function-target.js";
 import type { SimElbV2LoadBalancer } from "../load-balancer/sim-elbv2-load-balancer.js";
 import type { SimElbV2Registry } from "../registry/sim-elbv2-registry.js";
 import type { SimElbV2 } from "../sim-elbv2.js";
+import { SimElbV2TargetFunctions } from "../target-group/sim-elbv2-target-functions.js";
 import type { SimElbV2TargetGroup } from "../target-group/sim-elbv2-target-group.js";
-import { simScopeIamAuthZ } from "../../iam/authorize/sim-iam-region-auth-z.js";
 
 interface SimElbV2RouterProperties {
   /**
@@ -28,16 +26,10 @@ export interface SimElbV2LoadBalancerRoute {
 }
 
 /**
- * A function a target group invokes, and what decides whether it may.
+ * A function a target group invokes: the resource the target names, and the
+ * version of the function that runs.
  */
-export interface SimElbV2FunctionTarget {
-  readonly simFunction: SimLambdaFunction;
-  /**
-   * IAM of the Account owning the function, which is what the load balancer's
-   * invoke permission is evaluated against.
-   */
-  readonly iam: SimIamInterServiceAuthZ;
-}
+export type SimElbV2FunctionTarget = SimLambdaFunctionTarget;
 
 /**
  * Routes a request to the load balancer behind its host name, and a target
@@ -94,48 +86,35 @@ export class SimElbV2Router {
   }
 
   /**
-   * Find the function registered in a target group, and the IAM deciding
-   * whether the load balancer may invoke it.
+   * Find the function a target group may invoke.
    *
-   * A target naming another Account or Region finds nothing. Real ELB refuses
-   * to register one at all, so answering as though it were there would be the
-   * looser of the two behaviours.
+   * Registering a function already checked that it was there and that it
+   * granted the invoke action. Both can have changed since, and either one
+   * leaves the load balancer with nothing it can invoke.
    */
   functionFor(
     targetGroup: SimElbV2TargetGroup,
   ): SimElbV2FunctionTarget | undefined {
-    const target = targetGroup.registeredTargets[0];
+    const registered = targetGroup.registeredTargets[0];
 
     // A group with nothing in it never gets here: that is the 503 the load
     // balancer answers before it looks for a function.
     assertDefined(
-      target,
+      registered,
       `Target group ${targetGroup.name} has no registered target`,
     );
 
-    const parts = parseSimLambdaFunctionArn(target.id);
     const { accountId, regionName } = targetGroup.accountRegionScope;
-
-    // A lambda target group refuses anything but a function ARN when the
-    // target is registered, so a registered one is always readable.
-    assertDefined(
-      parts,
-      `Target '${target.id}' in target group ${targetGroup.name} is not a ` +
-        `Lambda function ARN`,
+    const functions = new SimElbV2TargetFunctions(
+      this.simAws.accountRegionScope(accountId, regionName),
     );
+    const target = functions.find(registered.id);
 
-    if (parts.accountId !== accountId || parts.regionName !== regionName) {
+    if (target === undefined || !functions.mayInvoke(target, targetGroup.arn)) {
       return undefined;
     }
 
-    const scope = this.simAws.accountRegionScope(accountId, regionName);
-    const simFunction = scope.lambda().getSimFunctionByName(parts.functionName);
-
-    if (simFunction === undefined) {
-      return undefined;
-    }
-
-    return { simFunction, iam: simScopeIamAuthZ(scope) };
+    return target;
   }
 
   /**

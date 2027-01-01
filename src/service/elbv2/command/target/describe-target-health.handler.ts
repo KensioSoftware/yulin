@@ -67,6 +67,9 @@ export class DescribeTargetHealthCommandHandler
    * target to be in other than registered. This is therefore a way to read
    * back what `RegisterTargets` did rather than a way to watch a deployment
    * come up.
+   *
+   * The target group it names is not what it is authorized against. No ELB
+   * describe supports a resource-level permission.
    */
   async handle(
     command: SimDescribeTargetHealthCommand,
@@ -81,11 +84,7 @@ export class DescribeTargetHealthCommandHandler
     // Allow for potential non-deterministic sequencing of async events.
     await this.background.sequence();
 
-    this.authorizer.authorize(
-      "DescribeTargetHealth",
-      input.TargetGroupArn,
-      options,
-    );
+    this.authorizer.authorizeAnyResource("DescribeTargetHealth", options);
 
     const targetGroup = this.stores.targetGroups.requireByArn(
       input.TargetGroupArn,

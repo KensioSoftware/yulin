@@ -14,7 +14,7 @@ import {
   createFixtureLoadBalancer,
 } from "../sim-elbv2.fixture.js";
 import { simElbV2Fetch } from "./sim-elbv2-fetch.js";
-import { simElbV2ServicePrincipal } from "./sim-elbv2-invoke-authorizer.js";
+import { simElbV2ServicePrincipal } from "../target-group/sim-elbv2-target-functions.js";
 import { simElbV2LambdaTargetFactory } from "./sim-elbv2-lambda-target.factory.js";
 
 describe("Serving a request through a sim ELBv2 load balancer", () => {

@@ -4,7 +4,11 @@ import type {
   SimCloudFormationResourceCreateContext,
   SimCloudFormationResourceDeleteContext,
 } from "../../cloudformation/resource/sim-cfn-resource.js";
+import type { SimCloudFormationResourceInPlaceUpdateContext } from "../../cloudformation/resource/sim-cfn-resource.type.js";
 import type { SimElbV2 } from "../sim-elbv2.js";
+import { assertSimCfnElbV2ListenerCreated } from "./rule/sim-cfn-elbv2-skipped-listener.js";
+import { simCfnElbV2UpdatesInPlace } from "./update/sim-cfn-elbv2-replacement.js";
+import { SimCfnElbV2ResourceUpdater } from "./update/sim-cfn-elbv2-resource-updater.js";
 import type { SimElbV2Stores } from "../sim-elbv2-stores.js";
 import { SimCfnElbV2ListenerCreator } from "./listener/sim-cfn-elbv2-listener-creator.js";
 import { SimCfnElbV2LoadBalancerCreator } from "./load-balancer/sim-cfn-elbv2-load-balancer-creator.js";
@@ -36,6 +40,7 @@ export class SimElbV2CfnResourceFactory implements SimCfnServiceResourceFactory 
   private readonly targetGroupCreator: SimCfnElbV2TargetGroupCreator;
   private readonly listenerCreator: SimCfnElbV2ListenerCreator;
   private readonly ruleCreator: SimCfnElbV2ListenerRuleCreator;
+  private readonly updater: SimCfnElbV2ResourceUpdater;
   private readonly deleter: SimElbV2CfnResourceDeleter;
 
   constructor(properties: SimElbV2CfnResourceFactoryProperties) {
@@ -43,6 +48,7 @@ export class SimElbV2CfnResourceFactory implements SimCfnServiceResourceFactory 
     this.targetGroupCreator = new SimCfnElbV2TargetGroupCreator(properties);
     this.listenerCreator = new SimCfnElbV2ListenerCreator(properties);
     this.ruleCreator = new SimCfnElbV2ListenerRuleCreator(properties);
+    this.updater = new SimCfnElbV2ResourceUpdater(properties.elbV2);
     this.deleter = new SimElbV2CfnResourceDeleter({
       loadBalancers: this.loadBalancerCreator,
       targetGroups: this.targetGroupCreator,
@@ -81,6 +87,8 @@ export class SimElbV2CfnResourceFactory implements SimCfnServiceResourceFactory 
         return await this.listenerCreator.create(resource, properties, options);
       }
       case "ListenerRule": {
+        assertSimCfnElbV2ListenerCreated(resource, context.resources);
+
         return await this.ruleCreator.create(resource, properties, options);
       }
       default: {
@@ -89,6 +97,35 @@ export class SimElbV2CfnResourceFactory implements SimCfnServiceResourceFactory 
         );
       }
     }
+  }
+
+  /**
+   * Whether a changed Resource can be applied to the deployed one, which is
+   * every change to the properties real CloudFormation does not replace it for.
+   */
+  updatesInPlace(
+    resourceTypeName: string,
+    current: SimCfnResource,
+    updated: SimCfnResource,
+  ): boolean {
+    return simCfnElbV2UpdatesInPlace(resourceTypeName, current, updated);
+  }
+
+  /**
+   * Apply a changed Resource to the deployed ELBv2 resource.
+   */
+  async updateInPlace(
+    resourceTypeName: string,
+    current: SimCfnResource,
+    updated: SimCfnResource,
+    context: SimCloudFormationResourceInPlaceUpdateContext,
+  ): Promise<object | undefined> {
+    return await this.updater.update(
+      resourceTypeName,
+      current,
+      updated,
+      context,
+    );
   }
 
   /**

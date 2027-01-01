@@ -65,6 +65,16 @@ export function simElbV2QueryLoadBalancerOperations(): SimQueryOperations {
       },
     ],
     [
+      "SetIpAddressType",
+      {
+        input: (fields): Record<string, unknown> => ({
+          LoadBalancerArn: fields.text("LoadBalancerArn"),
+          IpAddressType: fields.text("IpAddressType"),
+        }),
+        result: (output): string => queryMembers(output, ["IpAddressType"]),
+      },
+    ],
+    [
       "DeleteLoadBalancer",
       {
         input: (fields): Record<string, unknown> => ({

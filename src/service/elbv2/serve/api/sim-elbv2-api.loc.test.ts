@@ -3,14 +3,18 @@ import {
   DeleteTargetGroupCommand,
   DeregisterTargetsCommand,
   DescribeLoadBalancersCommand,
+  DescribeAccountLimitsCommand,
   DescribeTargetGroupAttributesCommand,
   DescribeTargetGroupsCommand,
   DescribeTargetHealthCommand,
   ElasticLoadBalancingV2Client,
+  SetIpAddressTypeCommand,
   ModifyTargetGroupCommand,
+  ModifyTargetGroupAttributesCommand,
   RegisterTargetsCommand,
 } from "@aws-sdk/client-elastic-load-balancing-v2";
 import {
+  assertArrayEquals,
   assertArrayIncludes,
   assertArrayLength,
   assertIdentical,
@@ -75,6 +79,15 @@ describe("Serving simulated ELBv2 on an endpoint URL", () => {
     assertIdentical(loadBalancer.Type, "application");
     assertStringIncludes(loadBalancer.DNSName ?? "", "shop-alb");
     assertNonNullable(loadBalancer.CreatedTime, "a creation time");
+
+    // And its address type can be changed over the endpoint.
+    const addressed = await client.send(
+      new SetIpAddressTypeCommand({
+        LoadBalancerArn: loadBalancerArn,
+        IpAddressType: "dualstack",
+      }),
+    );
+    assertIdentical(addressed.IpAddressType, "dualstack");
 
     // And deleting it over the endpoint leaves nothing to describe
     await client.send(
@@ -200,20 +213,45 @@ describe("Serving simulated ELBv2 on an endpoint URL", () => {
     assertIdentical(left.Target.Port, 8081);
   });
 
+  it("changes and describes target group attributes", async () => {
+    // Given a target group created over the endpoint
+    const targetGroupArn = await servedTargetGroup(client, "attributes-tg");
+
+    // When one of its attributes is changed
+    const changed = await client.send(
+      new ModifyTargetGroupAttributesCommand({
+        TargetGroupArn: targetGroupArn,
+        Attributes: [
+          { Key: "deregistration_delay.timeout_seconds", Value: "5" },
+        ],
+      }),
+    );
+
+    // Then both the change and a later describe report every attribute, with
+    // the new value among them
+    const described = await client.send(
+      new DescribeTargetGroupAttributesCommand({
+        TargetGroupArn: targetGroupArn,
+      }),
+    );
+    assertArrayEquals(changed.Attributes ?? [], described.Attributes ?? []);
+    assertIdentical(
+      described.Attributes?.find(
+        ({ Key }) => Key === "deregistration_delay.timeout_seconds",
+      )?.Value,
+      "5",
+    );
+  });
+
   it("refuses an ELBv2 operation it does not serve", async () => {
     // When an operation simulated ELBv2 has no answer for is asked for
     const error = await assertThrowsErrorAsync(
-      async () =>
-        await client.send(
-          new DescribeTargetGroupAttributesCommand({
-            TargetGroupArn: "arn:aws:elasticloadbalancing:::targetgroup/none",
-          }),
-        ),
+      async () => await client.send(new DescribeAccountLimitsCommand({})),
     );
 
     // Then it is refused by name, in the shape the Query protocol states an
     // error, so an SDK raises it rather than failing to parse the response
     assertIdentical(error.name, "NotImplemented");
-    assertStringIncludes(error.message, "DescribeTargetGroupAttributes");
+    assertStringIncludes(error.message, "DescribeAccountLimits");
   });
 });

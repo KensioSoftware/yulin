@@ -78,11 +78,17 @@ import {
   DescribeTargetHealthCommand,
   RegisterTargetsCommand,
 } from "@aws-sdk/client-elastic-load-balancing-v2";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
 
 import { SimAws } from "@kensio/yulin";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
 
 const simAws = new SimAws();
-const elbV2 = simAws.account("888888888888").region("eu-west-1").elbV2();
+const simRegion = simAws.account("888888888888").region("eu-west-1");
+const elbV2 = simRegion.elbV2();
 
 const targetGroup = await elbV2.createTargetGroup(
   new CreateTargetGroupCommand({
@@ -95,12 +101,29 @@ const targetGroup = await elbV2.createTargetGroup(
 
 const targetGroupArn = targetGroup.TargetGroups?.[0]?.TargetGroupArn;
 
+const checkout = await simRegion.lambda().createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "checkout",
+    Role: "arn:aws:iam::888888888888:role/CheckoutRole",
+    Code: { ZipFile: makeLambdaZipFileInput(() => ({ statusCode: 200 })) },
+  }),
+);
+
+// The function has to grant the invoke action before it can be registered.
+await simRegion.lambda().addPermission(
+  new AddPermissionCommand({
+    FunctionName: "checkout",
+    StatementId: "elb-invoke",
+    Action: "lambda:InvokeFunction",
+    Principal: "elasticloadbalancing.amazonaws.com",
+    SourceArn: targetGroupArn,
+  }),
+);
+
 await elbV2.registerTargets(
   new RegisterTargetsCommand({
     TargetGroupArn: targetGroupArn,
-    Targets: [
-      { Id: "arn:aws:lambda:eu-west-1:888888888888:function:checkout" },
-    ],
+    Targets: [{ Id: checkout.FunctionArn }],
   }),
 );
 
@@ -115,7 +138,9 @@ console.log(health.TargetHealthDescriptions?.[0]?.TargetHealth.State);
 ```
 
 A `lambda` target group takes exactly one function, as real ELB does, and registering a second is
-refused. An `ip` target group is what a container service registers itself as, takes many addresses,
+refused. The function has to exist in the target group's own Account and Region. Its ARN can end in
+a version or an alias. Registering an alias keeps the target group on whichever version the alias
+points at. An `ip` target group is what a container service registers itself as, takes many addresses,
 and requires the `Protocol` and `Port` its targets are reached on.
 
 ```typescript sim-elbv2-ip-target-group
@@ -171,6 +196,23 @@ console.log(health.TargetHealthDescriptions?.[0]?.Target.Port); // 8080
 
 `TargetType: "instance"` is unsupported because Yulin does not simulate EC2 instances. Omitting
 `TargetType` is also rejected because AWS would default it to `instance`.
+
+### Target group attributes
+
+`ModifyTargetGroupAttributes` changes the attributes a request names, and
+`DescribeTargetGroupAttributes` reports every attribute the target group has. Each starts at the
+default real ELB gives it.
+
+`lambda.multi_value_headers.enabled` is on `lambda` target groups and changes what a function is sent,
+as [Multi-value headers](#multi-value-headers) covers. The others, such as `stickiness.enabled` and
+an `ip` target group's `deregistration_delay.timeout_seconds`, are checked and reported. They have
+no effect on how a request is served. A key that belongs to another type of target group, or a value outside the range ELB
+documents, fails with `InvalidConfigurationRequest` and changes nothing.
+
+The routing algorithm in `load_balancing.algorithm.type` limits three other attributes, and a request
+that would leave a target group breaking one of these rules fails the same way. Slow start needs
+`round_robin`. Stickiness needs `round_robin` or `least_outstanding_requests`. Anomaly mitigation
+needs `weighted_random`.
 
 ## Listeners and the rules on them
 
@@ -1120,6 +1162,108 @@ The response has to carry a `statusCode`. `statusDescription`, `headers`, `body`
 `OK`, since the status line already has the code. Hop-by-hop headers and `content-length` are
 dropped, because the load balancer writes those itself.
 
+### Multi-value headers
+
+A target group with `lambda.multi_value_headers.enabled` turned on exchanges arrays of values with
+its function. The event carries `multiValueHeaders` and `multiValueQueryStringParameters` in place
+of `headers` and `queryStringParameters`. A repeated query string key keeps all of its values (with
+the attribute off it keeps the last).
+
+The response is read from `multiValueHeaders` too, and that is how a function sets two cookies. Its
+`headers` field is ignored while the attribute is on, and `multiValueHeaders` is ignored while it is
+off. A handler answering in the wrong field therefore loses its headers, as it does on AWS.
+
+```typescript sim-elbv2-multi-value-headers
+/**
+ * A function reading a repeated query string key and setting two cookies.
+ */
+
+import {
+  CreateListenerCommand,
+  CreateLoadBalancerCommand,
+  CreateTargetGroupCommand,
+  ModifyTargetGroupAttributesCommand,
+  RegisterTargetsCommand,
+} from "@aws-sdk/client-elastic-load-balancing-v2";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws } from "@kensio/yulin";
+import type {
+  SimElbV2MultiValueEvent,
+  SimElbV2Result,
+} from "@kensio/yulin/elbv2";
+import { simElbV2Fetch } from "@kensio/yulin/elbv2";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws();
+const simLambda = simAws.lambda();
+const elbV2 = simAws.elbV2();
+
+const handler = (event: SimElbV2MultiValueEvent): SimElbV2Result => ({
+  statusCode: 200,
+  multiValueHeaders: { "set-cookie": ["cart=1", "seen=1"] },
+  body: JSON.stringify(event.multiValueQueryStringParameters["size"]),
+});
+
+const search = await simLambda.createFunction(
+  new CreateFunctionCommand({
+    FunctionName: "search",
+    Role: "arn:aws:iam::888888888888:role/SearchRole",
+    Code: { ZipFile: makeLambdaZipFileInput(handler) },
+  }),
+);
+
+await simLambda.addPermission(
+  new AddPermissionCommand({
+    FunctionName: "search",
+    StatementId: "elb-invoke",
+    Action: "lambda:InvokeFunction",
+    Principal: "elasticloadbalancing.amazonaws.com",
+  }),
+);
+
+const loadBalancer = await elbV2.createLoadBalancer(
+  new CreateLoadBalancerCommand({ Name: "shop-alb" }),
+);
+const targetGroup = await elbV2.createTargetGroup(
+  new CreateTargetGroupCommand({ Name: "search-tg", TargetType: "lambda" }),
+);
+const targetGroupArn = targetGroup.TargetGroups?.[0]?.TargetGroupArn;
+
+await elbV2.modifyTargetGroupAttributes(
+  new ModifyTargetGroupAttributesCommand({
+    TargetGroupArn: targetGroupArn,
+    Attributes: [{ Key: "lambda.multi_value_headers.enabled", Value: "true" }],
+  }),
+);
+await elbV2.registerTargets(
+  new RegisterTargetsCommand({
+    TargetGroupArn: targetGroupArn,
+    Targets: [{ Id: search.FunctionArn }],
+  }),
+);
+await elbV2.createListener(
+  new CreateListenerCommand({
+    LoadBalancerArn: loadBalancer.LoadBalancers?.[0]?.LoadBalancerArn,
+    Protocol: "HTTP",
+    Port: 80,
+    DefaultActions: [{ Type: "forward", TargetGroupArn: targetGroupArn }],
+  }),
+);
+
+const dnsName = loadBalancer.LoadBalancers?.[0]?.DNSName;
+const response = await simElbV2Fetch(
+  simAws,
+  `http://${dnsName}/search?size=8&size=9`,
+);
+
+console.log(await response.text()); // ["8","9"]
+console.log(response.headers.getSetCookie()); // [ "cart=1", "seen=1" ]
+```
+
 ### What a load balancer answers itself
 
 ```typescript sim-elbv2-serve-errors
@@ -1204,8 +1348,8 @@ console.log(malformed.status); // 502
 
 A 503 means there was no target to send the request to, such as an empty target group.
 
-A 502 means there was a target and it failed to produce a response. A missing invoke permission, a
-function that was never created, a handler that threw, a result with no usable `statusCode`, and a
+A 502 means there was a target and it failed to produce a response. An invoke permission removed
+since the function was registered, a function deleted since then, a handler that threw, a result with no usable `statusCode`, and a
 response over 1 MB are all 502, as they are on real ELB, where the difference between them shows up
 only in the load balancer's own logs. The response limit is on the whole response document, and a
 base64 body counts at its encoded size.
@@ -1224,10 +1368,13 @@ group as the source ARN, and the load balancer supplies the target group's own A
 Account. A policy written with the `aws:SourceAccount` condition the ELB documentation recommends
 therefore matches.
 
-Forgetting the grant is a common way to end up with a load balancer that looks configured and serves
-nothing but 502s. Real ELB refuses to register a Lambda target at all until the permission is there.
-Here the permission is checked when the request arrives. A target group can be built in any order,
-and a policy that is later removed stops the requests.
+The permission is checked when the function is registered. `RegisterTargets` fails with
+`AccessDenied` until the grant is there, and with `InvalidTarget` for a function that does not exist
+in the target group's own Account and Region. A target named by an alias or a version needs a grant
+made with that `Qualifier`.
+
+The load balancer checks again on each request. Removing the grant after registration turns the
+answers into 502s.
 
 ## Carrying a request to an ECS service
 
@@ -1709,8 +1856,15 @@ from both, trimmed to the 32 characters ELB allows. The tail takes 13 of those. 
 be trimmed gives the stack name and the logical ID nine characters each, and either takes what the
 other leaves.
 [the CloudFormation docs](https://yulinsim.dev/services/cloudformation/#names-cloudformation-generates "Names CloudFormation generates")
-cover the rule. A target group declaring `Targets` has them registered as part of creating
-it, and the group routes as soon as the stack has deployed.
+cover the rule.
+
+A target group declaring `Targets` has them registered as part of creating it, and the group routes
+as soon as the stack has deployed. A Lambda function has to grant the invoke action by then. Give
+the target group a `DependsOn` naming the `AWS::Lambda::Permission`, and leave `SourceArn` off the
+permission (naming the target group there would make the two depend on each other). CDK's
+`LambdaTarget` orders them the same way. Without the grant the deployment fails, as it does on AWS.
+A function this simulation does not hold is recorded as an ignored property, and the target group
+is created empty.
 
 ```typescript sim-elbv2-cloudformation
 /**
@@ -1745,6 +1899,8 @@ const stack = await simAws.cloudFormation().deployTemplate({
       },
       CheckoutTargets: {
         Type: "AWS::ElasticLoadBalancingV2::TargetGroup",
+        // The permission has to be there before the function is registered.
+        DependsOn: "InvokePermission",
         Properties: {
           Name: "checkout-tg",
           TargetType: "lambda",
@@ -1758,7 +1914,6 @@ const stack = await simAws.cloudFormation().deployTemplate({
           FunctionName: { Ref: "CheckoutFunction" },
           Action: "lambda:InvokeFunction",
           Principal: "elasticloadbalancing.amazonaws.com",
-          SourceArn: { Ref: "CheckoutTargets" },
         },
       },
       HttpListener: {
@@ -1819,7 +1974,7 @@ const dnsName = stack.output("DnsName");
 
 console.log(dnsName); // "shop-alb-0000000001.us-east-1.elb.amazonaws.com"
 console.log(stack.output("FullName"));
-// "app/shop-alb/0000000001"
+// "app/shop-alb/0000000000000001"
 
 const claimed = await simElbV2Fetch(simAws, `http://${dnsName}/checkout/42`);
 
@@ -1861,6 +2016,12 @@ const stack = await simAws.cloudFormation().deployTemplate({
         Properties: {
           DomainName: "shop.example.test",
           ValidationMethod: "DNS",
+          DomainValidationOptions: [
+            {
+              DomainName: "shop.example.test",
+              HostedZoneId: { Ref: "ShopZone" },
+            },
+          ],
         },
       },
       ShopAlb: {
@@ -1927,16 +2088,34 @@ console.log(listener?.SslPolicy); // "ELBSecurityPolicy-2016-08"
 ```
 
 Properties Yulin has no use for are read and left out, and the stack still deploys. Subnets,
-security groups, load balancer and target group attributes, listener attributes, mutual
-authentication and health check configuration are all in that group. Each one is recorded on the
+security groups, load balancer attributes, listener attributes and mutual authentication are all in
+that group, along with any target group attribute the simulation does not know. Each one is recorded on the
 Resource, where a reader can see which parts of the deployed load balancer are inert:
 
 ```typescript
 const ignored = stack.getResource("ShopAlb")?.ignoredProperties;
 ```
 
+### Updating the stack
+
+An update changes the deployed resources, and they keep their ARNs and the load balancer its
+DNS name. A listener's port, protocol, certificates and default actions, a rule's priority,
+conditions, actions and transforms, a target group's health check, attributes and targets, and a load balancer's
+address type are all applied this way. A target group setting the new template leaves out goes back
+to its default. The properties real CloudFormation replaces a resource for (a load balancer's
+`Name`, `Scheme` and `Type`, for instance) replace it here, along with everything that names it.
+
+Each rule moves to its new priority by itself. An update that swaps the priorities of two rules
+therefore fails with `PriorityInUse`, as it does on AWS.
+
 Tearing the stack down removes all four in reverse dependency order. A rule comes down before its
 listener, a listener before its load balancer, and a target group after everything forwarding to it.
+
+### Authenticate actions
+
+A listener or rule with an `authenticate-cognito` or `authenticate-oidc` action is skipped, and the
+rest of the stack deploys. It appears in `stack.skippedResources` with the reason. A rule on a
+skipped listener is skipped with it.
 
 ## IAM authorization
 
@@ -2046,11 +2225,14 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
 
 ## Supported operations
 
-- `CreateLoadBalancer`, `DescribeLoadBalancers` and `DeleteLoadBalancer`, with a DNS name, ARN,
+- `CreateLoadBalancer`, `DescribeLoadBalancers`, `SetIpAddressType` and `DeleteLoadBalancer`, with a DNS name, ARN,
   canonical hosted zone id, scheme and state on every load balancer.
 - `CreateTargetGroup`, `DescribeTargetGroups`, `ModifyTargetGroup` and `DeleteTargetGroup`, with the
   `lambda` and `ip` target types.
-- `RegisterTargets`, `DeregisterTargets` and `DescribeTargetHealth`.
+- `DescribeTargetGroupAttributes` and `ModifyTargetGroupAttributes`, with multi-value headers acted
+  on for a `lambda` target group.
+- `RegisterTargets`, `DeregisterTargets` and `DescribeTargetHealth`, with a Lambda function checked
+  for existence and for the invoke permission when it is registered.
 - `CreateListener`, `DescribeListeners`, `ModifyListener` and `DeleteListener`, on HTTP and HTTPS.
 - An HTTPS listener's default certificate resolved against simulated ACM, refusing a missing one,
   one whose status falls short of `ISSUED`, and one outside the load balancer's own account and
@@ -2084,8 +2266,10 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
 - Deploying `AWS::ElasticLoadBalancingV2::LoadBalancer`, `TargetGroup`, `Listener` and
   `ListenerRule` from a CloudFormation template, with `Ref` returning ARNs, `Fn::GetAtt` answering
   `DNSName`, `LoadBalancerFullName` and `TargetGroupFullName` among others, a listener's
-  `Certificates` resolved against simulated ACM, and a target group's `Targets` registered at deploy
-  time.
+  `Certificates` resolved against simulated ACM, and a target group's `Targets` and
+  `TargetGroupAttributes` applied at deploy time.
+- Updating those four Resource types in place, for the properties real CloudFormation applies with
+  no replacement.
 - IAM authorization against the ARN of whatever an operation names.
 - SDK interception of `ElasticLoadBalancingV2Client`.
 
@@ -2140,15 +2324,9 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
 - A DNS lookup for a name pointing at a load balancer that has been deleted still answers with the
   local server address, because a load balancer host name is recognised by its shape. The request
   that follows is the thing that fails, naming the host name nothing answers on.
-- The invoke permission is checked when the request arrives, where real ELB checks it when a Lambda
-  target is registered and refuses `RegisterTargets` without it. A target naming a function in
-  another Account or Region is registered here and then answers 502, where real ELB refuses the
-  registration.
-- Multi-value headers are absent. `lambda.multi_value_headers.enabled` cannot be set, because target
-  group attributes are absent too, and the event and the accepted response always use the
-  single-value `headers` and `queryStringParameters` fields. A repeated query string key keeps its
-  last value, as real ELB does with the attribute off, while repeated request headers arrive already
-  joined with commas.
+- Repeated request headers arrive already joined with commas, because the Fetch API joins them. With
+  multi-value headers on, each header is an array of one joined value where real ELB sends one entry
+  per header line. With them off, the joined value is sent where real ELB sends the last one.
 - Health check requests never reach a target. A Lambda function or a container here will never see
   the `ELB-HealthChecker/2.0` request real ELB sends when health checks are enabled.
 - Network and gateway load balancers are absent. `Type: "network"` and `"gateway"` are refused, as
@@ -2167,11 +2345,16 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
   this value into a real template would be copying the wrong one.
 - ARN ids and DNS name suffixes count from one, where real ones are random, and a test can therefore
   assert on an ARN it never captured. The shape is the one real ELB issues either way.
-- `authenticate-oidc` and `authenticate-cognito` actions are refused. Nothing here performs that
+- `authenticate-oidc` and `authenticate-cognito` actions are refused, and a CloudFormation listener or
+  rule holding one is skipped. Nothing here performs that
   exchange, and treating one as a plain forward would quietly skip authentication. Since those are
   the only actions that may precede a routing action, a listener or rule takes exactly one action
   here and a longer list is refused.
-- Load balancer and target group attributes, access logs, and tags as a readable resource are all
+- Every target group attribute but `lambda.multi_value_headers.enabled` is held and reported without
+  effect. Stickiness, slow start,
+  the routing algorithm and the target group health thresholds all choose between targets, and the
+  targets of a group here are answered by one container handler.
+- Load balancer attributes, access logs, and tags as a readable resource are all
   absent.
 - `AWS::ElasticLoadBalancingV2::TrustStore`, `TrustStoreRevocation` and `ListenerCertificate` are
   never deployed, and a stack declaring one records it as unsupported and carries on. The first two
@@ -2181,6 +2364,6 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
   refused. Nothing places a simulated load balancer behind a security group, and a target group
   keeps no record of which load balancers forward to it, which `DescribeTargetGroups` reads back out
   of the listeners instead.
-- Sim CloudFormation has no in-place resource update. A changed load balancer, target group,
-  listener or rule is deleted and created again, and everything naming it is replaced too. A
-  replaced load balancer gets a new DNS name.
+- An updated rule, listener or target group naming a Resource the same update adds is replaced. Sim
+  CloudFormation applies in-place changes before it creates anything, where real CloudFormation
+  follows the dependency order.

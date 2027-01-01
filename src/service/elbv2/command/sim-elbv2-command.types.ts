@@ -10,5 +10,6 @@ export type * from "./listener-certificate/listener-certificate.command.js";
 export type * from "./listener/listener.command.js";
 export type * from "./load-balancer/load-balancer.command.js";
 export type * from "./rule/rule.command.js";
+export type * from "./target-group/target-group-attributes.command.js";
 export type * from "./target-group/target-group.command.js";
 export type * from "./target/target.command.js";

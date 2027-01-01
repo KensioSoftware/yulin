@@ -64,6 +64,20 @@ export class SimElbV2RequestParts {
   }
 
   /**
+   * Collect query string parameters, keeping every value of a repeated key in
+   * the order the client sent them.
+   */
+  multiValueQueryStringParameters(url: URL): Record<string, string[]> {
+    const parameters = new Map<string, string[]>();
+
+    for (const { key, value } of simElbV2QueryParameters(url)) {
+      parameters.set(key, [...(parameters.get(key) ?? []), value]);
+    }
+
+    return Object.fromEntries(parameters);
+  }
+
+  /**
    * The `x-forwarded-for` header the target sees.
    *
    * Real ELB appends the client's address to whatever the request already

@@ -452,7 +452,7 @@ A service can claim a change for the properties real CloudFormation applies with
 The resource is then left where it is. It keeps its physical name and everything it holds, and
 every resource naming it is left standing too.
 
-Three resource types do this so far. For `AWS::SecretsManager::Secret`, `Name` is the only property
+Four services do this so far. For `AWS::SecretsManager::Secret`, `Name` is the only property
 real CloudFormation replaces a secret for. A change to anything else is applied to the deployed
 secret, which keeps its ARN and its versions across the update. See the
 [simulated Secrets Manager docs](https://yulinsim.dev/services/secretsmanager/ "Simulated Secrets Manager usage docs")
@@ -466,6 +466,12 @@ defines. See
 An `AWS::SSM::Parameter` is replaced for its `Name` alone. A change to its value is written as a new
 version. See the
 [simulated Parameter Store docs](https://yulinsim.dev/services/ssm/#deploying-a-parameter-from-cloudformation "Simulated SSM Parameter Store usage docs").
+
+The load balancers, target groups, listeners and rules of `AWS::ElasticLoadBalancingV2` keep their
+ARNs across every change but the few real CloudFormation replaces them for. See
+[updating the stack](https://yulinsim.dev/services/elbv2/#updating-the-stack "Simulated Elastic Load Balancing usage docs").
+
+A resource naming one that the same update adds is replaced, whatever the service claims.
 
 These changes are applied first, while everything the stack had is still deployed. An update that
 fails on one has deleted nothing yet. A claimed resource the replacement spread reaches is replaced
@@ -4636,7 +4642,8 @@ Each service's own docs describe what its resource types support.
   [properties a Resource was created without](#properties-a-resource-was-created-without) for what
   is still refused outright.
 - A stack update replaces a changed resource rather than updating it in place, so what the resource
-  held is lost. `AWS::SecretsManager::Secret` is the exception. See
+  held is lost. Secrets, parameters, DynamoDB tables and Elastic Load Balancing resources are updated where
+  they are. See
   [changed resources are replaced](#changed-resources-are-replaced) and
   [resources a service changes where they are](#resources-a-service-changes-where-they-are).
 - A watched template file updates its stack in place. That makes the update itself no gentler. A

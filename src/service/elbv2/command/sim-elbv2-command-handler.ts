@@ -14,8 +14,8 @@ export interface SimElbV2CommandHandlerProperties {
 /**
  * The collaborators every simulated ELBv2 command handler holds.
  *
- * All nineteen operations read or write the same four stores, authorize
- * against the same IAM, and wait at the same sequencing point, so those three
+ * Every operation reads or writes the same four stores, authorizes
+ * against the same IAM, and waits at the same sequencing point, so those three
  * are held here rather than declared and assigned in each handler. What is
  * left in a handler is what that operation alone needs.
  */

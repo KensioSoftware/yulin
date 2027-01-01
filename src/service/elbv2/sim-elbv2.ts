@@ -7,14 +7,11 @@ import { SimElbV2CfnResourceFactory } from "./cfn/sim-elbv2-cfn-resource-factory
 import type * as elbV2 from "./command/sim-elbv2-command.types.js";
 import { SimElbV2Commands } from "./command/sim-elbv2-commands.js";
 import type { SimElbV2RequestOptions } from "./command/sim-elbv2-request-options.js";
-import type { SimElbV2ListenerRule } from "./listener/rule/sim-elbv2-listener-rule.js";
-import type { SimElbV2Listener } from "./listener/sim-elbv2-listener.js";
-import type { SimElbV2LoadBalancer } from "./load-balancer/sim-elbv2-load-balancer.js";
 import { SimElbV2Registry } from "./registry/sim-elbv2-registry.js";
 import { SimElbV2SdkCommandRouter } from "./sdk/sim-elbv2-sdk-command-router.js";
+import { SimElbV2Lookup } from "./sim-elbv2-lookup.js";
 import { SimElbV2Stores } from "./sim-elbv2-stores.js";
 import type { SimElbV2Properties } from "./sim-elbv2.types.js";
-import type { SimElbV2TargetGroup } from "./target-group/sim-elbv2-target-group.js";
 
 /**
  * Simulated Elastic Load Balancing v2. Handles SDK commands. Emulates AWS
@@ -32,8 +29,7 @@ import type { SimElbV2TargetGroup } from "./target-group/sim-elbv2-target-group.
  * Load balancers are scoped to an account and region, as they are on real AWS:
  * a name is unique within one of those scopes and an ARN names the region.
  */
-export class SimElbV2 {
-  private readonly stores: SimElbV2Stores;
+export class SimElbV2 extends SimElbV2Lookup {
   private readonly commands: SimElbV2Commands;
   private readonly sdkRouter = new SimElbV2SdkCommandRouter(this);
 
@@ -44,61 +40,16 @@ export class SimElbV2 {
       registry = new SimElbV2Registry(),
     } = properties;
 
-    this.stores = new SimElbV2Stores({ registry });
+    super(new SimElbV2Stores({ registry }));
+
     this.commands = new SimElbV2Commands({
       stores: this.stores,
       iam: simIamInRegion(properties.iam, accountRegionScope.regionName),
       background,
       accountRegionScope,
       acmRegistry: properties.acmRegistry,
+      targetFunctions: properties.targetFunctions,
     });
-  }
-
-  /**
-   * Find a load balancer by name.
-   *
-   * This is the simulator's own accessor, for tests seeding or inspecting load
-   * balancer state without going through a Command and its authorization.
-   */
-  findLoadBalancerByName(name: string): SimElbV2LoadBalancer | undefined {
-    return this.stores.loadBalancers.findByName(name);
-  }
-
-  /**
-   * Find the load balancer answering on a DNS name.
-   *
-   * This is what a request reaching a load balancer starts from, since the DNS
-   * name is the only thing it carries that names one.
-   */
-  findLoadBalancerByDnsName(dnsName: string): SimElbV2LoadBalancer | undefined {
-    return this.stores.loadBalancers.findByDnsName(dnsName);
-  }
-
-  /**
-   * Find the listener answering on one port of a load balancer.
-   */
-  findListenerOnPort(
-    loadBalancerArn: string,
-    port: number,
-  ): SimElbV2Listener | undefined {
-    return this.stores.listeners.findOnPort(loadBalancerArn, port);
-  }
-
-  /**
-   * The rules on one listener, in the order that listener evaluates them.
-   *
-   * This is what a request arriving at a listener is matched against, before
-   * it falls through to the listener's own default action.
-   */
-  findRulesForListener(listenerArn: string): readonly SimElbV2ListenerRule[] {
-    return this.stores.rules.forListener(listenerArn);
-  }
-
-  /**
-   * Find a target group by ARN.
-   */
-  findTargetGroupByArn(arn: string): SimElbV2TargetGroup | undefined {
-    return this.stores.targetGroups.findByArn(arn);
   }
 
   /** Handle a CreateLoadBalancer Command from the SDK. */
@@ -115,6 +66,14 @@ export class SimElbV2 {
     options?: SimElbV2RequestOptions,
   ): Promise<elbV2.SimDescribeLoadBalancersCommandOutput> {
     return await this.commands.describeLoadBalancers.handle(command, options);
+  }
+
+  /** Handle a SetIpAddressType Command from the SDK. */
+  async setIpAddressType(
+    command: elbV2.SimSetIpAddressTypeCommand,
+    options?: SimElbV2RequestOptions,
+  ): Promise<elbV2.SimSetIpAddressTypeCommandOutput> {
+    return await this.commands.setIpAddressType.handle(command, options);
   }
 
   /** Handle a DeleteLoadBalancer Command from the SDK. */
@@ -147,6 +106,28 @@ export class SimElbV2 {
     options?: SimElbV2RequestOptions,
   ): Promise<elbV2.SimModifyTargetGroupCommandOutput> {
     return await this.commands.modifyTargetGroup.handle(command, options);
+  }
+
+  /** Handle a DescribeTargetGroupAttributes Command from the SDK. */
+  async describeTargetGroupAttributes(
+    command: elbV2.SimDescribeTargetGroupAttributesCommand,
+    options?: SimElbV2RequestOptions,
+  ): Promise<elbV2.SimDescribeTargetGroupAttributesCommandOutput> {
+    return await this.commands.describeTargetGroupAttributes.handle(
+      command,
+      options,
+    );
+  }
+
+  /** Handle a ModifyTargetGroupAttributes Command from the SDK. */
+  async modifyTargetGroupAttributes(
+    command: elbV2.SimModifyTargetGroupAttributesCommand,
+    options?: SimElbV2RequestOptions,
+  ): Promise<elbV2.SimModifyTargetGroupAttributesCommandOutput> {
+    return await this.commands.modifyTargetGroupAttributes.handle(
+      command,
+      options,
+    );
   }
 
   /** Handle a DeleteTargetGroup Command from the SDK. */

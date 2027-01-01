@@ -9,6 +9,7 @@ import {
 } from "./sim-aws-cross-account-collaborators.js";
 import { SimEcr } from "../../ecr/index.js";
 import { SimElbV2 } from "../../elbv2/index.js";
+import { SimElbV2TargetFunctions } from "../../elbv2/target-group/sim-elbv2-target-functions.js";
 import { SimKms } from "../../kms/index.js";
 import type { SimAwsAccountServiceCache } from "./sim-aws-account-service-cache.js";
 import type { SimAwsScopedServiceProperties } from "./sim-aws-scoped-service-properties.js";
@@ -115,12 +116,18 @@ export class SimAwsRegisteredServiceBuilder {
    * Create simulated Elastic Load Balancing v2 for an Account Region scope.
    *
    * The registries are the hops from a name to a scope: a load balancer's DNS
-   * name to the Account holding it, and a listener's certificate ARN to ACM.
+   * name to the Account holding it, and a listener's certificate ARN to ACM. A
+   * target group takes a function from its own scope, and that needs none.
    */
   createElbV2(scope: SimAwsAccountRegionContainer): SimElbV2 {
     const { elbV2: registry, acm: acmRegistry } = this.registries;
 
-    return new SimElbV2({ ...this.scoped(scope), registry, acmRegistry });
+    return new SimElbV2({
+      ...this.scoped(scope),
+      registry,
+      acmRegistry,
+      targetFunctions: new SimElbV2TargetFunctions(scope),
+    });
   }
 
   /**

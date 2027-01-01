@@ -70,7 +70,7 @@ export class CreateLoadBalancerCommandHandler
     const loadBalancer = new SimElbV2LoadBalancer({
       name,
       scheme,
-      ipAddressType: input.IpAddressType ?? "ipv4",
+      ipAddressType: input.IpAddressType,
       // The ARN id counts within this scope, because an ARN already names the
       // Account. The DNS name counts across the whole simulation, because a
       // host name names nothing but itself.

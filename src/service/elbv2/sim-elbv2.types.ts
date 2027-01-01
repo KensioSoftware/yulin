@@ -3,6 +3,7 @@ import type { SimAcmRegistry } from "../acm/registry/sim-acm-registry.js";
 import type { SimAwsAccountRegionScope } from "../aws/sim-aws-account-region-scope.js";
 import type { SimIamInterServiceAuthZ } from "../iam/authorize/sim-iam-inter-service-auth-z.js";
 import type { SimElbV2Registry } from "./registry/sim-elbv2-registry.js";
+import type { SimElbV2TargetFunctions } from "./target-group/sim-elbv2-target-functions.js";
 
 /**
  * What one simulated ELBv2 scope is built with.
@@ -27,4 +28,10 @@ export interface SimElbV2Properties {
    * listener's certificate against and nothing is checked.
    */
   readonly acmRegistry?: SimAcmRegistry;
+  /**
+   * The simulated Lambda functions a target group here can hold. With none, as
+   * in a standalone `SimElbV2`, a registered function ARN is not checked
+   * against anything.
+   */
+  readonly targetFunctions?: SimElbV2TargetFunctions;
 }
