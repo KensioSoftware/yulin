@@ -1,18 +1,34 @@
-import { SimElbV2ValueListMatcher } from "./sim-elbv2-condition-matcher.js";
+import type { SimElbV2RuleConditionInput } from "../../../command/rule/rule-condition.command.js";
+import { SimElbV2PatternListMatcher } from "./sim-elbv2-condition-matcher.js";
+import { readSimElbV2ConditionPatterns } from "./sim-elbv2-condition-patterns.js";
 import type { SimElbV2MatchableRequest } from "./sim-elbv2-matchable-request.js";
-import { SimElbV2WildcardPattern } from "./sim-elbv2-wildcard-pattern.js";
+
+/**
+ * What ELB takes in a path pattern: letters, digits, some punctuation and the
+ * two wildcards.
+ */
+const characters = /^[A-Za-z0-9_.$/~"'@:+&*?-]*$/u;
 
 /**
  * A `path-pattern` condition, matched against the path of the request URL.
  *
- * The comparison is case sensitive, unlike a host name's, and it is against the
- * path alone: a query string is matched by a `query-string` condition, which is
- * not simulated. The whole path has to match, so `/api/*` claims `/api/orders`
- * and does not claim `/api`.
+ * The comparison is case sensitive, unlike every other field's but the request
+ * method, and it is against the path alone: a query string is matched by a
+ * `query-string` condition. The whole path has to match, so `/api/*` claims
+ * `/api/orders` and does not claim `/api`.
  */
-export class SimElbV2PathPatternMatcher extends SimElbV2ValueListMatcher {
-  constructor(values: readonly string[]) {
-    super(values.map((value) => SimElbV2WildcardPattern.caseSensitive(value)));
+export class SimElbV2PathPatternMatcher extends SimElbV2PatternListMatcher {
+  constructor(input: SimElbV2RuleConditionInput, field: string) {
+    super(
+      readSimElbV2ConditionPatterns(input, field, {
+        config: {
+          Values: input.PathPatternConfig?.Values ?? input.Values,
+          RegexValues: input.PathPatternConfig?.RegexValues,
+        },
+        caseSensitive: true,
+        characters,
+      }),
+    );
   }
 
   protected override subject(request: SimElbV2MatchableRequest): string {

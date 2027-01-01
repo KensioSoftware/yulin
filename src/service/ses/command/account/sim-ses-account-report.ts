@@ -7,7 +7,7 @@ import type {
 interface SimSesAccountReportInput {
   readonly account: SimSesAccount;
 
-  /** How many messages this scope accepted in the last 24 hours. */
+  /** How many recipients this scope sent to in the last 24 hours. */
   readonly sentLast24Hours: number;
 }
 
@@ -18,9 +18,8 @@ interface SimSesAccountReportInput {
  * enforces them: `SentLast24Hours` counts what was actually sent, and a send
  * past the daily figure still succeeds.
  *
- * `EnforcementStatus` is always `HEALTHY` and `SendingEnabled` always true,
- * because nothing here puts an account under enforcement or pauses its
- * sending.
+ * `EnforcementStatus` is always `HEALTHY`, because nothing here puts an
+ * account under enforcement.
  *
  * `SuppressionAttributes` reports the reasons the account holds addresses
  * back for, which is what turns its suppression list on and off.
@@ -36,7 +35,7 @@ export function simSesAccountReport(
     DedicatedIpAutoWarmupEnabled: true,
     EnforcementStatus: "HEALTHY",
     ProductionAccessEnabled: account.productionAccessEnabled,
-    SendingEnabled: true,
+    SendingEnabled: account.sendingEnabled,
     SendQuota: {
       Max24HourSend: quota.max24HourSend,
       MaxSendRate: quota.maxSendRate,

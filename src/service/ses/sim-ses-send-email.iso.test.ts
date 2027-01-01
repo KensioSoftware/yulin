@@ -195,6 +195,9 @@ describe("SimSesV2 SendEmail", () => {
     const ses = sendingSes();
 
     await leaveTheSandbox(ses);
+    await ses.createConfigurationSet({
+      input: { ConfigurationSetName: "transactional" },
+    });
 
     // When a message names both.
     await ses.sendEmail(
@@ -205,8 +208,7 @@ describe("SimSesV2 SendEmail", () => {
       }),
     );
 
-    // Then both are kept. A configuration set does nothing here, but the name
-    // is worth keeping so a test can assert the right one was used.
+    // Then both are kept.
     const [email] = ses.sentEmails();
 
     assertNonNullable(email);

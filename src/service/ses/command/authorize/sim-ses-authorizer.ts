@@ -30,13 +30,8 @@ interface SimSesAuthorizerProperties {
  * Applies simulated IAM authorization to SES requests.
  *
  * An SES operation on one identity authorizes against that identity's ARN,
- * which is the form SES policies are written in: allowing `ses:SendEmail` on
- * `arn:aws:ses:us-east-1:111111111111:identity/example.com` lets a caller send
- * from any address at that domain, and lets it send from nothing else.
- *
- * A send authorizes against the identity being sent *from*. Recipients never
- * enter into it, which is worth knowing when a policy looks like it should
- * cover a send and does not.
+ * which is the form SES policies are written in. A send uses more than one
+ * resource, and `SimSesSendAuthorizer` puts each of them through here.
  */
 export class SimSesAuthorizer {
   readonly #iam: SimIamInterServiceAuthZ;
@@ -67,27 +62,6 @@ export class SimSesAuthorizer {
       simSesIdentityArn(this.#accountRegionScope, emailIdentity),
       caller,
       conditions,
-    );
-  }
-
-  /**
-   * Ensure the caller may send from one email identity and address.
-   *
-   * SES supplies the bare sender address as `ses:FromAddress`. A policy can
-   * use this key to grant one address under a verified domain identity.
-   *
-   * https://docs.aws.amazon.com/ses/latest/dg/sending-authorization-policy-examples.html#sending-authorization-policy-example-from
-   */
-  authorizeSendEmail(
-    emailIdentity: string,
-    fromAddress: string,
-    caller?: SimAwsCaller,
-  ): SimAwsResolvedCaller {
-    return this.authorizeResource(
-      "ses:SendEmail",
-      simSesIdentityArn(this.#accountRegionScope, emailIdentity),
-      caller,
-      { "ses:FromAddress": fromAddress },
     );
   }
 
@@ -146,10 +120,13 @@ export class SimSesAuthorizer {
     return this.authorizeResource(action, noResource, caller);
   }
 
-  private authorizeResource(
+  /**
+   * Ensure the caller may perform an action on the resource with one ARN.
+   */
+  authorizeResource(
     action: string,
     resource: string,
-    caller: SimAwsCaller | undefined,
+    caller?: SimAwsCaller,
     conditionContext?: SimIamConditions,
   ): SimAwsResolvedCaller {
     const decision = this.#iam.authorize({

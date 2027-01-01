@@ -1,5 +1,6 @@
 import type { SimElbV2RedirectActionConfig } from "../command/sim-elbv2-shared.command.js";
 import { SimElbV2ValidationError } from "../error/sim-elbv2.error.js";
+import { requireSimElbV2RedirectText } from "./sim-elbv2-redirect-text.js";
 
 /**
  * The status codes real ELB takes on a redirect action.
@@ -81,6 +82,8 @@ function requireComponents(
       }`,
     );
   }
+
+  requireSimElbV2RedirectText(config, field);
 
   if (config.Path !== undefined && !config.Path.startsWith("/")) {
     throw new SimElbV2ValidationError(

@@ -84,16 +84,10 @@ describe("SSM SecureString parameters", () => {
       .ssm()
       .describeParameters(new DescribeParametersCommand({}));
 
-    // Then it reports the AWS managed key Systems Manager creates on demand,
-    // as real Parameter Store does for a parameter that names no key.
-    const keyId = String(described.Parameters?.at(0)?.KeyId);
-
-    assertStringIncludes(keyId, ":key/");
-
-    const managedKey = simAws.kms().findKey("alias/aws/ssm");
-
-    assertNonNullable(managedKey);
-    assertIdentical(managedKey.arn, keyId);
+    // Then it reports the alias of the AWS managed key, and Systems Manager
+    // created that key on demand.
+    assertIdentical(described.Parameters?.at(0)?.KeyId, "alias/aws/ssm");
+    assertNonNullable(simAws.kms().findKey("alias/aws/ssm"));
   });
 
   it("encrypts under a customer managed key when one is named", async () => {

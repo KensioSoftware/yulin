@@ -31,6 +31,13 @@ export class SimElbV2ErrorResponse {
   }
 
   /**
+   * A rule's transform matched the request and could not be applied to it.
+   */
+  internalServerError(): Response {
+    return this.build(500, "Internal Server Error");
+  }
+
+  /**
    * The request body is larger than a Lambda target takes.
    */
   payloadTooLarge(): Response {

@@ -1,12 +1,10 @@
 import { simWafAuthorizeCreate } from "../authorize/sim-wafv2-authorize-create.js";
-import type { SimClock } from "../../../../util/clock/sim-clock.js";
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
 import type { SimWafAssociations } from "../../association/sim-waf-associations.js";
 import { SimWafAssociatedItemException } from "../../error/sim-wafv2.error.js";
-import type { SimWafManagedRules } from "../../managed/sim-waf-managed-rules.js";
-import type { SimWafRegexPatternSet } from "../../regex-pattern-set/sim-waf-regex-pattern-set.js";
 import type { SimWafResourceStore } from "../../resource/sim-waf-resource-store.js";
 import { requiredSimWafScope } from "../../scope/sim-waf-scope.js";
+import type { SimWafWebAclRuleScope } from "../../web-acl/sim-waf-rule.type.js";
 import type { SimWafWebAclConfiguration } from "../../web-acl/sim-waf-web-acl-configuration.js";
 import { SimWafWebAcl } from "../../web-acl/sim-waf-web-acl.js";
 import type { SimWafAuthorizer } from "../authorize/sim-wafv2-authorizer.js";
@@ -38,12 +36,10 @@ import type {
 
 interface SimWafWebAclCommandsProperties {
   readonly webAcls: SimWafResourceStore<SimWafWebAcl>;
-  readonly regexPatternSets: SimWafResourceStore<SimWafRegexPatternSet>;
   readonly associations: SimWafAssociations;
-  readonly managedRules: SimWafManagedRules;
+  readonly ruleScope: SimWafWebAclRuleScope;
   readonly authorizer: SimWafAuthorizer;
   readonly accountRegionScope: SimAwsAccountRegionScope;
-  readonly clock: SimClock;
 }
 
 /**
@@ -55,21 +51,17 @@ interface SimWafWebAclCommandsProperties {
  */
 export class SimWafWebAclCommands {
   readonly #webAcls: SimWafResourceStore<SimWafWebAcl>;
-  readonly #regexPatternSets: SimWafResourceStore<SimWafRegexPatternSet>;
   readonly #associations: SimWafAssociations;
-  readonly #managedRules: SimWafManagedRules;
+  readonly #ruleScope: SimWafWebAclRuleScope;
   readonly #authorizer: SimWafAuthorizer;
   readonly #accountRegionScope: SimAwsAccountRegionScope;
-  readonly #clock: SimClock;
 
   constructor(properties: SimWafWebAclCommandsProperties) {
     this.#webAcls = properties.webAcls;
-    this.#regexPatternSets = properties.regexPatternSets;
     this.#associations = properties.associations;
-    this.#managedRules = properties.managedRules;
+    this.#ruleScope = properties.ruleScope;
     this.#authorizer = properties.authorizer;
     this.#accountRegionScope = properties.accountRegionScope;
-    this.#clock = properties.clock;
   }
 
   /**
@@ -88,15 +80,14 @@ export class SimWafWebAclCommands {
 
     const configuration = configurationOf(input);
     const webAcl = new SimWafWebAcl({
+      ...this.#ruleScope,
+      holdsMissingReferences: options?.holdsMissingReferences,
       name,
       scope,
       accountRegionScope: this.#accountRegionScope,
       description: configuration.description,
       configuration,
       tags: input.Tags,
-      regexPatternSets: this.#regexPatternSets,
-      managedRules: this.#managedRules,
-      clock: this.#clock,
     });
 
     simWafAuthorizeCreate(

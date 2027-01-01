@@ -4,7 +4,10 @@ import {
   type SimSesConfigurationSetOptions,
   type SimSesSuppressedReason,
 } from "../../configuration-set/sim-ses-configuration-set.js";
-import { SimSesBadRequestException } from "../../error/sim-ses.error.js";
+import {
+  SimSesBadRequestException,
+  SimSesUnsupportedOperationException,
+} from "../../error/sim-ses.error.js";
 import type {
   SimCreateConfigurationSetCommandInput,
   SimSesDeliveryOptions,
@@ -32,9 +35,9 @@ export function readSimSesConfigurationSetOptions(
   input: SimCreateConfigurationSetCommandInput,
 ): SimSesConfigurationSetOptions {
   return {
-    suppressedReasons: readSuppressedReasons(input.SuppressionOptions),
+    suppressedReasons: readSimSesSuppressedReasons(input.SuppressionOptions),
     sendingEnabled: input.SendingOptions?.SendingEnabled ?? true,
-    deliveryOptions: readDeliveryOptions(input.DeliveryOptions),
+    deliveryOptions: readSimSesDeliveryOptions(input.DeliveryOptions),
     reputationOptions: {
       reputationMetricsEnabled:
         input.ReputationOptions?.ReputationMetricsEnabled ?? false,
@@ -49,12 +52,15 @@ export function readSimSesConfigurationSetOptions(
  * account-level fallback. A present group with no reasons returns an empty
  * override and disables suppression for messages sent through the set.
  */
-function readSuppressedReasons(
+export function readSimSesSuppressedReasons(
   options: SimSesSuppressionOptions | undefined,
 ): readonly SimSesSuppressedReason[] | undefined {
   if (options === undefined) {
     return undefined;
   }
+
+  refuseUnsimulatedOption("SuppressionScope", options.SuppressionScope);
+  refuseUnsimulatedOption("ValidationOptions", options.ValidationOptions);
 
   return (options.SuppressedReasons ?? []).map((reason) => {
     if (!isSuppressedReason(reason)) {
@@ -70,13 +76,32 @@ function readSuppressedReasons(
   });
 }
 
+/**
+ * Refuse an option that nothing here acts on.
+ */
+function refuseUnsimulatedOption(name: string, value: unknown): void {
+  if (value !== undefined) {
+    throw new SimSesUnsupportedOperationException(
+      `The configuration set option ${name} is not simulated.`,
+    );
+  }
+}
+
 function isSuppressedReason(reason: string): reason is SimSesSuppressedReason {
   return simSesSuppressedReasons.includes(reason as SimSesSuppressedReason);
 }
 
-function readDeliveryOptions(
+/**
+ * Read how a set asks for its messages to be handed on.
+ */
+export function readSimSesDeliveryOptions(
   options: SimSesDeliveryOptions | undefined,
 ): SimSesConfigurationSetDeliveryOptions {
+  refuseUnsimulatedOption(
+    "SharedPoolDeliveryMode",
+    options?.SharedPoolDeliveryMode,
+  );
+
   const tlsPolicy = options?.TlsPolicy ?? defaultTlsPolicy;
 
   if (!tlsPolicies.has(tlsPolicy)) {

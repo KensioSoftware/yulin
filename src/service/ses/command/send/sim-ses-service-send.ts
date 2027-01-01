@@ -1,11 +1,5 @@
-import { randomUUID } from "node:crypto";
-
-import type { SimClock } from "../../../../util/clock/sim-clock.js";
-import { simSesBareAddress } from "../../email/sim-ses-address.js";
-import { SimSesSentEmail } from "../../email/sim-ses-sent-email.js";
-import type { SimSesSentEmailStore } from "../../email/sim-ses-sent-email-store.js";
-import type { SimSesConfigurationSetCheck } from "./sim-ses-configuration-set-check.js";
-import type { SimSesSuppressionCheck } from "./sim-ses-suppression-check.js";
+import type { SimSesOutbox } from "./sim-ses-outbox.js";
+import type { SimSesSendingCheck } from "./sim-ses-sending-check.js";
 import type { SimSesVerifiedIdentityCheck } from "./sim-ses-verified-identities.js";
 
 /**
@@ -39,11 +33,9 @@ export interface SimSesServiceSendResult {
 }
 
 interface SimSesServiceSendProperties {
-  readonly sent: SimSesSentEmailStore;
   readonly identityCheck: SimSesVerifiedIdentityCheck;
-  readonly configurationSetCheck: SimSesConfigurationSetCheck;
-  readonly suppressionCheck: SimSesSuppressionCheck;
-  readonly clock: SimClock;
+  readonly sendingCheck: SimSesSendingCheck;
+  readonly outbox: SimSesOutbox;
 }
 
 /**
@@ -71,60 +63,53 @@ interface SimSesServiceSendProperties {
  * sending switched off turns the message down.
  */
 export class SimSesServiceSend {
-  readonly #sent: SimSesSentEmailStore;
   readonly #identityCheck: SimSesVerifiedIdentityCheck;
-  readonly #configurationSetCheck: SimSesConfigurationSetCheck;
-  readonly #suppressionCheck: SimSesSuppressionCheck;
-  readonly #clock: SimClock;
+  readonly #sendingCheck: SimSesSendingCheck;
+  readonly #outbox: SimSesOutbox;
 
   constructor(properties: SimSesServiceSendProperties) {
-    this.#sent = properties.sent;
     this.#identityCheck = properties.identityCheck;
-    this.#configurationSetCheck = properties.configurationSetCheck;
-    this.#suppressionCheck = properties.suppressionCheck;
-    this.#clock = properties.clock;
+    this.#sendingCheck = properties.sendingCheck;
+    this.#outbox = properties.outbox;
   }
 
   /**
    * Accept the message, or say why SES would have refused it.
    */
   send(request: SimSesServiceSendRequest): SimSesServiceSendResult {
-    const configurationSetName = this.#configurationSetCheck.applying(request);
-
+    const { fromEmailAddress, toAddress } = request;
+    const configurationSetName = this.#sendingCheck.applying(request);
     const refusedBecause =
       this.#identityCheck.refusal({
-        fromEmailAddress: simSesBareAddress(request.fromEmailAddress),
-        recipients: [request.toAddress],
-      }) ?? this.#configurationSetCheck.refusal(configurationSetName);
+        fromEmailAddress,
+        recipients: [toAddress],
+      }) ?? this.#sendingCheck.problem(configurationSetName)?.message;
 
     if (refusedBecause !== undefined) {
       return { refusedBecause };
     }
 
-    const messageId = randomUUID();
-
-    this.#sent.add(
-      new SimSesSentEmail({
-        messageId,
-        fromEmailAddress: request.fromEmailAddress,
-        destination: {
-          toAddresses: [request.toAddress],
-          ccAddresses: [],
-          bccAddresses: [],
-        },
-        replyToAddresses: [...request.replyToAddresses],
+    const messageId = this.#outbox.send({
+      fromEmailAddress,
+      destination: {
+        toAddresses: [toAddress],
+        ccAddresses: [],
+        bccAddresses: [],
+      },
+      replyToAddresses: [...request.replyToAddresses],
+      content: {
         subject: request.subject,
         body: { text: request.body, html: undefined },
         attachments: [],
+        headers: [],
         templateName: undefined,
         templateData: undefined,
-        configurationSetName,
-        suppressedRecipients: this.#suppressionCheck.withheldFrom([
-          request.toAddress,
-        ]),
-        sentDate: this.#clock.now(),
-      }),
-    );
+      },
+      configurationSetName,
+      emailTags: [],
+      callerIdentity: undefined,
+      feedbackForwardingEmailAddress: undefined,
+    });
 
     return { messageId };
   }

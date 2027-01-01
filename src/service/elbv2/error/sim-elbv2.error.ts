@@ -204,6 +204,20 @@ export class SimElbV2OperationNotPermittedException extends SimElbV2Error {
 }
 
 /**
+ * Simulated ELBv2 InvalidLoadBalancerActionException.
+ *
+ * An action a listener cannot carry out, such as redirecting from HTTPS to
+ * HTTP.
+ */
+export class SimElbV2InvalidLoadBalancerActionException extends SimElbV2Error {
+  public override readonly name = "InvalidLoadBalancerActionException";
+
+  constructor(message: string) {
+    super(message, { httpStatusCode: 400 });
+  }
+}
+
+/**
  * Simulated ELBv2 InvalidConfigurationRequestException.
  *
  * A request whose parts contradict each other, such as a `lambda` target group

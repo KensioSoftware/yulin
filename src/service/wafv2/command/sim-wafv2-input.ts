@@ -46,7 +46,7 @@ export function requiredSimWafArn(
 ): string {
   if (arn === undefined || arn === "") {
     throw new SimWafInvalidParameterException(
-      `Error reason: A WAFv2 association names an ARN, ` +
+      `Error reason: The request needs an ARN, ` +
         `field: RESOURCE_ARN, parameter: ${parameter}`,
     );
   }

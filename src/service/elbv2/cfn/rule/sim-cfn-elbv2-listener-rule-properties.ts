@@ -1,6 +1,7 @@
 import type { SimElbV2RuleConditionInput } from "../../command/rule/rule-condition.command.js";
 import type { SimCreateRuleCommandInput } from "../../command/rule/rule.command.js";
-import type { SimElbV2ActionInput } from "../../command/sim-elbv2-shared.command.js";
+import type { SimElbV2RuleTransformInput } from "../../command/rule/rule-transform.command.js";
+import { simCfnElbV2DeclaredActions } from "../property/sim-cfn-elbv2-declared-actions.js";
 import type { SimCfnElbV2DeclaredResource } from "../property/sim-cfn-elbv2-declared-resource.js";
 import { SimCfnElbV2PropertyReader } from "../property/sim-cfn-elbv2-property-reader.js";
 import { SimCfnElbV2PropertyRules } from "../property/sim-cfn-elbv2-property-rules.js";
@@ -13,6 +14,7 @@ const actedOnProperties: ReadonlySet<string> = new Set([
   "Priority",
   "Conditions",
   "Actions",
+  "Transforms",
 ]);
 
 /**
@@ -24,11 +26,9 @@ const unsimulatedPropertyReasons: ReadonlyMap<string, string> = new Map();
  * Reads AWS::ElasticLoadBalancingV2::ListenerRule properties into CreateRule
  * input.
  *
- * `Conditions` and `Actions` are handed on in the shape the template wrote
- * them, so a declared condition is read by the same model an SDK caller's is.
- * A field this simulation does not match on is refused there, which is what
- * makes a template's rule behave the way the same rule created through the SDK
- * would.
+ * `Conditions` and `Transforms` are handed on in the shape the template wrote
+ * them, so each is read by the same model an SDK caller's is and refused for
+ * the same reasons.
  */
 export class SimCfnElbV2ListenerRuleProperties {
   private readonly reader: SimCfnElbV2PropertyReader;
@@ -57,7 +57,9 @@ export class SimCfnElbV2ListenerRuleProperties {
       Priority: this.reader.number("Priority"),
       Conditions:
         this.reader.structures<SimElbV2RuleConditionInput>("Conditions"),
-      Actions: this.reader.structures<SimElbV2ActionInput>("Actions"),
+      Actions: simCfnElbV2DeclaredActions(this.reader, "Actions"),
+      Transforms:
+        this.reader.structures<SimElbV2RuleTransformInput>("Transforms"),
     };
   }
 

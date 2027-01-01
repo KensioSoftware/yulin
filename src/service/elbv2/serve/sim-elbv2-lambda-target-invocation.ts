@@ -100,6 +100,7 @@ export class SimElbV2LambdaTargetInvocation implements SimElbV2TargetInvocation 
         targetGroupArn: targetGroup.arn,
         port: listener.port,
         protocol: listener.protocol,
+        sourceIp: input.sourceIp,
       });
 
       return this.responseBuilder.build(await target.simFunction.invoke(event));

@@ -3,6 +3,7 @@
  */
 
 import {
+  CreateConfigurationSetCommand,
   CreateEmailIdentityCommand,
   GetEmailIdentityCommand,
 } from "@aws-sdk/client-sesv2";
@@ -10,6 +11,10 @@ import {
 import { SimAws } from "@kensio/yulin";
 
 const ses = new SimAws().sesV2();
+
+await ses.createConfigurationSet(
+  new CreateConfigurationSetCommand({ ConfigurationSetName: "transactional" }),
+);
 
 await ses.createEmailIdentity(
   new CreateEmailIdentityCommand({

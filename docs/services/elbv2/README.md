@@ -250,14 +250,15 @@ const rules = await elbV2.describeRules(
 console.log(rules.Rules?.map((rule) => rule.Priority)); // ["10", "default"]
 ```
 
-Conditions are `host-header` and `path-pattern`. What is checked when a rule is written is that it
-could match something. The field has to be one of those two, and it has to have values to compare
-against. A forward action naming a target group that was never created is refused for the same
-reason. The other four condition fields real ELB has are refused at write time, ahead of any
-request. [Matching a request against the rules](#matching-a-request-against-the-rules) covers how
-the values are compared.
+A rule's conditions and actions are checked when the rule is written. A condition needs a field ELB
+has and values that field takes, and a forward action needs target groups that exist. One rule can
+have up to five condition values and six wildcards across all of its conditions, with at most three
+of the values on any one condition. It can have one
+condition on each field, except for `http-header` and `query-string`, which can be repeated.
+[Matching a request against the rules](#matching-a-request-against-the-rules) covers the fields and
+how their values are compared.
 
-`ModifyRule` changes a rule's conditions and actions but not its priority, as on real ELB. Moving
+`ModifyRule` changes a rule's conditions, actions and transforms but not its priority, as on real ELB. Moving
 rules about is `SetRulePriorities`, which reorders a whole listener. It judges a request against the
 order it would leave behind, and two rules can therefore swap places in one request.
 
@@ -572,8 +573,17 @@ request no rule claims falls through to the listener's default action.
 A rule with more than one condition claims a request only when every one of them holds. Within one
 condition, a list of values is satisfied when any one of them matches.
 
-Both fields support the two wildcards real ELB has, `*` for zero or more characters and `?` for
-exactly one, and both compare the pattern against the whole value. Neither looks for the pattern
+| Field                 | What it is compared with                       | Case        | Wildcards | `RegexValues` |
+| --------------------- | ---------------------------------------------- | ----------- | --------- | ------------- |
+| `host-header`         | The host name the client asked for             | Insensitive | Yes       | Yes           |
+| `path-pattern`        | The path, without the query string             | Sensitive   | Yes       | Yes           |
+| `http-header`         | One named header                               | Insensitive | Yes       | Yes           |
+| `query-string`        | A key and value pair, or a value under any key | Insensitive | Yes       | No            |
+| `http-request-method` | The request method                             | Sensitive   | No        | No            |
+| `source-ip`           | The client's address, against CIDR ranges      |             | No        | No            |
+
+The two wildcards are `*` for zero or more characters and `?` for exactly one, and a pattern is
+compared against the whole value. Neither looks for the pattern
 inside a longer value. That last part is the one worth knowing, because a pattern can read as though
 it covers more than it does:
 
@@ -584,8 +594,8 @@ it covers more than it does:
   for the same reason.
 - `*` covers slashes and dots, so `/api/*` claims paths any number of segments deep.
 
-A path pattern is compared with regard to case and a host name without, as on real ELB. A path
-pattern is compared against the path alone, and a query string plays no part in it.
+A query string is compared as the client sent it, before any percent decoding. A `\` in front of a
+`*` or a `?` in a query string condition makes it a literal character.
 
 ```typescript sim-elbv2-serve-listener-rules
 /**
@@ -697,6 +707,285 @@ what brought the request to the load balancer. Here a request reaches one at its
 sending a Host header is how a test says which name the client asked for. Any port in the header is
 left out of the comparison, since a condition value cannot carry one.
 
+A `source-ip` condition is matched against the address the request came from. That is `127.0.0.1`
+unless the request names another in an `x-sim-aws-source-ip` header (one IPv4 or IPv6 address). The
+header is removed before the request is routed. A target reads the address in `x-forwarded-for`. The
+condition ignores any `X-Forwarded-For` a client sends, as real ELB does.
+
+```typescript sim-elbv2-rule-conditions
+/**
+ * Rules on the client address and on a header, matched by a regular expression.
+ */
+
+import {
+  CreateListenerCommand,
+  CreateLoadBalancerCommand,
+  CreateRuleCommand,
+} from "@aws-sdk/client-elastic-load-balancing-v2";
+
+import { SimAws } from "@kensio/yulin";
+import { simElbV2Fetch } from "@kensio/yulin/elbv2";
+
+const simAws = new SimAws();
+const elbV2 = simAws.elbV2();
+
+const loadBalancer = await elbV2.createLoadBalancer(
+  new CreateLoadBalancerCommand({ Name: "shop-alb" }),
+);
+const listener = await elbV2.createListener(
+  new CreateListenerCommand({
+    LoadBalancerArn: loadBalancer.LoadBalancers?.[0]?.LoadBalancerArn,
+    Protocol: "HTTP",
+    Port: 80,
+    DefaultActions: [
+      {
+        Type: "fixed-response",
+        FixedResponseConfig: { StatusCode: "200", MessageBody: "web" },
+      },
+    ],
+  }),
+);
+const listenerArn = listener.Listeners?.[0]?.ListenerArn;
+
+await elbV2.createRule(
+  new CreateRuleCommand({
+    ListenerArn: listenerArn,
+    Priority: 10,
+    Conditions: [
+      { Field: "source-ip", SourceIpConfig: { Values: ["192.0.2.0/24"] } },
+    ],
+    Actions: [
+      { Type: "fixed-response", FixedResponseConfig: { StatusCode: "403" } },
+    ],
+  }),
+);
+await elbV2.createRule(
+  new CreateRuleCommand({
+    ListenerArn: listenerArn,
+    Priority: 20,
+    Conditions: [
+      {
+        Field: "http-header",
+        HttpHeaderConfig: {
+          HttpHeaderName: "User-Agent",
+          RegexValues: ["^curl/[0-9]+"],
+        },
+      },
+    ],
+    Actions: [
+      {
+        Type: "fixed-response",
+        FixedResponseConfig: { StatusCode: "200", MessageBody: "for curl" },
+      },
+    ],
+  }),
+);
+
+const url = `http://${loadBalancer.LoadBalancers?.[0]?.DNSName ?? ""}/`;
+
+const blocked = await simElbV2Fetch(simAws, url, {
+  headers: { "x-sim-aws-source-ip": "192.0.2.44" },
+});
+console.log(blocked.status); // 403
+
+const curl = await simElbV2Fetch(simAws, url, {
+  headers: { "user-agent": "curl/8.10.1" },
+});
+console.log(await curl.text()); // "for curl"
+```
+
+A regular expression is searched for anywhere in the value unless it is anchored with `^` and `$`.
+ELB takes no lookaround, backreferences or Unicode character classes, and an expression using one is
+refused when the rule is written.
+
+### Sharing requests between target groups
+
+A `forward` action can name up to five target groups in its `ForwardConfig`, each with a `Weight`
+from 0 to 999. Each request is sent to one of them at random, in proportion to the weights. Give the
+simulation a `SimSeededRandom` for the same choices on every run. A target group with a weight of
+zero gets no requests, and an action whose weights are all zero answers 503.
+
+ELB does not fail over between target groups. A request sent to an empty one is answered with a 503.
+
+`TargetGroupStickinessConfig` keeps a client on the target group it was first sent to. The first
+response sets the `AWSALBTG` and `AWSALBTGCORS` cookies, and a request carrying either goes to the
+same target group until `DurationSeconds` have passed on the simulated clock.
+
+```typescript sim-elbv2-weighted-forward
+/**
+ * A canary release taking a tenth of new clients, who then stay on it.
+ */
+
+import {
+  CreateListenerCommand,
+  CreateLoadBalancerCommand,
+  CreateTargetGroupCommand,
+  RegisterTargetsCommand,
+} from "@aws-sdk/client-elastic-load-balancing-v2";
+import {
+  AddPermissionCommand,
+  CreateFunctionCommand,
+} from "@aws-sdk/client-lambda";
+
+import { SimAws, SimSeededRandom } from "@kensio/yulin";
+import type { SimElbV2Result } from "@kensio/yulin/elbv2";
+import { simElbV2Fetch, simElbV2ServicePrincipal } from "@kensio/yulin/elbv2";
+import { makeLambdaZipFileInput } from "@kensio/yulin/lambda";
+
+const simAws = new SimAws({ random: new SimSeededRandom(42) });
+const elbV2 = simAws.elbV2();
+const lambda = simAws.lambda();
+
+/**
+ * A target group holding a function that answers with its own name.
+ */
+async function makeTargetGroup(name: string): Promise<string | undefined> {
+  const created = await lambda.createFunction(
+    new CreateFunctionCommand({
+      FunctionName: name,
+      Role: `arn:aws:iam::888888888888:role/${name}-role`,
+      Code: {
+        ZipFile: makeLambdaZipFileInput((): SimElbV2Result => ({
+          statusCode: 200,
+          body: name,
+        })),
+      },
+    }),
+  );
+  const group = await elbV2.createTargetGroup(
+    new CreateTargetGroupCommand({ Name: `${name}-tg`, TargetType: "lambda" }),
+  );
+  const groupArn = group.TargetGroups?.[0]?.TargetGroupArn;
+
+  await lambda.addPermission(
+    new AddPermissionCommand({
+      FunctionName: name,
+      StatementId: "elb-invoke",
+      Action: "lambda:InvokeFunction",
+      Principal: simElbV2ServicePrincipal,
+      SourceArn: groupArn,
+    }),
+  );
+  await elbV2.registerTargets(
+    new RegisterTargetsCommand({
+      TargetGroupArn: groupArn,
+      Targets: [{ Id: created.FunctionArn }],
+    }),
+  );
+
+  return groupArn;
+}
+
+const loadBalancer = await elbV2.createLoadBalancer(
+  new CreateLoadBalancerCommand({ Name: "shop-alb" }),
+);
+
+await elbV2.createListener(
+  new CreateListenerCommand({
+    LoadBalancerArn: loadBalancer.LoadBalancers?.[0]?.LoadBalancerArn,
+    Protocol: "HTTP",
+    Port: 80,
+    DefaultActions: [
+      {
+        Type: "forward",
+        ForwardConfig: {
+          TargetGroups: [
+            { TargetGroupArn: await makeTargetGroup("stable"), Weight: 90 },
+            { TargetGroupArn: await makeTargetGroup("canary"), Weight: 10 },
+          ],
+          TargetGroupStickinessConfig: { Enabled: true, DurationSeconds: 3600 },
+        },
+      },
+    ],
+  }),
+);
+
+const url = `http://${loadBalancer.LoadBalancers?.[0]?.DNSName ?? ""}/`;
+
+const first = await simElbV2Fetch(simAws, url);
+const [cookie = ""] = first.headers.getSetCookie();
+
+// The client is sent back to the target group its cookie names.
+const second = await simElbV2Fetch(simAws, url, {
+  headers: { cookie: cookie.split(";", 1)[0] ?? "" },
+});
+
+console.log((await first.text()) === (await second.text())); // true
+```
+
+### Rewriting a request before it is forwarded
+
+A rule's `Transforms` rewrite the request a target is sent. A `url-rewrite` works on the path and
+query string together, and a `host-header-rewrite` works on the Host header. Each has a regular
+expression and a replacement, where `$1` to `$9` stand for the expression's capture groups.
+
+```typescript sim-elbv2-rule-transforms
+/**
+ * A rule taking a path prefix off before a target sees the request.
+ */
+
+import {
+  CreateListenerCommand,
+  CreateLoadBalancerCommand,
+  CreateRuleCommand,
+  CreateTargetGroupCommand,
+  DescribeRulesCommand,
+} from "@aws-sdk/client-elastic-load-balancing-v2";
+
+import { SimAws } from "@kensio/yulin";
+
+const elbV2 = new SimAws().elbV2();
+
+const loadBalancer = await elbV2.createLoadBalancer(
+  new CreateLoadBalancerCommand({ Name: "shop-alb" }),
+);
+const targetGroup = await elbV2.createTargetGroup(
+  new CreateTargetGroupCommand({ Name: "orders-tg", TargetType: "lambda" }),
+);
+const forward = {
+  Type: "forward",
+  TargetGroupArn: targetGroup.TargetGroups?.[0]?.TargetGroupArn,
+} as const;
+
+const listener = await elbV2.createListener(
+  new CreateListenerCommand({
+    LoadBalancerArn: loadBalancer.LoadBalancers?.[0]?.LoadBalancerArn,
+    Protocol: "HTTP",
+    Port: 80,
+    DefaultActions: [forward],
+  }),
+);
+const listenerArn = listener.Listeners?.[0]?.ListenerArn;
+
+await elbV2.createRule(
+  new CreateRuleCommand({
+    ListenerArn: listenerArn,
+    Priority: 10,
+    Conditions: [{ Field: "path-pattern", Values: ["/orders/*"] }],
+    Actions: [forward],
+    Transforms: [
+      {
+        Type: "url-rewrite",
+        // A request for /orders/42?full=1 reaches the target as /42?full=1.
+        UrlRewriteConfig: {
+          Rewrites: [{ Regex: "^/orders/(.*)$", Replace: "/$1" }],
+        },
+      },
+    ],
+  }),
+);
+
+const rules = await elbV2.describeRules(
+  new DescribeRulesCommand({ ListenerArn: listenerArn }),
+);
+console.log(rules.Rules?.[0]?.Transforms[0]?.Type); // "url-rewrite"
+```
+
+Rules are matched against the request the client sent, before any transform. An expression that
+matches nothing leaves the request as it was. A rewrite that leaves a URL without a leading `/`, or
+something that is not a host name, answers 500. `ModifyRule` replaces a rule's transforms, and takes
+them off with `ResetTransforms`.
+
 ### Answering without a target
 
 A `fixed-response` action answers with the status, content type and body it holds, and a `redirect`
@@ -782,7 +1071,11 @@ back where one is named. They are `#{protocol}`, `#{host}`, `#{port}`, `#{path}`
 `#{path}` comes without its leading slash, and a redirect keeping the path writes it as `/#{path}`.
 `#{query}` comes without its leading question mark, which the load balancer adds. A redirect that
 changes none of the protocol, host, port or path is refused when it is written, since it would
-redirect to the request's own URI.
+redirect to the request's own URI. A redirect to HTTP on an HTTPS listener is refused with
+`InvalidLoadBalancerActionException`, as real ELB refuses it.
+
+A host can reuse `#{host}` alone, and a path can reuse `#{host}`, `#{port}` and `#{path}`. Each
+component is held to 128 characters, and a fixed response's body to 1024.
 
 The port is always in the `Location`, including when it is the protocol's own. A redirect to HTTPS
 on 443 therefore answers with a `Location` ending `:443`, as real ELB sends it.
@@ -1766,9 +2059,12 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
   the default certificate reported first and refused removal.
 - `CreateRule`, `DescribeRules`, `ModifyRule`, `DeleteRule` and `SetRulePriorities`, with priorities
   unique within a listener and the listener's default rule reported last.
-- `forward`, `fixed-response` and `redirect` actions, and `host-header` and `path-pattern`
-  conditions. A condition is read through its own field's configuration, so one carrying another
-  field's is refused.
+- `forward`, `fixed-response` and `redirect` actions. A `forward` can share requests between target
+  groups by weight, with target group stickiness.
+- `host-header`, `path-pattern`, `http-header`, `http-request-method`, `query-string` and `source-ip`
+  conditions, and `RegexValues` on the first three. A condition is read through its own field's
+  configuration, and one carrying another field's is refused.
+- `url-rewrite` and `host-header-rewrite` rule transforms.
 - Paged describes with `PageSize` and `Marker`.
 - Carrying a request through `simElbV2Fetch`, with a listener matched by port, its rules evaluated
   in priority order with the first match winning, and a fall through to the default action.
@@ -1777,8 +2073,8 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
   request was made to.
 - Serving a load balancer under `serveSimAws`, over real localhost HTTP and with a DNS lookup for
   the name answering with the address the local server listens on.
-- `host-header` and `path-pattern` matching with ELB's own wildcard semantics, and a rule claiming a
-  request only when all of its conditions hold.
+- Matching with ELB's own wildcard semantics, and a rule claiming a request only when all of its
+  conditions hold.
 - `forward` to a `lambda` target group, which invokes its function with an ALB-shaped event, and the
   `fixed-response` and `redirect` actions, which the load balancer answers itself.
 - `forward` to an `ip` target group, which reaches the container of the simulated ECS service
@@ -1795,16 +2091,20 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
 
 ## Limitations
 
-- Only `host-header` and `path-pattern` conditions exist. The `http-header`, `http-request-method`,
-  `query-string` and `source-ip` fields real ELB has are refused when the rule is written. Storing
-  them would leave a rule that looks configured while claiming no request at all. Regular expression
-  condition values, which real ELB takes in `RegexValues`, go unmatched too.
+- Regular expressions in conditions and transforms run as JavaScript ones. ELB has its own engine,
+  and an expression can behave differently there at the edges.
+- An `http-header` condition on a header the client repeated is compared with the values joined by
+  `, `. Real ELB searches the header's values one at a time.
+- Real ELB requires a dot in a `host-header` value and only letters after the last one. That goes
+  unchecked here.
+- A transform with more than one entry in `Rewrites` is refused as unsimulated. ELB's documentation
+  does not say how several combine.
 - A `host-header` condition is matched against the request's Host header, falling back to the host
   name in the URL. On real AWS those are the same thing, because DNS is what brought the request to
   the load balancer. A request served under the Yulin-local suffix is matched against the name
   inside that suffix, so `api.example.test.sim-aws.localhost` is matched as `api.example.test`.
-- A `ForwardConfig` naming several target groups by weight is refused when the request arrives.
-  Nothing here reads the weights, and which group takes a request is a question this cannot answer.
+- The `AWSALBTG` cookie is encoded here and encrypted by real ELB. Code should treat its value as
+  opaque in both places. The `AWSALB` cookies of target stickiness are absent.
 - An `ip` target group is answered by the simulated ECS service registered into it, and by that
   alone. An address registered by hand is a 503, since only an ECS service registration puts
   something behind an address here.
@@ -1812,9 +2112,6 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
   and not concurrency, and a group holding three targets calls one container handler.
 - Which container of an ECS task a request reaches diverges from real ECS on purpose, and is
   documented under [the ECS docs](https://yulinsim.dev/services/ecs/#which-container-of-a-task-answers).
-- A redirect goes unchecked against the listener it is on, and redirecting HTTPS to HTTP is accepted
-  where real ELB refuses it. Nothing here performs TLS, and the listener's protocol says nothing
-  about what a request really arrived over.
 - No TLS is performed on an HTTPS listener. Everything travels in the clear, with no handshake and
   no certificate presented to a client. What a test can conclude is that a listener's certificate
   exists, was issued, and is in the load balancer's account and region, and that a request treated
@@ -1835,8 +2132,6 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
   that was the default instead of moving it into the rest of the list.
 - A certificate is only ever an ACM one. `ImportCertificate`, IAM server certificates and mutual TLS
   are all absent, and there is no trust store to give a listener.
-- The length limits real ELB puts on a fixed response's message body and a redirect's components go
-  unenforced. A condition value is held to ELB's own 128 characters.
 - A request served under the Yulin-local suffix reaches the listener on port 80, or on 443 for an
   `https:` URL. The port such a request carries belongs to the local server, and cannot say which
   listener it is for. To reach a listener on another port over localhost, serve on that port and

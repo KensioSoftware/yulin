@@ -50,7 +50,10 @@ export class SimCfnWafWebAclCreator {
       wafWebAclResourceType,
       resource.logicalId,
       async () => {
-        const created = await this.#wafV2.createWebAcl({ input }, options);
+        const created = await this.#wafV2.createWebAcl(
+          { input },
+          { ...options, holdsMissingReferences: true },
+        );
         const arn = created.Summary?.ARN;
 
         assertDefined(

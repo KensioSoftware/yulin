@@ -5,12 +5,10 @@ import type * as simSesServiceSend from "./command/send/sim-ses-service-send.js"
 import type { SimSesSentEmail } from "./email/sim-ses-sent-email.js";
 import type { SimSesFeedback } from "./feedback/sim-ses-feedback-recorder.js";
 import type { SimSesSuppressedDestination } from "./suppression/sim-ses-suppressed-destination.js";
-import type { SimSesIdentity } from "./identity/sim-ses-identity.js";
-import type { SimSesTemplate } from "./template/sim-ses-template.js";
 import { SimSesCfnResourceFactory } from "./cfn/sim-ses-cfn-resource-factory.js";
 import { SimSesSdkCommandRouter } from "./sdk/sim-ses-sdk-command-router.js";
 import { SimSesCommands, type SimSesV2Properties } from "./sim-ses-commands.js";
-import { SimSesConfigurationSets } from "./sim-ses-configuration-sets.js";
+import { SimSesIdentities } from "./sim-ses-identities.js";
 
 /**
  * Simulated Amazon SES, through its v2 API. Handles SDK commands. Emulates AWS
@@ -33,7 +31,7 @@ import { SimSesConfigurationSets } from "./sim-ses-configuration-sets.js";
  * an address in one region verifies nothing in another, and a message sent
  * through one region is invisible from the next.
  */
-export class SimSesV2 extends SimSesConfigurationSets {
+export class SimSesV2 extends SimSesIdentities {
   readonly #sdkRouter = new SimSesSdkCommandRouter(this);
   readonly #cfnFactory = new SimSesCfnResourceFactory({ ses: this });
 
@@ -52,80 +50,19 @@ export class SimSesV2 extends SimSesConfigurationSets {
   }
 
   /**
-   * Record a hard bounce or complaint for one recipient of an accepted
-   * message.
+   * Record a bounce or complaint for one recipient of an accepted message.
    *
    * Real feedback happens after SES hands a message to a mail system. A test
    * process cannot observe that exchange, so this simulator-side operation
    * supplies the feedback explicitly. Active feedback adds or updates the
    * account suppression entry at the current simulated time. Inactive
-   * feedback returns undefined and leaves the list unchanged.
+   * feedback returns undefined and leaves the list unchanged. Either way the
+   * event destinations of the message are told.
    */
   recordFeedback(
     feedback: SimSesFeedback,
   ): SimSesSuppressedDestination | undefined {
     return this.commands.feedback.record(feedback);
-  }
-
-  /**
-   * Find an identity by the address or domain it names.
-   *
-   * The simulator's own accessor, for tests inspecting identity state without
-   * going through a Command and its authorization.
-   */
-  findIdentity(emailIdentity: string): SimSesIdentity | undefined {
-    return this.commands.identities.find(emailIdentity);
-  }
-
-  /**
-   * Every identity in this scope, in the order they were created.
-   */
-  allIdentities(): readonly SimSesIdentity[] {
-    return this.commands.identities.all;
-  }
-
-  /**
-   * Treat an identity as having completed verification, creating it if it is
-   * not there.
-   *
-   * This is a deliberate divergence from AWS, and the only way an identity
-   * becomes verified here. Real SES verifies an address by emailing it a link
-   * and a domain by looking for DNS records, neither of which can happen
-   * inside a test process, so the act of proving ownership is the simulator's
-   * to perform rather than an API operation to call.
-   *
-   * Creating a missing identity is the convenience part: verifying is what a
-   * test setting up a mailbox actually means, and making it say so in two
-   * calls buys nothing.
-   */
-  verifyIdentity(emailIdentity: string): SimSesIdentity {
-    const identity =
-      this.commands.identities.find(emailIdentity) ??
-      this.commands.identities.create(
-        emailIdentity,
-        this.commands.background.now(),
-      );
-
-    identity.verify();
-
-    return identity;
-  }
-
-  /**
-   * Find a template by name.
-   *
-   * The simulator's own accessor, for tests seeding or inspecting template
-   * state without going through a Command and its authorization.
-   */
-  findTemplate(templateName: string): SimSesTemplate | undefined {
-    return this.commands.templates.find(templateName);
-  }
-
-  /**
-   * Every template in this scope, in the order they were created.
-   */
-  allTemplates(): readonly SimSesTemplate[] {
-    return this.commands.templates.all;
   }
 
   /**
@@ -153,105 +90,6 @@ export class SimSesV2 extends SimSesConfigurationSets {
   }
 
   /**
-   * Handle a CreateEmailIdentity Command from the SDK.
-   */
-  async createEmailIdentity(
-    command: simSesCommands.SimCreateEmailIdentityCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimCreateEmailIdentityCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.identityCommands.createEmailIdentity(command, options);
-  }
-
-  /**
-   * Handle a GetEmailIdentity Command from the SDK.
-   */
-  async getEmailIdentity(
-    command: simSesCommands.SimGetEmailIdentityCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimGetEmailIdentityCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.identityCommands.getEmailIdentity(command, options);
-  }
-
-  /**
-   * Handle a ListEmailIdentities Command from the SDK.
-   */
-  async listEmailIdentities(
-    command: simSesCommands.SimListEmailIdentitiesCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimListEmailIdentitiesCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.identityCommands.listEmailIdentities(command, options);
-  }
-
-  /**
-   * Handle a DeleteEmailIdentity Command from the SDK.
-   */
-  async deleteEmailIdentity(
-    command: simSesCommands.SimDeleteEmailIdentityCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimDeleteEmailIdentityCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.identityCommands.deleteEmailIdentity(command, options);
-  }
-
-  /**
-   * Handle a CreateEmailTemplate Command from the SDK.
-   */
-  async createEmailTemplate(
-    command: simSesCommands.SimCreateEmailTemplateCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimCreateEmailTemplateCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.templateCommands.createEmailTemplate(command, options);
-  }
-
-  /**
-   * Handle a GetEmailTemplate Command from the SDK.
-   */
-  async getEmailTemplate(
-    command: simSesCommands.SimGetEmailTemplateCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimGetEmailTemplateCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.templateCommands.getEmailTemplate(command, options);
-  }
-
-  /**
-   * Handle an UpdateEmailTemplate Command from the SDK.
-   */
-  async updateEmailTemplate(
-    command: simSesCommands.SimUpdateEmailTemplateCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimUpdateEmailTemplateCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.templateCommands.updateEmailTemplate(command, options);
-  }
-
-  /**
-   * Handle a ListEmailTemplates Command from the SDK.
-   */
-  async listEmailTemplates(
-    command: simSesCommands.SimListEmailTemplatesCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimListEmailTemplatesCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.templateCommands.listEmailTemplates(command, options);
-  }
-
-  /**
-   * Handle a DeleteEmailTemplate Command from the SDK.
-   */
-  async deleteEmailTemplate(
-    command: simSesCommands.SimDeleteEmailTemplateCommand,
-    options?: SimSesRequestOptions,
-  ): Promise<simSesCommands.SimDeleteEmailTemplateCommandOutput> {
-    await this.commands.background.sequence();
-    return this.commands.templateCommands.deleteEmailTemplate(command, options);
-  }
-
-  /**
    * Handle a SendEmail Command from the SDK.
    */
   async sendEmail(
@@ -260,6 +98,19 @@ export class SimSesV2 extends SimSesConfigurationSets {
   ): Promise<simSesCommands.SimSendEmailCommandOutput> {
     await this.commands.background.sequence();
     return this.commands.sendEmail.handle(command, options);
+  }
+
+  /**
+   * Send one template to many destinations. Each of them is accepted or
+   * refused on its own.
+   */
+  async sendBulkEmail(
+    command: simSesCommands.SimSendBulkEmailCommand,
+    options?: SimSesRequestOptions,
+  ): Promise<simSesCommands.SimSendBulkEmailCommandOutput> {
+    await this.commands.background.sequence();
+
+    return this.commands.sendBulkEmail.handle(command, options);
   }
 
   /**
@@ -282,6 +133,21 @@ export class SimSesV2 extends SimSesConfigurationSets {
   ): Promise<simSesCommands.SimPutAccountDetailsCommandOutput> {
     await this.commands.background.sequence();
     return this.commands.accountCommands.putAccountDetails(command, options);
+  }
+
+  /**
+   * Handle a PutAccountSendingAttributes Command from the AWS SDK.
+   */
+  async putAccountSendingAttributes(
+    command?: simSesCommands.SimPutAccountSendingAttributesCommand,
+    options?: SimSesRequestOptions,
+  ): Promise<simSesCommands.SimPutAccountSendingAttributesCommandOutput> {
+    await this.commands.background.sequence();
+
+    return this.commands.accountCommands.putAccountSendingAttributes(
+      command,
+      options,
+    );
   }
 
   /**

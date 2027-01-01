@@ -75,6 +75,23 @@ describe("SimWafV2 ByteMatchStatement", () => {
     assertFalse(matches(get("/files/etc-passwd")));
   });
 
+  it("finishes looking for an empty word", async () => {
+    // Given a statement looking for an empty search string as a word.
+    const matches = await simWafStatementMatches(new SimAws().wafV2(), {
+      ByteMatchStatement: {
+        SearchString: "",
+        PositionalConstraint: "CONTAINS_WORD",
+        FieldToMatch: { QueryString: {} },
+        TextTransformations: [{ Priority: 0, Type: "NONE" }],
+      },
+    });
+
+    // Then a value that is one whole word has nowhere to hold it, and one
+    // ending in a separator does.
+    assertFalse(matches(get("/?abc")));
+    assertTrue(matches(get("/?abc/")));
+  });
+
   it("matches the search string only as a word of its own", async () => {
     // Given a statement matching a word.
     const matches = await simWafStatementMatches(

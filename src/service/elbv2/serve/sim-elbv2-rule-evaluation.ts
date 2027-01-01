@@ -1,6 +1,7 @@
 import { assertDefined } from "../../../util/type-guard/defined.js";
 import type { SimElbV2Action } from "../action/sim-elbv2-action.js";
 import { simElbV2MatchableRequest } from "../listener/rule/match/sim-elbv2-matchable-request.js";
+import { SimElbV2RuleTransforms } from "../listener/rule/transform/sim-elbv2-rule-transforms.js";
 import type { SimElbV2Listener } from "../listener/sim-elbv2-listener.js";
 import type { SimElbV2 } from "../sim-elbv2.js";
 
@@ -15,6 +16,8 @@ export class SimElbV2MatchedAction {
   constructor(
     public readonly action: SimElbV2Action,
     public readonly source: string,
+    /** How a request is rewritten before the action forwards it. */
+    public readonly transforms: SimElbV2RuleTransforms = new SimElbV2RuleTransforms(),
   ) {}
 }
 
@@ -36,8 +39,9 @@ export class SimElbV2RuleEvaluation {
   actionFor(
     listener: SimElbV2Listener,
     request: Request,
+    sourceIp: string,
   ): SimElbV2MatchedAction {
-    const matchable = simElbV2MatchableRequest(request);
+    const matchable = simElbV2MatchableRequest(request, sourceIp);
     const rule = this.elbV2
       .findRulesForListener(listener.arn)
       .find((candidate) => candidate.matches(matchable));
@@ -46,7 +50,7 @@ export class SimElbV2RuleEvaluation {
       return this.only(listener.defaultActions, `Listener ${listener.arn}`);
     }
 
-    return this.only(rule.actions, `Rule ${rule.arn}`);
+    return this.only(rule.actions, `Rule ${rule.arn}`, rule.transforms);
   }
 
   /**
@@ -55,6 +59,7 @@ export class SimElbV2RuleEvaluation {
   private only(
     actions: readonly SimElbV2Action[],
     source: string,
+    transforms?: SimElbV2RuleTransforms,
   ): SimElbV2MatchedAction {
     const [action] = actions;
 
@@ -62,6 +67,6 @@ export class SimElbV2RuleEvaluation {
     // modifying either replaces the list with another one action long.
     assertDefined(action, `${source} holds no action`);
 
-    return new SimElbV2MatchedAction(action, source);
+    return new SimElbV2MatchedAction(action, source, transforms);
   }
 }

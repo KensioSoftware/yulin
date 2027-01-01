@@ -29,3 +29,22 @@ export {
   SimSsmUnsupportedParameterType,
   SimSsmValidationException,
 } from "./error/sim-ssm.error.js";
+export {
+  SimSsmIncompatiblePolicyException,
+  SimSsmInvalidAllowedPatternException,
+  SimSsmInvalidPolicyAttributeException,
+  SimSsmInvalidPolicyTypeException,
+  SimSsmPoliciesLimitExceededException,
+} from "./error/sim-ssm-policy.error.js";
+export {
+  SimSsmInvalidFilterKey,
+  SimSsmInvalidFilterOption,
+  SimSsmInvalidFilterValue,
+  SimSsmInvalidNextToken,
+} from "./error/sim-ssm-query.error.js";
+export {
+  SimSsmParameterMaxVersionLimitExceeded,
+  SimSsmParameterVersionLabelLimitExceeded,
+} from "./error/sim-ssm-version.error.js";
+export type { SimSsmEventBus } from "./event/sim-ssm-event-bus.js";
+export type { SimSsmParameterTierName } from "./parameter/tier/sim-ssm-parameter-tier.js";

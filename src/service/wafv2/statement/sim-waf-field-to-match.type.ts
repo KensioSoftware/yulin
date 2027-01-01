@@ -1,3 +1,4 @@
+import type { SimWafJsonBodyInput } from "./json/sim-waf-json-body.js";
 import type { SimWafMatchPatternInput } from "./sim-waf-match-pattern.js";
 
 /**
@@ -20,11 +21,13 @@ export interface SimWafFieldToMatchInput {
   readonly Body?:
     | { readonly OversizeHandling?: string | undefined }
     | undefined;
-  readonly JsonBody?: unknown;
+  readonly JsonBody?: SimWafJsonBodyInput | undefined;
   readonly HeaderOrder?: unknown;
   readonly JA3Fingerprint?: unknown;
   readonly JA4Fingerprint?: unknown;
-  readonly UriFragment?: unknown;
+  readonly UriFragment?:
+    | { readonly FallbackBehavior?: string | undefined }
+    | undefined;
 }
 
 /**

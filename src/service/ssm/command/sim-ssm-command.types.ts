@@ -2,6 +2,20 @@
  * The sim SSM Command types, gathered for the service facade.
  */
 export type {
+  SimGetParameterHistoryCommand,
+  SimGetParameterHistoryCommandInput,
+  SimGetParameterHistoryCommandOutput,
+  SimSsmParameterHistory,
+} from "./parameter/history.command.js";
+export type {
+  SimLabelParameterVersionCommand,
+  SimLabelParameterVersionCommandInput,
+  SimLabelParameterVersionCommandOutput,
+  SimUnlabelParameterVersionCommand,
+  SimUnlabelParameterVersionCommandInput,
+  SimUnlabelParameterVersionCommandOutput,
+} from "./parameter/label.command.js";
+export type {
   SimDeleteParameterCommand,
   SimDeleteParameterCommandInput,
   SimDeleteParameterCommandOutput,

@@ -1,4 +1,5 @@
 import { simAwsRequestHostname } from "../../../serve/http/url/sim-aws-request-hostname.js";
+import { simElbV2QueryParameters } from "../request/sim-elbv2-query-parameters.js";
 
 interface SimElbV2ProxiedRequest {
   readonly request: Request;
@@ -55,35 +56,11 @@ export class SimElbV2RequestParts {
    * The last-value rule is ELB's, and it is what the multi-value headers target
    * group attribute exists to turn off. API Gateway joins repeated values with
    * commas instead.
-   *
-   * The query string is read as it arrived rather than through URLSearchParams,
-   * because real ELB does not decode percent escapes and leaves decoding to the
-   * function. A handler therefore reads `a%2Bb` as it was sent, rather than the
-   * `a+b` that decoding it here would produce.
    */
   queryStringParameters(url: URL): Record<string, string> {
-    const parameters = new Map<string, string>();
-
-    for (const pair of url.search.replace(/^\?/u, "").split("&")) {
-      if (pair === "") {
-        continue;
-      }
-
-      parameters.set(...this.queryPair(pair, pair.indexOf("=")));
-    }
-
-    return Object.fromEntries(parameters);
-  }
-
-  /**
-   * Split one query string pair, where a key on its own has an empty value.
-   */
-  private queryPair(pair: string, separator: number): [string, string] {
-    if (separator === -1) {
-      return [pair, ""];
-    }
-
-    return [pair.slice(0, separator), pair.slice(separator + 1)];
+    return Object.fromEntries(
+      simElbV2QueryParameters(url).map(({ key, value }) => [key, value]),
+    );
   }
 
   /**

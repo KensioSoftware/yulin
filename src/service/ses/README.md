@@ -75,15 +75,23 @@ Attachments on a simple message stay structured on the record in request order. 
 their raw bytes and keeps the supplied metadata. SES would use those values to assemble MIME content
 after accepting the request.
 
-`SimSesContentReader` dispatches the three kinds of content. `Simple` and `Template` are both read;
-`Raw` is refused by name, since a raw MIME message would have to be parsed to say anything about its
-subject or body and a recorded message with nothing in it would make a test pass for a reason
-unrelated to what it asserts.
+`SimSesContentReader` dispatches the three kinds of content. `Raw` goes through the parser under
+`mime/`. It reads headers, encoded words, nested multiparts and the transfer encodings, and it never
+throws on a malformed part. Mail systems accept malformed messages, and SES does too.
+
+`SimSesMessageAcceptance` holds the checks that every message passes, and `SimSesOutbox` records the
+message and publishes what became of it. `SimSesSendEmail`, `SimSesSendBulkEmail` and
+`SimSesServiceSend` all end there. A bulk send calls acceptance once for each entry and turns an SES
+error into that entry's status (`sim-ses-bulk-status.ts`).
+
+`SimSesSendAuthorizer` picks the IAM action from the kind of content. The Service Authorization
+Reference lists the actions for each operation and leaves the split between them unsaid. The mapping
+is inferred.
 
 ## Configuration set model
 
 Configuration set state lives under `configuration-set/`, and the send-side resolution under
-`command/send/sim-ses-configuration-set-check.ts`.
+`command/send/sim-ses-sending-check.ts`.
 
 `SimSesConfigurationSet` holds the suppression reasons, the sending switch, the delivery options and
 the reputation options a set was created with. The sending switch acts when a message is accepted.
@@ -94,17 +102,35 @@ An absent `SuppressionOptions` group leaves `suppressedReasons` undefined. Feedb
 sent through that set falls back to the account reasons. A present group with no reasons stores an
 empty list and disables suppression for that feedback.
 
-`SimSesConfigurationSetCheck` answers two questions about a send. Which set it goes through, and
-whether that set will carry it. The set is the one the send names, or the one the sending identity
-was created with. `SimSesIdentityStore.covering` picks the identity, giving an address's own set precedence over its
-domain's. That is the precedence IAM authorizes an address under.
+`SimSesSendingCheck` answers which set a send goes through, and whether the set and the account are
+sending. The set is the one the send names, or the default of the identity that verifies the sender.
+`SimSesIdentityStore.verifying` picks that identity. A verified address wins over its domain.
 
-A name no `CreateConfigurationSet` created is accepted and recorded. Real SES refuses one, and
-refusing here would fail a test over a set the developer left out of their local setup.
-`SimSesV2.findConfigurationSet` is where a test wanting the strict reading goes.
+A missing set refuses the send, as real SES does.
 
-Both send paths go through the check. `SimSesSendEmail` throws `SimSesSendingPausedException`, and
-`SimSesServiceSend` hands the reason back for the calling service to report in its own vocabulary.
+`SimSesSendEmail` throws the refusal. `SimSesServiceSend` hands the reason back for the calling
+service to report in its own vocabulary.
+
+## Event model
+
+Event destinations live under `configuration-set/event-destination/`, and publishing under `event/`.
+
+`SimSesMessageOutcomes` has one method for each event type and builds the part of the record that
+type carries. `SimSesEventPublisher` adds the part they share, finds the destinations of the
+message's set, and schedules each delivery on the background scheduler. The destinations are read
+when the event happens. A later change to the set leaves an event already published alone.
+
+`SimSesEventDeliveries` is the interface to the other services. `SimAwsSesEventDeliveries`
+implements it over a `SimAws`, with one class for each kind of target. Each checks the permission
+real SES needs there. A `SimSesV2` constructed on its own has no other services, and each of its
+events becomes a failure.
+
+A failed delivery never reaches the sender. `SimSesEventFailures` keeps it for a test to read and
+warns once on the console. A refusal by a policy is recorded without the warning, because a test may
+be checking for it.
+
+`sim-ses-mailbox-simulator.ts` under `email/` names the outcome of each mailbox simulator address.
+Every other address accepts its mail at once.
 
 ## Template model
 
@@ -116,32 +142,34 @@ was substituted into it, rather than matching against rendered prose that change
 rewords the email. `SimSesSentEmail` therefore carries `templateName` and `templateData` as well as
 the rendered result.
 
-`sim-ses-render.ts` does the substitution. Real SES renders with Handlebars and this renders the
-substitution part of it: `{{name}}`, dotted paths, `{{{name}}}` for an unescaped value, and HTML
-escaping otherwise. Two decisions in there are worth knowing about.
+`sim-ses-render.ts` renders one part. The Handlebars behind it is under `template/handlebars/` and is
+written here, because Yulin takes no runtime dependency for it. `simSesTemplateTokens` splits a part
+into text and tags and applies the whitespace rules. `SimSesTemplateParser` turns the tokens into
+nodes. Each node renders itself against a `SimSesTemplateScope`.
 
-Escaping is applied to the text part as well as the HTML one, because Handlebars escapes without
-knowing what the string is for. If that turns out not to match real SES it is a one-line change, and
-the direction was chosen on which way round the error is cheaper: escaping when SES does not gives a
-test that fails for a visible, documented reason, while not escaping when SES does gives a test that
-passes on a message that would go out with `&lt;b&gt;` in it.
+Values are never escaped. The SES guide says so outright ("SES doesn't escape HTML content when
+rendering the HTML template"), and this is where SES and stock Handlebars part ways.
 
-A value that is not a string, number or boolean is refused rather than rendered. Real Handlebars
-would put `[object Object]` in the message, which nobody means to send, so naming the placeholder is
-more use than reproducing it.
+A placeholder the data lacks throws `SimSesTemplateRenderingError`. `SimSesTemplateSendReader`
+catches it, and `SimSesOutbox` records a `SimSesRenderingFailure`, publishes the event and answers
+with a message id. That is the order SES works in. The wording of the error comes from the example rendering failure
+event in the SES guide.
 
-`readSimSesTemplateContent` refuses everything Handlebars can do beyond substitution, and it does so
-at `CreateEmailTemplate` and `UpdateEmailTemplate` rather than at the send. That fails where the
-mistake is written, and follows the house pattern of refusing an unsimulated input at the command
-that carries it.
+A value that is an object or an array is refused with `SimSesUnsupportedOperationException`. Stock
+Handlebars would put `[object Object]` in the message, and naming the placeholder says where the
+mistake is.
+
+`readSimSesTemplateContent` parses every part when a template is written and throws the result away.
+Wording that cannot be rendered is then refused by `CreateEmailTemplate` and `UpdateEmailTemplate`,
+ahead of any send.
 
 ## CloudFormation model
 
 Resource creation lives under `cfn/`, and the CloudFormation-facing Ref and GetAtt values under
 `src/service/cloudformation/resource/cfn/ses/`, beside every other service's.
 
-Both Resource types go through the ordinary SES commands rather than constructing state directly, so
-one a stack deployed is the same thing an SDK caller would have got, and a template carrying
+Every Resource type goes through the ordinary SES commands rather than constructing state directly,
+so one a stack deployed is the same thing an SDK caller would have got, and a template carrying
 unrenderable Handlebars fails the deploy rather than sitting in the stack waiting to fail at the
 first send.
 
@@ -157,17 +185,19 @@ is the call the rest of the Resource makes too.
 A template Resource has no settings of that kind. Everything it can say is wording, and wording it
 cannot render is a real failure.
 
-`sim-ses-dkim-tokens.ts` under `identity/` is the one piece of invention. `Fn::GetAtt` on an identity
-reads six DKIM tokens and `GetEmailIdentity` reports three, and there is no key here to derive one
-from, so they are hashed from the identity name: stable per identity, and meaningless. Refusing them
-was the first thing tried and is the wrong answer, because `ses.Identity.publicHostedZone()` in CDK
-emits three Route53 record sets reading exactly those attributes, so refusing takes an ordinary
-stack down over records nothing reads.
+`sim-ses-dkim-tokens.ts` under `identity/` is the one piece of invention. `Fn::GetAtt` on an
+identity reads six DKIM tokens and `GetEmailIdentity` reports three, and there is no key here to
+derive one from, so they are hashed from the identity name: stable per identity, and meaningless.
+Refusing them was the first thing tried and is the wrong answer, because
+`ses.Identity.publicHostedZone()` in CDK emits three Route53 record sets reading exactly those
+attributes, so refusing takes an ordinary stack down over records nothing reads.
 
 The settings land on the identity after `CreateEmailIdentity` has made it, through `configure()`.
-Real SES puts them there with `PutEmailIdentityDkimAttributes` and the two commands beside it, and
-real CloudFormation makes those calls itself. Those three commands are absent here. `configure()` is
-what a deploy reaches in their place.
+The `PutEmailIdentity*` commands use the same method.
+
+`SimCfnSesEventDestinationDefinition` turns the property names and lower camel case event names of a
+template into the ones the SDK command takes. A Pinpoint destination raises an "Unsupported sim SES
+CloudFormation" error, and the deployment skips that Resource.
 
 ## Account model
 
@@ -188,8 +218,8 @@ clock, so moving time forward past the window drops the count the way an account
 ## Suppression and feedback
 
 Suppression list state lives under `suppression/`. `SimSesSuppressionList` stores account entries
-and applies the case rules of the SES API. Suppression commands manage addresses by exact case, while
-sending matches a listed address without regard to case.
+and applies the case rules of the SES API. Suppression commands manage addresses by exact case,
+while sending matches a listed address without regard to case.
 
 Feedback handling lives under `feedback/`. `SimSesFeedbackRecorder` finds an accepted message by id
 and checks that the supplied address was one of its recipients. It then resolves the active reasons
@@ -197,5 +227,5 @@ from the message's configuration set. A set with no override falls back to
 `SimSesAccount.suppressedReasons`. Active feedback puts the recipient on the account list with the
 simulated clock's current time. Inactive feedback leaves the list unchanged.
 
-This operation models hard bounces and complaints only. It does not deliver mail, create automatic
-feedback, or publish to an SES event destination.
+The recorder also publishes the bounce or complaint. A bounce that is not permanent publishes its
+event and suppresses nothing.

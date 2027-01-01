@@ -17,7 +17,7 @@ import {
   type SimWafV2Properties,
 } from "./sim-wafv2-commands.js";
 import { SimWafCfnResourceFactory } from "./cfn/sim-waf-cfn-resource-factory.js";
-import { SimWafSets } from "./sim-wafv2-sets.js";
+import { SimWafRuleGroups } from "./sim-wafv2-rule-groups.js";
 import type { SimWafWebAcl } from "./web-acl/sim-waf-web-acl.js";
 
 export type { SimWafEvaluationRequest } from "./evaluate/sim-waf-evaluation-request.js";
@@ -36,7 +36,7 @@ export type { SimWafEvaluationRequest } from "./evaluate/sim-waf-evaluation-requ
  * than a label, and `CLOUDFRONT` lives in `us-east-1` because CloudFront is
  * global and its web ACLs are held there.
  */
-export class SimWafV2 extends SimWafSets {
+export class SimWafV2 extends SimWafRuleGroups {
   readonly #sdkRouter = new SimWafSdkCommandRouter(this);
   readonly #cfnFactory = new SimWafCfnResourceFactory({ wafV2: this });
 
@@ -103,7 +103,7 @@ export class SimWafV2 extends SimWafSets {
   /**
    * What a web ACL holds and this simulation does not act on, each part with
    * its reason: a rule that claims no request (`Rules.<rule name>`), a member
-   * such as `CaptchaConfig`, a body inspection limit, the tags, and an
+   * such as `CaptchaConfig`, a body inspection limit, and an
    * association nothing is evaluated through (`Association.<resource ARN>`).
    */
   unsimulatedParts(webAclArn: string): readonly SimWafUnsimulatedPart[] {

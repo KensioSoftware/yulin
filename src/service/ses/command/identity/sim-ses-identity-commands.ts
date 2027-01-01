@@ -6,6 +6,7 @@ import {
   simSesIdentityType,
 } from "../../identity/sim-ses-identity-name.js";
 import type { SimSesIdentity } from "../../identity/sim-ses-identity.js";
+import type { SimSesConfigurationSetStore } from "../../configuration-set/sim-ses-configuration-set-store.js";
 import type { SimSesAuthorizer } from "../authorize/sim-ses-authorizer.js";
 import { SimSesPage } from "../sim-ses-page.js";
 import type { SimSesRequestOptions } from "../sim-ses-request-options.js";
@@ -28,6 +29,7 @@ import { simSesIdentityInputSettings } from "./sim-ses-identity-input-settings.j
 
 interface SimSesIdentityCommandsProperties {
   readonly identities: SimSesIdentityStore;
+  readonly configurationSets: SimSesConfigurationSetStore;
   readonly authorizer: SimSesAuthorizer;
   readonly clock: SimClock;
 }
@@ -42,11 +44,13 @@ interface SimSesIdentityCommandsProperties {
  */
 export class SimSesIdentityCommands {
   readonly #identities: SimSesIdentityStore;
+  readonly #configurationSets: SimSesConfigurationSetStore;
   readonly #authorizer: SimSesAuthorizer;
   readonly #clock: SimClock;
 
   constructor(properties: SimSesIdentityCommandsProperties) {
     this.#identities = properties.identities;
+    this.#configurationSets = properties.configurationSets;
     this.#authorizer = properties.authorizer;
     this.#clock = properties.clock;
   }
@@ -79,6 +83,10 @@ export class SimSesIdentityCommands {
         options?.caller,
         request.conditions,
       );
+    }
+
+    if (command.input.ConfigurationSetName !== undefined) {
+      this.#configurationSets.require(command.input.ConfigurationSetName);
     }
 
     const identity = this.#identities.create(

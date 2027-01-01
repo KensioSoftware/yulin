@@ -16,10 +16,8 @@ interface SimCfnWafIpSetCreatorProperties {
 /**
  * Creates simulated IP sets from AWS::WAFv2::IPSet Resources.
  *
- * Nothing evaluates an IP set here, because a rule referring to one is
- * refused: every request in this simulation comes from 127.0.0.1. The set is
- * still deployed, so a stack that declares one deploys whole and a test can
- * read back the ranges it was written with.
+ * A web ACL in the same template can name the set. CloudFormation creates the
+ * set first, because the reference to its ARN makes the web ACL depend on it.
  */
 export class SimCfnWafIpSetCreator {
   readonly #wafV2: SimWafV2;

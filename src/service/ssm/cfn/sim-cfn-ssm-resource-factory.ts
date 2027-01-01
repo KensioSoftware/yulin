@@ -6,6 +6,9 @@ import type {
 } from "../../cloudformation/resource/sim-cfn-resource.js";
 import { simCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 import type { SimSsm } from "../sim-ssm.js";
+import type { SimCloudFormationResourceInPlaceUpdateContext } from "../../cloudformation/resource/sim-cfn-resource.type.js";
+import { simCfnSsmParameterReplaced } from "./parameter/sim-cfn-ssm-parameter-change.js";
+import { SimCfnSsmParameterUpdater } from "./parameter/sim-cfn-ssm-parameter-updater.js";
 import { SimCfnSsmParameterCreator } from "./parameter/sim-cfn-ssm-parameter-creator.js";
 import type { SimSsmParameter } from "../parameter/sim-ssm-parameter.js";
 import { assertDefined } from "../../../util/type-guard/defined.js";
@@ -20,10 +23,14 @@ interface SimSsmCfnResourceFactoryProperties {
 export class SimSsmCfnResourceFactory implements SimCfnServiceResourceFactory {
   private readonly ssm: SimSsm;
   private readonly parameterCreator: SimCfnSsmParameterCreator;
+  private readonly parameterUpdater: SimCfnSsmParameterUpdater;
 
   constructor(properties: SimSsmCfnResourceFactoryProperties) {
     this.ssm = properties.ssm;
     this.parameterCreator = new SimCfnSsmParameterCreator({
+      ssm: properties.ssm,
+    });
+    this.parameterUpdater = new SimCfnSsmParameterUpdater({
       ssm: properties.ssm,
     });
   }
@@ -54,6 +61,33 @@ export class SimSsmCfnResourceFactory implements SimCfnServiceResourceFactory {
         );
       }
     }
+  }
+
+  /**
+   * Whether a changed parameter can be applied to the deployed one, which it
+   * can be for a change to anything but `Name`.
+   */
+  updatesInPlace(
+    resourceTypeName: string,
+    current: SimCfnResource,
+    updated: SimCfnResource,
+  ): boolean {
+    return (
+      resourceTypeName === "Parameter" &&
+      !simCfnSsmParameterReplaced(current, updated)
+    );
+  }
+
+  /**
+   * Apply a changed AWS::SSM::Parameter Resource to the deployed parameter.
+   */
+  async updateInPlace(
+    _resourceTypeName: string,
+    current: SimCfnResource,
+    updated: SimCfnResource,
+    context: SimCloudFormationResourceInPlaceUpdateContext,
+  ): Promise<object | undefined> {
+    return await this.parameterUpdater.update(current, updated, context);
   }
 
   /**

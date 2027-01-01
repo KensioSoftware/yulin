@@ -11,9 +11,15 @@ export const sesTemplateResourceType = "AWS::SES::Template";
 
 export const sesConfigurationSetResourceType = "AWS::SES::ConfigurationSet";
 
+export const sesEventDestinationResourceType =
+  "AWS::SES::ConfigurationSetEventDestination";
+
 /** The type name the CloudFormation layer dispatches on, without its prefix. */
 export const sesEmailIdentityResourceTypeName = "EmailIdentity";
 
 export const sesTemplateResourceTypeName = "Template";
 
 export const sesConfigurationSetResourceTypeName = "ConfigurationSet";
+
+export const sesEventDestinationResourceTypeName =
+  "ConfigurationSetEventDestination";
