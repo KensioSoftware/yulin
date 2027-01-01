@@ -20,6 +20,7 @@ import { describe, it } from "vitest";
  */
 import { simS3BodyToBuffer } from "../../../s3/storage/s3-body-buffer.js";
 import { SimAws } from "../../../aws/sim-aws.js";
+import { SimFixedClock } from "../../../../util/clock/sim-clock.js";
 import { TestCdkProject } from "../../../../util/filesystem/test-cdk-project.js";
 
 const accountIdOneOnes = "111111111111";
@@ -165,8 +166,11 @@ app.synth();
     );
     const cdkOutDirectory = await cdkProject.synth();
 
-    // When it is deployed and a record is put.
-    const simAws = new SimAws();
+    // When it is deployed and a record is put, on a date well away from a
+    // change of year.
+    const simAws = new SimAws({
+      clock: new SimFixedClock(new Date("2026-06-15T12:00:00.000Z")),
+    });
     const scoped = simAws.account(accountIdOneOnes).region("eu-west-2");
     await scoped
       .cloudFormation()
@@ -188,8 +192,7 @@ app.synth();
       .s3()
       .listObjectsV2(new ListObjectsV2Command({ Bucket: "cdk-order-archive" }));
     const keys = Contents.map((object) => object.Key ?? "");
-    const year = String(simAws.clock().now().getUTCFullYear());
-    const delivered = keys.find((key) => key.startsWith(`orders/${year}/`));
+    const delivered = keys.find((key) => key.startsWith("orders/2026/"));
 
     assertArrayLength(keys, 2);
     assertStringStartsWith(
