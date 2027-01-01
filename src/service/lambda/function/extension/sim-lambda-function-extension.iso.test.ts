@@ -186,6 +186,70 @@ describe("AWS Parameters and Secrets Lambda extension on a function", () => {
     assertIdentical(JSON.stringify(reached), '[401,["refused","refused"]]');
   });
 
+  it("keeps what it has cached from the cold start of another function", async () => {
+    // Given a function without the layer, whose role may read nothing, asking
+    // for a parameter as its module is loaded.
+    const simAws = await simAwsWithHost();
+    const ask = `
+      const ask = async () =>
+        await fetch("http://localhost:1/systemsmanager/parameters/get?name=host", {
+          headers: {
+            "X-Aws-Parameters-Secrets-Token": process.env.AWS_SESSION_TOKEN,
+          },
+        }).then((response) => response.status, () => "refused");
+    `;
+    const inner = await parametersSecretsFunctionFactory.make(
+      {
+        actions: ["sqs:SendMessage"],
+        settings: {
+          Layers: [],
+          Code: {
+            ZipFile: makeLambdaCodeZip(`
+              ${ask}
+              const atColdStart = ask();
+              exports.handler = async () => await atColdStart;
+            `),
+          },
+        },
+      },
+      { simAws },
+    );
+
+    // And one with it on the same port, which caches that parameter and then
+    // invokes the first.
+    const outer = await parametersSecretsFunctionFactory.make(
+      {
+        actions: ["ssm:GetParameter", "lambda:InvokeFunction"],
+        variables: {
+          PARAMETERS_SECRETS_EXTENSION_HTTP_PORT: "1",
+          INNER: inner,
+        },
+        settings: {
+          Code: {
+            ZipFile: makeLambdaCodeZip(`
+              const { InvokeCommand, LambdaClient } = require("@aws-sdk/client-lambda");
+              ${ask}
+              exports.handler = async () => {
+                const cached = await ask();
+                const { Payload } = await new LambdaClient({}).send(
+                  new InvokeCommand({ FunctionName: process.env.INNER }),
+                );
+                return [cached, JSON.parse(Buffer.from(Payload).toString())];
+              };
+            `),
+          },
+        },
+      },
+      { simAws },
+    );
+
+    // When the outer one is invoked.
+    const reached = await invokedPayload(simAws, outer);
+
+    // Then the first function's request found no extension to answer it.
+    assertIdentical(JSON.stringify(reached), '[200,"refused"]');
+  });
+
   it("answers handler code and not the function's cold start", async () => {
     // Given a function that asks as its module is loaded, on a port nothing on
     // the host can be listening on.
