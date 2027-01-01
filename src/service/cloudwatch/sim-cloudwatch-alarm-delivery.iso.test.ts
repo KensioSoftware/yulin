@@ -315,12 +315,13 @@ describe("SimCloudWatch alarm delivery", () => {
     assertTrue(described.MetricAlarms?.at(0)?.ActionsEnabled);
   });
 
-  it("carries out its actions when the bus refuses the event", async () => {
-    // Given a default bus that denies everyone, and an alarm on a function.
-    const { simAws, received, functionArn } =
-      await withFunction(alarmsPrincipal);
-    const busArn = `arn:aws:events:${simAws.defaultRegionName}:${simAws.defaultAccountId}:event-bus/default`;
+  it("puts an event on a bus whose policy denies everyone", async () => {
+    // Given a rule for alarm state changes, on a bus that denies PutEvents.
+    const { simAws, received, functionArn } = await withFunction(
+      "events.amazonaws.com",
+    );
 
+    await ruleFor(simAws, functionArn);
     await simAws.eventBridge().putPermission(
       new PutPermissionCommand({
         Policy: JSON.stringify({
@@ -330,22 +331,19 @@ describe("SimCloudWatch alarm delivery", () => {
             Effect: "Deny",
             Principal: "*",
             Action: "events:PutEvents",
-            Resource: busArn,
+            Resource: `arn:aws:events:${simAws.defaultRegionName}:${simAws.defaultAccountId}:event-bus/default`,
           },
         }),
       }),
     );
-    await putAlarm(simAws, { AlarmActions: [functionArn] });
+    await putAlarm(simAws);
 
     // When the alarm fires.
     await force(simAws, "ALARM");
 
-    // Then the function is invoked, and the lost event is recorded.
+    // Then the event arrives, because CloudWatch sent it.
     assertArrayLength(received, 1);
-    assertIdentical(
-      simAws.cloudWatch().alarmActionFailures.at(0)?.actionArn,
-      busArn,
-    );
+    assertArrayEmpty(simAws.cloudWatch().alarmActionFailures);
   });
 
   it("tells a subscriber about a child before its composite alarm", async () => {

@@ -1,5 +1,4 @@
 import type { SimAwsAccountRegionScope } from "../../../aws/sim-aws-account-region-scope.js";
-import { makeSimAwsAccountRootPrincipal } from "../../../aws/caller/sim-aws-account-root-principal.js";
 import type { SimAws } from "../../../aws/sim-aws.js";
 import { SimAwsCloudWatchAlarmFunctions } from "./sim-aws-cloudwatch-alarm-functions.js";
 import { SimAwsCloudWatchAlarmTopics } from "./sim-aws-cloudwatch-alarm-topics.js";
@@ -9,6 +8,8 @@ import type {
   SimCloudWatchAlarmStateChange,
   SimCloudWatchAlarmTargets,
 } from "./sim-cloudwatch-alarm-targets.js";
+
+const servicePrincipal = "cloudwatch.amazonaws.com";
 
 interface SimAwsCloudWatchAlarmTargetsProperties {
   readonly simAws: SimAws;
@@ -47,8 +48,8 @@ export class SimAwsCloudWatchAlarmTargets implements SimCloudWatchAlarmTargets {
   /**
    * Put the change on the default bus of the alarm's account and region.
    *
-   * The Account root is named as the caller. An AWS service puts its events on
-   * that bus without being granted anything.
+   * CloudWatch is named as the caller. The default bus takes events from an
+   * AWS service whatever its policy says.
    */
   async publish(change: SimCloudWatchAlarmStateChange): Promise<void> {
     const { accountId, regionName } = this.#accountRegionScope;
@@ -70,7 +71,7 @@ export class SimAwsCloudWatchAlarmTargets implements SimCloudWatchAlarmTargets {
             ],
           },
         },
-        { caller: makeSimAwsAccountRootPrincipal(accountId) },
+        { caller: { kind: "service", service: servicePrincipal } },
       );
   }
 }

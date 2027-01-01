@@ -552,7 +552,8 @@ whose actions are off. This rule pattern matches an alarm firing:
 }
 ```
 
-See the [EventBridge docs](../eventbridge/README.md) for putting a rule and its targets.
+The event reaches the bus whatever the bus policy says. See the
+[EventBridge docs](../eventbridge/README.md) for putting a rule and its targets.
 
 ### Alarms on metric math and percentiles
 
@@ -809,9 +810,6 @@ deploys without that input or without that alarm.
 - **`Entity` and `EntityMetricData` on `PutMetricData`.** Ignored. An entity links a metric to a
   service in Application Signals.
 - **Dashboards, metric streams, Contributor Insights rules and `GetMetricWidgetImage`.** Absent.
-- **Who may deny an alarm its event.** A default event bus policy that denies `events:PutEvents` to
-  everyone also stops alarm state change events here. CloudWatch sends them without asking the bus
-  policy. Yulin records the lost event in `cloudWatch().alarmActionFailures`.
 - **How old a datapoint may be.** Yulin takes a datapoint more than two weeks old or more than two
   hours in the future. That makes it easier to seed a test window.
 - **How long a datapoint is kept.** Yulin keeps every datapoint at the period it was published with.
