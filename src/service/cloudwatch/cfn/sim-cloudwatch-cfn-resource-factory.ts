@@ -5,6 +5,7 @@ import type {
   SimCloudFormationResourceCreateContext,
   SimCloudFormationResourceDeleteContext,
 } from "../../cloudformation/resource/sim-cfn-resource.js";
+import { SimCfnResourceRetention } from "../../cloudformation/resource/delete/sim-cfn-resource-retention.js";
 import { simCfnResourceCallerOptions } from "../../cloudformation/resource/caller/sim-cfn-resource-caller-options.js";
 import type {
   SimCloudWatchAnyAlarm,
@@ -55,9 +56,9 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
    * Resource.
    *
    * A rule can name an alarm of its own stack as plain text. CloudFormation
-   * then sees no dependency, and deletes both alarms at once. The composite
-   * alarms being deleted alongside this one go first, because CloudWatch keeps
-   * an alarm that a composite alarm names.
+   * then sees no dependency, and can reach the named alarm first. The composite
+   * alarms the same operation deletes go before this one, because CloudWatch
+   * keeps an alarm that a composite alarm names.
    */
   async delete(
     resourceTypeName: string,
@@ -66,6 +67,22 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
   ): Promise<void> {
     requiredAlarmResourceType(resourceTypeName, " deletion");
 
+    await this.#deleteAfterParents(resource, context, new Set());
+  }
+
+  /**
+   * Delete the composite alarms naming an alarm, then the alarm.
+   *
+   * Alarms already visited are passed over. Composite alarms that name each
+   * other then reach CloudWatch, which refuses to delete them.
+   */
+  async #deleteAfterParents(
+    resource: SimCfnResource,
+    context: SimCloudFormationResourceDeleteContext,
+    visited: Set<SimCfnResource>,
+  ): Promise<void> {
+    visited.add(resource);
+
     const alarm = resource.simResource as SimCloudWatchAnyAlarm | undefined;
 
     assertDefined(
@@ -73,10 +90,16 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
       `sim CloudWatch alarm for CloudFormation Resource ${resource.logicalId}`,
     );
 
-    for (const parent of context.resources.values()) {
-      if (isBeingDeleted(parent) && names(parent, alarm.name)) {
+    const { deleting = [] } = context;
+
+    for (const parent of deleting) {
+      if (
+        !visited.has(parent) &&
+        isToBeDeleted(parent, context) &&
+        names(parent, alarm.name)
+      ) {
         // oxlint-disable-next-line no-await-in-loop
-        await this.delete("CompositeAlarm", parent, context);
+        await this.#deleteAfterParents(parent, context, visited);
       }
     }
 
@@ -87,8 +110,14 @@ export class SimCloudWatchCfnResourceFactory implements SimCfnServiceResourceFac
   }
 }
 
-function isBeingDeleted(resource: SimCfnResource): boolean {
-  return resource.status === "DELETE_IN_PROGRESS";
+/** Whether the operation has still to delete a Resource. */
+function isToBeDeleted(
+  resource: SimCfnResource,
+  {
+    retention = new SimCfnResourceRetention(),
+  }: SimCloudFormationResourceDeleteContext,
+): boolean {
+  return !resource.deleteComplete && !retention.retains(resource);
 }
 
 /** Whether a Resource is a composite alarm with a rule naming an alarm. */

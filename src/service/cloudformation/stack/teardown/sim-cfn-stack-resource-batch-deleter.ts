@@ -37,8 +37,13 @@ export class SimCfnStackResourceBatchDeleter {
    * Delete the supplied Resources concurrently.
    *
    * Each Resource still owns its own delete lifecycle and status transitions.
+   * It is also given every Resource the operation is deleting, which takes in
+   * the batches still to come.
    */
-  async delete(resources: readonly SimCfnResource[]): Promise<void> {
+  async delete(
+    resources: readonly SimCfnResource[],
+    deleting: readonly SimCfnResource[],
+  ): Promise<void> {
     await Promise.all(
       resources.map(async (resource) => {
         await resource.delete({
@@ -46,6 +51,7 @@ export class SimCfnStackResourceBatchDeleter {
           resources: this.resources,
           caller: this.caller,
           retention: this.retention,
+          deleting,
         });
       }),
     );

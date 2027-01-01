@@ -111,6 +111,12 @@ export interface SimCloudFormationResourceDeleteContext {
    * which is what a Stack teardown asked for nothing else does.
    */
   readonly retention?: SimCfnResourceRetention | undefined;
+
+  /**
+   * Every Resource this operation deletes or retains, whichever batch each one
+   * is in. A service reads it to find a dependency the template leaves out.
+   */
+  readonly deleting?: readonly SimCfnResource[] | undefined;
 }
 
 /**
