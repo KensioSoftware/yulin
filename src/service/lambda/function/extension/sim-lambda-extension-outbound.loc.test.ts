@@ -20,11 +20,12 @@ describe("A function's localhost beside its extension", () => {
     await new Promise<void>((resolve) => {
       server.listen(0, "localhost", resolve);
     });
-    const { port } = server.address() as AddressInfo;
-    const simAws = new SimAws();
-    const name = await parametersSecretsFunctionFactory.make({}, { simAws });
 
     try {
+      const { port } = server.address() as AddressInfo;
+      const simAws = new SimAws();
+      const name = await parametersSecretsFunctionFactory.make({}, { simAws });
+
       // When the handler asks the server's port.
       const answer = await extensionAnswer(simAws, name, { path: "/", port });
 

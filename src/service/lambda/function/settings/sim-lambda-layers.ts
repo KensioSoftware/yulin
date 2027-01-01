@@ -24,5 +24,5 @@ export function requireLambdaLayers(
     );
   }
 
-  return layerArns;
+  return layerArns?.slice();
 }

@@ -77,12 +77,53 @@ describe("sim Lambda HTTP request target", () => {
     assertIdentical(target.path, "/keys");
   });
 
-  it("reads nothing from arguments naming no host", () => {
-    // Given arguments that name no host at all.
+  it.each([
+    ["options naming no host", [{ port: 2773 }], "localhost", "2773"],
+    ["an empty host", [{ host: "", port: "2773" }], "localhost", "2773"],
+    ["a host in capitals", [{ hostname: "LOCALHOST" }], "localhost", ""],
+    [
+      "a port in place of the URL's",
+      ["http://localhost:2773/", { port: 2774 }],
+      "localhost",
+      "2774",
+    ],
+    [
+      "an empty port in place of the URL's",
+      ["http://localhost:2773/", { port: "" }],
+      "localhost",
+      "",
+    ],
+    [
+      "a port of zero",
+      ["http://localhost:2773/", { port: 0 }],
+      "localhost",
+      "",
+    ],
+    [
+      "a host beside the URL's hostname",
+      ["http://localhost:2773/", { host: "example.test" }],
+      "localhost",
+      "2773",
+    ],
+  ])("addresses %s as Node.js does", (_case, callArguments, hostname, port) => {
+    // Given arguments Node.js fills in or overrides before it connects.
     // When the target is read.
-    // Then there is nothing to route, and the host module can say so itself.
+    const target = readSimLambdaHttpTarget(callArguments);
+
+    // Then it is the address Node.js would have connected to.
+    assertNonNullable(target);
+    assertIdentical(target.hostname, hostname);
+    assertIdentical(target.port, port);
+  });
+
+  it("reads nothing from arguments that address no host", () => {
+    // Given arguments that are no address, and a socket on the filesystem.
+    // When the target is read.
+    // Then there is nothing to route, and the host module has the request.
     assertUndefined(readSimLambdaHttpTarget(["not a url"]));
-    assertUndefined(readSimLambdaHttpTarget([{ method: "GET" }]));
     assertUndefined(readSimLambdaHttpTarget([]));
+    assertUndefined(
+      readSimLambdaHttpTarget([{ socketPath: "/var/run/app.sock" }]),
+    );
   });
 });

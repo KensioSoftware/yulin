@@ -134,7 +134,8 @@ describe("AWS Parameters and Secrets Lambda extension on a function", () => {
   });
 
   it("is absent from a function its handler invokes that has no layer", async () => {
-    // Given a function without the layer, saying whether anything answers it.
+    // Given a function without the layer, saying whether anything answers it
+    // as its module is loaded and as its handler runs.
     const simAws = await simAwsWithHost();
     const inner = await parametersSecretsFunctionFactory.make(
       {
@@ -143,11 +144,13 @@ describe("AWS Parameters and Secrets Lambda extension on a function", () => {
           Layers: [],
           Code: {
             ZipFile: makeLambdaCodeZip(`
-              exports.handler = async () =>
+              const ask = async () =>
                 await fetch("http://localhost:1/").then(
                   () => "answered",
                   () => "refused",
                 );
+              const atColdStart = ask();
+              exports.handler = async () => [await atColdStart, await ask()];
             `),
           },
         },
@@ -180,7 +183,7 @@ describe("AWS Parameters and Secrets Lambda extension on a function", () => {
     const reached = await invokedPayload(simAws, outer);
 
     // Then only its own localhost has the extension.
-    assertIdentical(JSON.stringify(reached), '[401,"refused"]');
+    assertIdentical(JSON.stringify(reached), '[401,["refused","refused"]]');
   });
 
   it("answers handler code and not the function's cold start", async () => {

@@ -1,4 +1,5 @@
 import {
+  CreateFunctionCommand,
   GetFunctionConfigurationCommand,
   UpdateFunctionConfigurationCommand,
 } from "@aws-sdk/client-lambda";
@@ -20,6 +21,7 @@ import { SimAws } from "../../../aws/sim-aws.js";
 import type { SimCfnDeployedStack } from "../../../cloudformation/stack/sim-cfn-deployed-stack.type.js";
 import type { SimCfnTemplateValue } from "../../../cloudformation/template/value/sim-cfn-template-value.js";
 import { SimLambdaInvalidParameterValueException } from "../../error/sim-lambda.error.js";
+import { makeLambdaCodeZip } from "../code/make-lambda-code-zip.js";
 
 describe("Lambda function layers", () => {
   const otherLayerArn = "arn:aws:lambda:us-east-1:111111111111:layer:shared:1";
@@ -91,6 +93,31 @@ describe("Lambda function layers", () => {
     // Then the first change kept the layer and the second removed it.
     assertArrayEquals(kept ?? [], [parametersSecretsLayerArn]);
     assertUndefined(await reportedLayers(simAws, FunctionName));
+  });
+
+  it("keeps its layers where the request's own list changes later", async () => {
+    // Given a function created from a list the caller holds on to.
+    const simAws = new SimAws();
+    const layerArns = [parametersSecretsLayerArn];
+    const FunctionName = `fn-${faker.string.alphanumeric(12)}`;
+    await simAws.lambda().createFunction(
+      new CreateFunctionCommand({
+        FunctionName,
+        Role: "arn:aws:iam::111111111111:role/OrdersRole",
+        Handler: "index.handler",
+        Runtime: "nodejs22.x",
+        Code: { ZipFile: makeLambdaCodeZip("exports.handler = () => null;") },
+        Layers: layerArns,
+      }),
+    );
+
+    // When the caller empties the list.
+    layerArns.length = 0;
+
+    // Then the function still has the layer.
+    assertArrayEquals((await reportedLayers(simAws, FunctionName)) ?? [], [
+      parametersSecretsLayerArn,
+    ]);
   });
 
   it.each([

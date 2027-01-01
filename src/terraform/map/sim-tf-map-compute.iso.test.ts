@@ -253,6 +253,28 @@ describe("mapping a Lambda function", () => {
     ]);
   });
 
+  it("carries the architecture the plan states", () => {
+    // Given a function built for ARM
+    const context = contextFor({
+      resources: [
+        terraformPlanResourceFactory.make({
+          type: "aws_lambda_function",
+          name: "processor",
+          values: {
+            function_name: "orders-processor",
+            architectures: ["arm64"],
+          },
+        }),
+      ],
+    });
+
+    // When it is mapped
+    // Then the architecture goes across, which its layers have to match
+    assertObjectEquals(lambdaFunction(context).Properties["Architectures"], [
+      "arm64",
+    ]);
+  });
+
   it("records the variable names an unknown value took with it", () => {
     // Given a function whose variables map holds a reference to a queue the
     // same plan creates. Terraform marks the whole map unknown, and the

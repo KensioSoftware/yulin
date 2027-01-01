@@ -266,7 +266,7 @@ export class SimLambdaFunction {
         invocation.platformLog,
         async () =>
           await this.extension.around(
-            await this.#code.handlerFunction(),
+            async () => await this.#code.handlerFunction(),
             async (handler) => await invocation.run(handler, event),
           ),
       );

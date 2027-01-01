@@ -41,16 +41,18 @@ export class SimLambdaFunctionExtension {
   }
 
   /**
-   * Run a loaded handler with this function's extension answering on its port.
-   * Taking the handler already loaded keeps the extension from its cold start.
+   * Load a handler with no extension running, then run it with this function's
+   * extension answering on its port.
    *
    * A function without the extension runs with none, including one invoked by
    * the handler of a function that has it.
    */
   async around<T>(
-    handler: SimLambdaHandler,
+    load: () => SimLambdaHandler | Promise<SimLambdaHandler>,
     run: (handler: SimLambdaHandler) => Promise<T>,
   ): Promise<T> {
+    const handler = await running.run(undefined, load);
+
     return await running.run(this.#started(), run, handler);
   }
 
