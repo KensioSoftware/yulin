@@ -253,8 +253,10 @@ describe("mapping a Lambda function", () => {
     ]);
   });
 
-  it("carries the architecture the plan states", () => {
-    // Given a function built for ARM
+  it("carries the architecture the plan states beside its layers", () => {
+    // Given a function built for ARM, with the extension's layer for it
+    const layerArn =
+      "arn:aws:lambda:us-east-1:177933569100:layer:AWS-Parameters-and-Secrets-Lambda-Extension-Arm64:171";
     const context = contextFor({
       resources: [
         terraformPlanResourceFactory.make({
@@ -263,16 +265,17 @@ describe("mapping a Lambda function", () => {
           values: {
             function_name: "orders-processor",
             architectures: ["arm64"],
+            layers: [layerArn],
           },
         }),
       ],
     });
 
     // When it is mapped
-    // Then the architecture goes across, which its layers have to match
-    assertObjectEquals(lambdaFunction(context).Properties["Architectures"], [
-      "arm64",
-    ]);
+    // Then both go across, since the layer has to match the architecture
+    const { Properties } = lambdaFunction(context);
+    assertObjectEquals(Properties["Architectures"], ["arm64"]);
+    assertObjectEquals(Properties["Layers"], [layerArn]);
   });
 
   it("records the variable names an unknown value took with it", () => {
