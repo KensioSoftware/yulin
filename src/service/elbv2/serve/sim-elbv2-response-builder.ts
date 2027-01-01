@@ -143,23 +143,26 @@ export class SimElbV2ResponseBuilder {
    *
    * A target group with multi-value headers on reads `multiValueHeaders` and
    * one with them off reads `headers`. The other field is ignored, so a handler
-   * answering in the wrong one loses its headers.
+   * answering in the wrong one loses its headers. In `headers`, a name given
+   * twice in different cases takes the later value.
    */
   private headers(result: SimElbV2Result, isMultiValue: boolean): Headers {
     const headers = new Headers();
-    const named: [string, readonly string[]][] = isMultiValue
-      ? Object.entries(result.multiValueHeaders ?? {})
-      : Object.entries(result.headers ?? {}).map(([name, value]) => [
-          name,
-          [value],
-        ]);
+    const single = isMultiValue ? {} : (result.headers ?? {});
+    const multiple = isMultiValue ? (result.multiValueHeaders ?? {}) : {};
 
-    for (const [name, values] of named) {
-      if (!loadBalancerOwnedHeaders.has(name.toLowerCase())) {
-        for (const value of values) {
-          headers.append(name, value);
-        }
+    for (const [name, value] of Object.entries(single)) {
+      headers.set(name, value);
+    }
+
+    for (const [name, values] of Object.entries(multiple)) {
+      for (const value of values) {
+        headers.append(name, value);
       }
+    }
+
+    for (const name of loadBalancerOwnedHeaders) {
+      headers.delete(name);
     }
 
     return headers;

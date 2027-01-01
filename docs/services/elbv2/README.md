@@ -209,6 +209,11 @@ an `ip` target group's `deregistration_delay.timeout_seconds`, are checked and r
 no effect on how a request is served. A key that belongs to another type of target group, or a value outside the range ELB
 documents, fails with `InvalidConfigurationRequest` and changes nothing.
 
+The routing algorithm in `load_balancing.algorithm.type` limits three other attributes, and a request
+that would leave a target group breaking one of these rules fails the same way. Slow start needs
+`round_robin`. Stickiness needs `round_robin` or `least_outstanding_requests`. Anomaly mitigation
+needs `weighted_random`.
+
 ## Listeners and the rules on them
 
 A listener handles one port and provides the default action when no rule matches. When several
@@ -2220,7 +2225,7 @@ console.log(created.LoadBalancers?.[0]?.DNSName);
 
 ## Supported operations
 
-- `CreateLoadBalancer`, `DescribeLoadBalancers` and `DeleteLoadBalancer`, with a DNS name, ARN,
+- `CreateLoadBalancer`, `DescribeLoadBalancers`, `SetIpAddressType` and `DeleteLoadBalancer`, with a DNS name, ARN,
   canonical hosted zone id, scheme and state on every load balancer.
 - `CreateTargetGroup`, `DescribeTargetGroups`, `ModifyTargetGroup` and `DeleteTargetGroup`, with the
   `lambda` and `ip` target types.

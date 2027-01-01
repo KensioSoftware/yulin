@@ -16,6 +16,7 @@ import {
 import { describe, it } from "vitest";
 
 import { SimAws } from "../../aws/sim-aws.js";
+import { makeLambdaZipFileInput } from "../../lambda/function/code/lambda-zip-file-input.js";
 import { simElbV2Fetch } from "../serve/sim-elbv2-fetch.js";
 import { simElbV2TargetFunctionFactory } from "../target-group/sim-elbv2-target-function.factory.js";
 import {
@@ -176,6 +177,42 @@ describe("Updating a stack of ELBv2 Resources", () => {
     );
     await updateSimCfnElbV2Shop(simAws, {});
     assertArrayEmpty(targetGroup.registeredTargets);
+  });
+
+  it("keeps the function a target group holds when the new one is refused", async () => {
+    // Given a target group holding one function, and another function the load
+    // balancer may not invoke.
+    const simAws = new SimAws();
+    const held = await simElbV2TargetFunctionFactory.make({}, simAws.lambda());
+    const { FunctionArn: refused } = await simAws.lambda().createFunction({
+      input: {
+        FunctionName: "ungranted",
+        Role: "arn:aws:iam::888888888888:role/checkout-role",
+        Code: { ZipFile: makeLambdaZipFileInput(() => "ungranted") },
+      },
+    });
+    const stack = await deploySimCfnElbV2Shop(simAws, {
+      targets: { Targets: [{ Id: held }] },
+    });
+    const targetGroup = simAws
+      .elbV2()
+      .findTargetGroupByArn(simCfnElbV2Output(stack, "Targets"));
+    assertNonNullable(targetGroup);
+    assertNonNullable(refused);
+
+    // When an update names that one.
+    const error = await assertThrowsErrorAsync(async () => {
+      await updateSimCfnElbV2Shop(simAws, {
+        targets: { Targets: [{ Id: refused }] },
+      });
+    });
+
+    // Then the update fails, and the group still holds the first.
+    assertStringIncludes(error.message, "does not have permission to invoke");
+    assertArrayEquals(
+      targetGroup.registeredTargets.map(({ id }) => id),
+      [held],
+    );
   });
 
   it("replaces a rule that forwards to a target group the update adds", async () => {

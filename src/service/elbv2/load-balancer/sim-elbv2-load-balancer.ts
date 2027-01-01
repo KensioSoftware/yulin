@@ -86,10 +86,9 @@ export class SimElbV2LoadBalancer {
   }
 
   /**
-   * Answer on another type of address, or on the default type where none is
-   * named.
+   * Answer on another type of address.
    */
-  changeIpAddressType(ipAddressType: string | undefined): void {
+  changeIpAddressType(ipAddressType: string): void {
     this.currentIpAddressType = simElbV2IpAddressType(ipAddressType);
   }
 

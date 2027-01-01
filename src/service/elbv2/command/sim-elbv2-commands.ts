@@ -18,6 +18,7 @@ import { ModifyListenerCommandHandler } from "./listener/modify-listener.handler
 import { CreateLoadBalancerCommandHandler } from "./load-balancer/create-load-balancer.handler.js";
 import { DeleteLoadBalancerCommandHandler } from "./load-balancer/delete-load-balancer.handler.js";
 import { DescribeLoadBalancersCommandHandler } from "./load-balancer/describe-load-balancers.handler.js";
+import { SetIpAddressTypeCommandHandler } from "./load-balancer/set-ip-address-type.handler.js";
 import { CreateRuleCommandHandler } from "./rule/create-rule.handler.js";
 import { DeleteRuleCommandHandler } from "./rule/delete-rule.handler.js";
 import { DescribeRulesCommandHandler } from "./rule/describe-rules.handler.js";
@@ -52,6 +53,7 @@ interface SimElbV2CommandsProperties {
 export class SimElbV2Commands {
   public readonly createLoadBalancer: CreateLoadBalancerCommandHandler;
   public readonly describeLoadBalancers: DescribeLoadBalancersCommandHandler;
+  public readonly setIpAddressType: SetIpAddressTypeCommandHandler;
   public readonly deleteLoadBalancer: DeleteLoadBalancerCommandHandler;
   public readonly createTargetGroup: CreateTargetGroupCommandHandler;
   public readonly describeTargetGroups: DescribeTargetGroupsCommandHandler;
@@ -96,6 +98,7 @@ export class SimElbV2Commands {
     this.describeLoadBalancers = new DescribeLoadBalancersCommandHandler(
       shared,
     );
+    this.setIpAddressType = new SetIpAddressTypeCommandHandler(shared);
     this.deleteLoadBalancer = new DeleteLoadBalancerCommandHandler(shared);
     this.createTargetGroup = new CreateTargetGroupCommandHandler({
       ...withUsage,

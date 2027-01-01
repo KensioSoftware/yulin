@@ -15,7 +15,7 @@ import { SimCfnElbV2TargetGroupUpdater } from "./sim-cfn-elbv2-target-group-upda
  * or rule it deployed.
  *
  * The deployed resource keeps its ARN, and a load balancer its DNS name. The
- * Resources naming it are left alone. Each change goes through the Modify
+ * Resources naming it are left alone. Each change goes through the
  * command an SDK caller would use, and the deploying caller needs permission
  * for the ones a change calls for.
  */
@@ -41,7 +41,8 @@ export class SimCfnElbV2ResourceUpdater {
 
     switch (resourceTypeName) {
       case "LoadBalancer": {
-        simCfnElbV2UpdateLoadBalancer(
+        await simCfnElbV2UpdateLoadBalancer(
+          this.elbV2,
           deployed as SimElbV2LoadBalancer,
           updated,
           context,

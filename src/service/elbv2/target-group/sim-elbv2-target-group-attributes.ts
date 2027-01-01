@@ -3,6 +3,7 @@ import {
   simElbV2FlagAttribute,
   simElbV2RangeAttribute,
   type SimElbV2AttributeDefinition,
+  type SimElbV2AttributeRequirement,
 } from "../attribute/sim-elbv2-attribute-definition.js";
 
 /**
@@ -11,6 +12,8 @@ import {
  */
 export const simElbV2MultiValueHeadersAttribute =
   "lambda.multi_value_headers.enabled";
+
+const algorithmAttribute = "load_balancing.algorithm.type";
 
 const oneWeekSeconds = 604_800;
 const oneDaySeconds = "86400";
@@ -74,7 +77,7 @@ export const simElbV2IpTargetGroupAttributes: readonly SimElbV2AttributeDefiniti
       minimum: 0,
       maximum: 3600,
     }),
-    simElbV2ChoiceAttribute("load_balancing.algorithm.type", [
+    simElbV2ChoiceAttribute(algorithmAttribute, [
       "round_robin",
       "least_outstanding_requests",
       "weighted_random",
@@ -105,4 +108,32 @@ export const simElbV2IpTargetGroupAttributes: readonly SimElbV2AttributeDefiniti
       minimum: 1,
       maximum: oneWeekSeconds,
     }),
+  ];
+
+/**
+ * What an address target group's other attributes need its routing algorithm
+ * to be.
+ *
+ * https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-target-group-attributes.html
+ */
+export const simElbV2IpTargetGroupRequirements: readonly SimElbV2AttributeRequirement[] =
+  [
+    {
+      key: "slow_start.duration_seconds",
+      off: "0",
+      requires: algorithmAttribute,
+      values: ["round_robin"],
+    },
+    {
+      key: "stickiness.enabled",
+      off: "false",
+      requires: algorithmAttribute,
+      values: ["round_robin", "least_outstanding_requests"],
+    },
+    {
+      key: "load_balancing.algorithm.anomaly_mitigation",
+      off: "off",
+      requires: algorithmAttribute,
+      values: ["weighted_random"],
+    },
   ];

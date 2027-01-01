@@ -33,6 +33,9 @@ export class SimCfnElbV2TargetGroupCreator {
 
   /**
    * Create a target group from a TargetGroup Resource.
+   *
+   * A group whose attributes or targets are refused is taken out again. Its
+   * name is then free for a corrected template.
    */
   async create(
     resource: SimCfnResource,
@@ -51,14 +54,20 @@ export class SimCfnElbV2TargetGroupCreator {
 
     const targetGroup = this.stores.targetGroups.requireByName(declared.name());
 
-    await this.setAttributes(targetGroup, declared.attributes(), options);
-    await simCfnElbV2RegisterTargets(
-      this.elbV2,
-      resource,
-      targetGroup,
-      declared.targets(),
-      options,
-    );
+    try {
+      await this.setAttributes(targetGroup, declared.attributes(), options);
+      await simCfnElbV2RegisterTargets(
+        this.elbV2,
+        resource,
+        targetGroup,
+        declared.targets(),
+        options,
+      );
+    } catch (error) {
+      this.stores.targetGroups.remove(targetGroup);
+
+      throw error;
+    }
 
     return targetGroup;
   }

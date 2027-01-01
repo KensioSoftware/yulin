@@ -23,6 +23,7 @@ import {
   ModifyTargetGroupCommand,
   RegisterTargetsCommand,
   RemoveListenerCertificatesCommand,
+  SetIpAddressTypeCommand,
   SetRulePrioritiesCommand,
 } from "@aws-sdk/client-elastic-load-balancing-v2";
 import {
@@ -232,6 +233,13 @@ describe("ELBv2 SDK interception", () => {
 
     await client.send(new DeleteRuleCommand({ RuleArn: ruleArn }));
     await client.send(new DeleteListenerCommand({ ListenerArn: listenerArn }));
+    const addressed = await client.send(
+      new SetIpAddressTypeCommand({
+        LoadBalancerArn: loadBalancerArn,
+        IpAddressType: "dualstack",
+      }),
+    );
+    assertIdentical(addressed.IpAddressType, "dualstack");
     await client.send(
       new DeleteLoadBalancerCommand({ LoadBalancerArn: loadBalancerArn }),
     );
@@ -244,7 +252,7 @@ describe("ELBv2 SDK interception", () => {
     // Then every command simulated ELBv2 knows about was one of them.
     assertArrayLength(
       new SimAws().elbV2().sdkCommandRouter().supportedCommandNames(),
-      24,
+      25,
     );
 
     // Then each one reached the simulation and the stack was torn down.

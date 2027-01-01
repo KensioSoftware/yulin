@@ -95,7 +95,8 @@ what refuses to delete a group anything still forwards to.
 AWS SDK-style operations are implemented under `command/`, one directory per resource and one
 handler per operation, so the `SimElbV2` facade stays a list of delegations:
 
-- `command/load-balancer/` — `CreateLoadBalancer`, `DescribeLoadBalancers`, `DeleteLoadBalancer`
+- `command/load-balancer/` — `CreateLoadBalancer`, `DescribeLoadBalancers`, `SetIpAddressType`,
+  `DeleteLoadBalancer`
 - `command/target-group/` — the target group create, describe, modify and delete, and its attributes
 - `command/target/` — `RegisterTargets`, `DeregisterTargets`, `DescribeTargetHealth`
 - `command/listener/` — the listener create, describe, modify and delete
@@ -217,7 +218,7 @@ is not given. Settings a new template drops are therefore put back to their defa
 
 `attribute/` holds what every kind of ELB attribute has in common. A definition is a key, a default
 and the values it takes, and `SimElbV2AttributeSet` holds one resource's values. A change is checked
-whole before any of it is applied. Which attributes a target group has is its target type's answer,
+whole before any of it is applied, including the rules between attributes. Which attributes a target group has is its target type's answer,
 listed in `target-group/sim-elbv2-target-group-attributes.ts`.
 
 ## Authorization

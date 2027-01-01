@@ -1,6 +1,9 @@
 import { isIP } from "node:net";
 
-import type { SimElbV2AttributeDefinition } from "../attribute/sim-elbv2-attribute-definition.js";
+import type {
+  SimElbV2AttributeDefinition,
+  SimElbV2AttributeRequirement,
+} from "../attribute/sim-elbv2-attribute-definition.js";
 import {
   SimElbV2InvalidConfigurationRequestException,
   SimElbV2InvalidTargetException,
@@ -8,6 +11,7 @@ import {
 } from "../error/sim-elbv2.error.js";
 import {
   simElbV2IpTargetGroupAttributes,
+  simElbV2IpTargetGroupRequirements,
   simElbV2LambdaTargetGroupAttributes,
 } from "./sim-elbv2-target-group-attributes.js";
 import type { SimElbV2TargetFunctions } from "./sim-elbv2-target-functions.js";
@@ -41,6 +45,11 @@ export abstract class SimElbV2TargetType {
    * The attributes a group of this type has.
    */
   abstract readonly attributes: readonly SimElbV2AttributeDefinition[];
+
+  /**
+   * The rules between those attributes.
+   */
+  readonly attributeRequirements: readonly SimElbV2AttributeRequirement[] = [];
 
   /**
    * Refuse a target group whose other properties contradict this type.
@@ -164,6 +173,9 @@ class SimElbV2IpTargetType extends SimElbV2TargetType {
   public override readonly maximumTargets = 1000;
 
   public override readonly attributes = simElbV2IpTargetGroupAttributes;
+
+  public override readonly attributeRequirements =
+    simElbV2IpTargetGroupRequirements;
 
   /**
    * Require the protocol and port real ELB requires of an address group.

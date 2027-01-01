@@ -35,6 +35,14 @@ export class SimElbV2SdkCommandRouter implements SimSdkCommandRouter {
           ),
       ],
       [
+        "SetIpAddressTypeCommand",
+        async (command, context): Promise<unknown> =>
+          await simElbV2.setIpAddressType(
+            command as elbV2.SimSetIpAddressTypeCommand,
+            simSdkCallerOptions(context),
+          ),
+      ],
+      [
         "DeleteLoadBalancerCommand",
         async (command, context): Promise<unknown> =>
           await simElbV2.deleteLoadBalancer(

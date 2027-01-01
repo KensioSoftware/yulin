@@ -144,6 +144,67 @@ describe("ELBv2 target group attributes", () => {
     assertIdentical(attributes.get("stickiness.enabled"), "false");
   });
 
+  it("refuses a routing algorithm the other attributes rule out", async () => {
+    // Given an address target group.
+    const elbV2 = new SimAws().elbV2();
+    const targetGroupArn = await createFixtureIpTargetGroup(elbV2);
+    const modify = async (
+      ...attributes: readonly (readonly [string, string])[]
+    ): Promise<void> => {
+      await elbV2.modifyTargetGroupAttributes({
+        input: {
+          TargetGroupArn: targetGroupArn,
+          Attributes: attributes.map(([Key, Value]) => ({ Key, Value })),
+        },
+      });
+    };
+    const algorithm = "load_balancing.algorithm.type";
+    const mitigation = "load_balancing.algorithm.anomaly_mitigation";
+
+    // When each attribute is set against the algorithm already there, or the
+    // algorithm is set against the attribute.
+    const errors = [
+      await assertThrowsErrorAsync(async () => {
+        await modify([mitigation, "on"]);
+      }),
+    ];
+    await modify(["slow_start.duration_seconds", "30"]);
+    errors.push(
+      await assertThrowsErrorAsync(async () => {
+        await modify([algorithm, "least_outstanding_requests"]);
+      }),
+    );
+    await modify(
+      ["slow_start.duration_seconds", "0"],
+      ["stickiness.enabled", "true"],
+      [algorithm, "least_outstanding_requests"],
+    );
+    errors.push(
+      await assertThrowsErrorAsync(async () => {
+        await modify([algorithm, "weighted_random"]);
+      }),
+    );
+
+    // Then each is refused, and the group keeps what it had.
+    for (const error of errors) {
+      assertInstanceOf(error, SimElbV2InvalidConfigurationRequestException);
+      assertStringIncludes(error.message, algorithm);
+    }
+
+    const attributes = await attributesOf(elbV2, targetGroupArn);
+    assertIdentical(attributes.get(algorithm), "least_outstanding_requests");
+    assertIdentical(attributes.get(mitigation), "off");
+
+    // And a request that settles all of them at once is taken.
+    await modify(
+      ["stickiness.enabled", "false"],
+      [algorithm, "weighted_random"],
+      [mitigation, "on"],
+    );
+    const settled = await attributesOf(elbV2, targetGroupArn);
+    assertIdentical(settled.get(mitigation), "on");
+  });
+
   it("refuses a request that leaves something out", async () => {
     // Given a target group.
     const elbV2 = new SimAws().elbV2();

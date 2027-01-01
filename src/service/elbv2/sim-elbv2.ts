@@ -68,6 +68,14 @@ export class SimElbV2 extends SimElbV2Lookup {
     return await this.commands.describeLoadBalancers.handle(command, options);
   }
 
+  /** Handle a SetIpAddressType Command from the SDK. */
+  async setIpAddressType(
+    command: elbV2.SimSetIpAddressTypeCommand,
+    options?: SimElbV2RequestOptions,
+  ): Promise<elbV2.SimSetIpAddressTypeCommandOutput> {
+    return await this.commands.setIpAddressType.handle(command, options);
+  }
+
   /** Handle a DeleteLoadBalancer Command from the SDK. */
   async deleteLoadBalancer(
     command: elbV2.SimDeleteLoadBalancerCommand,

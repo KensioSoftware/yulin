@@ -80,6 +80,7 @@ export class SimElbV2TargetGroup {
     this.attributes = new SimElbV2AttributeSet(
       `target groups with target type ${properties.targetType.value}`,
       properties.targetType.attributes,
+      properties.targetType.attributeRequirements,
     );
     this.healthCheck = new SimElbV2HealthCheck(properties.targetType.value);
     this.targets = new SimElbV2TargetSet({
@@ -124,6 +125,14 @@ export class SimElbV2TargetGroup {
     this.targets.register(descriptions, (target) => {
       this.targetType.validateRegistration(target, this.arn, functions);
     });
+  }
+
+  /**
+   * Put back targets this group held before, without asking again whether it
+   * could take them.
+   */
+  restoreTargets(targets: readonly SimElbV2Target[]): void {
+    this.register(targets.map((target) => target.view()));
   }
 
   /**

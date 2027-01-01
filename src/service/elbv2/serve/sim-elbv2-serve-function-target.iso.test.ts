@@ -124,6 +124,33 @@ describe("What a sim ELBv2 load balancer exchanges with a function", () => {
     ]);
   });
 
+  it("takes the later of two headers that differ in case", async () => {
+    // Given a handler naming one header twice.
+    const simAws = new SimAws();
+    const loadBalancer = await simElbV2LambdaTargetFactory.make(
+      {
+        handler: (): SimElbV2Result => ({
+          statusCode: 200,
+          headers: {
+            "Content-Type": "text/plain",
+            "content-type": "application/json",
+          },
+          body: "{}",
+        }),
+      },
+      simAws,
+    );
+
+    // When a request is served.
+    const response = await simElbV2Fetch(
+      simAws,
+      `http://${loadBalancer.dnsName}/orders`,
+    );
+
+    // Then the client gets one value.
+    assertIdentical(response.headers.get("content-type"), "application/json");
+  });
+
   it("follows an alias as it moves between versions", async () => {
     // Given a target group holding an alias on the first version of a
     // function, which grants the load balancer the invoke action.

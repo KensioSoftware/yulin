@@ -93,6 +93,12 @@ describe("What an AWS::ElasticLoadBalancingV2::TargetGroup is created with", () 
     // Then the deployment fails, as it would on AWS.
     assertStringIncludes(error.message, "is not supported on target groups");
 
+    // And no group is left holding the name a corrected template would use.
+    const { TargetGroups: left } = await simAws
+      .elbV2()
+      .describeTargetGroups({ input: {} });
+    assertArrayEmpty(left ?? []);
+
     await simAws.backgroundTasksComplete();
   });
 

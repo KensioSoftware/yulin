@@ -14,6 +14,18 @@ export interface SimElbV2AttributeDefinition {
 }
 
 /**
+ * A rule between two attributes: one of them can only be set while the other
+ * has one of these values.
+ */
+export interface SimElbV2AttributeRequirement {
+  readonly key: string;
+  /** The value that leaves the attribute off, and the other one free. */
+  readonly off: string;
+  readonly requires: string;
+  readonly values: readonly string[];
+}
+
+/**
  * An attribute that is one of a list of values.
  */
 export function simElbV2ChoiceAttribute(

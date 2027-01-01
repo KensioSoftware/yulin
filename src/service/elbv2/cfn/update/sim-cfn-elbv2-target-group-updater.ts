@@ -133,7 +133,9 @@ export class SimCfnElbV2TargetGroupUpdater {
    * the new template does.
    *
    * The old ones go first, because a lambda target group has room for one
-   * function. A target registered by anything other than the stack stays.
+   * function. They come back if a new one is refused, since the rollback leaves
+   * alone a Resource whose update never finished. A target registered by
+   * anything other than the stack stays.
    */
   private async updateTargets(
     change: SimCfnElbV2TargetGroupChange,
@@ -150,6 +152,8 @@ export class SimCfnElbV2TargetGroupUpdater {
         properties: context.currentResolvedProperties,
       }).targets() ?? [];
 
+    const held = targetGroup.registeredTargets;
+
     if (deployed.length > 0) {
       await this.elbV2.deregisterTargets(
         { input: { TargetGroupArn: targetGroup.arn, Targets: deployed } },
@@ -157,12 +161,18 @@ export class SimCfnElbV2TargetGroupUpdater {
       );
     }
 
-    await simCfnElbV2RegisterTargets(
-      this.elbV2,
-      updated,
-      targetGroup,
-      declared.targets(),
-      options,
-    );
+    try {
+      await simCfnElbV2RegisterTargets(
+        this.elbV2,
+        updated,
+        targetGroup,
+        declared.targets(),
+        options,
+      );
+    } catch (error) {
+      targetGroup.restoreTargets(held);
+
+      throw error;
+    }
   }
 }

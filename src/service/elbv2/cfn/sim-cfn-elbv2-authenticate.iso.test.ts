@@ -93,6 +93,50 @@ describe("An ELBv2 Resource with an authenticate action", () => {
     );
   });
 
+  it("keeps a rule that only depends on a skipped listener", async () => {
+    // Given a rule on the shop's own listener, with a DependsOn naming another
+    // listener that signs a user in.
+    const simAws = new SimAws();
+
+    // When it is deployed.
+    const stack = await deploySimCfnElbV2Shop(simAws, {
+      resources: {
+        SignedInListener: {
+          Type: "AWS::ElasticLoadBalancingV2::Listener",
+          Properties: {
+            LoadBalancerArn: { Ref: "Alb" },
+            Protocol: "HTTP",
+            Port: 8080,
+            DefaultActions: [{ Type: "authenticate-oidc" }],
+          },
+        },
+        Help: {
+          Type: "AWS::ElasticLoadBalancingV2::ListenerRule",
+          DependsOn: "SignedInListener",
+          Properties: {
+            ListenerArn: { Ref: "Listener" },
+            Priority: 5,
+            Conditions: [{ Field: "path-pattern", Values: ["/help"] }],
+            Actions: simCfnElbV2Answers("help"),
+          },
+        },
+      },
+    });
+
+    // Then the listener alone is skipped, and the rule answers.
+    assertArrayEquals(
+      stack.skippedResources.map(({ logicalId }) => logicalId),
+      ["SignedInListener"],
+    );
+    assertIdentical(
+      await simElbV2BodyAt(
+        simAws,
+        `http://${simCfnElbV2Output(stack, "DnsName")}/help`,
+      ),
+      "help",
+    );
+  });
+
   it("takes the rules of a skipped listener with it", async () => {
     // Given a stack whose one listener signs a user in.
     const simAws = new SimAws();

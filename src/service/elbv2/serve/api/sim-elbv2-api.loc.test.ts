@@ -8,6 +8,7 @@ import {
   DescribeTargetGroupsCommand,
   DescribeTargetHealthCommand,
   ElasticLoadBalancingV2Client,
+  SetIpAddressTypeCommand,
   ModifyTargetGroupCommand,
   ModifyTargetGroupAttributesCommand,
   RegisterTargetsCommand,
@@ -78,6 +79,15 @@ describe("Serving simulated ELBv2 on an endpoint URL", () => {
     assertIdentical(loadBalancer.Type, "application");
     assertStringIncludes(loadBalancer.DNSName ?? "", "shop-alb");
     assertNonNullable(loadBalancer.CreatedTime, "a creation time");
+
+    // And its address type can be changed over the endpoint.
+    const addressed = await client.send(
+      new SetIpAddressTypeCommand({
+        LoadBalancerArn: loadBalancerArn,
+        IpAddressType: "dualstack",
+      }),
+    );
+    assertIdentical(addressed.IpAddressType, "dualstack");
 
     // And deleting it over the endpoint leaves nothing to describe
     await client.send(

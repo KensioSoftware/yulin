@@ -1,3 +1,4 @@
+import { parseSimCfnResourceRefDependencies } from "../../../cloudformation/resource/dependency/sim-cfn-resource-dependencies.js";
 import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-resource.js";
 
 /**
@@ -5,20 +6,19 @@ import type { SimCfnResource } from "../../../cloudformation/resource/sim-cfn-re
  * CloudFormation skip the rule as well.
  *
  * There is no listener to put the rule on, and failing for that would take the
- * rest of the stack down with it.
+ * rest of the stack down with it. Only the listener `ListenerArn` names counts.
+ * A `DependsOn` naming a skipped listener leaves the rule where it is.
  */
 export function assertSimCfnElbV2ListenerCreated(
   rule: SimCfnResource,
   resources: ReadonlyMap<string, SimCfnResource>,
 ): void {
-  const skipped = rule
-    .dependencies()
+  const skipped = parseSimCfnResourceRefDependencies(
+    { ListenerArn: rule.properties["ListenerArn"] ?? null },
+    new Set(resources.keys()),
+  )
     .map((logicalId) => resources.get(logicalId))
-    .find(
-      (dependency) =>
-        dependency?.type === "AWS::ElasticLoadBalancingV2::Listener" &&
-        dependency.skipped,
-    );
+    .find((listener) => listener?.skipped === true);
 
   if (skipped !== undefined) {
     throw new Error(
